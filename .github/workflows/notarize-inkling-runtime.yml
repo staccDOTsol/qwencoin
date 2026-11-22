@@ -1,0 +1,79 @@
+name: Notarize one exact signed Inkling ZIP
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: inkling-fixed-notary-8bc4c8cfc7a0
+  cancel-in-progress: false
+jobs:
+  submit-once:
+    runs-on: macos-15
+    timeout-minutes: 35
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.event.repository.visibility == 'private'
+    steps:
+      - name: Validate and materialize exact private draft asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTUAL_REPO: ${{ github.repository }}
+          ACTUAL_REPO_ID: ${{ github.repository_id }}
+          EXPECTED_REPO: staccDOTsol/qwencoin
+          EXPECTED_REPO_ID: "1456951503"
+          DRAFT_RELEASE_ID: "454766621"
+          ASSET_ID: "780534998"
+          ZIP_NAME: runtime-macos-arm64-signed-UNNOTARIZED.zip
+          ZIP_SHA: 8bc4c8cfc7a0a82eba3b3c425b5efd6d22d678ea296daa6ad30c4f96e6d0628b
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$ACTUAL_REPO" == "$EXPECTED_REPO" && "$ACTUAL_REPO_ID" == "$EXPECTED_REPO_ID" ]]
+          [[ "$DRAFT_RELEASE_ID" =~ ^[0-9]+$ && "$ASSET_ID" =~ ^[0-9]+$ ]]
+          dir="$RUNNER_TEMP/inkling-exact-notary"
+          mkdir "$dir"
+          gh api --hostname github.com "repos/$EXPECTED_REPO/releases/$DRAFT_RELEASE_ID" > "$dir/metadata.json"
+          jq -e --arg name "$ZIP_NAME" --arg sha "sha256:$ZIP_SHA" --argjson asset "$ASSET_ID" '
+            .draft==true and .name=="Inkling notarization staging only" and any(.assets[]; .id==$asset and .name==$name and .state=="uploaded"
+            and .digest==$sha and .size==142942445)
+          ' "$dir/metadata.json" >/dev/null
+          gh api --hostname github.com -H 'Accept: application/octet-stream' \
+            "repos/$EXPECTED_REPO/releases/assets/$ASSET_ID" > "$dir/$ZIP_NAME"
+          [[ "$(shasum -a 256 < "$dir/$ZIP_NAME" | awk '{print $1}')" == "$ZIP_SHA" ]]
+      - name: Submit unchanged ZIP once to Apple
+        env:
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/inkling-exact-notary"
+          zip="$dir/runtime-macos-arm64-signed-UNNOTARIZED.zip"
+          [[ "$(shasum -a 256 < "$zip" | awk '{print $1}')" == 8bc4c8cfc7a0a82eba3b3c425b5efd6d22d678ea296daa6ad30c4f96e6d0628b ]]
+          [[ ! -e "$dir/submission-attempted" ]]
+          : > "$dir/submission-attempted"
+          trap 'rm -f "$dir/AuthKey.p8" "$dir/notary.json" "$dir/notary-stderr"' EXIT
+          args=()
+          if [[ -n "$API_KEY" && -n "$API_KEY_ID" && -n "$API_ISSUER" ]]; then
+            printf '%s\n' "$API_KEY" > "$dir/AuthKey.p8"
+            args=(--key "$dir/AuthKey.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER")
+          elif [[ -n "$APPLE_ID" && -n "$APPLE_TEAM_ID" && -n "$APPLE_APP_PASSWORD" ]]; then
+            args=(--apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD")
+          else
+            echo "No verified same-team Apple credential available in this private job." >&2
+            exit 78
+          fi
+          result=0
+          xcrun notarytool submit "$zip" "${args[@]}" --wait --timeout 25m --output-format json >"$dir/notary.json" 2>"$dir/notary-stderr" || result=$?
+          # Only report fields with strict lexical validation; never print key data,
+          # raw API output, stderr, attestation logs, or an upload URL.
+          jq -e '(.id|type=="string" and test("^[0-9A-Fa-f-]{36}$")) and
+                 (.status|IN("Accepted","In Progress","Invalid","Rejected"))' "$dir/notary.json" >/dev/null ||
+            { echo "No safe submission status recovered; reconcile with Apple before any new attempt." >&2; exit 78; }
+          jq -c '{submission_id:.id,status:.status}' "$dir/notary.json"
+          [[ "$result" == 0 ]]
+          jq -e '.status=="Accepted"' "$dir/notary.json" >/dev/null

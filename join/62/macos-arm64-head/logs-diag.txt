@@ -1,0 +1,111 @@
+--- run/n1/debug.log, from the start
+
+
+
+
+
+2026-11-22T06:31:47Z Qwencoin version v29.4.0 (release build)
+2026-11-22T06:31:47Z Using the 'qwen3.5-weights(hashformer;1way)' SHA256 implementation
+2026-11-22T06:31:48Z Work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin: checksum 33a548a33925d201, genesis work 0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d
+2026-11-22T06:31:48Z Default data directory /Users/runner/Library/Application Support/Qwencoin
+2026-11-22T06:31:48Z Using data directory /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-11-22T06:31:48Z Config file: /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/qwencoin.conf
+2026-11-22T06:31:48Z Config file arg: addnode="157.157.221.29:56877"
+2026-11-22T06:31:48Z Config file arg: bind="0.0.0.0"
+2026-11-22T06:31:48Z Config file arg: datacarriersize="100000"
+2026-11-22T06:31:48Z Config file arg: dbcache="64"
+2026-11-22T06:31:48Z Config file arg: dnsseed="0"
+2026-11-22T06:31:48Z Config file arg: fallbackfee="0.0001"
+2026-11-22T06:31:48Z Config file arg: keypool="5"
+2026-11-22T06:31:48Z Config file arg: listen="1"
+2026-11-22T06:31:48Z Config file arg: listenonion="0"
+2026-11-22T06:31:48Z Config file arg: maxtxfee="1"
+2026-11-22T06:31:48Z Config file arg: minrelaytxfee="0.00001"
+2026-11-22T06:31:48Z Config file arg: natpmp="0"
+2026-11-22T06:31:48Z Config file arg: par="1"
+2026-11-22T06:31:48Z Config file arg: port="8733"
+2026-11-22T06:31:48Z Config file arg: qwork="/Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin"
+2026-11-22T06:31:48Z Config file arg: rpcallowip="127.0.0.1"
+2026-11-22T06:31:48Z Config file arg: rpcbind="127.0.0.1"
+2026-11-22T06:31:48Z Config file arg: rpcport="8732"
+2026-11-22T06:31:48Z Config file arg: server="1"
+2026-11-22T06:31:48Z Config file arg: txindex="1"
+2026-11-22T06:31:48Z Command-line arg: daemon=""
+2026-11-22T06:31:48Z Command-line arg: datadir="/Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1"
+2026-11-22T06:31:48Z Using at most 125 automatic connections (1024 file descriptors available)
+2026-11-22T06:31:48Z scheduler thread start
+2026-11-22T06:31:48Z Binding RPC on address 127.0.0.1 port 8732
+2026-11-22T06:31:48Z Generated RPC authentication cookie /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/.cookie
+2026-11-22T06:31:48Z Permissions used for cookie: rw-------
+2026-11-22T06:31:48Z Using random cookie authentication.
+2026-11-22T06:31:48Z Starting HTTP server with 16 worker threads
+2026-11-22T06:31:48Z Using wallet directory /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-11-22T06:31:48Z init message: Verifying wallet(s)…
+2026-11-22T06:31:48Z Using /16 prefix for IP bucketing
+2026-11-22T06:31:48Z init message: Loading P2P addresses…
+2026-11-22T06:31:48Z Creating peers.dat because the file was not found ("/Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/peers.dat")
+2026-11-22T06:31:48Z init message: Loading banlist…
+2026-11-22T06:31:48Z Recreating the banlist database
+2026-11-22T06:31:48Z SetNetworkActive: true
+2026-11-22T06:31:48Z /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fee_estimates.dat is not found. Continue anyway.
+2026-11-22T06:31:48Z Cache configuration:
+2026-11-22T06:31:48Z * Using 2.0 MiB for block index database
+2026-11-22T06:31:48Z * Using 8.0 MiB for transaction index database
+2026-11-22T06:31:48Z * Using 8.0 MiB for chain state database
+2026-11-22T06:31:48Z * Using 46.0 MiB for in-memory UTXO set (plus up to 286.1 MiB of unused mempool space)
+2026-11-22T06:31:48Z Script verification uses 0 additional threads
+2026-11-22T06:31:48Z Using obfuscation key for blocksdir *.dat files (/Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks): '1c96ca8b37493408'
+2026-11-22T06:31:48Z Opening LevelDB in /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index
+2026-11-22T06:31:48Z Opened LevelDB successfully
+2026-11-22T06:31:48Z Using obfuscation key for /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index: 0000000000000000
+2026-11-22T06:31:48Z Using 16 MiB out of 16 MiB requested for signature cache, able to store 524288 elements
+--- run/n1/debug.log
+2026-11-22T06:31:48Z DNS seeding disabled
+2026-11-22T06:31:48Z init message: Done loading
+2026-11-22T06:31:48Z addcon thread start
+2026-11-22T06:31:48Z opencon thread start
+2026-11-22T06:31:48Z msghand thread start
+2026-11-22T06:31:49Z New manual v2 peer connected: version: 70016, blocks=8421, peer=0
+2026-11-22T06:31:50Z Using SQLite Version 3.46.1
+2026-11-22T06:31:50Z Using wallet /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/ord
+2026-11-22T06:31:50Z init message: Loading wallet…
+2026-11-22T06:31:50Z [ord] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-11-22T06:31:50Z [ord] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-11-22T06:31:50Z [ord] Setting minversion to 169900
+2026-11-22T06:31:50Z [ord] Wallet completed loading in              31ms
+2026-11-22T06:31:50Z [ord] setKeyPool.size() = 0
+2026-11-22T06:31:50Z [ord] mapWallet.size() = 0
+2026-11-22T06:31:50Z [ord] m_address_book.size() = 0
+2026-11-22T06:31:50Z [ord] Setting spkMan to active: id = 1d8f958e4406f56de08c8c580cb1136fd1561fbf8456f698737e93198b996fb9, type = bech32m, internal = false
+2026-11-22T06:31:51Z [ord] Setting spkMan to active: id = aa8d5cf5b40893c4e016a9049b07b486a9b8db1d8b78523bb1d4baeb27c238be, type = bech32m, internal = true
+2026-11-22T06:31:51Z [ord] RescanFromTime: Rescanning last 1 blocks
+2026-11-22T06:31:51Z [ord] Rescan started from block 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5... (slow variant inspecting all blocks)
+2026-11-22T06:31:51Z [ord] Scanning current mempool transactions.
+2026-11-22T06:31:51Z [ord] Rescan completed in              35ms
+2026-11-22T06:31:53Z Using SQLite Version 3.46.1
+2026-11-22T06:31:53Z Using wallet /Users/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fun
+2026-11-22T06:31:53Z init message: Loading wallet…
+2026-11-22T06:31:53Z [fun] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-11-22T06:31:53Z [fun] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-11-22T06:31:53Z [fun] Setting minversion to 169900
+2026-11-22T06:31:53Z [fun] Setting spkMan to active: id = bf23cb755ebb3b5141e8903f3da681888e143200aba02ecd88b6b85f66ec47d2, type = legacy, internal = false
+2026-11-22T06:31:54Z [fun] Setting spkMan to active: id = c0b3870b75bcaa620a8412a72472f24c09b709eac6996544c481fb5b307bb9f7, type = p2sh-segwit, internal = false
+2026-11-22T06:31:54Z [fun] Setting spkMan to active: id = 58e6a05aa52a54ca75c47ab0f5c3917eac759845a90a7e8bc89ba450e7c76f76, type = bech32, internal = false
+2026-11-22T06:31:54Z [fun] Setting spkMan to active: id = b67ea70aadc958caa9dd0c15aa86e4c8bea77f985c2613ec66024f7c9e2bee0d, type = bech32m, internal = false
+2026-11-22T06:31:55Z [fun] Setting spkMan to active: id = f9dc1b17ebf99bad2c2d14a84131e0608c6fc96abbc367f9266a9be2d9bac60f, type = legacy, internal = true
+2026-11-22T06:31:55Z [fun] Setting spkMan to active: id = 9eab96aa75b018b6639961687fd0b00b5a15b6aab64b4e6e263849044c162796, type = p2sh-segwit, internal = true
+2026-11-22T06:31:55Z [fun] Setting spkMan to active: id = 36ac2a6e9b7712396d33a4924590ae1e9f031fc96e454c08f4486e209f45b0f7, type = bech32, internal = true
+2026-11-22T06:31:55Z [fun] Setting spkMan to active: id = e81c7ae01aa6ca58ee55af81a989fbcc4c12947d73b510d3d69f4630d303f3c4, type = bech32m, internal = true
+2026-11-22T06:31:55Z [fun] Wallet completed loading in            2485ms
+2026-11-22T06:31:55Z [fun] setKeyPool.size() = 40
+2026-11-22T06:31:55Z [fun] mapWallet.size() = 0
+2026-11-22T06:31:55Z [fun] m_address_book.size() = 0
+--- run/n1/start.log
+Qwencoin starting
+--- run/agent1.log
+06:31:51 qwen-d95e2e97 identity d95e2e97876d41d9c698a3715975b0dfb7e948f580578e84641745a496fb0ef4
+--- run/fun.log
+06:31:53 n1 fun: the site https://aichat.fyi/fun; limit 100,000,000 sats; 0.1 of one core
+--- run/ord1/server.log
+== ord server started 2026-11-22 06:31:49
+Listening on http://127.0.0.1:18081

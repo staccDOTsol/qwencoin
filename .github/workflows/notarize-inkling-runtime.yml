@@ -1,13 +1,14 @@
 name: Notarize one exact signed Inkling ZIP
 on:
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: inkling-fixed-notary-8bc4c8cfc7a0
   cancel-in-progress: false
 jobs:
   submit-once:
+    permissions:
+      contents: write
     runs-on: macos-15
     timeout-minutes: 35
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.event.repository.visibility == 'private'
@@ -31,10 +32,11 @@ jobs:
           [[ "$DRAFT_RELEASE_ID" =~ ^[0-9]+$ && "$ASSET_ID" =~ ^[0-9]+$ ]]
           dir="$RUNNER_TEMP/inkling-exact-notary"
           mkdir "$dir"
-          gh api --hostname github.com "repos/$EXPECTED_REPO/releases/$DRAFT_RELEASE_ID" > "$dir/metadata.json"
-          jq -e --arg name "$ZIP_NAME" --arg sha "sha256:$ZIP_SHA" --argjson asset "$ASSET_ID" '
-            .draft==true and .name=="Inkling notarization staging only" and any(.assets[]; .id==$asset and .name==$name and .state=="uploaded"
-            and .digest==$sha and .size==142942445)
+          gh api --hostname github.com --paginate --slurp "repos/$EXPECTED_REPO/releases?per_page=100" > "$dir/metadata.json"
+          jq -e --arg name "$ZIP_NAME" --arg sha "sha256:$ZIP_SHA" --argjson asset "$ASSET_ID" --argjson release "$DRAFT_RELEASE_ID" '
+            [.[][] | select(.id==$release and .draft==true and .name=="Inkling notarization staging only")
+             | .assets[] | select(.id==$asset and .name==$name and .state=="uploaded"
+               and .digest==$sha and .size==142942445)] | length==1
           ' "$dir/metadata.json" >/dev/null
           gh api --hostname github.com -H 'Accept: application/octet-stream' \
             "repos/$EXPECTED_REPO/releases/assets/$ASSET_ID" > "$dir/$ZIP_NAME"

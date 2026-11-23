@@ -153,3 +153,15 @@ jobs:
           INKLING_FIXTURE_SOURCE_2
           /bin/bash build_inkling_stock_signer.sh "$d/upstream" "$d/gpg" "$d/out"
           python3 stock_signer_fixture.py "$d/out/libinkling-qwg-sign.dylib"
+          package="$RUNNER_TEMP/inkling-stock-artifact"
+          mkdir "$package"
+          cp "$d/out/libinkling-qwg-sign.dylib" "$d/out/SECP256K1-COPYING" "$d/out/UPSTREAM_COMMIT" "$package/"
+          printf '%s\n' 'PRIVATE TEST BUILD ONLY. Not signed, notarized, or approved for use on owner keys.' >"$package/STATUS.txt"
+          (cd "$package" && shasum -a 256 libinkling-qwg-sign.dylib SECP256K1-COPYING UPSTREAM_COMMIT STATUS.txt > SHA256SUMS)
+      - name: Retain tested output in private Actions run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inkling-unsigned-stock-signer-arm64
+          path: ${{ runner.temp }}/inkling-stock-artifact/
+          if-no-files-found: error
+          retention-days: 7

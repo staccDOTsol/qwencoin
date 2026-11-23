@@ -1,0 +1,151 @@
+name: Notarize exact signed Inkling Graph signer once
+on:
+  push:
+    branches: [inkling-signer-notary-once-2d803b29]
+    paths: [.github/workflows/inkling-signer-notary-once.yml]
+permissions: {}
+concurrency:
+  group: inkling-signer-notary-2d803b29
+  cancel-in-progress: false
+env:
+  REPO: staccDOTsol/qwencoin
+  DRAFT_ID: "455755160"
+  ASSET_ID: "783865901"
+  ZIP_NAME: inkling-stock-qwg-signer-arm64-signed-not-yet-notarized.zip
+  ZIP_SHA: 2d803b29eef3524623db4da7311e71476489a02221d5ede6101cf9980f262422
+  ZIP_SIZE: "1224132"
+jobs:
+  exact-signer-notary:
+    if: github.event.created == true && github.run_attempt == 1 && github.repository_id == '1456951503' && github.event.repository.private == true && github.ref == 'refs/heads/inkling-signer-notary-once-2d803b29'
+    permissions:
+      contents: write
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Verify exact private draft and Developer ID
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [ "$(uname -s)/$(uname -m)" = Darwin/arm64 ]
+          [ "$(gh api "repos/$REPO" --jq '.private and .id == 1456951503')" = true ]
+          d="$RUNNER_TEMP/inkling-stock-signer-notary"
+          mkdir "$d" "$d/receipt"
+          gh api "repos/$REPO/releases/$DRAFT_ID" >"$d/draft.json"
+          jq -e --arg name "$ZIP_NAME" --arg sha "sha256:$ZIP_SHA" --argjson n "$ZIP_SIZE" \
+            --argjson release "$DRAFT_ID" --argjson asset "$ASSET_ID" \
+            '.id==$release and .draft==true and (.assets|length)==1 and
+             (.assets[0] | .id==$asset and .name==$name and .digest==$sha and .state=="uploaded" and .size==$n)' "$d/draft.json" >/dev/null
+          gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$ASSET_ID" >"$d/$ZIP_NAME"
+          python3 -I - "$d/$ZIP_NAME" "$d/libinkling-qwg-sign.dylib" <<'INKLING_SIGNER_PREFLIGHT'
+          """Build-run preflight for the single reviewed signer archive. No submission."""
+          import hashlib
+          import pathlib
+          import re
+          import stat
+          import subprocess
+          import sys
+          import zipfile
+          
+          want = "2d803b29eef3524623db4da7311e71476489a02221d5ede6101cf9980f262422"
+          signed = "f1a5cbcbea120804f8ecdaf8bb244cd3a04602bf4a4faaf5022e51719a41dc39"
+          cdhash = "b88b3f2a8cd0967e16326506d784c284399eb200"
+          role = "libinkling-qwg-sign.dylib"
+          archive, target = map(pathlib.Path, sys.argv[1:])
+          assert archive.stat().st_size == 1224132 and hashlib.sha256(archive.read_bytes()).hexdigest() == want
+          with zipfile.ZipFile(archive) as z:
+              names = {role, "SECP256K1-COPYING", "UPSTREAM_COMMIT", "SIGNED-SHA256SUMS"}
+              assert len(z.infolist()) == len(names) and set(z.namelist()) == names
+              for e in z.infolist():
+                  assert not e.is_dir() and stat.S_IFMT(e.external_attr >> 16) in (0, stat.S_IFREG)
+                  assert not e.flag_bits & 1 and 1 <= e.file_size <= 10_000_000
+              checks = {parts[1]: parts[0] for line in z.read("SIGNED-SHA256SUMS").decode().splitlines()
+                        if (parts := line.split(maxsplit=1))}
+              assert set(checks) == names - {"SIGNED-SHA256SUMS"} and checks[role] == signed
+              for n, checksum in checks.items():
+                  assert hashlib.sha256(z.read(n)).hexdigest() == checksum
+              assert z.read("UPSTREAM_COMMIT").strip() == b"1a53f4961f337b4d166c25fce72ef0dc88806618"
+              b = z.read(role)
+              assert b[:4] == b"\xcf\xfa\xed\xfe" and int.from_bytes(b[4:8], "little") == 0x100000c
+              assert int.from_bytes(b[12:16], "little") == 6
+              with target.open("xb") as f:
+                  f.write(b)
+          req = ('=anchor apple generic and certificate leaf[subject.OU] = "38DS45YWYM" '
+                 'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists '
+                 'and identifier "org.inkling.qwg.signer"')
+          subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R", req, str(target)], check=True)
+          disp = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", str(target)], check=True,
+                                capture_output=True, text=True).stderr
+          for line in ("CDHash="+cdhash, "TeamIdentifier=38DS45YWYM", "Identifier=org.inkling.qwg.signer"):
+              assert line in disp.splitlines()
+          assert re.search(r"^Timestamp=.+$", disp, re.M) and re.search(r"flags=.*\(runtime\)", disp)
+          print("Exact signed ZIP and Apple Developer ID verified before notarization.")
+          INKLING_SIGNER_PREFLIGHT
+          : >"$d/preflight-ok"
+      - name: Submit unchanged ZIP to Apple once
+        shell: bash
+        env:
+          KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$RUNNER_TEMP/inkling-stock-signer-notary"
+          z="$d/$ZIP_NAME"
+          [ -f "$d/preflight-ok" ] && [ "$(shasum -a 256 <"$z" | awk '{print $1}')" = "$ZIP_SHA" ]
+          [[ -n "$KEY" && "$KEY_ID" =~ ^[A-Z0-9]{10}$ && "$ISSUER" =~ ^[0-9A-Fa-f-]{36}$ ]]
+          (set -C; : >"$d/submission-attempted")
+          printf '%s\n' "$KEY" >"$d/AuthKey.p8"
+          unset KEY
+          trap 'rm -f "$d/AuthKey.p8" "$d/notary.stderr" "$d/submit.json" "$d/raw.json"' EXIT
+          args=(--key "$d/AuthKey.p8" --key-id "$KEY_ID" --issuer "$ISSUER")
+          rc=0
+          xcrun notarytool submit "$z" "${args[@]}" --wait --timeout 20m --output-format json \
+            >"$d/submit.json" 2>"$d/notary.stderr" || rc=$?
+          jq -e '(.id|type=="string" and test("^[0-9A-Fa-f-]{36}$")) and
+                 (.status|IN("Accepted","In Progress","Invalid","Rejected"))' "$d/submit.json" >/dev/null ||
+            { echo "Submission state unclear: reconcile with Apple, do not dispatch again." >&2; exit 78; }
+          jq '{submission_id:.id,status:.status}' "$d/submit.json" >"$d/receipt/signer-notary-submission.json"
+          cat "$d/receipt/signer-notary-submission.json"
+          [ "$rc" = 0 ]
+          id=$(jq -er 'select(.status=="Accepted") | .id' "$d/submit.json")
+          xcrun notarytool log "$id" "${args[@]}" "$d/raw.json" >/dev/null 2>"$d/notary.stderr"
+          python3 -I - "$d" "$id" <<'PY'
+          import json,os,pathlib,sys
+          d=pathlib.Path(sys.argv[1]); jid=sys.argv[2]
+          log=json.loads((d/"raw.json").read_text())
+          fname=os.environ["ZIP_NAME"]
+          assert log.get("jobId")==jid and log.get("status")=="Accepted"
+          assert log.get("sha256")==os.environ["ZIP_SHA"] and log.get("archiveFilename")==fname
+          expected="b88b3f2a8cd0967e16326506d784c284399eb200"
+          assert type(log.get("ticketContents")) is list
+          rows=[r for r in log["ticketContents"] if r.get("path") in
+                ("libinkling-qwg-sign.dylib",f"{fname}/libinkling-qwg-sign.dylib")]
+          assert len(rows)<=1
+          have=bool(rows and rows[0].get("arch")=="arm64" and rows[0].get("cdhash")==expected)
+          if rows and not have:
+              raise ValueError("Apple ticket conflicts with exact signer role; no qualification")
+          report={"repo":os.environ["REPO"],"draft":int(os.environ["DRAFT_ID"]),
+                  "asset":int(os.environ["ASSET_ID"]),"run":os.environ["RUN_ID"],"commit":os.environ["RUN_COMMIT"],
+                  "zip":fname,"zip_sha256":os.environ["ZIP_SHA"],"apple_job_id":jid,
+                  "status":"Accepted","role_cdhash":expected,"matched_role_ticket":have,
+                  "clean_williams_load_proven":False,"hf_published":False}
+          # Preserve the signed archive correlation and the bounded role evidence.
+          (d/"receipt"/"signer-notary-correlated.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          print(json.dumps(report,sort_keys=True))
+          if not have:
+              raise SystemExit("Apple accepted archive with no matching library ticket. Runtime trust not proved.")
+          PY
+      - name: Preserve only the private notarization receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: inkling-qwg-signer-private-notary-receipt
+          path: ${{ runner.temp }}/inkling-stock-signer-notary/receipt/*.json
+          if-no-files-found: ignore
+          retention-days: 7

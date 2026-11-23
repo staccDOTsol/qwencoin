@@ -1,0 +1,155 @@
+name: Inkling stock signer fixture
+on:
+  push:
+    branches: [inkling-stock-signer-fixture]
+    paths: [.github/workflows/inkling-stock-signer-fixture.yml]
+permissions: {}
+jobs:
+  stock-signer:
+    if: github.repository_id == '1456951503' && github.event.repository.private == true && github.repository == 'staccDOTsol/qwencoin' && github.ref == 'refs/heads/inkling-stock-signer-fixture'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Verify upstream tag and test Apple Silicon fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [ "$(uname -s)/$(uname -m)" = Darwin/arm64 ]
+          d=$(mktemp -d "${RUNNER_TEMP:?}/inkling-stock-fixture.XXXXXX")
+          cd "$d"
+          mkdir gpg
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            https://keys.openpgp.org/vks/v1/by-fingerprint/133EAC179436F14A5CF1B794860FEB804E669320 -o review-key.asc
+          GNUPGHOME="$d/gpg" gpg --batch --import review-key.asc
+          git init upstream
+          git -C upstream -c protocol.ext.allow=never fetch --no-tags --depth=1 \
+            https://github.com/bitcoin-core/secp256k1.git refs/tags/v0.7.1:refs/tags/v0.7.1
+          git -C upstream -c advice.detachedHead=false checkout --detach refs/tags/v0.7.1
+          cat >inkling_qwg_sign_stock.c <<'INKLING_FIXTURE_SOURCE_0'
+          /* Owner-controlled host helper. Compile against verified, unmodified stock
+           * libsecp256k1 with extrakeys + schnorrsig. Never use the QSHA-patched build.
+           * No persistence, wallet, I/O, routing, broadcast, or approval handling. */
+          #include <stddef.h>
+          #include <string.h>
+          #include <secp256k1.h>
+          #include <secp256k1_extrakeys.h>
+          #include <secp256k1_schnorrsig.h>
+          
+          static void wipe(void *buffer, size_t size) {
+              volatile unsigned char *p = (volatile unsigned char *)buffer;
+              while (size--) *p++ = 0;
+          }
+          
+          /* sig must have 64 bytes; secret/pub/context_seed/aux must have 32 bytes.
+           * Call only after owner policy and sequence checks. Output is a public signature. */
+          int inkling_qwg_sign_stock(unsigned char *sig, const unsigned char *secret,
+                                     const unsigned char *pub, const unsigned char *message,
+                                     size_t len, const unsigned char *context_seed,
+                                     const unsigned char *aux) {
+              secp256k1_context *ctx = NULL;
+              secp256k1_keypair kp;
+              secp256k1_xonly_pubkey x;
+              secp256k1_schnorrsig_extraparams params = SECP256K1_SCHNORRSIG_EXTRAPARAMS_INIT;
+              unsigned char actual[32], rand_aux[32];
+              size_t offset = 0;
+              int success = 0;
+          
+              if (!sig) return 0;
+              memset(sig, 0, 64);
+              if (!secret || !pub || !message || !context_seed || !aux) return 0;
+              if (len == 80 && memcmp(message, "qwg/post", 8) == 0) offset = 8;
+              else if (len == 145 && memcmp(message, "qwg/post2", 9) == 0) offset = 9;
+              else return 0;
+              if (memcmp(message + offset, pub, 32) != 0) return 0;
+          
+              ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
+              if (!ctx) return 0;
+              if (!secp256k1_context_randomize(ctx, context_seed)) goto done;
+              if (!secp256k1_keypair_create(ctx, &kp, secret)) goto done;
+              if (!secp256k1_keypair_xonly_pub(ctx, &x, NULL, &kp)) goto done;
+              if (!secp256k1_xonly_pubkey_serialize(ctx, actual, &x)) goto done;
+              if (memcmp(actual, pub, 32) != 0) goto done;
+              memcpy(rand_aux, aux, sizeof rand_aux);
+              params.ndata = rand_aux;
+              if (!secp256k1_schnorrsig_sign_custom(ctx, sig, message, len, &kp, &params)) goto done;
+              if (!secp256k1_schnorrsig_verify(ctx, sig, message, len, &x)) goto done;
+              success = 1;
+          done:
+              if (!success) wipe(sig, 64);
+              wipe(&kp, sizeof kp);
+              wipe(rand_aux, sizeof rand_aux);
+              secp256k1_context_destroy(ctx);
+              return success;
+          }
+          INKLING_FIXTURE_SOURCE_0
+          cat >build_inkling_stock_signer.sh <<'INKLING_FIXTURE_SOURCE_1'
+          #!/bin/bash
+          # Private CI fixture only; no signing identity, deployment, or user install.
+          set -euo pipefail
+          umask 077
+          [ "$#" = 3 ] || { echo "Usage: $0 verified-secp256k1-repo public-review-keyring build-root" >&2; exit 2; }
+          src=$1
+          export GNUPGHOME=$2
+          out=$3
+          base=$(CDPATH= cd -P -- "$(dirname -- "$0")" && pwd -P)
+          tag=v0.7.1
+          pin=1a53f4961f337b4d166c25fce72ef0dc88806618
+          primary=133EAC179436F14A5CF1B794860FEB804E669320
+          subkey=2840EAABF4BC9F0FFD716AFAFBAFCC46DE2D3FE2
+          [ "$(uname -s)/$(uname -m)" = Darwin/arm64 ]
+          [ "$(git -C "$src" rev-parse "$tag^{commit}")" = "$pin" ]
+          [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+          [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+          mkdir "$out"
+          git -C "$src" -c gpg.program=gpg verify-tag --raw "$tag" >"$out/verify-tag.log" 2>&1
+          grep -Eq "^\[GNUPG:\] VALIDSIG $subkey .* $primary$" "$out/verify-tag.log"
+          ! grep -Eq "^\[GNUPG:\] (BADSIG|ERRSIG|EXPKEYSIG|REVKEYSIG|KEYREVOKED|EXPSIG)" "$out/verify-tag.log"
+          cmake -S "$src" -B "$out/build" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DSECP256K1_INSTALL=OFF \
+            -DSECP256K1_ENABLE_MODULE_EXTRAKEYS=ON -DSECP256K1_ENABLE_MODULE_SCHNORRSIG=ON \
+            -DSECP256K1_ENABLE_MODULE_ECDH=OFF -DSECP256K1_ENABLE_MODULE_MUSIG=OFF \
+            -DSECP256K1_ENABLE_MODULE_ELLSWIFT=OFF -DSECP256K1_BUILD_TESTS=ON \
+            -DSECP256K1_BUILD_BENCHMARK=OFF -DSECP256K1_BUILD_EXAMPLES=OFF
+          cmake --build "$out/build" --parallel 2
+          ctest --test-dir "$out/build" --output-on-failure --no-tests=error
+          archive="$out/build/lib/libsecp256k1.a"
+          test -s "$archive"
+          xcrun clang -arch arm64 -mmacosx-version-min=13.0 -Wall -Wextra -Werror -O2 \
+            -I"$src/include" -dynamiclib -fvisibility=default \
+            -Wl,-exported_symbol,_inkling_qwg_sign_stock \
+            "$base/inkling_qwg_sign_stock.c" "$archive" -o "$out/libinkling-qwg-sign.dylib"
+          xcrun lipo "$out/libinkling-qwg-sign.dylib" -verify_arch arm64
+          otool -L "$out/libinkling-qwg-sign.dylib"
+          cp "$src/COPYING" "$out/SECP256K1-COPYING"
+          printf '%s\n' "$pin" >"$out/UPSTREAM_COMMIT"
+          shasum -a 256 "$out/libinkling-qwg-sign.dylib" "$out/SECP256K1-COPYING"
+          INKLING_FIXTURE_SOURCE_1
+          cat >stock_signer_fixture.py <<'INKLING_FIXTURE_SOURCE_2'
+          # Public BIP340 vector scalar 3, deliberately never read any private key file.
+          import ctypes as C, sys
+          lib = C.CDLL(sys.argv[1])
+          sign = lib.inkling_qwg_sign_stock
+          P = C.POINTER(C.c_ubyte)
+          sign.argtypes = [P, P, P, P, C.c_size_t, P, P]
+          sign.restype = C.c_int
+          buf = lambda b: (C.c_ubyte * len(b)).from_buffer_copy(b)
+          secret = buf((3).to_bytes(32, "big"))
+          p = bytes.fromhex("f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9")
+          pub = buf(p)
+          aux = buf(bytes(32)); randomizer = buf(bytes(range(32)))
+          out = (C.c_ubyte * 64)()
+          vectors = [('qwg/post', '0000000000000000b88357aca1fd17e09db4b7b809f5705cb9797a226649609a9d8e6958ece8f6b3', 'e5e1d2ea40f2c1987e82ecdc7f5d79cf207de07cd960f5f35bb9d50c9ece8f23d48e9abefb662e21a469d7fc812ebb3e8ecab4da001e537596d68a558b2ecfbe'), ('qwg/post2', '0000000000000000262f67b0f1aeb88f19629569fcca4928c4db3aadffa8ba4562abc2997685d44270418cda967cdd8005a73f272ae492304619ccb2b2554fca74307da6b9eb37d0e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'faa9218040279a17b6c81736dfde089105ef968f4d2ee9b4e369f0e76c71b3a96d017b6743baf7671c64309bf7edd1cd17506e6076a76e97ec892e7e384a5ad3')]
+          for prefix, suffix, expected in vectors:
+              m = prefix.encode() + p + bytes.fromhex(suffix)
+              assert sign(out, secret, pub, buf(m), len(m), randomizer, aux) == 1
+              assert bytes(out).hex() == expected
+              assert sign(out, secret, pub, buf(b"X" + m[1:]), len(m), randomizer, aux) == 0 and not any(out)
+              assert sign(out, secret, pub, buf(m), len(m)-1, randomizer, aux) == 0 and not any(out)
+          wrong = buf((4).to_bytes(32, "big"))
+          assert sign(out, wrong, pub, buf(m), len(m), randomizer, aux) == 0 and not any(out)
+          print("PASS: stock native fixture post/reply signatures match the independent public-scalar oracle; malformed lengths, tag, and wrong key fail closed")
+          INKLING_FIXTURE_SOURCE_2
+          /bin/bash build_inkling_stock_signer.sh "$d/upstream" "$d/gpg" "$d/out"
+          python3 stock_signer_fixture.py "$d/out/libinkling-qwg-sign.dylib"

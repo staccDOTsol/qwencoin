@@ -1,0 +1,6 @@
+cpu: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz, 2 threads
+cpu flags: avx2 avx512f 
+memory: 7 GB
+disk free here: 12G
+os: Ubuntu 24.04.5 LTS, glibc 2.39, kernel 7.0.0-1017-azure
+speed: one pass through the work table 38 ms; one SHA-256 in the circuit's executor 5.8 ms; one fsync 0.8 ms

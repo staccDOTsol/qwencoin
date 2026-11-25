@@ -1,0 +1,5 @@
+16:52:52 n1 fun: the site https://aichat.fyi/fun; limit 100,000,000 sats; 0.1 of one core
+16:52:52 n1 fun: the site does not answer (HTTPError: HTTP Error 404: Not Found); following what is followed
+17:03:07 n1 fun: LANT was not taken on: hashfun node add /home/runner/work/_temp/qwencoin-join/qwencoin/run/fun/files/LANT.json: /home/runner/work/_temp/qwencoin-join/qwencoin/run/fun/files/LANT.json: qwen anchor: the launch names Qwencoin 
+17:13:28 n1 fun: LANT was not taken on: hashfun node add /home/runner/work/_temp/qwencoin-join/qwencoin/run/fun/files/LANT.json: /home/runner/work/_temp/qwencoin-join/qwencoin/run/fun/files/LANT.json: qwen anchor: the launch names Qwencoin 
+17:21:29 n1 fun: the pools and the miner are stopped; the launches' nodes go on (`down` stops them)

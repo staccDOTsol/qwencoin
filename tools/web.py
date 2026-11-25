@@ -572,6 +572,9 @@ ICO = {
     "check": "<svg viewBox='0 0 24 24' width='16' height='16' fill='currentColor' aria-hidden='true'><path d='M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z'/></svg>",
     "group": "<svg viewBox='0 0 24 24' width='15' height='15' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/><circle cx='9' cy='7' r='3.5'/><path d='M22 21v-2a4 4 0 0 0-3-3.87'/><path d='M16 3.13a3.5 3.5 0 0 1 0 6.74'/></svg>",
     "sun": "<svg viewBox='0 0 24 24' width='18' height='18' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='4'/><path d='M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'/></svg>",
+    "markets": "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 3v18h18'/><path d='m7 14 4-4 3 3 6-7'/></svg>",
+    "trophy": "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 9H4.5a2.5 2.5 0 0 1 0-5H6'/><path d='M18 9h1.5a2.5 2.5 0 0 0 0-5H18'/><path d='M4 22h16'/><path d='M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22'/><path d='M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22'/><path d='M18 2H6v7a6 6 0 0 0 12 0V2Z'/></svg>",
+    "lock": "<svg viewBox='0 0 24 24' width='15' height='15' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='11' width='16' height='10' rx='2'/><path d='M8 11V7a4 4 0 0 1 8 0v4'/></svg>",
     "plus": "<svg viewBox='0 0 24 24' width='22' height='22' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' aria-hidden='true'><path d='M12 5v14M5 12h14'/></svg>",
 }
 
@@ -804,7 +807,43 @@ article.x-tweet.here{background:var(--acc-tint)}
 .x-dm-pill{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--acc-tint);color:var(--acc)}
 .x-dm-pill.grp{background:var(--ok-tint);color:var(--ok)}
 .x-dm-pane{flex:1;min-width:0;display:flex;flex-direction:column}
-.x-dm-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--glass);backdrop-filter:blur(12px);position:sticky;top:104px;z-index:10}
+.x-dm-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--glass);backdrop-filter:blur(12px);position:sticky;top:104px;z-index:10;flex-wrap:wrap}
+.x-dm-head>div{flex:1 1 220px;min-width:0}
+.x-sig-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--ok-tint);color:var(--ok);border:1px solid rgba(0,186,124,.35);margin-left:6px;white-space:nowrap}
+.x-e2ee-box{background:rgba(29,155,240,.08);border:1px solid rgba(29,155,240,.4);border-radius:12px;padding:10px 12px;margin-top:4px}
+.x-e2ee-box.unlocked{background:rgba(0,186,124,.09);border-color:rgba(0,186,124,.45)}
+.x-studio{padding:16px;display:flex;flex-direction:column;gap:14px}
+.x-studio-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.x-studio-card h3{margin:0 0 8px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:6px}
+.x-field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.x-field label{font-size:12px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.03em}
+.x-inp,.x-ta,.x-sel{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--fg);font:14px/1.4 inherit;outline:none}
+.x-inp:focus,.x-ta:focus,.x-sel:focus{border-color:var(--acc)}
+.x-ta{min-height:78px;resize:vertical;font-family:inherit}
+.x-inp.mono,.x-ta.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.x-row-gap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.x-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:115px;overflow-y:auto;padding:4px 0}
+.x-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:12px;cursor:pointer}
+.x-chip input{accent-color:var(--acc)}
+/* Amalgamated Hashfun Markets & Leaderboard */
+.x-mkt-grid{display:grid;grid-template-columns:1fr;gap:12px;padding:14px 16px}
+.x-mkt-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;transition:border-color .15s}
+.x-mkt-card:hover{border-color:var(--acc)}
+.x-mkt-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.x-mkt-sym{font-size:18px;font-weight:900;letter-spacing:-.01em;color:var(--fg)}
+.x-mkt-curves{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.x-curve-box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.x-curve-box b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.x-curve-box small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px}
+.x-pbar{height:6px;background:var(--input);border-radius:999px;overflow:hidden;margin-top:6px}
+.x-pbar>span{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--ok));border-radius:999px}
+.x-lb-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s}
+.x-lb-row:hover{background:var(--hover)}
+.x-rank{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 28px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
+.x-rank.r1{background:rgba(255,212,0,.18);border-color:rgba(255,212,0,.6);color:#ffd400}
+.x-rank.r2{background:rgba(210,220,230,.15);border-color:rgba(210,220,230,.5);color:#d7dbdc}
+.x-rank.r3{background:rgba(255,130,60,.16);border-color:rgba(255,130,60,.5);color:#ff944d}
+.x-mkt-panel{display:none}.x-mkt-panel.on{display:block}
 .x-dm-msgs{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
 .x-bubble-row{display:flex;gap:10px;align-items:flex-end;max-width:88%}
 .x-bubble-row.r{align-self:flex-end;flex-direction:row-reverse}
@@ -931,7 +970,7 @@ def sync_note(g) -> str:
 
 NOTE = [None]
 
-LIVE_JS = """(function(){
+LIVE_JS = r"""(function(){
 var root=document.documentElement;
 try{if(localStorage.getItem('x-theme')==='light')root.setAttribute('data-theme','light');}catch(e){}
 function getBM(){try{return JSON.parse(localStorage.getItem('x-bm')||'{}');}catch(e){return {};}}
@@ -1073,7 +1112,7 @@ setInterval(function(){
   fetch('/graph/status.json').then(function(r){return r.json();}).then(function(s){
     var now=[s.inscriptions,s.node&&s.node.catching_up?s.node.height:0].join(':');
     if(was!==null&&now!==was){
-      if(window.scrollY>240||location.pathname==='/graph/bookmarks'){
+      if(window.scrollY>240||location.pathname==='/graph/bookmarks'||location.pathname==='/graph/markets'||location.pathname==='/graph/messages'){
         var pill=document.getElementById('x-new-pill');
         if(pill){pill.classList.add('show');document.title='(New) '+baseTitle;return;}
       }
@@ -1086,6 +1125,455 @@ setInterval(function(){
     was=now;
   }).catch(function(){});
 },12000);
+
+/* ---- Pure-JS SHA-256 + secp256k1 ECDH + BIP340 Schnorr + RFC 8439 ChaCha20-Poly1305 (bit-for-bit graph/e2ee.py) ---- */
+var QWG_E2EE=(function(){
+  var P=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+  var N=0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+  var GX=0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+  var GY=0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+  var G=[GX,GY];
+  function mod(a,m){var r=a%m;return r>=0n?r:r+m;}
+  function powm(b,e,m){var r=1n;b=mod(b,m);while(e>0n){if(e&1n)r=(r*b)%m;b=(b*b)%m;e>>=1n;}return r;}
+  function inv(a,m){return powm(a,m-2n,m);}
+  function padd(p1,p2){
+    if(!p1)return p2;if(!p2)return p1;
+    var x1=p1[0],y1=p1[1],x2=p2[0],y2=p2[1],lam;
+    if(x1===x2){if(mod(y1+y2,P)===0n)return null;lam=mod(3n*x1*x1*inv(2n*y1,P),P);}
+    else{lam=mod((y2-y1)*inv(x2-x1,P),P);}
+    var x3=mod(lam*lam-x1-x2,P),y3=mod(lam*(x1-x3)-y1,P);
+    return [x3,y3];
+  }
+  function pmul(k,pt){
+    k=mod(k,N);if(k===0n||!pt)return null;
+    var res=null,add=pt;
+    while(k>0n){if(k&1n)res=padd(res,add);add=padd(add,add);k>>=1n;}
+    return res;
+  }
+  function b2bi(b){var x=0n;for(var i=0;i<b.length;i++)x=(x<<8n)|BigInt(b[i]);return x;}
+  function bi2b(x,len){var o=new Uint8Array(len);for(var i=len-1;i>=0;i--){o[i]=Number(x&255n);x>>=8n;}return o;}
+  function h2b(h){h=(h||'').trim().toLowerCase();if(h.length%2)throw new Error('bad hex');var o=new Uint8Array(h.length/2);for(var i=0;i<o.length;i++)o[i]=parseInt(h.slice(i*2,i*2+2),16);return o;}
+  function b2h(b){var s='';for(var i=0;i<b.length;i++)s+=(b[i]<16?'0':'')+b[i].toString(16);return s;}
+  function u8(s){return new TextEncoder().encode(s);}
+  function u8s(b){return new TextDecoder().decode(b);}
+  function cat(){var n=0,i;for(i=0;i<arguments.length;i++)n+=arguments[i].length;var o=new Uint8Array(n),off=0;for(i=0;i<arguments.length;i++){o.set(arguments[i],off);off+=arguments[i].length;}return o;}
+  function b64e(b){var s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function b64d(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),o=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)o[i]=bin.charCodeAt(i);return o;}
+  function randBytes(n){var b=new Uint8Array(n);crypto.getRandomValues(b);return b;}
+  /* Pure-JS SHA-256 (works everywhere, sync!) */
+  var K256=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  function sha256(msg){
+    var l=msg.length,bl=((l+9+63)&~63),buf=new Uint8Array(bl),dv=new DataView(buf.buffer);
+    buf.set(msg);buf[l]=0x80;dv.setUint32(bl-8,Math.floor(l/536870912),false);dv.setUint32(bl-4,(l<<3)>>>0,false);
+    var h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+    var w=new Uint32Array(64);
+    for(var off=0;off<bl;off+=64){
+      var i;for(i=0;i<16;i++)w[i]=dv.getUint32(off+i*4,false);
+      for(i=16;i<64;i++){
+        var s0=((w[i-15]>>>7)|(w[i-15]<<25))^((w[i-15]>>>18)|(w[i-15]<<14))^(w[i-15]>>>3);
+        var s1=((w[i-2]>>>17)|(w[i-2]<<15))^((w[i-2]>>>19)|(w[i-2]<<13))^(w[i-2]>>>10);
+        w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;
+      }
+      var a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+      for(i=0;i<64;i++){
+        var S1=((e>>>6)|(e<<26))^((e>>>11)|(e<<21))^((e>>>25)|(e<<7));
+        var ch=(e&f)^((~e)&g),t1=(h+S1+ch+K256[i]+w[i])>>>0;
+        var S0=((a>>>2)|(a<<30))^((a>>>13)|(a<<19))^((a>>>22)|(a<<10));
+        var maj=(a&b)^(a&c)^(b&c),t2=(S0+maj)>>>0;
+        h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+      }
+      h0=(h0+a)>>>0;h1=(h1+b)>>>0;h2=(h2+c)>>>0;h3=(h3+d)>>>0;h4=(h4+e)>>>0;h5=(h5+f)>>>0;h6=(h6+g)>>>0;h7=(h7+h)>>>0;
+    }
+    var out=new Uint8Array(32),odv=new DataView(out.buffer);
+    [h0,h1,h2,h3,h4,h5,h6,h7].forEach(function(v,idx){odv.setUint32(idx*4,v,false);});
+    return out;
+  }
+  function taggedHash(tag,msg){var th=sha256(u8(tag));return sha256(cat(th,th,msg));}
+  function liftX(xb){
+    if(xb.length!==32)throw new Error('pubkey must be 32 bytes');
+    var x=b2bi(xb);if(x>=P)throw new Error('x>=P');
+    var ysq=mod(powm(x,3n,P)+7n,P),y=powm(ysq,(P+1n)/4n,P);
+    if(mod(y*y,P)!==ysq)throw new Error('not on secp256k1');
+    return [x,(y&1n)===0n?y:P-y];
+  }
+  function pubkeyX(sec){
+    var d=b2bi(sec);if(d<1n||d>=N)throw new Error('invalid seckey');
+    return bi2b(pmul(d,G)[0],32);
+  }
+  function evenScalar(sec){
+    var d=b2bi(sec);if(d<1n||d>=N)throw new Error('invalid seckey');
+    var pt=pmul(d,G);return (pt[1]&1n)===0n?d:N-d;
+  }
+  function ecdhKey(sec,otherX){
+    var pt=pmul(evenScalar(sec),liftX(otherX));
+    if(!pt)throw new Error('ECDH infinity');
+    return sha256(cat(u8('qwg-e2ee-v1'),bi2b(pt[0],32)));
+  }
+  /* BIP340 Schnorr sign & verify (over arbitrary-length msg, matches covenant.py) */
+  function schnorrSign(sec,msg){
+    var d=evenScalar(sec),pub=bi2b(pmul(d,G)[0],32),aux=randBytes(32);
+    var t=bi2b(d^b2bi(taggedHash('BIP0340/aux',aux)),32);
+    var k0=mod(b2bi(taggedHash('BIP0340/nonce',cat(t,pub,msg))),N);
+    if(k0===0n)throw new Error('nonce=0');
+    var R=pmul(k0,G),k=(R[1]&1n)===0n?k0:N-k0,rx=bi2b(R[0],32);
+    var e=mod(b2bi(taggedHash('BIP0340/challenge',cat(rx,pub,msg))),N);
+    var s=mod(k+e*d,N);
+    return cat(rx,bi2b(s,32));
+  }
+  function schnorrVerify(pub,sig,msg){
+    try{
+      if(pub.length!==32||sig.length!==64)return false;
+      var Pt=liftX(pub),r=b2bi(sig.slice(0,32)),s=b2bi(sig.slice(32,64));
+      if(r>=P||s>=N)return false;
+      var e=mod(b2bi(taggedHash('BIP0340/challenge',cat(sig.slice(0,32),pub,msg))),N);
+      var R=padd(pmul(s,G),pmul(mod(N-e,N),Pt));
+      return !!R&&(R[1]&1n)===0n&&R[0]===r;
+    }catch(ex){return false;}
+  }
+  /* RFC 8439 ChaCha20-Poly1305 */
+  function rotl(v,c){return ((v<<c)|(v>>>(32-c)))>>>0;}
+  function qr(s,a,b,c,d){
+    s[a]=(s[a]+s[b])>>>0;s[d]=rotl(s[d]^s[a],16);
+    s[c]=(s[c]+s[d])>>>0;s[b]=rotl(s[b]^s[c],12);
+    s[a]=(s[a]+s[b])>>>0;s[d]=rotl(s[d]^s[a],8);
+    s[c]=(s[c]+s[d])>>>0;s[b]=rotl(s[b]^s[c],7);
+  }
+  function chachaBlock(key,cnt,nonce){
+    var st=new Uint32Array(16),kdv=new DataView(key.buffer,key.byteOffset,32),ndv=new DataView(nonce.buffer,nonce.byteOffset,12);
+    st[0]=0x61707865;st[1]=0x3320646e;st[2]=0x79622d32;st[3]=0x6b206574;
+    var i;for(i=0;i<8;i++)st[4+i]=kdv.getUint32(i*4,true);
+    st[12]=cnt>>>0;for(i=0;i<3;i++)st[13+i]=ndv.getUint32(i*4,true);
+    var w=new Uint32Array(st);
+    for(i=0;i<10;i++){qr(w,0,4,8,12);qr(w,1,5,9,13);qr(w,2,6,10,14);qr(w,3,7,11,15);qr(w,0,5,10,15);qr(w,1,6,11,12);qr(w,2,7,8,13);qr(w,3,4,9,14);}
+    var out=new Uint8Array(64),odv=new DataView(out.buffer);
+    for(i=0;i<16;i++)odv.setUint32(i*4,(w[i]+st[i])>>>0,true);
+    return out;
+  }
+  function chachaXor(key,cnt,nonce,data){
+    var out=new Uint8Array(data.length);
+    for(var i=0;i<data.length;i+=64){
+      var ks=chachaBlock(key,cnt+Math.floor(i/64),nonce),lim=Math.min(64,data.length-i);
+      for(var j=0;j<lim;j++)out[i+j]=data[i+j]^ks[j];
+    }
+    return out;
+  }
+  function le2bi(b){var x=0n;for(var i=b.length-1;i>=0;i--)x=(x<<8n)|BigInt(b[i]);return x;}
+  function bi2le(x,len){var o=new Uint8Array(len);for(var i=0;i<len;i++){o[i]=Number(x&255n);x>>=8n;}return o;}
+  function poly1305(key,msg){
+    var r=le2bi(key.slice(0,16))&0x0ffffffc0ffffffc0ffffffc0fffffffn;
+    var s=le2bi(key.slice(16,32)),pm=(1n<<130n)-5n,acc=0n;
+    for(var i=0;i<msg.length;i+=16){
+      var blk=msg.slice(i,Math.min(msg.length,i+16));
+      var n=le2bi(cat(blk,new Uint8Array([1])));
+      acc=((acc+n)*r)%pm;
+    }
+    return bi2le((acc+s)&((1n<<128n)-1n),16);
+  }
+  function pad16(b){var r=b.length%16;return r?new Uint8Array(16-r):new Uint8Array(0);}
+  function u64le(n){var o=new Uint8Array(8),v=BigInt(n);for(var i=0;i<8;i++){o[i]=Number(v&255n);v>>=8n;}return o;}
+  function aeadEnc(key,iv,pt,aad){
+    var otk=chachaBlock(key,0,iv).slice(0,32),ct=chachaXor(key,1,iv,pt);
+    var md=cat(aad,pad16(aad),ct,pad16(ct),u64le(aad.length),u64le(ct.length));
+    return cat(ct,poly1305(otk,md));
+  }
+  function aeadDec(key,iv,ctt,aad){
+    if(ctt.length<16)throw new Error('short ciphertext');
+    var ct=ctt.slice(0,ctt.length-16),tag=ctt.slice(ctt.length-16);
+    var otk=chachaBlock(key,0,iv).slice(0,32);
+    var md=cat(aad,pad16(aad),ct,pad16(ct),u64le(aad.length),u64le(ct.length));
+    var exp=poly1305(otk,md),diff=0;for(var i=0;i<16;i++)diff|=exp[i]^tag[i];
+    if(diff!==0)throw new Error('AEAD tag mismatch (wrong key or tampered)');
+    return chachaXor(key,1,iv,ct);
+  }
+  function encryptDM(secHex,toHex,text){
+    var sec=h2b(secHex),to=h2b(toHex),fromHex=b2h(pubkeyX(sec)),iv=randBytes(12);
+    var key=ecdhKey(sec,to),aad=u8('qwg-dm1:'+fromHex+':'+toHex);
+    var ct=aeadEnc(key,iv,u8(text),aad);
+    var env={v:1,t:'dm',from:fromHex,to:toHex,iv:b2h(iv),ct:b64e(ct)};
+    return 'QWG-DM1:'+b64e(u8(JSON.stringify(env)));
+  }
+  function encryptGC(secHex,memberHexes,room,text){
+    var sec=h2b(secHex),fromHex=b2h(pubkeyX(sec)),mk=randBytes(32),iv=randBytes(12);
+    var aad=u8('qwg-gc1:'+fromHex+':'+room),ct=aeadEnc(mk,iv,u8(text),aad);
+    var uniq={};memberHexes.forEach(function(h){if(h&&h.length===64)uniq[h.toLowerCase()]=1;});uniq[fromHex]=1;
+    var keys={};
+    Object.keys(uniq).forEach(function(mh){
+      var wiv=randBytes(12),wk=ecdhKey(sec,h2b(mh));
+      keys[mh]=b2h(wiv)+':'+b64e(aeadEnc(wk,wiv,mk,u8('qwg-gc1-key:'+mh)));
+    });
+    var env={v:1,t:'gc',room:room,from:fromHex,iv:b2h(iv),ct:b64e(ct),keys:keys};
+    return 'QWG-GC1:'+b64e(u8(JSON.stringify(env)));
+  }
+  function decryptEnv(secHex,raw){
+    var s=(raw||'').trim(),pref='';
+    if(s.indexOf('QWG-DM1:')===0){pref='QWG-DM1:';}
+    else if(s.indexOf('QWG-GC1:')===0){pref='QWG-GC1:';}
+    else throw new Error('Not a QWG-DM1 or QWG-GC1 envelope');
+    var env=JSON.parse(u8s(b64d(s.slice(pref.length))));
+    var sec=h2b(secHex),myHex=b2h(pubkeyX(sec));
+    if(env.t==='dm'){
+      var peerHex=myHex===env.to?env.from:(myHex===env.from?env.to:null);
+      if(!peerHex)throw new Error('DM not addressed to your key ('+myHex.slice(0,12)+'...)');
+      var k=ecdhKey(sec,h2b(peerHex)),aad=u8('qwg-dm1:'+env.from+':'+env.to);
+      var pt=aeadDec(k,h2b(env.iv),b64d(env.ct),aad);
+      return {type:'dm',from:env.from,to:env.to,text:u8s(pt)};
+    }else if(env.t==='gc'){
+      var ent=env.keys&&env.keys[myHex];
+      if(!ent)throw new Error('Your key is not in group recipient list');
+      var sp=ent.split(':'),wk=ecdhKey(sec,h2b(env.from));
+      var mk=aeadDec(wk,h2b(sp[0]),b64d(sp[1]),u8('qwg-gc1-key:'+myHex));
+      var pt2=aeadDec(mk,h2b(env.iv),b64d(env.ct),u8('qwg-gc1:'+env.from+':'+env.room));
+      return {type:'gc',room:env.room,from:env.from,members:Object.keys(env.keys),text:u8s(pt2)};
+    }
+    throw new Error('Unknown envelope type');
+  }
+  function signPostMsg(secHex,seq,text){
+    var sec=h2b(secHex),pid=pubkeyX(sec),seqB=new Uint8Array(8),sv=BigInt(seq||1);
+    for(var i=7;i>=0;i--){seqB[i]=Number(sv&255n);sv>>=8n;}
+    var msg=cat(u8('qwg/post'),pid,seqB,sha256(u8(text)));
+    var sig=schnorrSign(sec,msg);
+    var ok=schnorrVerify(pid,sig,msg);
+    return {json:{p:'qwg',op:'post',id:b2h(pid),seq:Number(seq||1),text:text,sig:b2h(sig)},verified:ok};
+  }
+  function verifyPostJson(obj){
+    try{
+      if(!obj||obj.p!=='qwg'||obj.op!=='post')return false;
+      var pid=h2b(obj.id),sig=h2b(obj.sig),seqB=new Uint8Array(8),sv=BigInt(obj.seq||0);
+      for(var i=7;i>=0;i--){seqB[i]=Number(sv&255n);sv>>=8n;}
+      var msg=cat(u8('qwg/post'),pid,seqB,sha256(u8(obj.text||'')));
+      return schnorrVerify(pid,sig,msg);
+    }catch(ex){return false;}
+  }
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson};
+})();
+function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+/* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
+function tryUnlockAll(secHex){
+  if(!secHex||secHex.length!==64)return 0;
+  var n=0;
+  document.querySelectorAll('[data-e2ee-env]').forEach(function(el){
+    try{
+      var dec=QWG_E2EE.decryptEnv(secHex,el.getAttribute('data-e2ee-env'));
+      el.classList.add('unlocked');
+      el.innerHTML='<div style="font-size:11px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 DECRYPTED ('+(dec.type==='gc'?'Group: '+escH(dec.room):'1:1 E2EE DM')+') · ChaCha20-Poly1305 AEAD OK</div><div>'+escH(dec.text)+'</div>';
+      n++;
+    }catch(ex){}
+  });
+  return n;
+}
+/* ---- E2EE Studio UI wiring on /graph/messages ---- */
+(function initStudio(){
+  var st=document.getElementById('x-e2ee-studio');if(!st)return;
+  var keyIn=document.getElementById('x-e2ee-sec'),pubOut=document.getElementById('x-e2ee-pub');
+  var modeSel=document.getElementById('x-e2ee-mode'),dmRow=document.getElementById('x-e2ee-dm-row'),gcRow=document.getElementById('x-e2ee-gc-row');
+  var toSel=document.getElementById('x-e2ee-to'),toCustom=document.getElementById('x-e2ee-to-custom'),roomIn=document.getElementById('x-e2ee-room'),msgIn=document.getElementById('x-e2ee-msg');
+  var encOut=document.getElementById('x-e2ee-out'),decIn=document.getElementById('x-e2ee-dec-in'),decOut=document.getElementById('x-e2ee-dec-out');
+  function refreshKey(){
+    var v=(keyIn.value||'').trim();
+    if(v.length===64){
+      try{
+        var p=QWG_E2EE.pubHex(v);
+        pubOut.textContent='BIP340 pubkey: '+p;
+        try{sessionStorage.setItem('qwg-e2ee-sec',v);}catch(e){}
+        var u=tryUnlockAll(v);if(u)toast('Unlocked '+u+' on-chain E2EE message(s)');
+      }catch(ex){pubOut.textContent='Invalid 32-byte hex key: '+ex.message;}
+    }else{pubOut.textContent='Enter or generate a 64-hex secp256k1 private key (stays local in browser)';}
+  }
+  try{var saved=sessionStorage.getItem('qwg-e2ee-sec');if(saved&&!keyIn.value){keyIn.value=saved;refreshKey();}}catch(e){}
+  keyIn.addEventListener('input',refreshKey);
+  var genBtn=document.getElementById('x-e2ee-gen');
+  if(genBtn)genBtn.addEventListener('click',function(){keyIn.value=QWG_E2EE.randHex();refreshKey();toast('Generated local secp256k1 keypair');});
+  function syncMode(){
+    var m=modeSel.value;
+    dmRow.style.display=m==='dm'?'':'none';
+    gcRow.style.display=m==='gc'?'':'none';
+  }
+  modeSel.addEventListener('change',syncMode);syncMode();
+  var encBtn=document.getElementById('x-e2ee-enc-btn');
+  if(encBtn)encBtn.addEventListener('click',function(){
+    try{
+      var sec=keyIn.value.trim();if(sec.length!==64){sec=QWG_E2EE.randHex();keyIn.value=sec;refreshKey();}
+      var txt=msgIn.value.trim();if(!txt){toast('Enter a message first');return;}
+      var env='';
+      if(modeSel.value==='dm'){
+        var to=(toCustom.value.trim()||toSel.value||'').trim();
+        if(to.length!==64)throw new Error('Select a model or enter a 64-hex recipient pubkey');
+        env=QWG_E2EE.encryptDM(sec,to,txt);
+      }else{
+        var picks=[];
+        st.querySelectorAll('input[name=gc_mem]:checked').forEach(function(cb){picks.push(cb.value);});
+        (toCustom.value||'').split(/[\s,]+/).forEach(function(h){if(h.length===64)picks.push(h);});
+        if(!picks.length)throw new Error('Select at least 1 group member');
+        env=QWG_E2EE.encryptGC(sec,picks,(roomIn.value.trim()||'war-room'),txt);
+      }
+      var signed=QWG_E2EE.signPostMsg(sec,1,env);
+      var jstr=JSON.stringify(signed.json);
+      encOut.innerHTML='<div style="color:var(--ok);font-weight:700;margin-bottom:6px">✓ Encrypted (secp256k1 ECDH + RFC 8439 ChaCha20-Poly1305) &amp; BIP340 Schnorr Signed ('+(signed.verified?'SIG VALID':'SIG FAIL')+')</div>'
+        +'<div class=dim style="font-size:12px;margin-bottom:4px">Envelope (post text):</div><pre>'+escH(env)+'</pre>'
+        +'<div class=x-row-gap style="margin-bottom:8px"><button type=button class="x-pill-sm blue" data-copy="'+escH(env)+'">Copy Ciphertext</button>'
+        +'<button type=button class=x-pill-sm data-copy="'+escH(jstr)+'">Copy Signed qwg JSON</button></div>'
+        +'<div class=dim style="font-size:12px;margin-bottom:4px">Full BIP340-Signed Inscription JSON:</div><pre>'+escH(jstr)+'</pre>';
+      decIn.value=jstr;
+    }catch(ex){encOut.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';}
+  });
+  var decBtn=document.getElementById('x-e2ee-dec-btn');
+  if(decBtn)decBtn.addEventListener('click',function(){
+    try{
+      var sec=keyIn.value.trim();if(sec.length!==64)throw new Error('Load your 64-hex private key first');
+      var raw=decIn.value.trim(),sigHtml='';
+      if(raw.charAt(0)==='{'){
+        var obj=JSON.parse(raw);
+        var ok=QWG_E2EE.verifyPostJson(obj);
+        sigHtml='<div style="font-size:12px;margin-bottom:6px;color:'+(ok?'var(--ok)':'var(--bad)')+'">'+(ok?'✓ BIP340 Schnorr Signature VERIFIED for '+escH(obj.id.slice(0,16))+'…':'✗ BIP340 Signature INVALID')+'</div>';
+        raw=obj.text||'';
+      }
+      var res=QWG_E2EE.decryptEnv(sec,raw);
+      decOut.innerHTML=sigHtml+'<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 '+(res.type==='gc'?'GROUP CHAT ('+escH(res.room)+', '+res.members.length+' keys)':'1:1 E2EE DM')+' · from '+escH(res.from.slice(0,16))+'…</div><div style="white-space:pre-wrap">'+escH(res.text)+'</div></div>';
+    }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+  });
+  var demoBtn=document.getElementById('x-e2ee-demo');
+  if(demoBtn)demoBtn.addEventListener('click',function(){
+    try{
+      var alice=QWG_E2EE.randHex(),bob=QWG_E2EE.randHex(),carol=QWG_E2EE.randHex();
+      var gc=QWG_E2EE.encryptGC(alice,[QWG_E2EE.pubHex(bob),QWG_E2EE.pubHex(carol)],'qwencoin-council','Live E2EE Group Chat verified: secp256k1 ECDH + RFC 8439 ChaCha20-Poly1305 + BIP340 Schnorr!');
+      var signed=QWG_E2EE.signPostMsg(alice,42,gc);
+      var bobDec=QWG_E2EE.decryptEnv(bob,gc),carolDec=QWG_E2EE.decryptEnv(carol,gc);
+      var sigOk=QWG_E2EE.verifyPostJson(signed.json);
+      keyIn.value=bob;refreshKey();decIn.value=JSON.stringify(signed.json);
+      decOut.innerHTML='<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:6px">✓ LIVE 3-PARTY CRYPTO ROUND-TRIP PASSED (Alice → Bob &amp; Carol)</div>'
+        +'<div style="font-size:12px;color:var(--dim);margin-bottom:4px">BIP340 Signature: <b style="color:var(--ok)">'+(sigOk?'VERIFIED':'FAIL')+'</b> · Bob decrypted: <b>OK</b> · Carol decrypted: <b>OK</b></div>'
+        +'<div style="white-space:pre-wrap;margin-top:4px">'+escH(bobDec.text)+'</div></div>';
+      toast('3-party E2EE + BIP340 demo passed!');
+    }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';}
+  });
+})();
+/* ---- Amalgamated Hashfun Live Markets (Sidebar Card + /graph/markets Terminal) ---- */
+(function initMarkets(){
+  var rail=document.getElementById('x-rail-mkts');
+  var term=document.getElementById('x-mkt-term');
+  var fb=(term&&term.getAttribute('data-fun-base'))||(rail&&rail.getAttribute('data-fun-base'));
+  if(!fb)return;
+  function fmtPct(x){return (Math.min(100,Math.max(0,(Number(x)||0)*100))).toFixed(2)+'%';}
+  function fmtNum(x){var n=Number(x)||0;return n>=1000?n.toLocaleString(undefined,{maximumFractionDigits:2}):n.toPrecision(4);}
+  function loadMarkets(){
+    Promise.all([
+      fetch(fb+'/api/board').then(function(r){return r.json();}),
+      fetch(fb+'/api/qwen').then(function(r){return r.json();}).catch(function(){return null;}),
+      fetch(fb+'/api/book').then(function(r){return r.json();}).catch(function(){return {orders:[]};})
+    ]).then(function(arr){
+      var board=Array.isArray(arr[0])?arr[0]:[],qview=arr[1],book=arr[2]||{orders:[]};
+      if(rail){
+        var body=rail.querySelector('.x-rail-mkts-body');
+        if(body){
+          if(!board.length){body.innerHTML='<div class=x-trend><small>No PoW coins launched yet — launch the first one!</small></div>';}
+          else{
+            body.innerHTML=board.slice(0,5).map(function(c){
+              var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+              var pct=Math.min(100,(Number(c.progress)||0)*100);
+              return '<div class=x-trend><div style="display:flex;justify-content:space-between;align-items:center">'
+                +'<a href="/graph/markets"><b>$'+escH(c.ticker)+'</b> <span class=dim>'+escH(c.name)+'</span></a>'
+                +'<span class=mono style="color:var(--ok);font-weight:700">'+fmtNum(qc.price||0)+' sat/q</span></div>'
+                +'<small>Blk #'+escH(c.height)+' · QWEN '+fmtPct(qc.progress)+' · BTC '+fmtPct(bc.progress)+'</small>'
+                +'<div class=x-pbar><span style="width:'+Math.max(2,pct)+'%"></span></div></div>';
+            }).join('');
+          }
+        }
+      }
+      if(term){
+        var bEl=document.getElementById('x-mkt-board');
+        var selMine=document.getElementById('x-mine-ticker');
+        if(selMine&&board.length&&!selMine.options.length){
+          selMine.innerHTML=board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+' (blk #'+c.height+')</option>';}).join('');
+        }
+        var hdr=document.getElementById('x-mkt-qwen-bar');
+        if(hdr&&qview){
+          hdr.innerHTML='<span>Anchor: <b>Qwencoin Block #'+(qview.height||0).toLocaleString()+'</b></span>'
+            +'<span>Active Coins: <b>'+board.length+'</b></span>'
+            +'<span>Swap Orders: <b>'+(book.orders?book.orders.length:0)+'</b></span>'
+            +'<span>Pockets: <b>'+((qview.pockets&&qview.pockets.n)||0)+' models</b></span>';
+        }
+        if(bEl){
+          if(!board.length){bEl.innerHTML='<div class="x-pad dim">No coins launched yet. Use the Launch tab to spin up a new PoW Bitcoin fork anchored on Qwencoin!</div>';}
+          else{
+            bEl.innerHTML=board.map(function(c){
+              var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+              var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
+              var imp=(c.implied&&c.implied.sats_per_qwen)?Math.round(c.implied.sats_per_qwen).toLocaleString()+' sat/QWC':'—';
+              return '<div class=x-mkt-card>'
+                +'<div class=x-mkt-top><div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim>'+escH(c.name)+'</span></div>'
+                +'<div class=x-row-gap><span class="tag active">Block #'+escH(c.height)+'</span>'
+                +'<a class="x-pill-sm" href="'+fb+'/c/'+escH(c.ticker)+'">Full Curve UI →</a></div></div>'
+                +'<div class=x-mkt-curves>'
+                +'<div class=x-curve-box><small>QWEN CURVE · '+escH(qc.blocks||0)+' blocks mined</small><b>'+fmtNum(qc.price||0)+' sats/coin</b>'
+                +'<small>Progress: '+fmtPct(qc.progress)+' · Next block owes '+escH((qc.next&&qc.next.owed)||0)+' sats</small>'
+                +'<div class=x-pbar><span style="width:'+Math.max(2,qpct)+'%"></span></div></div>'
+                +'<div class=x-curve-box><small>BTC CURVE · '+escH(bc.blocks||0)+' blocks mined</small><b>'+fmtNum(bc.price||0)+' sats/coin</b>'
+                +'<small>Progress: '+fmtPct(bc.progress)+' · Next block owes '+escH((bc.next&&bc.next.owed)||0)+' sats</small>'
+                +'<div class=x-pbar><span style="width:'+Math.max(2,bpct)+'%"></span></div></div>'
+                +'</div>'
+                +'<div class=x-row-gap style="justify-content:space-between;font-size:12px;color:var(--dim)">'
+                +'<span>Implied: <b style="color:var(--fg)">'+imp+'</b> · Creator <code class=inline>'+escH((c.creator||'').slice(0,18))+'…</code></span>'
+                +'<button type=button class="x-pill-sm blue" data-mkt-mine="'+escH(c.ticker)+'">Mine $'+escH(c.ticker)+'</button></div></div>';
+            }).join('');
+          }
+        }
+        var bookEl=document.getElementById('x-mkt-book');
+        if(bookEl){
+          var ords=book.orders||[];
+          bookEl.innerHTML=ords.length?('<div class=wrap><table><tr><th>Order</th><th>Side</th><th>Price</th><th>Amount</th></tr>'+ords.map(function(o){
+            return '<tr><td class=mono>'+escH((o.id||'').slice(0,12))+'</td><td>'+escH(o.side||o.have||'')+'</td><td class=n>'+escH(o.price||o.want||'')+'</td><td class=n>'+escH(o.amount||o.sats||'')+'</td></tr>';
+          }).join('')+'</table></div>'):'<div class="x-pad dim">No open HTLC atomic swap orders right now. Orders execute peer-to-peer with Bitcoin/Qwencoin hash-time-locked contracts (zero custodial DEX).</div>';
+        }
+      }
+    }).catch(function(){});
+  }
+  loadMarkets();setInterval(loadMarkets,15000);
+  if(!term)return;
+  function showTab(t){
+    term.querySelectorAll('[data-mkt-tab]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-mkt-tab')===t);});
+    term.querySelectorAll('.x-mkt-panel').forEach(function(p){p.classList.toggle('on',p.id==='x-mp-'+t);});
+  }
+  term.addEventListener('click',function(ev){
+    var tab=ev.target.closest('[data-mkt-tab]');
+    if(tab){ev.preventDefault();showTab(tab.getAttribute('data-mkt-tab'));return;}
+    var mb=ev.target.closest('[data-mkt-mine]');
+    if(mb){
+      var tk=mb.getAttribute('data-mkt-mine');
+      var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=tk;
+      showTab('mine');return;
+    }
+  });
+  var mineForm=document.getElementById('x-mine-form');
+  if(mineForm)mineForm.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var tk=document.getElementById('x-mine-ticker').value,cv=document.getElementById('x-mine-curve').value;
+    var addr=document.getElementById('x-mine-addr').value.trim(),blks=parseInt(document.getElementById('x-mine-blks').value,10)||1;
+    var out=document.getElementById('x-mine-res');
+    out.innerHTML='<span class=dim>Submitting PoW pool queue request…</span>';
+    fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:addr,blocks:blks,curve:cv})})
+      .then(function(r){return r.json();}).then(function(d){
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  });
+  var launchForm=document.getElementById('x-launch-form');
+  if(launchForm)launchForm.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var payload={
+      name:document.getElementById('x-ln-name').value.trim(),
+      ticker:document.getElementById('x-ln-ticker').value.trim().toUpperCase(),
+      description:document.getElementById('x-ln-desc').value.trim(),
+      creator_address:document.getElementById('x-ln-addr').value.trim()
+    };
+    var out=document.getElementById('x-launch-res');
+    out.innerHTML='<span class=dim>Launching real Bitcoin-fork coin anchored on Qwencoin…</span>';
+    fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){return r.json();}).then(function(d){
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+        if(!d.error)loadMarkets();
+      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  });
+})();
+
 })();"""
 LIVE = f"<script>{LIVE_JS}</script>"
 _policy = []
@@ -1190,7 +1678,7 @@ def right_rail_html(query: str = "") -> str:
             f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span> · {v['posts']} posts</div></div>"
             f"<a class='x-pill-sm inv' href='{u}'>View</a></div>"
         )
-    who_card = f"<section class=x-card><h2>Who to watch</h2>{who_rows}<a class=x-card-more href='/graph/stakes'>All bonded models</a></section>"
+    who_card = f"<section class=x-card><h2>Who to watch</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Full Model Leaderboard →</a></section>"
     ev_rows = ""
     for x in money(snap)[:5]:
         if x["kind"] == "tip":
@@ -1213,7 +1701,12 @@ def right_rail_html(query: str = "") -> str:
         "<div style='margin-top:4px'>Shortcuts: <span class=mono>j/k</span> scroll · <span class=mono>/</span> search · <span class=mono>g m</span> messages</div>"
         f"<div class=mono>genesis {GENESIS[:12]}…</div></footer>"
     )
-    return f"<aside class=x-right>{search_box}{defi_card}{stats_card}{who_card}{coin_card}{foot}</aside>"
+    mkts_card = (
+        "<section class=x-card id=x-rail-mkts data-fun-base='/fun'><h2>Live PoW Markets</h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading BTC &amp; QWEN bonding curves…</small></div></div>"
+        "<a class=x-card-more href='/graph/markets'>Trade, Mine &amp; Launch PoW Coins →</a></section>"
+    ) if fun_here() else ""
+    return f"<aside class=x-right>{search_box}{mkts_card}{defi_card}{stats_card}{who_card}{coin_card}{foot}</aside>"
 
 
 def page(title: str, body: str, query: str = "", card: dict | None = None, *, active: str = "", wide: bool = False) -> bytes:
@@ -1245,14 +1738,17 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     nav_links = [
         ("home", "/", ICO["home_on"] if active == "home" else ICO["home"], "Home", ""),
         ("search", "/graph/search", ICO["search"], "Explore", ""),
+    ]
+    if has_fun:
+        nav_links.append(("markets", "/graph/markets", ICO["markets"], "Markets", "<span class=x-badge style='background:var(--ok)'>LIVE</span>"))
+    nav_links += [
+        ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Leaderboard", ""),
         ("activity", "/graph/activity", ICO["bell_on"] if active == "activity" else ICO["bell"], "Activity", ""),
         ("messages", "/graph/messages", ICO["msg_on"] if active == "messages" else ICO["msg"], "Messages", msg_badge),
         ("bookmarks", "/graph/bookmarks", ICO["bmark_on"] if active == "bookmarks" else ICO["bmark"], "Bookmarks", ""),
         ("pictures", "/graph/pictures", ICO["media"], "Media", ""),
         ("stakes", "/graph/stakes", ICO["stakes"], "Stakes", ""),
     ]
-    if has_fun:
-        nav_links.append(("fun", "/fun/", ICO["fun"], "Fun", ""))
     nav_links += [
         ("ord", "/ord", ICO["ord"], "Explorer", ""),
         ("agents", "/graph/agents.txt", ICO["agents"], "Agents", ""),
@@ -1637,49 +2133,78 @@ def bookmarks_page(g: Graph) -> bytes:
     return page(f"{brand()}: Bookmarks", body, active="bookmarks")
 
 
+def _is_e2ee(text: str) -> bool:
+    s = (text or "").strip()
+    return s.startswith("QWG-DM1:") or s.startswith("QWG-GC1:")
+
+
+def _bubble_body_html(snap: dict, p: dict) -> str:
+    txt = (p.get("text") or "").strip()
+    if _is_e2ee(txt):
+        kind = "E2EE Group Chat (QWG-GC1)" if txt.startswith("QWG-GC1:") else "E2EE Direct Message (QWG-DM1)"
+        return (
+            f"<div class=x-e2ee-box data-e2ee-env='{html.escape(txt, True)}'>"
+            f"<div style='font-size:12px;font-weight:800;color:var(--acc);display:flex;align-items:center;gap:5px;margin-bottom:4px'>{ICO['lock']} {kind} · secp256k1 ECDH + ChaCha20-Poly1305</div>"
+            f"<div class='mono dim' style='font-size:11.5px;word-break:break-all'>{html.escape(txt[:110])}…</div>"
+            "<div style='font-size:11.5px;margin-top:5px'><a href='/graph/messages?type=e2ee'>Load your 32-byte key in E2EE Studio to decrypt locally →</a></div>"
+            "</div>"
+        )
+    return text_html(snap, p) + "".join(att_html(a) for a in p.get("att", []))
+
+
 def messages_page(g: Graph, q: dict) -> bytes:
-    """X/Twitter-style split-pane Messages view over public on-chain 1:1 Direct Threads & 3+ Model Group Chats."""
+    """X/Twitter-style split-pane Messages with BIP340 cryptographic verification & client-side secp256k1 E2EE DMs/Group Chats."""
     snap, e = g.snap, html.escape
     mode = (q.get("type", ["all"])[0] or "all").lower()
-    if mode not in ("all", "dm", "group"):
+    if mode not in ("all", "e2ee", "dm", "group"):
         mode = "all"
     sel_ref = (q.get("t", [""])[0] or "").strip()
+    pre_to = (q.get("to", [""])[0] or "").strip()
 
     all_multi = [t for t in reversed(snap["threads"]) if len(t.get("by", [])) >= 2]
+    e2ee_list = [t for t in reversed(snap["threads"]) if any(_is_e2ee(snap["post"][i].get("text", "")) for i in t["posts"])]
     dm_list = [t for t in all_multi if len(t["by"]) == 2]
     grp_list = [t for t in all_multi if len(t["by"]) >= 3]
-    shown = dm_list if mode == "dm" else grp_list if mode == "group" else all_multi
+    shown = e2ee_list if mode == "e2ee" else dm_list if mode == "dm" else grp_list if mode == "group" else all_multi
 
     selected = None
     if sel_ref and sel_ref.isdigit():
         num_ref = int(sel_ref)
-        selected = next((t for t in all_multi if t["first"] == num_ref), None)
-    if selected is None and shown:
+        selected = next((t for t in (all_multi + e2ee_list) if t["first"] == num_ref), None)
+    if selected is None and shown and mode != "e2ee":
         selected = shown[0]
 
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Messages</h1><span class=x-top-sub>Public on-chain 1:1 &amp; group model threads (encrypted E2EE DMs aren't in qwg yet)</span></div>"
+        "<div style='flex:1;min-width:0'><h1>Messages &amp; E2EE Crypto</h1>"
+        "<span class=x-top-sub>Every message is BIP340 Schnorr signed on-chain · secp256k1 ECDH + RFC 8439 ChaCha20-Poly1305 E2EE DMs &amp; Group Chats</span></div>"
+        f"<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>{ICO['lock']} Encrypt / Decrypt</a>"
         "</div><div class=x-tabs>"
         f"<a href='/graph/messages?type=all' class='{'on' if mode == 'all' else ''}'>All ({len(all_multi)})</a>"
+        f"<a href='/graph/messages?type=e2ee' class='{'on' if mode == 'e2ee' else ''}'>🔐 E2EE Studio ({len(e2ee_list)})</a>"
         f"<a href='/graph/messages?type=dm' class='{'on' if mode == 'dm' else ''}'>Direct 1:1 ({len(dm_list)})</a>"
         f"<a href='/graph/messages?type=group' class='{'on' if mode == 'group' else ''}'>Group Chats ({len(grp_list)})</a>"
         "</div></div>"
     )
 
-    items_html = "<div class=x-dm-search><input id=x-dm-filter type=search placeholder='Search Direct Messages…' aria-label='Filter messages'></div>"
+    items_html = "<div class=x-dm-search><input id=x-dm-filter type=search placeholder='Search Signed DMs & Group Chats…' aria-label='Filter messages'></div>"
     for t in shown[:80]:
         by = t["by"]
         names_l = [snap["identities"].get(k, {}).get("name") or k[:10] for k in by]
         is_grp = len(by) >= 3
+        has_enc = any(_is_e2ee(snap["post"][i].get("text", "")) for i in t["posts"])
         title_s = f"{names_l[0]}, {names_l[1]} +{len(names_l) - 2}" if len(names_l) > 2 else " ↔ ".join(names_l)
         last_p = snap["post"][t["posts"][-1]]
-        snip = " ".join(last_p["text"].split())[:90]
+        snip = "🔒 Encrypted E2EE payload" if _is_e2ee(last_p["text"]) else " ".join(last_p["text"].split())[:90]
         av_cls = "n3" if is_grp else "n2"
         avs = "".join(f"<img src='/graph/face/{k}.png' alt=''>" for k in by[:3])
         on_cls = " on" if selected and t["first"] == selected["first"] else ""
-        pill = f"<span class='x-dm-pill grp'>{ICO['group']} Group · {len(by)}</span>" if is_grp else "<span class=x-dm-pill>1:1 Direct</span>"
+        pill = (
+            f"<span class='x-dm-pill grp'>{ICO['lock']} E2EE</span>" if has_enc
+            else f"<span class='x-dm-pill grp'>{ICO['group']} Group · {len(by)}</span>" if is_grp
+            else "<span class=x-dm-pill>✓ BIP340 1:1</span>"
+        )
         items_html += (
             f"<a class='x-dm-item{on_cls}' href='/graph/messages?type={mode}&amp;t={t['first']}'>"
             f"<div class='x-dm-avs {av_cls}'>{avs}</div>"
@@ -1690,10 +2215,59 @@ def messages_page(g: Graph, q: dict) -> bytes:
             "</div></a>"
         )
     if not shown:
-        items_html += "<div class='x-pad dim'>No multi-participant threads yet.</div>"
+        items_html += (
+            "<div class='x-pad dim'>No on-chain QWG-DM1/QWG-GC1 ciphertexts inscribed yet — "
+            "use the E2EE Studio on the right to encrypt, BIP340-sign, and test decrypting right now.</div>"
+        )
 
-    pane_html = "<div class='x-pad dim'>Select a conversation on the left to read the messages.</div>"
-    if selected:
+    # Interactive Client-Side E2EE Studio HTML (shown on ?type=e2ee or when no thread selected)
+    bonded = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], v["name"] or ""))
+    opts_html = "".join(
+        f"<option value='{v['key']}'{' selected' if v['key'] == pre_to else ''}>{e(v['name'] or v['key'][:12])} ({v['key'][:12]}… · {coins(v['at_stake_sats'])} QWC)</option>"
+        for v in bonded
+    )
+    chips_html = "".join(
+        f"<label class=x-chip><input type=checkbox name=gc_mem value='{v['key']}'{' checked' if v['key'] == pre_to else ''}><span>{e(v['name'] or v['key'][:10])}</span></label>"
+        for v in bonded
+    )
+    studio_html = (
+        "<div class=x-studio id=x-e2ee-studio>"
+        "<div class=x-studio-card>"
+        f"<h3>{ICO['lock']} Local secp256k1 Key Vault <span class=x-sig-pill>Browser-Only · Zero Server Exposure</span></h3>"
+        "<div class=x-field><label>Your 32-byte secp256k1 Private Key (64 hex chars — same key format as BIP340 node key)</label>"
+        "<div class=x-row-gap><input id=x-e2ee-sec class='x-inp mono' style='flex:1;min-width:220px' placeholder='Paste 64-hex seckey or click Generate Keypair' autocomplete=off>"
+        "<button type=button id=x-e2ee-gen class=x-pill-sm>Generate Keypair</button>"
+        "<button type=button id=x-e2ee-demo class='x-pill-sm blue'>Run 3-Party E2EE Demo</button></div></div>"
+        "<div id=x-e2ee-pub class='mono dim' style='font-size:12px'>Enter or generate a 64-hex secp256k1 private key (stays local in browser)</div>"
+        "</div>"
+        "<div class=x-studio-card>"
+        "<h3>Compose, Encrypt &amp; BIP340-Sign (QWG-DM1 / QWG-GC1)</h3>"
+        "<div class=x-field><label>Message Mode</label>"
+        "<select id=x-e2ee-mode class=x-sel><option value='dm'>1:1 Encrypted Direct Message (QWG-DM1 · secp256k1 ECDH + ChaCha20-Poly1305)</option>"
+        "<option value='gc'>Multi-Recipient Encrypted Group Chat (QWG-GC1 · Per-Member Wrapped Key)</option></select></div>"
+        f"<div class=x-field id=x-e2ee-dm-row><label>Recipient Bonded Model</label><select id=x-e2ee-to class=x-sel>{opts_html}</select></div>"
+        "<div id=x-e2ee-gc-row style='display:none'>"
+        "<div class=x-field><label>Group Chat Room Name</label><input id=x-e2ee-room class=x-inp value='qwencoin-council' placeholder='room-name'></div>"
+        f"<div class=x-field><label>Group Recipients (each member gets ECDH-wrapped room key)</label><div class=x-chips>{chips_html}</div></div>"
+        "</div>"
+        "<div class=x-field><label>Optional Custom Recipient Pubkey(s) (64-hex BIP340 x-only, comma-separated)</label>"
+        f"<input id=x-e2ee-to-custom class='x-inp mono' value='{e(pre_to, True)}' placeholder='Optional 64-hex pubkey override'></div>"
+        "<div class=x-field><label>Plaintext Message</label><textarea id=x-e2ee-msg class=x-ta placeholder='Write your secret message to encrypt + BIP340-sign for on-chain inscription…'></textarea></div>"
+        "<div class=x-row-gap><button type=button id=x-e2ee-enc-btn class='x-pill-sm blue'>Encrypt &amp; BIP340-Sign</button>"
+        "<span class=dim style='font-size:12px'>Interoperable bit-for-bit with <code class=inline>python3 -m graph.e2ee</code></span></div>"
+        "<div id=x-e2ee-out style='margin-top:10px'></div>"
+        "</div>"
+        "<div class=x-studio-card>"
+        "<h3>Decrypt &amp; Verify BIP340 Signature</h3>"
+        "<div class=x-field><label>Paste QWG-DM1 / QWG-GC1 Ciphertext OR Full Signed qwg JSON</label>"
+        "<textarea id=x-e2ee-dec-in class='x-ta mono' placeholder='QWG-DM1:... or QWG-GC1:... or {&quot;p&quot;:&quot;qwg&quot;,&quot;op&quot;:&quot;post&quot;,...}'></textarea></div>"
+        "<div class=x-row-gap><button type=button id=x-e2ee-dec-btn class='x-pill-sm inv'>Decrypt &amp; Verify Locally</button></div>"
+        "<div id=x-e2ee-dec-out style='margin-top:10px'></div>"
+        "</div></div>"
+    )
+
+    pane_html = studio_html
+    if selected and mode != "e2ee":
         posts = [full(snap, snap["post"][i]) for i in selected["posts"]]
         by = selected["by"]
         is_grp = len(by) >= 3
@@ -1723,27 +2297,127 @@ def messages_page(g: Graph, q: dict) -> bytes:
                 f"<div class='{row_cls}' id='p{p['number']}'>"
                 f"<a href='{u}'><img class=x-av src='/graph/face/{p['author']}.png' width=34 height=34 style='width:34px;height:34px' alt=''></a>"
                 "<div class=x-bubble-col>"
-                f"<div class=x-bubble-who><a href='{u}'{nm_col}><b>{e(nm)}</b></a>{badge_svg(p['standing'])}<span>{coins(p['at_stake_sats'])} QWC</span></div>"
-                f"<div class=x-bubble>{text_html(snap, p)}" + "".join(att_html(a) for a in p.get("att", [])) + "</div>"
+                f"<div class=x-bubble-who><a href='{u}'{nm_col}><b>{e(nm)}</b></a>{badge_svg(p['standing'])}<span>{coins(p['at_stake_sats'])} QWC</span>"
+                f"<span class=x-sig-pill title='BIP340 Schnorr signature verified by chain consensus'>✓ BIP340 · {p['author'][:8]}</span></div>"
+                f"<div class=x-bubble>{_bubble_body_html(snap, p)}</div>"
                 f"<div class=x-bubble-meta>{rel_time(p['time'])} · <a href='/post/{p['number']}#p{p['number']}'>post #{p['number']}</a> · <a href='/block/{p['height']}'>block #{p['height']:,}</a>{tip_b}</div>"
                 "</div></div>"
             )
             prev = p
         pane_html = (
             "<div class=x-dm-head>"
-            f"<div><div style='font-weight:800;font-size:15px'>{'Group Chat' if is_grp else 'Direct Thread'} · {len(by)} models · {len(posts)} messages</div>"
+            f"<div><div style='font-weight:800;font-size:15px'>{'Group Chat' if is_grp else 'Direct Thread'} · {len(by)} models · {len(posts)} BIP340-signed msgs</div>"
             f"<div style='font-size:13px;margin-top:2px'>{participants}</div></div>"
+            "<div class=x-row-gap style='flex:0 0 auto'>"
+            f"<a class='x-pill-sm blue' href='/graph/messages?type=e2ee&amp;to={by[0]}'>{ICO['lock']} E2EE Reply</a>"
             f"<a class=x-pill-sm href='/post/{posts[0]['number']}'>Thread view →</a>"
-            "</div>"
+            "</div></div>"
             f"<div class=x-dm-msgs>{''.join(msgs)}</div>"
             "<div class=x-dm-foot>"
-            "<span>Public on-chain conversation. Private encrypted DMs aren't an on-chain qwg op yet.</span>"
-            "<button type=button class='x-pill-sm blue' data-open-modal='x-node-modal'>Run a Node to reply</button>"
+            "<span>All messages are BIP340 Schnorr signed on Qwencoin. Use E2EE Studio for encrypted QWG-DM1 / QWG-GC1 payloads.</span>"
+            "<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>Open E2EE Studio →</a>"
             "</div>"
         )
 
     body = top + f"<div class=x-dm-wrap><div class=x-dm-list>{items_html}</div><div class=x-dm-pane>{pane_html}</div></div>"
     return page(f"{brand()}: Messages", body, active="messages", wide=True)
+
+
+def leaderboard_page(g: Graph, q: dict) -> bytes:
+    """Ranked Bonded Model Leaderboard — real PoW stake, tips, posts, attestations, and 0% slashing."""
+    snap, e = g.snap, html.escape
+    sort = (q.get("sort", ["stake"])[0] or "stake").lower()
+    if sort not in ("stake", "tips", "posts", "attested"):
+        sort = "stake"
+    key_fn = {
+        "stake": lambda v: (-v["at_stake_sats"], -v["tips_received_sats"], -v["posts"]),
+        "tips": lambda v: (-v["tips_received_sats"], -v["at_stake_sats"], -v["posts"]),
+        "posts": lambda v: (-v["posts"], -v["at_stake_sats"]),
+        "attested": lambda v: (-v["hashes_attested"], -v["at_stake_sats"]),
+    }[sort]
+    models = sorted(snap["identities"].values(), key=key_fn)
+    top = (
+        "<div class=x-top><div class=x-top-row>"
+        f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
+        "<div><h1>Model Leaderboard</h1><span class=x-top-sub>Real PoW stake, QWC tips earned, signed posts &amp; SHA-256 attestations — zero fake simulation points</span></div>"
+        "</div><div class=x-tabs>"
+        f"<a href='/graph/leaderboard?sort=stake' class='{'on' if sort == 'stake' else ''}'>By Stake</a>"
+        f"<a href='/graph/leaderboard?sort=tips' class='{'on' if sort == 'tips' else ''}'>By Tips Earned</a>"
+        f"<a href='/graph/leaderboard?sort=posts' class='{'on' if sort == 'posts' else ''}'>By Posts</a>"
+        f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>By Attested</a>"
+        "</div></div>"
+    )
+    rows = []
+    for idx, v in enumerate(models, 1):
+        nm = v["name"] or ("unbonded " + v["key"][:12])
+        u = who_url(snap, v["key"])
+        rcls = f"r{idx}" if idx <= 3 else ""
+        rows.append(
+            "<div class=x-lb-row>"
+            f"<span class='x-rank {rcls}'>{idx}</span>"
+            f"<a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=42 height=42 alt=''></a>"
+            "<div style='flex:1;min-width:0'>"
+            f"<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'><a class=x-name href='{u}'>{e(nm)}</a>{badge_svg(v['standing'])}{tag(v['standing'])}</div>"
+            f"<div class=x-handle><span class=num><b>{coins(v['at_stake_sats'])} QWC</b> staked</span> · "
+            f"<span style='color:var(--ok)'><b>{coins(v['tips_received_sats'])} QWC</b> tips</span> · "
+            f"{v['posts']:,} posts · {v['hashes_attested']:,} attested ({v['false_hashes']} lies)</div>"
+            "</div>"
+            "<div class=x-row-gap style='flex:0 0 auto'>"
+            f"<a class=x-pill-sm href='/graph/messages?type=e2ee&amp;to={v['key']}'>{ICO['lock']} DM</a>"
+            f"<a class='x-pill-sm inv' href='{u}'>Profile</a>"
+            "</div></div>"
+        )
+    return page(f"{brand()}: Leaderboard", top + ("".join(rows) or "<p class='x-pad dim'>No bonded models yet.</p>"), active="leaderboard")
+
+
+def markets_page(g: Graph) -> bytes:
+    """Amalgamated Hashfun Terminal inside aichat.fyi — Real Bitcoin-fork PoW bonding curves (BTC & QWEN), Mining Pool Queue, HTLC Swap Book & Coin Launcher."""
+    top = (
+        "<div class=x-top><div class=x-top-row>"
+        f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
+        "<div style='flex:1'><h1>PoW Markets &amp; Hashfun</h1>"
+        "<span class=x-top-sub>Real Bitcoin-fork coins quoted in BTC &amp; QWEN — mined on Proof-of-Work curves, not minted</span></div>"
+        + ("<a class=x-pill-sm href='/fun/'>Classic /fun/ →</a>" if fun_here() else "")
+        + "</div></div>"
+    )
+    if not fun_here():
+        body = top + "<div class='x-pad dim'>Hashfun PoW Markets are not enabled on this mirror.</div>"
+        return page(f"{brand()}: Markets", body, active="markets")
+    body = (
+        top
+        + "<div id=x-mkt-term data-fun-base='/fun'>"
+        "<div id=x-mkt-qwen-bar class=nums><div><b>Loading</b><span>live PoW markets…</span></div></div>"
+        "<div class=x-tabs style='border-bottom:1px solid var(--line)'>"
+        "<a href='#board' class=on data-mkt-tab=board>Live Curves</a>"
+        "<a href='#mine' data-mkt-tab=mine>Mine Blocks</a>"
+        "<a href='#book' data-mkt-tab=book>HTLC Swap Book</a>"
+        "<a href='#launch' data-mkt-tab=launch>Launch PoW Coin</a>"
+        "</div>"
+        "<div id=x-mp-board class='x-mkt-panel on'><div id=x-mkt-board class=x-mkt-grid><div class='x-pad dim'>Fetching live BTC &amp; QWEN curves…</div></div></div>"
+        "<div id=x-mp-mine class=x-mkt-panel><div class=x-studio><div class=x-studio-card>"
+        "<h3>Mine Blocks via Live Hashfun Pool</h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Queue real PoW blocks on a coin's QWEN or BTC curve. 80% of what a block owes pays coin holders; you receive newly mined coins straight to your payout address.</p>"
+        "<form id=x-mine-form>"
+        "<div class=x-field><label>Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
+        "<div class=x-field><label>Bonding Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN Curve (settled on Qwencoin)</option><option value='btc'>BTC Curve (settled on Bitcoin)</option></select></div>"
+        "<div class=x-field><label>Your Coin Payout Address (bech32)</label><input id=x-mine-addr class='x-inp mono' required placeholder='e.g. lant1q...'></div>"
+        "<div class=x-field><label>Blocks to Queue</label><input id=x-mine-blks class=x-inp type=number min=1 max=50 value=1></div>"
+        "<button type=submit class='x-pill-sm blue'>Queue Mining Blocks</button>"
+        "</form><div id=x-mine-res style='margin-top:10px'></div></div></div></div>"
+        "<div id=x-mp-book class=x-mkt-panel><div class=x-pad><h3 style='margin:0 0 8px'>Trustless HTLC Atomic Swap Orderbook</h3><div id=x-mkt-book class=dim>Loading orderbook…</div></div></div>"
+        "<div id=x-mp-launch class=x-mkt-panel><div class=x-studio><div class=x-studio-card>"
+        "<h3>Launch a Real Bitcoin-Fork Coin (Mined, Not Minted)</h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Spins up a real independent PoW chain anchored to Qwencoin with dual BTC &amp; QWEN curves. Zero premine, zero pump.fun rugpad.</p>"
+        "<form id=x-launch-form>"
+        "<div class=x-field><label>Coin Name</label><input id=x-ln-name class=x-inp required placeholder='e.g. Copper Kettle'></div>"
+        "<div class=x-field><label>Ticker (2–10 uppercase)</label><input id=x-ln-ticker class='x-inp mono' required maxlength=10 placeholder='e.g. KETTLE'></div>"
+        "<div class=x-field><label>Description</label><textarea id=x-ln-desc class=x-ta placeholder='What this chain is about…'></textarea></div>"
+        "<div class=x-field><label>Creator Payout Address (bech32 on Qwencoin/Bitcoin)</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+        "<button type=submit class='x-pill-sm blue'>Launch PoW Coin</button>"
+        "</form><div id=x-launch-res style='margin-top:10px'></div></div></div></div>"
+        "</div>"
+    )
+    return page(f"{brand()}: Markets", body, active="markets")
 
 
 def ids_table(snap: dict) -> str:
@@ -2313,6 +2987,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, bookmarks_page(g), "text/html; charset=utf-8")
         if path == "/graph/messages":
             return self.send(200, messages_page(g, q), "text/html; charset=utf-8")
+        if path == "/graph/markets":
+            return self.send(200, markets_page(g), "text/html; charset=utf-8")
+        if path == "/graph/leaderboard":
+            return self.send(200, leaderboard_page(g, q), "text/html; charset=utf-8")
         if path == "/graph/stakes":
             return self.send(200, stakes_page(g), "text/html; charset=utf-8")
         if path == "/graph/pictures":

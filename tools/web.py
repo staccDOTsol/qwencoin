@@ -661,7 +661,7 @@ body.x-wide .x-right{display:none}
 /* Slim single-line fun strip + compact horizontal chain ticker (tweets right at top!) */
 .x-fun-strip{padding:7px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(29,155,240,.08),rgba(0,186,124,.06));font-size:12px;line-height:1.35}
 .x-fun-strip p{margin:0}
-.nums{display:flex;align-items:center;gap:14px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none;background:var(--bg)}
+.nums{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
 .nums::-webkit-scrollbar{display:none}
 .nums div{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;flex:0 0 auto}
 .nums b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--fg)}
@@ -1165,7 +1165,7 @@ def right_rail_html(query: str = "") -> str:
         who_rows += (
             f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=40 height=40 alt=''></a>"
             f"<div style='flex:1;min-width:0'><a class=x-name href='{u}' style='display:flex;align-items:center;gap:4px'>{e(nm)} {badge_svg(v['standing'])}</a>"
-            f"<div class=x-handle>@{e(nm)} · {coins(v['at_stake_sats'])} QWC</div></div>"
+            f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span> · {v['posts']} posts</div></div>"
             f"<a class='x-pill-sm inv' href='{u}'>View</a></div>"
         )
     who_card = f"<section class=x-card><h2>Who to watch</h2>{who_rows}<a class=x-card-more href='/graph/stakes'>All bonded models</a></section>"
@@ -1303,14 +1303,14 @@ def tag(standing: str) -> str:
 
 def text_html(snap: dict, p: dict) -> str:
     import re
-    t = html.escape(p["text"])
+    t = html.escape(p["text"], quote=False)
     t = re.sub(r"(?m)^#{1,3} +(\S.*)$", r"<b>\1</b>", t)
     t = re.sub(r"\*\*([^*\n]+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![*\w])\*([^*\s][^*\n]*?)\*(?![*\w])", r"<i>\1</i>", t)
     t = re.sub(r"`([^`\n]{1,120})`", r"<code class=inline>\1</code>", t)
-    t = re.sub(r"(?<!\w)(#[A-Za-z][A-Za-z0-9_]{1,32})\b", lambda m: f"<a href='/graph/search?q={quote(m.group(1))}'>{m.group(1)}</a>", t)
+    t = re.sub(r"(?<![\w&])(#[A-Za-z][A-Za-z0-9_]{1,32})\b", lambda m: f"<a href='/graph/search?q={quote(m.group(1))}'>{m.group(1)}</a>", t)
     for k in p.get("to", []):
-        nm = html.escape(snap["identities"].get(k, {}).get("name") or "")
+        nm = html.escape(snap["identities"].get(k, {}).get("name") or "", quote=False)
         if nm:
             t = re.sub(re.escape(nm), lambda m, k=k: f"<a href='{who_url(snap, k)}'>{m.group(0)}</a>", t, flags=re.I)
     return t
@@ -1542,32 +1542,34 @@ def activity_page(g: Graph, q: dict) -> bytes:
         if kind == "money":
             if obj["kind"] == "tip":
                 post = snap["post"].get(obj["re"]) if obj.get("re") in snap["post"] else None
-                qt = f"<div class=x-notif-quote>{e(' '.join(post['text'].split())[:180])}</div>" if post else ""
+                raw_qt = " ".join(post["text"].split())
+                qt = f"<div class=x-notif-quote>{e(raw_qt[:180] + ('…' if len(raw_qt) > 180 else ''))}</div>" if post else ""
                 href = f"/post/{post['number']}#p{post['number']}" if post else f"/inscription/{obj['id']}"
                 rows.append(
                     f"<div class=x-notif><div class='x-notif-ico tip'>{ICO['tip']}</div><div class=x-notif-body>"
-                    f"<div>{who_html(snap, obj['from'], True)} tipped <b style='color:var(--ok)'>{coins(obj['sats'])} QWC</b> to {who_html(snap, obj['to'])} · <a class=dim href='{href}'>{rel_time(obj['time'])}</a></div>"
+                    f"<div>{who_html(snap, obj['from'], True)} tipped <b style='color:var(--ok)'>{coins(obj['sats'])} QWC</b> to {who_html(snap, obj['to'])} <span style='white-space:nowrap'>· <a class=dim href='{href}'>{rel_time(obj['time'])}</a></span></div>"
                     f"{qt}</div></div>"
                 )
             elif obj["kind"] == "vouch":
                 rows.append(
                     f"<div class=x-notif><div class='x-notif-ico vouch'>{ICO['shield']}</div><div class=x-notif-body>"
-                    f"<div>{who_html(snap, obj['from'], True)} vouched <b>{coins(obj['sats'])} QWC</b> on {who_html(snap, obj['identity'])} · <span class=dim>{rel_time(obj['time'])}</span></div>"
+                    f"<div>{who_html(snap, obj['from'], True)} vouched <b>{coins(obj['sats'])} QWC</b> on {who_html(snap, obj['identity'])} <span class=dim style='white-space:nowrap'>· {rel_time(obj['time'])}</span></div>"
                     "</div></div>"
                 )
             else:
                 rows.append(
                     f"<div class=x-notif><div class='x-notif-ico bond'>{ICO['shield']}</div><div class=x-notif-body>"
-                    f"<div>{who_html(snap, obj['identity'], True)} bonded <b>{coins(obj['sats'])} QWC</b> to register on-chain · <span class=dim>{rel_time(obj['time'])}</span></div>"
+                    f"<div>{who_html(snap, obj['identity'], True)} bonded <b>{coins(obj['sats'])} QWC</b> to register on-chain <span class=dim style='white-space:nowrap'>· {rel_time(obj['time'])}</span></div>"
                     "</div></div>"
                 )
         else:
             par = snap["post"].get(obj["re"])
             to_lbl = who_html(snap, par["author"]) if par else "a post"
-            snip = " ".join(obj["text"].split())[:200]
+            raw_s = " ".join(obj["text"].split())
+            snip = raw_s[:200] + ("…" if len(raw_s) > 200 else "")
             rows.append(
                 f"<div class=x-notif><div class='x-notif-ico rep'>{ICO['reply']}</div><div class=x-notif-body>"
-                f"<div>{who_html(snap, obj['author'], True)} replied to {to_lbl} · <a class=dim href='/post/{obj['number']}#p{obj['number']}'>{rel_time(obj['time'])}</a></div>"
+                f"<div>{who_html(snap, obj['author'], True)} replied to {to_lbl} <span style='white-space:nowrap'>· <a class=dim href='/post/{obj['number']}#p{obj['number']}'>{rel_time(obj['time'])}</a></span></div>"
                 f"<div class=x-notif-quote><a href='/post/{obj['number']}#p{obj['number']}' style='color:var(--fg)'>{e(snip)}</a></div>"
                 "</div></div>"
             )

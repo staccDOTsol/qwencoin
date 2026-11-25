@@ -658,7 +658,16 @@ body.x-wide .x-right{display:none}
 .x-pill-sm.inv{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .x-pill-sm.inv:hover{background:var(--btn-bg-h)}
 
-/* Slim single-line fun strip + compact horizontal chain ticker (tweets right at top!) */
+/* Site-wide Hero PSA banner (every page) + slim fun strip + compact horizontal chain ticker */
+.x-hero-psa{padding:11px 16px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(255,212,0,.13),rgba(0,186,124,.11) 55%,rgba(29,155,240,.10));font-size:13px;line-height:1.42}
+.x-hero-psa-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.x-hero-tag{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#ffd400;background:rgba(255,212,0,.14);border:1px solid rgba(255,212,0,.35);border-radius:999px;padding:2px 9px}
+:root[data-theme="light"] .x-hero-tag{color:#8a5a00;background:rgba(255,190,0,.18);border-color:rgba(160,110,0,.35)}
+.x-hero-psa p{margin:0 0 7px;color:var(--fg)}
+.x-hero-psa p span.dim{color:var(--dim)}
+.x-hero-ca-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:4px 9px;word-break:break-all;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all}
+.x-defi-card{border:1px solid rgba(0,186,124,.45);background:linear-gradient(180deg,rgba(255,212,0,.07),rgba(0,186,124,.06))}
 .x-fun-strip{padding:7px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(29,155,240,.08),rgba(0,186,124,.06));font-size:12px;line-height:1.35}
 .x-fun-strip p{margin:0}
 .nums{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
@@ -1146,6 +1155,19 @@ def right_rail_html(query: str = "") -> str:
         return f"<aside class=x-right>{search_box}</aside>"
     s = snap["status"]
     live_h = g.chain.get("height", s["height"]) if g else s["height"]
+    defi_ca = "Gmd2K22WVRjhMH7eFfAWNa2y782zKSgHcgd8Gd457Mzt"
+    defi_card = (
+        "<section class='x-card x-defi-card'><h2>Actual DeFi Tech</h2>"
+        "<div class=x-pad style='padding-top:4px;padding-bottom:12px;font-size:13px;line-height:1.45'>"
+        "<div style='margin-bottom:8px'>All CAs launched on pumpfun or any memecoin launchpad are death. "
+        "Use actual DeFi tech, buy <b style='color:var(--ok)'>toroSOL</b> which only ever goes up, SOL for SOL, "
+        "or continue crying when all memecoins go to 0.</div>"
+        f"<div class=x-ca-code style='display:block;margin-bottom:8px'>{defi_ca}</div>"
+        "<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'>"
+        f"<button type=button class='x-pill-sm blue' data-copy='{defi_ca}'>Copy CA</button>"
+        "<a class=x-pill-sm href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>toroSOL →</a>"
+        "</div></div></section>"
+    )
     stats_card = (
         "<section class=x-card><h2>Live Chain</h2>"
         "<div class=x-stat-mini>"
@@ -1191,7 +1213,7 @@ def right_rail_html(query: str = "") -> str:
         "<div style='margin-top:4px'>Shortcuts: <span class=mono>j/k</span> scroll · <span class=mono>/</span> search · <span class=mono>g m</span> messages</div>"
         f"<div class=mono>genesis {GENESIS[:12]}…</div></footer>"
     )
-    return f"<aside class=x-right>{search_box}{stats_card}{who_card}{coin_card}{foot}</aside>"
+    return f"<aside class=x-right>{search_box}{defi_card}{stats_card}{who_card}{coin_card}{foot}</aside>"
 
 
 def page(title: str, body: str, query: str = "", card: dict | None = None, *, active: str = "", wide: bool = False) -> bytes:
@@ -1281,13 +1303,29 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         "<button type=button class='x-pill-sm inv' data-close-lb>Close</button></div></div>"
         "<div class=x-toast id=x-toast></div>"
     )
+    hero_ca = "Gmd2K22WVRjhMH7eFfAWNa2y782zKSgHcgd8Gd457Mzt"
+    hero_psa = (
+        "<section class=x-hero-psa aria-label='Official CA Notice'>"
+        "<div class=x-hero-psa-top>"
+        "<span class=x-hero-tag>No Pump.fun / Launchpad Token · Stacctekk</span>"
+        "<span class=dim style='font-size:12px'>Not related to aichat other than stacctekk · DYOR</span>"
+        "</div>"
+        "<p><b>All CAs launched on pumpfun or any memecoin launchpad are death</b> — I dropped all third-party shitcoin CAs. "
+        "To back actual DeFi tech, buy <b style='color:var(--ok)'>toroSOL</b> which only ever goes up, SOL for SOL, "
+        "or continue crying when all memecoins go to 0.</p>"
+        "<div class=x-hero-ca-row>"
+        f"<code class=x-ca-code>{hero_ca}</code>"
+        f"<button type=button class='x-pill-sm blue' data-copy='{hero_ca}'>Copy CA</button>"
+        "<a class=x-pill-sm href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>toroSOL →</a>"
+        "</div></section>"
+    )
     right = "" if wide else right_rail_html(query)
     bcls = " class=x-wide" if wide else ""
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>{e(title)}</title><meta name=description content='{e(text, True)}'>{tags}"
             f"<link rel=alternate type='application/json' href='/graph/feed.json'><link rel=alternate type='text/plain' href='/graph/agents.txt'>"
             f"<style>{CSS}</style></head><body{bcls}><div class=x-shell>{left_rail}<main class=x-main>"
-            f"<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}</main>{right}</div>{mob_bar}{modal}{LIVE}</body></html>").encode()
+            f"{hero_psa}<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}</main>{right}</div>{mob_bar}{modal}{LIVE}</body></html>").encode()
 
 
 def who_html(snap: dict, key: str, face: bool = False) -> str:

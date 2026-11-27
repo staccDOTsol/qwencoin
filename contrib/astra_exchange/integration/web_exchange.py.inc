@@ -124,8 +124,53 @@ EXCHANGE_STYLE = r'''.x-ex-shell{--ex-ink:#eaf2e8;--ex-muted:#a0afa4;--ex-line:#
 .x-ex-reference .x-ex-pair{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
 .x-ex-reference select{max-width:160px}.x-ex-reference p{margin:5px 0}.x-ex-ref-price{font-size:1.25rem;font-weight:750;overflow-wrap:anywhere}
 .x-ex-reference details{font-size:.75rem;color:var(--ex-muted);margin-top:6px}
+.x-ex-catalog{margin:10px 0 16px;padding:12px 14px;border:1px solid #405244;border-radius:13px;background:#1a261f}.x-ex-catalog h3,.x-ex-orders h3{font-size:.95rem}.x-ex-catalog p,.x-ex-orders p{color:#b9c6bb;font-size:.77rem;margin:4px 0 8px}.x-ex-catalog-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:7px}.x-ex-catalog-list li{min-width:0}.x-ex-catalog-list a{display:grid;gap:3px;min-height:65px;padding:8px 10px;border:1px solid #405244;border-radius:8px;text-decoration:none;color:#eaf2e8;background:#1d2b22}.x-ex-catalog-list a:hover{background:#2b3e2f}.x-ex-catalog-list span{font-size:.76rem;overflow-wrap:anywhere;color:#bddf9a}.x-ex-catalog-list small{font-size:.68rem;overflow-wrap:anywhere;color:#b0bfb4}.x-ex-orders{margin:15px 0 6px}
+@media(max-width:560px){.x-ex-catalog{padding:9px}.x-ex-catalog-list{grid-template-columns:repeat(2,minmax(0,1fr))}.x-ex-catalog-list a{padding:7px;min-height:72px}}
 @media(prefers-reduced-motion:reduce){.x-ex-shell *{scroll-behavior:auto!important}}
 '''
+
+
+def exchange_reference_cards() -> tuple[str, int]:
+    """The market catalog is visible in the first HTML response, even if JS is blocked."""
+    from html import escape
+    code, body = exchange_public("view=catalog")
+    data = json.loads(body) if code == 200 else {}
+    refs = data.get("native_pairs") if isinstance(data, dict) else None
+    rows = []
+    seen = set()
+    def number(value):
+        return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,30}(?:[.][0-9]{1,30})?", value) else ""
+    for row in (refs[:50] if isinstance(refs, list) else []):
+        if not isinstance(row, dict) or not isinstance(row.get("reference"), dict):
+            continue
+        ref = row["reference"]
+        base = row.get("base"); quote_asset = row.get("quote")
+        if not isinstance(base, dict) or not isinstance(quote_asset, dict):
+            continue
+        a, b = base.get("ticker"), quote_asset.get("ticker")
+        if not all(isinstance(x, str) and EXCHANGE_ASSET.fullmatch(x) for x in (a, b)) or a == b or (a, b) in seen:
+            continue
+        px = number(ref.get("price_display"))
+        if not px:
+            continue
+        seen.add((a, b))
+        fx = row.get("usd_display")
+        usd = number(fx.get("price_display")) if isinstance(fx, dict) and data.get("usd_status") == "available" else ""
+        price = "≈ $" + usd + " / " + a if usd else px + " " + b + " / " + a
+        proof = "Verified reference" if ref.get("assurance") == "verified" else "Indicative reference"
+        state = proof + (" · route reported" if row.get("route_executable") is True else " · not an executable quote")
+        href = "/graph/exchange?asset=" + quote(a, safe="") + "&quote=" + quote(b, safe="") + "#x-ex-ref"
+        rows.append(f'<li><a data-reference-pair="{a}/{b}" href="{escape(href, quote=True)}">'
+                    f'<strong>{a}/{b}</strong><span>{escape(price)}</span><small>{escape(state)}</small></a></li>')
+    if rows:
+        how = "<p>Source-backed references, not order-book liquidity.</p>"
+        content = how + '<ul class=x-ex-catalog-list>' + "".join(rows) + "</ul>"
+    elif code == 200:
+        content = "<p>No sourced price references are currently available.</p>"
+    else:
+        content = "<p>Price references are temporarily unavailable. Reload to retry.</p>"
+    return ('<section class=x-ex-catalog id=x-ex-catalog aria-labelledby=x-ex-catalog-title>'
+            '<h3 id=x-ex-catalog-title>Reference markets</h3>' + content + "</section>", len(rows))
 
 
 def exchange_page(query: str) -> bytes:
@@ -133,6 +178,8 @@ def exchange_page(query: str) -> bytes:
     view = "derivatives" if query.get("view") == ["derivatives"] else "spot"
     asset = query.get("asset", [""])[0]
     asset = asset if EXCHANGE_ASSET.fullmatch(asset) else ""
+    catalog_html, reference_count = exchange_reference_cards() if view == "spot" else ("", 0)
+    caption = "Prices and liquidity shown separately" if view == "spot" else "Derivatives · Live orders not enabled"
     current = " aria-current='page'"
     spot = current if view == "spot" else ""
     perp = current if view == "derivatives" else ""
@@ -141,10 +188,10 @@ def exchange_page(query: str) -> bytes:
     body = f"""<div class=x-top><div class=x-top-row>
         <a class=x-back href='/graph/markets' aria-label='Back to Markets'>{ICO['back']}</a><h1>Exchange</h1>
         </div></div>
-        <section id=x-exchange class=x-ex-shell data-asset='{asset}' data-view='{view}'>
+        <section id=x-exchange class=x-ex-shell data-asset='{asset}' data-view='{view}' data-have-references='{str(bool(reference_count)).lower()}'>
         <div class=x-ex-hero>
           <div><div class=x-ex-kicker><span aria-hidden=true>₿</span> BTC MARKETS</div>
-          <h2>Cross-chain markets.</h2><div id=x-ex-caption class=x-ex-caption>Local preview · Read only</div></div>
+          <h2>Cross-chain markets.</h2><div id=x-ex-caption class=x-ex-caption>{caption}</div></div>
           <div class=x-ex-orbit aria-hidden=true><svg viewBox='0 0 266 138' width=266 height=138 fill=none>
           <defs><linearGradient id=xex-line><stop stop-color='#a5e85d' stop-opacity='.05'/><stop offset='.6' stop-color='#a5e85d' stop-opacity='.64'/><stop offset='1' stop-color='#a5e85d' stop-opacity='.12'/></linearGradient></defs>
           <g stroke='url(#xex-line)'><path d='M21 90h57l21-27h89l29-34h47M31 122h63l19-25h46l34 22h67M54 26h63l23 23h33l29 28h61'/><circle cx=143 cy=74 r='40'/><circle cx=143 cy=74 r=60 stroke-dasharray='3 6'/></g>
@@ -155,22 +202,24 @@ def exchange_page(query: str) -> bytes:
           <a href='/graph/exchange{qs}'{spot}>Spot</a>
           <a href='/graph/exchange?view=derivatives{dqs}'{perp}>Perps / Futures</a>
         </nav><div class=x-ex-venues><a href='/graph/markets#swap'>Pools</a><a href='/graph/markets#pro'>OTC</a></div></div>
-        <div class=x-ex-controls>
-          <label for=x-ex-market>Market</label>
-          <select id=x-ex-market class=x-ex-select disabled><option value=''>Select market</option></select>
-          <button type=button class=x-ex-refresh id=x-ex-refresh aria-label='Refresh markets' title='Refresh markets'>↻</button>
-          <span id=x-ex-status class=x-ex-status role=status>Loading markets…</span>
-        </div>
+        {catalog_html}
         <section id=x-ex-ref class=x-ex-reference hidden aria-labelledby=x-ex-ref-title>
-          <h3 id=x-ex-ref-title>Price references</h3>
+          <h3 id=x-ex-ref-title>Inspect reference pair</h3>
           <div class=x-ex-pair><label>Base <select id=x-ex-base class=x-ex-select></select></label><span aria-hidden=true> / </span><label>Quote <select id=x-ex-quote class=x-ex-select></select></label></div>
           <p id=x-ex-ref-price class=x-ex-ref-price aria-live=polite></p>
           <p id=x-ex-ref-state class=dim></p>
           <details><summary>BTC and source details</summary><div id=x-ex-ref-source></div><a id=x-ex-ref-link>Source</a></details>
         </section>
+        <div class=x-ex-orders><h3>Executable order books</h3><p>Reference prices above do not imply liquidity or fills.</p></div>
+        <div class=x-ex-controls>
+          <label for=x-ex-market>Order book</label>
+          <select id=x-ex-market class=x-ex-select disabled><option value=''>Select executable market</option></select>
+          <button type=button class=x-ex-refresh id=x-ex-refresh aria-label='Refresh markets' title='Refresh markets'>↻</button>
+          <span id=x-ex-status class=x-ex-status role=status>Checking order-book listings…</span>
+        </div>
         <div id=x-ex-empty class=x-ex-empty hidden>
           <div class=x-ex-empty-icon aria-hidden=true>↔</div>
-          <h3 id=x-ex-empty-title>No markets listed</h3>
+          <h3 id=x-ex-empty-title>No executable order book</h3>
           <p id=x-ex-empty-note>Pools and OTC are separate venues.</p>
           <a id=x-ex-empty-next href='/graph/markets#swap'>Explore pools</a>
         </div>

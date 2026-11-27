@@ -33,7 +33,7 @@
     catalog = next;
     if (optionsChanged) {
       const options = document.createDocumentFragment(), choose = document.createElement('option');
-      choose.value = ''; choose.textContent = 'Select market'; options.append(choose);
+      choose.value = ''; choose.textContent = 'Select executable market'; options.append(choose);
       for (const sym of catalog.keys()) {
         const option = document.createElement('option'); option.value = option.textContent = sym; options.append(option);
       }
@@ -98,9 +98,9 @@
       }
       if (!catalog.size) {
         const haveRefs=root.dataset.haveReferences==='true';
-        emptyState(haveRefs?'No executable order book':'No markets listed',
+        emptyState('No executable order book',
           haveRefs?'Price references do not imply liquidity.':'Pools and OTC are separate venues.',
-          haveRefs?'Reference markets only':'No market data');
+          haveRefs?'References shown above':'No executable listings');
       } else if (!menu.value) {
         emptyState('Select a market', 'This asset has no listing here.', 'No matching market');
       } else {
@@ -209,10 +209,11 @@
     options(base,assets); options(quote,assets);
     const preferred=document.getElementById('x-exchange')?.dataset.asset;
     base.value=assets.find(a=>a.ticker===preferred)?.asset_id || cat.markets[0].base.asset_id;
-    quote.value=assets.find(a=>a.ticker==='BTC')?.asset_id || assets[0].asset_id;
+    const quoteParam=new URL(location.href).searchParams.get('quote');
+    quote.value=assets.find(a=>a.ticker===quoteParam)?.asset_id || assets.find(a=>a.ticker==='BTC')?.asset_id || assets[0].asset_id;
     const root=document.getElementById('x-exchange');
     root.dataset.haveReferences='true';
-    $('caption').textContent='BTC quotes · USD display';
+    $('caption').textContent='Indicative references · Separate order books';
     if(!$('empty').hidden){$('empty-title').textContent='No executable order book';$('empty-note').textContent='Price references do not imply liquidity.';}
     section.hidden=false;refresh();
   }).catch(()=>{});

@@ -147,7 +147,7 @@ class Session:
         seg, after_call, chips = [], False, 0  # seg: the text tokens since the last tool response
         # Where the stream is: 0 the model's prose, 1 inside a function call (its name, its amounts and addresses),
         # 2 inside the text or picture a call publishes, 3 the circuit's answer to a sha256 call. A temperature applies in 0 and 2.
-        mode, tail = 0, ""
+        mode, tail, in_think = 0, "", False
 
         def flush_chips():
             nonlocal chips
@@ -186,7 +186,12 @@ class Session:
                     break
                 resp = self.node.call(name, args) if self.node else json.dumps({"error": "this model is not attached to a node"})
                 turn.calls.append((name, args, resp, "node"))
-                frame = f"<|im_end|>\n<|im_start|>user\n<tool_response>\n{resp}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+                if in_think:
+                    # True mid-thought tool execution: inject tool response directly inside the live <think> stream
+                    # so the model keeps thinking with its fresh .onion / magnet / oracle quote in hand!
+                    frame = f"\n<tool_response>\n{resp}\n</tool_response>\n"
+                else:
+                    frame = f"<|im_end|>\n<|im_start|>user\n<tool_response>\n{resp}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
                 self.echo(f"\n<tool_response>\n{resp}\n</tool_response>\n")
                 turn.text += f"\n<tool_response>\n{resp}\n</tool_response>\n"
                 seg, after_call = [], False
@@ -202,6 +207,10 @@ class Session:
             seg.append(t)
             turn.new_tokens += 1
             tail = (tail + piece)[-40:]
+            if tail.endswith("<think>"):
+                in_think = True
+            elif tail.endswith("</think>"):
+                in_think = False
             if mode == 3:
                 mode = 0 if tail.endswith("</tool_response>") else 3
             elif tail.endswith("<tool_call>"):
@@ -245,17 +254,42 @@ def main(argv):
     ap.add_argument("--node", type=int, default=1)
     ap.add_argument("--yes", action="store_true", help="approve every call that moves coins")
     ap.add_argument("--limit", type=int, help="approve calls until this many sats have been sent or locked")
+    ap.add_argument("--all-tools", action="store_true", help="expose Tor/BitTorrent/HF + Exchange/Pyth + Hashfun tools alongside core tools")
     a = ap.parse_intermixed_args(argv)  # the questions may come after the options, as the usage line has them
     ref = []
     node = Node(a.node, approve=approver(a.yes, a.limit, ref))
     ref.append(node)
-    s = Session(a.model, node, echo=lambda x: print(x, end="", flush=True))
+    s = None
     qs = iter(a.questions) if a.questions else iter(lambda: input("\n> "), "")
+    try:
+        from tools import blob_transport as bt
+    except Exception:
+        bt = None
     try:
         for q in qs:
             if a.questions:
                 print(f"\n> {q}")
-            t = s.ask(q)
+            # Native CLI shortcut: `host this file: <path | https://huggingface.co/... | hf://...>`
+            if bt is not None:
+                tgt = bt.parse_host_directive(q)
+                if tgt:
+                    print(node.call("host_file", {"target": tgt}))
+                    continue
+                if q.strip().startswith("/onion-rotate"):
+                    reason = q.strip()[len("/onion-rotate"):].strip()
+                    print(node.call("onion_rotate", {"reason": reason, "announce": "true"}))
+                    continue
+                if q.strip() == "/transport":
+                    print(node.call("transport_status", {}))
+                    continue
+            if s is None:
+                s = Session(a.model, node, echo=lambda x: print(x, end="", flush=True))
+            if a.all_tools:
+                from rails.tools import ALL_TOOLS
+                from rails.template import PREFACE
+                t = s.converse(PREFACE, [{"role": "user", "content": q}], tools=ALL_TOOLS, max_new=int(os.environ.get("MAX_NEW", "1500")), max_calls=8)
+            else:
+                t = s.ask(q)
             print(f"\n   [{t.new_tokens} tokens ({t.chip_tokens} of them the hash), {len(t.calls)} calls, {t.seconds:.0f}s"
                   + (f"; stopped: {t.stopped}" if t.stopped else "") + "]")
     except (EOFError, KeyboardInterrupt):

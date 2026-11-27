@@ -1964,6 +1964,61 @@ function tryUnlockAll(secHex){
       decOut.innerHTML=sigHtml+'<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 '+(res.type==='gc'?'GROUP ('+escH(res.room)+')':'1:1 DM')+' · '+escH(res.from.slice(0,12))+'…</div><div style="white-space:pre-wrap">'+escH(res.text)+'</div></div>';
     }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
   });
+  /* ---- Tor (.onion) + BitTorrent / Hugging Face BEP-19 WebSeed Transport Studio ---- */
+  var trBadge=document.getElementById('x-tr-status'),trOnion=document.getElementById('x-tr-onion');
+  var trHostIn=document.getElementById('x-tr-host-in'),trHostBtn=document.getElementById('x-tr-host-btn'),trHostOut=document.getElementById('x-tr-host-out');
+  var trLastEnv=null;
+  function loadTransport(){
+    if(!trBadge)return;
+    fetch('/api/v1/transport',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      var ok=!!d.tor_socks5_ready,ao=d.active_onion||{};
+      trBadge.textContent=ok?(ao.onion?'● Tor v3 Live':'● Tor SOCKS5 Ready'):'○ Tor Offline';
+      trBadge.style.color=ok?'var(--ok)':'var(--dim)';
+      if(trOnion){
+        if(ao.onion){
+          trOnion.innerHTML='<span>Active .onion: <b>'+escH(ao.onion)+'</b></span> <button type=button class=x-pill-sm data-copy="http://'+escH(ao.onion)+'">Copy .onion</button> <span class=dim>· Inbox: '+(d.inbox_count||0)+' · Blobs: '+(d.hosted_blobs||[]).length+'</span>';
+        }else{
+          trOnion.textContent='BEP-19 Hugging Face WebSeeds Ready · Inbox: '+(d.inbox_count||0);
+        }
+      }
+    }).catch(function(){});
+  }
+  loadTransport();
+  if(trHostBtn&&trHostIn&&trHostOut){
+    trHostBtn.addEventListener('click',function(){
+      var raw=(trHostIn.value||'').trim();if(!raw){toast('Paste a Hugging Face URL or `host this file: ...`');return;}
+      trHostBtn.disabled=true;trHostOut.innerHTML='<div class=dim>Resolving Hugging Face commit &amp; minting BEP-19 BitTorrent magnet…</div>';
+      fetch('/api/v1/transport/host',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target:raw})})
+        .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+        .then(function(res){
+          trHostBtn.disabled=false;
+          if(!res.ok||res.j.error)throw new Error(res.j.error||'host failed');
+          var d=res.j;trLastEnv={schema:d.schema,kind:d.kind,name:d.name,repo_id:d.repo_id,commit:d.commit,size:d.size,file_count:d.file_count,sha256:d.sha256||'',git_oid:d.git_oid||'',infohash_v1:d.infohash_v1,magnet:d.magnet,webseeds:d.webseeds};
+          trHostOut.innerHTML='<div style="color:var(--ok);font-weight:700;margin-bottom:6px">✓ Minted BEP-19 Magnet · '+escH(d.name)+' ('+(d.file_count||1)+' file(s) · '+Number(d.size||0).toLocaleString()+' B · commit '+escH((d.commit||'').slice(0,10))+')</div>'
+            +'<pre>'+escH(d.magnet)+'</pre>'
+            +'<div class=x-row-gap style="margin-top:6px"><button type=button class="x-pill-sm blue" data-copy="'+escH(d.magnet)+'">Copy Magnet</button>'
+            +'<button type=button id=x-tr-attach class="x-pill-sm inv">Attach to E2EE Message</button></div>';
+          var ab=document.getElementById('x-tr-attach');
+          if(ab)ab.addEventListener('click',function(){
+            var cur=msgIn.value.trim();
+            msgIn.value=(cur?cur+'\n':'')+JSON.stringify(trLastEnv);
+            toast('Attached qwen-blob/1 magnet envelope to E2EE composer');
+          });
+        }).catch(function(ex){trHostBtn.disabled=false;trHostOut.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+    });
+  }
+  var sendInboxBtn=document.getElementById('x-e2ee-inbox-btn');
+  if(sendInboxBtn)sendInboxBtn.addEventListener('click',function(){
+    var pre=encOut.querySelector('pre');
+    var env=pre?pre.textContent.trim():'';
+    if(!env){toast('Click Encrypt & Sign first');return;}
+    fetch('/graph/onion-inbox',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({envelope:env})})
+      .then(function(r){return r.json();}).then(function(d){
+        if(d.error)throw new Error(d.error);
+        toast('Delivered to node Tor .onion E2EE inbox ('+(d.received&&d.received.id||'')+')');
+        loadTransport();
+      }).catch(function(ex){toast('Inbox error: '+ex.message);});
+  });
 })();
 /* ---- Global SHA-256 Superchain Radar, BIP340 OTC Swap Desk & FUN Funnel Terminal ---- */
 (function initMarkets(){
@@ -3927,8 +3982,16 @@ def messages_page(g: Graph, q: dict) -> bytes:
         "</div>"
         f"<div class=x-field><input id=x-e2ee-to-custom class='x-inp mono' value='{e(pre_to, True)}' placeholder='Custom pubkey (optional)'></div>"
         "<div class=x-field><textarea id=x-e2ee-msg class=x-ta placeholder='Message'></textarea></div>"
-        "<button type=button id=x-e2ee-enc-btn class='x-btn-fun sm'>Encrypt &amp; Sign</button>"
+        "<div class=x-row-gap><button type=button id=x-e2ee-enc-btn class='x-btn-fun sm'>Encrypt &amp; Sign</button>"
+        "<button type=button id=x-e2ee-inbox-btn class=x-pill-sm>Deliver to .onion Inbox</button></div>"
         "<div id=x-e2ee-out style='margin-top:10px'></div>"
+        "</div>"
+        "<div class=x-studio-card>"
+        "<h3>🧅 Tor &amp; BitTorrent / HF Transport <span id=x-tr-status class=x-sig-pill>Checking…</span></h3>"
+        "<div id=x-tr-onion class='mono dim' style='font-size:11.5px;margin-bottom:8px'>Loading live node .onion &amp; WebSeed status…</div>"
+        "<div class=x-row-gap><input id=x-tr-host-in class='x-inp mono' style='flex:1;min-width:220px' placeholder='host this file: https://huggingface.co/staccs/qwencoin/resolve/main/README.md'>"
+        "<button type=button id=x-tr-host-btn class='x-pill-sm blue'>Mint Magnet + WebSeed</button></div>"
+        "<div id=x-tr-host-out style='margin-top:8px'></div>"
         "</div>"
         "<div class=x-studio-card>"
         "<h3>Decrypt</h3>"
@@ -4945,8 +5008,44 @@ class Handler(BaseHTTPRequestHandler):
             if blob_transport is None:
                 return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
             st_obj = blob_transport.transport_status(net.RUN / "blobs")
-            st_obj["active_onion"] = blob_transport.NodeOnionManager(net.RUN / "blobs").current()
             return self.send(200, json.dumps(st_obj, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if method == "GET" and u.path == "/api/v1/transport/onion":
+            if blob_transport is None:
+                return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
+            bd = net.RUN / "blobs"
+            mgr = blob_transport.NodeOnionManager(bd)
+            return self.send(200, json.dumps({
+                "active_onion": mgr.current(),
+                "live_in_tor": mgr.list_live(),
+                "peer_announcements": [x["meta"] for x in blob_transport.inbox_list(bd, kind="onion_announcement", limit=24)],
+            }, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if method == "POST" and u.path == "/api/v1/transport/onion/rotate":
+            if blob_transport is None:
+                return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
+            n = int(self.headers.get("Content-Length") or 0)
+            body_raw = self.rfile.read(n).decode("utf-8", "replace") if 0 < n <= 32768 else "{}"
+            try:
+                req_j = json.loads(body_raw) if body_raw.strip() else {}
+                # Allow peer-signed QWG-ONION1 announcement submission from anywhere (cryptographically BIP340 verified)
+                if str(req_j.get("announcement") or "").startswith("QWG-ONION1:"):
+                    rec = blob_transport.inbox_append(net.RUN / "blobs", {"envelope": req_j["announcement"]})
+                    return self.send(201, json.dumps({"ok": True, "accepted_announcement": rec}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                # Localhost or cookie-authenticated operator may mid-thought rotate this node's live v3 .onion
+                peer_ip = (self.client_address[0] if self.client_address else "")
+                is_local = peer_ip in ("127.0.0.1", "::1") and not self.headers.get("CF-Connecting-IP")
+                cookie_p = net.RUN / "n1" / ".cookie"
+                adm_ok = False
+                if cookie_p.is_file():
+                    want_tok = hashlib.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                    adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+                if not (is_local or adm_ok):
+                    return self.send(403, json.dumps({"error": "operator auth required to rotate this node's .onion (or submit a BIP340-signed QWG-ONION1 announcement)"}), "application/json; charset=utf-8")
+                mgr = blob_transport.NodeOnionManager(net.RUN / "blobs")
+                port = int(req_j.get("local_port") or os.environ.get("QWEN_WEB_PORT") or 8080)
+                st_rot = mgr.rotate(local_port=port, reason=str(req_j.get("reason") or "api-rotate"))
+                return self.send(200, json.dumps(st_rot, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception as ex:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         if method == "POST" and u.path == "/api/v1/transport/host":
             if blob_transport is None:
                 return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
@@ -4998,6 +5097,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._exchange_api("POST", u)
             if u.path == "/fun" or u.path.startswith("/fun/"):
                 return self.fun(u)
+            if u.path == "/graph/onion-inbox":
+                if blob_transport is None:
+                    return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 65536:
+                    return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
+                try:
+                    raw_b = self.rfile.read(n).decode("utf-8", "replace")
+                    obj = json.loads(raw_b) if raw_b.lstrip().startswith("{") else {"envelope": raw_b}
+                    rec = blob_transport.inbox_append(net.RUN / "blobs", obj)
+                    return self.send(201, json.dumps({"ok": True, "received": rec}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                except Exception as ex:  # noqa: BLE001
+                    return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             if u.path in ("/graph/superchain/probe", "/graph/otc", "/graph/pools", "/graph/pools/add", "/graph/swaps", "/graph/swaps/update"):
                 if superchain is None:
                     return self.send(503, json.dumps({"error": "superchain module unavailable"}), "application/json; charset=utf-8")
@@ -5125,6 +5237,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.fun(u)
         if u.path.startswith("/api/v1/"):
             return self._exchange_api("GET", u)
+        if u.path.startswith("/graph/blob/"):
+            if blob_transport is None:
+                return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
+            key = unquote(u.path[len("/graph/blob/"):]).strip("/")
+            code, hdrs, body_b = blob_transport.serve_blob_range(net.RUN / "blobs", key, self.headers.get("Range", ""))
+            ct = hdrs.pop("Content-Type", "application/octet-stream")
+            return self.send(code, body_b, ct, hdrs)
+        if u.path == "/graph/onion-inbox":
+            if blob_transport is None:
+                return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
+            q_ib = parse_qs(u.query)
+            k_f = (q_ib.get("kind", [""])[0] or "").strip()
+            return self.send(200, json.dumps({"messages": blob_transport.inbox_list(net.RUN / "blobs", kind=k_f, limit=40)}, ensure_ascii=False),
+                             "application/json; charset=utf-8", {"Cache-Control": "no-store"})
         if u.path in ("/ws/v1/public", "/ws/v1/private", "/ws/exchange"):
             eng = EXCHANGE[0] or _init_exchange()
             hub = EXCHANGE_HUB[0]
@@ -5425,6 +5551,16 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     NOTE[0] = Handler.graph
     threading.Thread(target=Handler.graph.watch, daemon=True).start()
     _init_exchange()
+    def _init_transport_bg():
+        if blob_transport is None:
+            return
+        try:
+            if blob_transport.tor_ctrl_probe(hint_dir=net.RUN / "blobs"):
+                wp = int(os.environ.get("QWEN_WEB_PORT") or 8080)
+                blob_transport.NodeOnionManager(net.RUN / "blobs").ensure(local_port=wp, virtual_port=80, reason="web-bootstrap")
+        except Exception:
+            pass
+    threading.Thread(target=_init_transport_bg, daemon=True).start()
     threading.Thread(target=Handler.graph.run, daemon=True).start()
     threading.Thread(target=_sc_loop, args=(Handler.graph,), daemon=True).start()
     threading.Thread(target=_fun_snap_loop, daemon=True).start()

@@ -188,9 +188,77 @@ def _b64d(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + pad)
 
 
-# ---------------- QWG-DM1 & QWG-GC1 Envelopes ----------------
+# ---------------- QWG-DM1, QWG-GC1 & QWG-ONION1 Envelopes ----------------
 DM_PREFIX = "QWG-DM1:"
 GC_PREFIX = "QWG-GC1:"
+ONION_PREFIX = "QWG-ONION1:"
+
+
+def sign_onion_announcement(
+    sender_sec: bytes,
+    onion: str,
+    *,
+    prev_onion: str = "",
+    seq: int = 1,
+    virtual_port: int = 80,
+    caps: list[str] | None = None,
+    reason: str = "",
+    ts: int | None = None,
+) -> str:
+    """Create a BIP340-signed Tor v3 .onion endpoint announcement / rotation envelope (`QWG-ONION1:<b64url>`).
+
+    Lets any node/model rotate its public hosted .onion mid-thought and broadcast a cryptographically
+    verifiable routing update bound to its existing BIP340 secp256k1 identity key.
+    """
+    import time as _time
+    from . import covenant as C
+
+    pid_hex = pubkey_xonly(sender_sec).hex()
+    o = onion.strip().lower()
+    if not o.endswith(".onion"):
+        raise ValueError("onion address must end with .onion")
+    body = {
+        "v": 1,
+        "t": "onion",
+        "id": pid_hex,
+        "onion": o,
+        "prev": (prev_onion or "").strip().lower(),
+        "seq": int(seq),
+        "port": int(virtual_port),
+        "caps": list(caps or ["mailbox", "blob", "webseed"]),
+        "reason": str(reason or "")[:160],
+        "ts": int(ts if ts is not None else _time.time()),
+    }
+    canon = json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    sig = C.sign(sender_sec, b"qwg-onion1:" + hashlib.sha256(canon).digest()).hex()
+    body["sig"] = sig
+    return ONION_PREFIX + _b64e(json.dumps(body, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+
+
+def verify_onion_announcement(text: str) -> dict | None:
+    """Parse and BIP340-verify a `QWG-ONION1:` announcement envelope; returns None if invalid."""
+    from . import covenant as C
+
+    s = (text or "").strip()
+    if not s.startswith(ONION_PREFIX):
+        return None
+    try:
+        env = json.loads(_b64d(s[len(ONION_PREFIX):]).decode("utf-8"))
+        if env.get("v") != 1 or env.get("t") != "onion":
+            return None
+        sig_hex = str(env.get("sig") or "")
+        pid_hex = str(env.get("id") or "")
+        if len(sig_hex) != 128 or len(pid_hex) != 64:
+            return None
+        unsigned = {k: v for k, v in env.items() if k != "sig"}
+        canon = json.dumps(unsigned, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        ok = C.verify(bytes.fromhex(pid_hex), bytes.fromhex(sig_hex), b"qwg-onion1:" + hashlib.sha256(canon).digest())
+        if not ok:
+            return None
+        env["valid"] = True
+        return env
+    except Exception:
+        return None
 
 
 def encrypt_dm(sender_sec: bytes, recip_pid: bytes, plaintext: str) -> str:

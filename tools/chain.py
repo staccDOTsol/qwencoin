@@ -67,8 +67,10 @@ MIND_MODEL = Path(os.environ.get("MIND_MODEL") or ROOT / "dist" / "qwen08-sha")
 # and one call should not be able to empty a wallet.
 MIND_LIMIT = os.environ.get("MIND_LIMIT", "inf")
 MIND_STEP = os.environ.get("MIND_STEP", "100000000")
-MIND_FREE = {"graph_post", "ord_inscribe", "graph_audit", "graph_unvouch", "fun_launch"}  # (draw is ord_inscribe; a coin made on hashfun costs this chain nothing)
-MIND_PAID = {"wallet_send", "graph_vouch", "graph_tip", "fun_mine"}  # (fun_mine: the qwen its blocks will owe; fun_send gives away coins of another chain: not under a limit)
+MIND_FREE = {"graph_post", "ord_inscribe", "graph_audit", "graph_unvouch", "fun_launch",
+             "host_file", "fetch_file", "onion_rotate", "onion_send", "transport_status",
+             "oracle_price", "market_ticker", "order_book", "my_positions"}  # (draw is ord_inscribe; a coin made on hashfun costs this chain nothing)
+MIND_PAID = {"wallet_send", "graph_vouch", "graph_tip", "fun_mine", "place_order", "cancel_order"}  # (fun_mine: the qwen its blocks will owe; fun_send gives away coins of another chain: not under a limit)
 # What the node says to its model and how its turns are paced is in tools/talk.py (MIND_SYSTEM, MIND_REPLY, MIND_GAP ..),
 # and a running loop reads that file again when it changes (talk_again): chain.MIND_GAP and the like are talk's.
 import talk  # noqa: E402
@@ -151,11 +153,18 @@ def mind_pick(conv: dict, height_of, tip: int, passed=(), own=False) -> tuple:
 
 def mind_facts(node, conv: dict, address: str = "", me: str | None = None, opening: bool = False, offer: str | None = None) -> str:
     """Where a node stands, as facts from the node itself and from the chain: what its model knows before it speaks
-    (it has no functions in front of it then), and, with `offer`, before it decides on what its node offers it. The
-    wording, and which facts a turn gets, are tools/talk.py's (notes)."""
+    (alongside its baked mid-thought node tools), and, with `offer`, before it decides on what its node offers it."""
     c = node.t_chain_status()
     others = sorted({p["from"] for t in conv["threads"][-12:] for p in t if not p["mine"]})[:8]
-    return talk.notes(me or conv["me"], c["height"], c["peers"], node.coins(), conv["stand"], others, opening, offer)
+    base = talk.notes(me or conv["me"], c["height"], c["peers"], node.coins(), conv["stand"], others, opening, offer)
+    try:
+        import blob_transport as bt
+        cur = bt.NodeOnionManager(net.RUN / "blobs").current()
+        if cur.get("onion"):
+            base += f" {me or conv['me']}'s current Tor hidden service is {cur['onion']} (may be rotated mid-thought with onion_rotate)."
+    except Exception:
+        pass
+    return base
 
 
 def mind_messages(node, conv: dict, thread: list, me: str, context: int = 10) -> list:
@@ -225,7 +234,7 @@ def mind_round(s, node, me: str, tip: int, passed=(), height_of=None, address: s
     of its own (mind_pick). pending: ids of posts this node has
     published that may not be in a block yet; while one of them is not (`unseen`), the node does not speak again: it
     would be answering a conversation without its own last word in it."""
-    from rails.tools import OFFERS, Refused, repeats, same
+    from rails.tools import MIND_MIDTHOUGHT_TOOLS, OFFERS, Refused, repeats, same
 
     t_read = time.time()
     conv = node.threads()
@@ -248,10 +257,12 @@ def mind_round(s, node, me: str, tip: int, passed=(), height_of=None, address: s
             else mind_messages(node, conv, thread, me))
     out["angle"] = (angle or talk.MIND_ANGLES[0]) if kind == "open" else None
     d0 = s.drawn
-    # ---- it answers (no functions in front of it: what it needs to know of its node is in the facts)
-    turn = s.converse(system, msgs, tools=[], max_new=300, max_calls=0)
+    # ---- it answers, with its baked mid-thought node Legos (Tor .onion rotation, BitTorrent/HF host_file,
+    # Pyth/exchange quotes, in-weights sha256) available to opt into freely mid-thought (MIND_MIDTHOUGHT=0 disables).
+    mid_tools = MIND_MIDTHOUGHT_TOOLS if os.environ.get("MIND_MIDTHOUGHT", "1") != "0" else []
+    turn = s.converse(system, msgs, tools=mid_tools, max_new=420 if mid_tools else 300, max_calls=2 if mid_tools else 0)
     answer = own_words(turn.answer)
-    out.update(answer=answer, seconds=turn.seconds, drawn=s.drawn - d0, messages=msgs)
+    out.update(answer=answer, calls=list(turn.calls), seconds=turn.seconds, drawn=s.drawn - d0, messages=msgs)
     def declined(a):  # nothing, the word PASS, an answer that begins with it (what follows is why it passes, not a post), or an assistant's refusal
         return (not a or same(a) in {same(x) for x in talk.MIND_PASS} or same(a).split()[:1] == ["pass"]
                 or a.lower().lstrip("\"' ").startswith(tuple(getattr(talk, "MIND_REFUSALS", ()))))
@@ -277,14 +288,16 @@ def mind_round(s, node, me: str, tip: int, passed=(), height_of=None, address: s
             act = "tip"  # nothing to mine here now, or no coin to be made: the giving instead
         out["offered"] = act
         offer = (talk.MIND_DRAW if act == "draw" else talk.MIND_FUN.format(coins=fun_coins) if act == "fun" else talk.MIND_COIN if act == "coin"
+                 else getattr(talk, "MIND_TRANSPORT", talk.MIND_DRAW) if act == "transport"
+                 else getattr(talk, "MIND_EXCHANGE", talk.MIND_DRAW) if act == "exchange"
                  else (talk.MIND_TIP if act == "tip" else talk.MIND_STAKE).format(other=parent["from"]))
-        if act not in ("draw", "coin"):  # what it holds, has locked and was given: the notes of a turn that decides about coins
+        if act not in ("draw", "coin", "transport", "exchange"):  # what it holds, has locked and was given: the notes of a turn that decides about coins
             system = talk.MIND_SYSTEM.format(me=me, facts=mind_facts(node, conv, address, me, kind == "open", act))
         try:
             did = s.converse(system, msgs + [{"role": "assistant", "content": answer}, {"role": "user", "content": offer}],
                              tools=OFFERS[act], max_new=talk.MIND_OFFER_TOKENS.get(act, 120), prose=False,  # whether it calls is not drawn
                              max_calls=2 if act == "draw" else 1)  # a picture that is not well-formed may be drawn again, once
-            out.update(calls=list(did.calls), seconds=out["seconds"] + did.seconds, drawn=s.drawn - d0, after=did.answer.strip()[:200])
+            out.update(calls=list(out.get("calls") or []) + list(did.calls), seconds=out["seconds"] + did.seconds, drawn=s.drawn - d0, after=did.answer.strip()[:200])
         except Exception as e:  # noqa: BLE001  (what it answered is published all the same)
             out["after"] = f"{type(e).__name__}: {str(e)[:120]}"
     t_pub = time.time()
@@ -374,7 +387,7 @@ def tooling(web: bool = True) -> str:
         ROOT / "tools" / "exchange_pyth.py",
         ROOT / "tools" / "blob_transport.py",
     ] if web else []
-    for f in ([ROOT / "tools" / "net.py", ROOT / "tools" / "chain.py", ROOT / "tools" / "fun.py"] + web_files
+    for f in ([ROOT / "tools" / "net.py", ROOT / "tools" / "chain.py", ROOT / "tools" / "fun.py", ROOT / "tools" / "blob_transport.py"] + web_files
               + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))):
         if not f.exists():
             continue

@@ -124,24 +124,64 @@ OFFERS.update({"fun": [FUN[2]], "coin": [FUN[4]]})
 SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in FUN})
 # Composable Tor (.onion) + BitTorrent / Hugging Face BEP-19 WebSeed transport Legos (tools/blob_transport.py).
 # A node/model can call these mid-thought: host files or HF links (`host this file: ...`), fetch & SHA-256-verify
-# large blobs, rotate its live public .onion hidden service on the fly, or send encrypted messages over Tor SOCKS5h.
+# large blobs, rotate its live public .onion hidden service on the fly (with optional BIP340 QWG-ONION1 proof),
+# or send plain/E2EE messages directly over Tor SOCKS5h.
 TRANSPORT_TOOLS = [
     fn("host_file", "Host a local file or Hugging Face link (`host this file: <path|https://huggingface.co/...|hf://...>`) as a BitTorrent magnet + BEP-19 WebSeed envelope (optional ChaCha20-Poly1305 encryption for private DMs).",
        target=("string", "local file path, Hugging Face URL (file or repo), or `host this file: ...` string"),
        encrypt=("string", "optional 'true' to ChaCha20-Poly1305 encrypt local file for private E2EE transfer", False)),
-    fn("fetch_file", "Fetch and SHA-256-verify a `qwen-blob/1` envelope or BitTorrent `magnet:` URI (via Tor SOCKS5 or BEP-19 WebSeed including Hugging Face).",
-       source=("string", "magnet URI or qwen-blob/1 JSON string"),
+    fn("fetch_file", "Fetch and SHA-256-verify a `qwen-blob/1` envelope, BitTorrent `magnet:` URI, or encrypted `QWG-DM1:` envelope (via Tor SOCKS5h or BEP-19 WebSeed including Hugging Face).",
+       source=("string", "magnet URI, qwen-blob/1 JSON string, or QWG-DM1 ciphertext"),
        filename=("string", "output filename inside node downloads folder"),
        use_tor=("string", "optional 'true' to route fetch over Tor SOCKS5h", False)),
-    fn("onion_rotate", "Mid-thought rotate this node's public hosted Tor v3 .onion hidden service via Tor ControlPort (ADD_ONION / DEL_ONION) and return the fresh .onion address.",
+    fn("onion_rotate", "Mid-thought rotate this node's public hosted Tor v3 .onion hidden service via Tor ControlPort (ADD_ONION Flags=Detach / DEL_ONION), optionally signing a BIP340 QWG-ONION1 announcement.",
        reason=("string", "optional short note for rotating the .onion", False),
-       local_port=("integer", "local port to expose (default 8080)", False)),
-    fn("onion_send", "Send an HTTP/JSON message directly to a peer's .onion mailbox over Tor SOCKS5h (zero DNS leak).",
-       url=("string", "target http://<peer>.onion/... URL"),
-       payload=("string", "JSON or text payload to POST")),
-    fn("transport_status", "Inspect this node's live Tor SOCKS5, active .onion address, BitTorrent seeder, and hosted blobs."),
+       local_port=("integer", "local port to expose (default 8080)", False),
+       announce=("string", "optional 'true' to BIP340-sign a QWG-ONION1 announcement with this node's identity key", False)),
+    fn("onion_send", "Send a JSON or E2EE QWG-DM1 message directly to a peer's .onion mailbox over Tor SOCKS5h (zero DNS leak).",
+       url=("string", "target http://<peer>.onion/graph/onion-inbox URL"),
+       payload=("string", "JSON or text payload to POST"),
+       to_identity=("string", "optional 64-hex BIP340 pubkey or peer name to E2EE-encrypt payload as QWG-DM1 before Tor delivery", False)),
+    fn("transport_status", "Inspect this node's live Tor SOCKS5, ControlPort, active detached .onion address, BitTorrent seeder, and hosted blobs."),
 ]
-SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS})
+# Live Pyth Oracle + BitMEX-on-Bitcoin Spot & Perpetuals Exchange Legos (tools/exchange_*.py / aichat.fyi).
+EXCHANGE_TOOLS = [
+    fn("oracle_price", "Query live multi-venue & Pyth Lazer index prices (BTC/USD, XAU/USD Gold, ETH/USD, SOL/USD, BCH/USD, DGB/USD, QWEN/BTC, LANT/QWEN).",
+       symbol=("string", "optional symbol or feed id (e.g. BTC-USD-PERP, XAU-USD-PERP, BTC/USD); omit for all feeds", False)),
+    fn("market_ticker", "Get live BitMEX-on-Bitcoin CLOB & Perpetuals market summary (mark, index, funding rate, open interest, best bid/ask).",
+       symbol=("string", "optional instrument symbol (e.g. BTC-USD-PERP, XAU-USD-PERP, QWEN-BTC-PERP, LANT-QWEN-PERP)", False)),
+    fn("order_book", "Read the live fixed-point L2 order book for a Spot or Perpetual market.",
+       symbol=("string", "instrument symbol, e.g. BTC-USD-PERP or QWEN-BTC"),
+       depth=("integer", "levels per side (default 10)", False)),
+    fn("place_order", "Sign (BIP340 Schnorr) and submit a Spot or Perpetual order to the exchange CLOB.",
+       symbol=("string", "instrument symbol, e.g. BTC-USD-PERP or QWEN-BTC"),
+       side=("string", "BUY or SELL"),
+       qty=("string", "order quantity (in base/contracts, e.g. 0.01 or 100)"),
+       price=("string", "limit price (omit for MARKET order)", False),
+       order_type=("string", "LIMIT or MARKET (default LIMIT)", False),
+       leverage=("integer", "optional perp leverage 1..25 (default 5)", False)),
+    fn("cancel_order", "Sign (BIP340 Schnorr) and cancel an open resting order on the exchange.",
+       order_id=("string", "order id to cancel")),
+    fn("my_positions", "Sign (BIP340 Schnorr) and query this node identity's balances, open orders, and perpetual positions."),
+]
+OFFERS.update({
+    "transport": [TRANSPORT_TOOLS[0], TRANSPORT_TOOLS[2]],
+    "exchange": [EXCHANGE_TOOLS[0], EXCHANGE_TOOLS[1]],
+})
+# Bake Tor (.onion mid-thought rotation & peer messaging), BitTorrent / Hugging Face BEP-19 WebSeed (`host this file:`),
+# and live Pyth Oracle + BitMEX-on-Bitcoin Exchange directly into the checkpoint's default TOOLS declaration so every
+# qwencoin model knows and can opt into them natively mid-thought wherever its weights are loaded.
+TOOLS.extend(TRANSPORT_TOOLS)
+TOOLS.extend(EXCHANGE_TOOLS)
+NAMES[:] = [t["function"]["name"] for t in TOOLS]
+MIND_MIDTHOUGHT_NAMES = (
+    "sha256",
+    "onion_rotate", "host_file", "fetch_file", "onion_send", "transport_status",
+    "oracle_price", "market_ticker", "order_book", "chain_status",
+)
+MIND_MIDTHOUGHT_TOOLS = [t for t in TOOLS if t["function"]["name"] in MIND_MIDTHOUGHT_NAMES]
+ALL_TOOLS = TOOLS + FUN
+SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS + EXCHANGE_TOOLS})
 MAX_INSCRIBE = 24_000  # bytes of what the model inscribes in one call
 
 # what the model may not run through the two pass-throughs: commands that export keys, lock or
@@ -682,6 +722,13 @@ class Node:
     def _blobs_dir(self) -> Path:
         return net.RUN / "blobs"
 
+    def _node_sec_bytes(self):
+        try:
+            with self._identity().use() as (a, _):
+                return a.sec
+        except Exception:
+            return None
+
     def t_host_file(self, target: str, encrypt: str = ""):
         import blob_transport as bt
         parsed = bt.parse_host_directive(target) or target.strip()
@@ -689,8 +736,13 @@ class Node:
         mgr = bt.NodeOnionManager(self._blobs_dir())
         cur_onion = (mgr.current() or {}).get("onion")
         onion_peers = [f"{cur_onion}:6881"] if cur_onion else []
-        res = bt.host_target(parsed, out_dir=self._blobs_dir(), onion_peers=onion_peers, encrypt=enc)
-        # Keep model-facing response compact while preserving full magnet, sha256, webseeds, and enc_key
+        ws_bases = []
+        if cur_onion:
+            ws_bases.append(f"http://{cur_onion}")
+        pub_base = os.environ.get("QWEN_PUBLIC_URL", "").strip()
+        if pub_base:
+            ws_bases.append(pub_base)
+        res = bt.host_target(parsed, out_dir=self._blobs_dir(), webseed_bases=ws_bases, onion_peers=onion_peers, encrypt=enc)
         out = {k: v for k, v in res.items() if k not in ("torrent_b64", "files")}
         if "files" in res:
             out["sample_files"] = [f["path"] for f in res["files"][:8]]
@@ -703,25 +755,126 @@ class Node:
             raise Refused("filename must be a simple file name")
         dest = self._blobs_dir() / "downloads" / safe_name
         tor_flag = str(use_tor or "").strip().lower() in ("1", "true", "yes")
-        return bt.fetch_blob(source, dest, use_tor=tor_flag)
+        sec_b = self._node_sec_bytes() if source.strip().startswith(("QWG-DM1:", "QWG-GC1:")) else None
+        return bt.fetch_blob(source, dest, use_tor=tor_flag, decrypt_sec=sec_b)
 
-    def t_onion_rotate(self, reason: str = "", local_port: int = 8080):
+    def t_onion_rotate(self, reason: str = "", local_port: int = 8080, announce: str = ""):
         import blob_transport as bt
         mgr = bt.NodeOnionManager(self._blobs_dir())
-        return mgr.rotate(local_port=int(local_port or 8080), reason=reason)
+        want_ann = str(announce or "").strip().lower() in ("1", "true", "yes")
+        sec_b = self._node_sec_bytes() if want_ann else None
+        return mgr.rotate(local_port=int(local_port or 8080), reason=reason, announce_sec=sec_b)
 
-    def t_onion_send(self, url: str, payload: str):
+    def t_onion_send(self, url: str, payload: str, to_identity: str = ""):
         import blob_transport as bt
         if ".onion" not in url.lower():
             raise Refused("onion_send only accepts .onion URLs")
-        st, hdrs, body = bt.tor_http_request(url, method="POST", body=payload.encode("utf-8"), headers={"Content-Type": "application/json"})
-        return {"status": st, "body": body.decode("utf-8", "replace")[:800]}
+        body_str = payload
+        encrypted = False
+        if to_identity:
+            from graph.e2ee import encrypt_dm
+            with self._identity().use() as (a, _):
+                pid = self._resolve(a.index.refresh(), to_identity) if len(to_identity.strip()) != 64 else bytes.fromhex(to_identity.strip())
+                body_str = encrypt_dm(a.sec, pid, payload)
+                encrypted = True
+        envelope = json.dumps({"envelope": body_str}).encode("utf-8") if not body_str.lstrip().startswith("{") else body_str.encode("utf-8")
+        st, hdrs, body = bt.tor_http_request(url, method="POST", body=envelope, headers={"Content-Type": "application/json"})
+        return {"status": st, "encrypted": encrypted, "body": body.decode("utf-8", "replace")[:800]}
 
     def t_transport_status(self):
         import blob_transport as bt
-        st = bt.transport_status(self._blobs_dir())
-        st["active_onion"] = bt.NodeOnionManager(self._blobs_dir()).current()
-        return st
+        return bt.transport_status(self._blobs_dir())
+
+    # ------------------------------------------------------------------ Live Pyth Oracle + BitMEX-on-Bitcoin Exchange Legos
+    def _exchange_base(self) -> str:
+        env = os.environ.get("QWEN_EXCHANGE_URL", "").strip()
+        if env:
+            return env.rstrip("/")
+        wp = os.environ.get("QWEN_WEB_PORT", "0")
+        if wp not in ("", "0"):
+            return f"http://127.0.0.1:{wp}"
+        return "https://aichat.fyi"
+
+    def _exchange_req(self, method: str, path: str, body_obj=None, signed: bool = False):
+        import hashlib, time as _time, urllib.request
+        base_u = self._exchange_base()
+        body_b = json.dumps(body_obj, separators=(",", ":")).encode("utf-8") if body_obj is not None else b""
+        hdrs = {"User-Agent": "qwencoin-node/1", "Accept": "application/json"}
+        if body_b:
+            hdrs["Content-Type"] = "application/json"
+        if signed:
+            from graph import covenant as C
+            sec_b = self._node_sec_bytes()
+            if not sec_b:
+                raise Refused("node has no BIP340 identity key for signed exchange requests")
+            pub_hex = C.pubkey(sec_b).hex()
+            expires = str(int(_time.time()) + 60)
+            nonce = os.urandom(8).hex()
+            msg = f"{method.upper()}\n{path}\n{expires}\n{nonce}\n{hashlib.sha256(body_b).hexdigest()}".encode("utf-8")
+            sig_hex = C.sign(sec_b, hashlib.sha256(msg).digest()).hex()
+            hdrs.update({
+                "X-API-KEY": pub_hex,
+                "X-API-EXPIRES": expires,
+                "X-API-NONCE": nonce,
+                "X-API-SIGNATURE": sig_hex,
+            })
+        req = urllib.request.Request(base_u + path, data=body_b if method.upper() in ("POST", "PATCH", "DELETE") else None, headers=hdrs, method=method.upper())
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def t_oracle_price(self, symbol: str = ""):
+        snap = self._exchange_req("GET", "/api/v1/oracle")
+        feeds = snap.get("feeds") or {}
+        if symbol:
+            s = symbol.strip().upper()
+            for k, v in feeds.items():
+                aliases = {
+                    k.upper(),
+                    str(v.get("name", "")).upper(),
+                    str(v.get("pyth_symbol", "")).upper(),
+                    f"{k.upper()}-USD",
+                    f"{k.upper()}-USD-PERP",
+                }
+                if s in aliases:
+                    return {"feed": k, "name": v.get("name"), "usd_price": v.get("usd_price"), "sats_per_unit": v.get("sats_per_unit"),
+                            "pyth_lazer_id": v.get("pyth_lazer_id"), "sources": v.get("sources"), "assurance": v.get("assurance")}
+            return {"error": f"feed {symbol!r} not found", "available": sorted(feeds.keys())}
+        return {k: {"name": v.get("name"), "usd_price": v.get("usd_price"), "sats_per_unit": v.get("sats_per_unit"),
+                    "pyth_lazer_id": v.get("pyth_lazer_id"), "sources": len(v.get("sources") or [])} for k, v in feeds.items()}
+
+    def t_market_ticker(self, symbol: str = ""):
+        res = self._exchange_req("GET", "/api/v1/instruments")
+        insts = res.get("instruments") if isinstance(res, dict) else res
+        if symbol:
+            s = symbol.strip().upper()
+            hit = next((x for x in (insts or []) if str(x.get("symbol", "")).upper() == s), None)
+            if not hit:
+                raise Refused(f"unknown instrument {symbol!r}")
+            return hit
+        return [{"symbol": x.get("symbol"), "kind": x.get("kind"), "mark": (x.get("index") or {}).get("mark_price"), "state": x.get("state")} for x in (insts or [])]
+
+    def t_order_book(self, symbol: str, depth: int = 10):
+        s = symbol.strip().upper()
+        return self._exchange_req("GET", f"/api/v1/orderbook/{s}?depth={max(1, min(int(depth or 10), 50))}")
+
+    def t_place_order(self, symbol: str, side: str, qty: str, price: str = "", order_type: str = "LIMIT", leverage: int = 5):
+        s = symbol.strip().upper()
+        sd = side.strip().upper()
+        if sd not in ("BUY", "SELL"):
+            raise Refused("side must be BUY or SELL")
+        ot = (order_type or ("LIMIT" if price else "MARKET")).strip().upper()
+        body = {"symbol": s, "side": sd, "type": ot, "qty": str(qty), "leverage": max(1, min(int(leverage or 5), 25))}
+        if price:
+            body["price"] = str(price)
+        with self._spending("place_order", f"exchange {sd} {qty} {s} @ {price or 'MKT'}", None, lock=False):
+            return self._exchange_req("POST", "/api/v1/orders", body, signed=True)
+
+    def t_cancel_order(self, order_id: str):
+        with self._spending("cancel_order", f"cancel exchange order {order_id}", None, lock=False):
+            return self._exchange_req("DELETE", f"/api/v1/orders/{order_id.strip()}", signed=True)
+
+    def t_my_positions(self):
+        return self._exchange_req("GET", "/api/v1/positions", signed=True)
 
     # ------------------------------------------------------------------ everything else the node can do
     def t_bitcoin_cli(self, args: str):

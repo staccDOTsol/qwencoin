@@ -2,28 +2,33 @@
 """Tor SOCKS5/Onion Messaging Transport + BitTorrent v1/v2 & BEP-19 Hugging Face WebSeed Blob Layer.
 
 Pure-Python stdlib implementation (zero external pip dependencies required) enabling BOTH:
-1. Tor Transport Layer (`tor://` & `*.onion` over SOCKS5h + Tor ControlPort `ADD_ONION`):
+1. Tor Transport Layer (`tor://` & `*.onion` over SOCKS5h + Tor ControlPort `ADD_ONION`/`DEL_ONION`):
    - Raw RFC 1928 SOCKS5 with ATYP=0x03 domain name resolution (zero DNS leaks!).
    - HTTP/JSON-over-Tor helper for E2EE relay & peer mailbox delivery (`tor_http_request`).
-   - Ephemeral / persistent v3 `.onion` onion-service registration via Tor ControlPort (`ADD_ONION`).
-   - Automatic discovery of local Tor daemon (ports 9050 / 9150 SOCKS5, 9051 ControlPort).
+   - Detached v3 `.onion` hidden-service creation (`ADD_ONION NEW:ED25519-V3 Flags=Detach`), live listing
+     (`GETINFO onions/detached`), and mid-thought rotation (`DEL_ONION` + `ADD_ONION`) with automatic
+     Tor ControlPort CookieAuthentication discovery.
+   - BIP340-signed `QWG-ONION1:` rotation announcements (`graph/e2ee.py`) so peers follow rotated `.onion`
+     addresses cryptographically bound to the node's existing secp256k1 identity key.
 2. BitTorrent + BEP-19 WebSeed Blob Layer (`host this file: <path | https://huggingface.co/... | hf://...>`):
    - Full pure-Python BitTorrent bencoder/bdecoder (`bencode` / `bdecode`).
    - Mints deterministic `.torrent` metainfo files (BEP 3 infohash v1 + BEP 19 `url-list` HTTP WebSeeds
      + BEP 52 SHA-256 content digest + optional `private=1` Tor-safe mode with no UDP DHT leaks).
    - First-class **Hugging Face link support** (single file `blob`/`resolve`/`raw` OR entire model/dataset
      repo `https://huggingface.co/<owner>/<repo>` or `hf://<owner>/<repo>[/path]`): resolves exact commit
-     SHA, file sizes, and exact LFS SHA-256 via HF Hub API, baking `&ws=https://huggingface.co/.../resolve/...`
-     WebSeeds straight into the `magnet:` URI & `qwen-blob/1` envelope so transfers NEVER stall at 0 seeders!
+     SHA, file sizes, and exact LFS SHA-256 / Git-blob SHA-1 via HF Hub API, baking
+     `&ws=https://huggingface.co/.../resolve/...` WebSeeds straight into the `magnet:` URI & `qwen-blob/1`.
    - Optional RFC 8439 ChaCha20-Poly1305 AEAD encryption (via `graph/e2ee.py`) for private E2EE DM blobs.
-   - `parse_host_directive(text)` recognizes natural-language `host this file: <target>` in CLI, chat, or
-     model output; `fetch_blob(envelope_or_magnet, dest)` downloads via Tor/WebSeed/node and verifies SHA-256!
+   - Range-capable BEP-19 HTTP WebSeed + `.onion` E2EE Peer Mailbox (`BlobStore`, `NodeTransportDaemon`).
 
 CLI Usage:
   python3 tools/blob_transport.py host "https://huggingface.co/staccs/qwencoin/resolve/main/README.md"
-  python3 tools/blob_transport.py host /path/to/weights.bin --encrypt --tor-peer abc...xyz.onion:6881
+  python3 tools/blob_transport.py host /path/to/weights.bin --encrypt --out-dir ./blobs
   python3 tools/blob_transport.py parse "host this file: https://huggingface.co/staccs/qwencoin"
-  python3 tools/blob_transport.py fetch "<magnet-or-json-envelope>" --out ./downloaded
+  python3 tools/blob_transport.py fetch "<magnet-or-json-envelope>" --out ./downloaded [--tor]
+  python3 tools/blob_transport.py onion status | ensure | rotate [--port 8080] [--reason "..."]
+  python3 tools/blob_transport.py send "http://<peer>.onion/graph/onion-inbox" '{"hello":"tor"}'
+  python3 tools/blob_transport.py serve --port 18082 --blobs-dir ./run/blobs --onion
   python3 tools/blob_transport.py status
 """
 from __future__ import annotations
@@ -31,13 +36,16 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.server
 import json
 import os
 import re
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -114,6 +122,75 @@ def bdecode(data: bytes) -> object:
 
 
 # ------------------------------------------------------------------ Pure-Python Tor SOCKS5h + ControlPort
+def find_tor_cookie(hint_dir: Optional[Path] = None) -> Optional[str]:
+    """Auto-discover a readable Tor ControlPort auth cookie file."""
+    cands: List[Path] = []
+    if os.environ.get("QWEN_TOR_COOKIE"):
+        cands.append(Path(os.environ["QWEN_TOR_COOKIE"]))
+    if hint_dir:
+        cands.append(Path(hint_dir) / "control_auth_cookie")
+        cands.append(Path(hint_dir).parent / "tor" / "control_auth_cookie")
+    cands.extend([
+        ROOT / "run" / "tor" / "control_auth_cookie",
+        Path("/qwencoin/run/tor/control_auth_cookie"),
+        Path("/Users/stacc/qwencoin/run/tor/control_auth_cookie"),
+        Path("/var/lib/tor/control_auth_cookie"),
+        Path("/run/tor/control.authcookie"),
+        Path("/opt/homebrew/var/lib/tor/control_auth_cookie"),
+    ])
+    for p in cands:
+        try:
+            if p.is_file() and os.access(p, os.R_OK):
+                return str(p)
+        except OSError:
+            continue
+    return None
+
+
+def _tor_ctrl_cmd(
+    commands: List[str],
+    *,
+    ctrl_host: str = DEFAULT_TOR_CTRL[0],
+    ctrl_port: int = DEFAULT_TOR_CTRL[1],
+    cookie_path: Optional[str] = None,
+    hint_dir: Optional[Path] = None,
+    timeout: float = 8.0,
+) -> List[str]:
+    """Authenticate to Tor ControlPort (CookieAuth or null) and execute one or more commands."""
+    cpath = cookie_path or find_tor_cookie(hint_dir)
+    auth_cmd = f"AUTHENTICATE {Path(cpath).read_bytes().hex()}\r\n" if (cpath and Path(cpath).is_file()) else 'AUTHENTICATE ""\r\n'
+    with socket.create_connection((ctrl_host, ctrl_port), timeout=timeout) as s:
+        s.settimeout(timeout)
+
+        def _recv_reply() -> str:
+            buf = bytearray()
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                txt = buf.decode("ascii", "replace")
+                lines = [ln for ln in txt.split("\r\n") if ln]
+                if lines and len(lines[-1]) >= 4 and lines[-1][:3].isdigit() and lines[-1][3] == " ":
+                    return txt
+            return buf.decode("ascii", "replace")
+
+        s.sendall(auth_cmd.encode("ascii"))
+        r1 = _recv_reply()
+        if not r1.startswith("250"):
+            # Fallback to empty auth in case a mock or unauthenticated ControlPort is running
+            if cpath:
+                s.sendall(b'AUTHENTICATE ""\r\n')
+                r1 = _recv_reply()
+            if not r1.startswith("250"):
+                raise ConnectionError(f"Tor ControlPort auth failed: {r1.strip()}")
+        out = []
+        for cmd in commands:
+            s.sendall((cmd.rstrip("\r\n") + "\r\n").encode("ascii"))
+            out.append(_recv_reply())
+        return out
+
+
 def tor_socks_probe(host: str = DEFAULT_TOR_SOCKS[0], port: int = DEFAULT_TOR_SOCKS[1], timeout: float = 1.5) -> bool:
     """Return True if a local Tor SOCKS5 proxy is listening."""
     try:
@@ -125,13 +202,54 @@ def tor_socks_probe(host: str = DEFAULT_TOR_SOCKS[0], port: int = DEFAULT_TOR_SO
         return False
 
 
+def tor_ctrl_probe(
+    ctrl_host: str = DEFAULT_TOR_CTRL[0],
+    ctrl_port: int = DEFAULT_TOR_CTRL[1],
+    cookie_path: Optional[str] = None,
+    hint_dir: Optional[Path] = None,
+) -> bool:
+    """Return True if Tor ControlPort is reachable and authenticated."""
+    try:
+        res = _tor_ctrl_cmd(["GETINFO version"], ctrl_host=ctrl_host, ctrl_port=ctrl_port, cookie_path=cookie_path, hint_dir=hint_dir, timeout=2.0)
+        return bool(res and "250" in res[0])
+    except Exception:
+        return False
+
+
+def tor_list_onions(
+    *,
+    ctrl_host: str = DEFAULT_TOR_CTRL[0],
+    ctrl_port: int = DEFAULT_TOR_CTRL[1],
+    cookie_path: Optional[str] = None,
+    hint_dir: Optional[Path] = None,
+) -> List[str]:
+    """Query Tor ControlPort for currently active detached v3 .onion services."""
+    try:
+        res = _tor_ctrl_cmd(["GETINFO onions/detached"], ctrl_host=ctrl_host, ctrl_port=ctrl_port, cookie_path=cookie_path, hint_dir=hint_dir, timeout=3.0)
+        raw = res[0] if res else ""
+        found = []
+        for ln in raw.splitlines():
+            s = ln.strip()
+            if s.startswith("250-onions/detached="):
+                val = s.split("=", 1)[1].strip()
+                if val:
+                    found.append(val if val.endswith(".onion") else f"{val}.onion")
+            elif s.startswith("250+onions/detached="):
+                continue
+            elif re.fullmatch(r"[a-z2-7]{56}", s):
+                found.append(f"{s}.onion")
+        return found
+    except Exception:
+        return []
+
+
 def tor_socks5_connect(
     target_host: str,
     target_port: int,
     *,
     proxy_host: str = DEFAULT_TOR_SOCKS[0],
     proxy_port: int = DEFAULT_TOR_SOCKS[1],
-    timeout: float = 20.0,
+    timeout: float = 35.0,
 ) -> socket.socket:
     """Connect TCP socket through Tor SOCKS5h (ATYP=0x03 domain name -> zero DNS leaks!)."""
     s = socket.create_connection((proxy_host, proxy_port), timeout=timeout)
@@ -163,6 +281,26 @@ def tor_socks5_connect(
         raise
 
 
+def _decode_chunked(data: bytes) -> bytes:
+    out = bytearray()
+    i = 0
+    n = len(data)
+    while i < n:
+        j = data.find(b"\r\n", i)
+        if j < 0:
+            break
+        sz_s = data[i:j].split(b";", 1)[0].strip()
+        if not sz_s:
+            break
+        sz = int(sz_s, 16)
+        i = j + 2
+        if sz == 0:
+            break
+        out.extend(data[i:i + sz])
+        i += sz + 2
+    return bytes(out)
+
+
 def tor_http_request(
     url: str,
     *,
@@ -171,7 +309,7 @@ def tor_http_request(
     headers: Optional[Dict[str, str]] = None,
     proxy_host: str = DEFAULT_TOR_SOCKS[0],
     proxy_port: int = DEFAULT_TOR_SOCKS[1],
-    timeout: float = 25.0,
+    timeout: float = 40.0,
 ) -> Tuple[int, Dict[str, str], bytes]:
     """Perform an HTTP/1.1 request over Tor SOCKS5h (works directly with *.onion mailboxes & relays)."""
     u = urllib.parse.urlsplit(url)
@@ -207,7 +345,10 @@ def tor_http_request(
             if ":" in ln:
                 k, v = ln.split(":", 1)
                 resp_h[k.strip().lower()] = v.strip()
-        return status, resp_h, raw[sep + 4:]
+        payload = raw[sep + 4:]
+        if "chunked" in resp_h.get("transfer-encoding", "").lower():
+            payload = _decode_chunked(payload)
+        return status, resp_h, payload
     finally:
         sock.close()
 
@@ -217,37 +358,33 @@ def tor_create_onion_service(
     virtual_port: int = 80,
     *,
     key_spec: str = "NEW:ED25519-V3",
+    detach: bool = True,
     ctrl_host: str = DEFAULT_TOR_CTRL[0],
     ctrl_port: int = DEFAULT_TOR_CTRL[1],
     cookie_path: Optional[str] = None,
+    hint_dir: Optional[Path] = None,
 ) -> dict:
-    """Register a v3 .onion service via Tor ControlPort ADD_ONION (for E2EE relay / node mailbox)."""
-    auth_cmd = 'AUTHENTICATE ""\r\n'
-    if cookie_path and Path(cookie_path).is_file():
-        auth_cmd = f"AUTHENTICATE {Path(cookie_path).read_bytes().hex()}\r\n"
-    with socket.create_connection((ctrl_host, ctrl_port), timeout=5.0) as s:
-        s.sendall(auth_cmd.encode("ascii"))
-        r1 = s.recv(1024).decode("ascii", "replace")
-        if not r1.startswith("250"):
-            raise ConnectionError(f"Tor ControlPort auth failed: {r1.strip()}")
-        s.sendall(f"ADD_ONION {key_spec} Port={virtual_port},127.0.0.1:{local_port}\r\n".encode("ascii"))
-        resp = s.recv(4096).decode("ascii", "replace")
-        if "250 OK" not in resp:
-            raise ConnectionError(f"Tor ADD_ONION failed: {resp.strip()}")
-        svc_id = ""
-        priv_key = ""
-        for ln in resp.splitlines():
-            if ln.startswith("250-ServiceID="):
-                svc_id = ln.split("=", 1)[1].strip()
-            elif ln.startswith("250-PrivateKey="):
-                priv_key = ln.split("=", 1)[1].strip()
-        return {
-            "onion": f"{svc_id}.onion",
-            "service_id": svc_id,
-            "virtual_port": virtual_port,
-            "local_port": local_port,
-            "private_key": priv_key,
-        }
+    """Register a live detached v3 .onion service via Tor ControlPort ADD_ONION."""
+    flags = " Flags=Detach" if detach else ""
+    cmd = f"ADD_ONION {key_spec}{flags} Port={virtual_port},127.0.0.1:{local_port}"
+    resp = _tor_ctrl_cmd([cmd], ctrl_host=ctrl_host, ctrl_port=ctrl_port, cookie_path=cookie_path, hint_dir=hint_dir)[0]
+    if "250 OK" not in resp:
+        raise ConnectionError(f"Tor ADD_ONION failed: {resp.strip()}")
+    svc_id = ""
+    priv_key = ""
+    for ln in resp.splitlines():
+        if ln.startswith("250-ServiceID="):
+            svc_id = ln.split("=", 1)[1].strip()
+        elif ln.startswith("250-PrivateKey="):
+            priv_key = ln.split("=", 1)[1].strip()
+    return {
+        "onion": f"{svc_id}.onion",
+        "service_id": svc_id,
+        "virtual_port": virtual_port,
+        "local_port": local_port,
+        "detached": detach,
+        "private_key": priv_key,
+    }
 
 
 def tor_delete_onion_service(
@@ -256,69 +393,197 @@ def tor_delete_onion_service(
     ctrl_host: str = DEFAULT_TOR_CTRL[0],
     ctrl_port: int = DEFAULT_TOR_CTRL[1],
     cookie_path: Optional[str] = None,
+    hint_dir: Optional[Path] = None,
 ) -> bool:
     """Tear down a previously created v3 .onion service via Tor ControlPort DEL_ONION."""
     sid = service_id.replace(".onion", "").strip()
     if not sid:
         return False
-    auth_cmd = 'AUTHENTICATE ""\r\n'
-    if cookie_path and Path(cookie_path).is_file():
-        auth_cmd = f"AUTHENTICATE {Path(cookie_path).read_bytes().hex()}\r\n"
-    with socket.create_connection((ctrl_host, ctrl_port), timeout=5.0) as s:
-        s.sendall(auth_cmd.encode("ascii"))
-        if not s.recv(1024).decode("ascii", "replace").startswith("250"):
-            return False
-        s.sendall(f"DEL_ONION {sid}\r\n".encode("ascii"))
-        return "250 OK" in s.recv(1024).decode("ascii", "replace")
+    try:
+        resp = _tor_ctrl_cmd([f"DEL_ONION {sid}"], ctrl_host=ctrl_host, ctrl_port=ctrl_port, cookie_path=cookie_path, hint_dir=hint_dir)[0]
+        return "250 OK" in resp
+    except Exception:
+        return False
 
 
 class NodeOnionManager:
     """Lets a node/model rotate its live public hosted .onion mid-thought via Tor ControlPort."""
 
-    def __init__(self, state_dir: Path, ctrl_host: str = DEFAULT_TOR_CTRL[0], ctrl_port: int = DEFAULT_TOR_CTRL[1]):
+    def __init__(
+        self,
+        state_dir: Path,
+        ctrl_host: str = DEFAULT_TOR_CTRL[0],
+        ctrl_port: int = DEFAULT_TOR_CTRL[1],
+        cookie_path: Optional[str] = None,
+    ):
         self.state_dir = Path(state_dir)
         self.ctrl_host = ctrl_host
         self.ctrl_port = ctrl_port
+        self.cookie_path = cookie_path
         self.state_file = self.state_dir / "onion_state.json"
 
     def current(self) -> dict:
         if self.state_file.is_file():
             try:
-                return json.loads(self.state_file.read_text())
+                st = json.loads(self.state_file.read_text())
+                if isinstance(st, dict):
+                    return st
             except Exception:
                 pass
-        return {"onion": None, "history": [], "rotated_at": 0}
+        return {"onion": None, "seq": 0, "history": [], "rotated_at": 0}
 
-    def rotate(self, local_port: int = 8080, virtual_port: int = 80, drop_previous: bool = True, reason: str = "") -> dict:
+    def list_live(self) -> List[str]:
+        return tor_list_onions(
+            ctrl_host=self.ctrl_host,
+            ctrl_port=self.ctrl_port,
+            cookie_path=self.cookie_path,
+            hint_dir=self.state_dir,
+        )
+
+    def ensure(self, local_port: int = 8080, virtual_port: int = 80, reason: str = "bootstrap") -> dict:
+        """Ensure an active detached .onion service exists in Tor; create one if missing."""
+        cur = self.current()
+        live = set(self.list_live())
+        if cur.get("onion") and (cur["onion"] in live or not live):
+            if cur["onion"] in live:
+                cur["live_in_tor"] = True
+                return cur
+        return self.rotate(local_port=local_port, virtual_port=virtual_port, drop_previous=False, reason=reason)
+
+    def rotate(
+        self,
+        local_port: int = 8080,
+        virtual_port: int = 80,
+        drop_previous: bool = True,
+        reason: str = "",
+        announce_sec: Optional[bytes] = None,
+        capabilities: Optional[List[str]] = None,
+    ) -> dict:
         prev = self.current()
         old_onion = prev.get("onion")
+        seq = int(prev.get("seq") or 0) + 1
         res = tor_create_onion_service(
-            local_port=local_port, virtual_port=virtual_port,
-            ctrl_host=self.ctrl_host, ctrl_port=self.ctrl_port,
+            local_port=local_port,
+            virtual_port=virtual_port,
+            detach=True,
+            ctrl_host=self.ctrl_host,
+            ctrl_port=self.ctrl_port,
+            cookie_path=self.cookie_path,
+            hint_dir=self.state_dir,
         )
         dropped = False
-        if drop_previous and old_onion:
-            try:
-                dropped = tor_delete_onion_service(old_onion, ctrl_host=self.ctrl_host, ctrl_port=self.ctrl_port)
-            except Exception:
-                dropped = False
+        if drop_previous and old_onion and old_onion != res["onion"]:
+            dropped = tor_delete_onion_service(
+                old_onion,
+                ctrl_host=self.ctrl_host,
+                ctrl_port=self.ctrl_port,
+                cookie_path=self.cookie_path,
+                hint_dir=self.state_dir,
+            )
         hist = list(prev.get("history") or [])
         if old_onion:
             hist.append({"onion": old_onion, "retired_at": int(time.time()), "dropped": dropped})
+        announcement = ""
+        if announce_sec:
+            from graph.e2ee import sign_onion_announcement
+            announcement = sign_onion_announcement(
+                announce_sec,
+                res["onion"],
+                prev_onion=old_onion or "",
+                seq=seq,
+                virtual_port=virtual_port,
+                caps=capabilities or ["mailbox", "blob", "webseed"],
+                reason=reason,
+            )
         state = {
             "onion": res["onion"],
+            "onion_url": f"http://{res['onion']}" + ("" if virtual_port == 80 else f":{virtual_port}"),
+            "seq": seq,
             "virtual_port": virtual_port,
             "local_port": local_port,
+            "detached": True,
             "rotated_at": int(time.time()),
             "reason": reason[:160],
             "previous_onion": old_onion,
             "previous_dropped": dropped,
+            "announcement": announcement,
             "history": hist[-20:],
         }
         self.state_dir.mkdir(parents=True, exist_ok=True)
         # Never persist Tor private_key in world-readable state JSON
         self.state_file.write_text(json.dumps(state, indent=2))
         return state
+
+
+# ------------------------------------------------------------------ Peer Onion Inbox & Signed Announcements
+def inbox_append(blobs_dir: Path, entry: dict, max_items: int = 250) -> dict:
+    """Append a verified Tor/E2EE message or signed QWG-ONION1 announcement into the node's mailbox."""
+    from graph.e2ee import parse_envelope, verify_onion_announcement
+
+    blobs_dir = Path(blobs_dir)
+    blobs_dir.mkdir(parents=True, exist_ok=True)
+    raw_text = str(entry.get("envelope") or entry.get("payload") or entry.get("text") or "").strip()
+    kind = "raw"
+    meta: dict = {}
+    if raw_text.startswith("QWG-ONION1:"):
+        ann = verify_onion_announcement(raw_text)
+        if not ann:
+            raise ValueError("invalid BIP340 signature on QWG-ONION1 announcement")
+        kind = "onion_announcement"
+        meta = ann
+    elif raw_text.startswith(("QWG-DM1:", "QWG-GC1:")):
+        parsed = parse_envelope(raw_text)
+        if not parsed:
+            raise ValueError("malformed QWG E2EE envelope")
+        kind = f"e2ee_{parsed['t']}"
+        meta = {"from": parsed.get("from"), "to": parsed.get("to"), "room": parsed.get("room")}
+    elif isinstance(entry.get("blob"), dict) and entry["blob"].get("schema") == BLOB_SCHEMA:
+        kind = "blob_offer"
+        meta = {"infohash_v1": entry["blob"].get("infohash_v1"), "name": entry["blob"].get("name"), "size": entry["blob"].get("size")}
+    elif raw_text.startswith("{"):
+        try:
+            obj = json.loads(raw_text)
+            if obj.get("schema") == BLOB_SCHEMA:
+                kind = "blob_offer"
+                meta = {"infohash_v1": obj.get("infohash_v1"), "name": obj.get("name"), "size": obj.get("size")}
+        except Exception:
+            pass
+
+    rec = {
+        "id": hashlib.sha256(f"{time.time_ns()}:{raw_text[:256]}".encode("utf-8")).hexdigest()[:16],
+        "received_at": int(time.time()),
+        "kind": kind,
+        "from_onion": str(entry.get("from_onion") or "")[:96],
+        "envelope": raw_text[:32768],
+        "meta": meta,
+    }
+    p = blobs_dir / "inbox.jsonl"
+    lines = p.read_text().splitlines() if p.is_file() else []
+    lines.append(json.dumps(rec, separators=(",", ":"), ensure_ascii=False))
+    if len(lines) > max_items:
+        lines = lines[-max_items:]
+    p.write_text("\n".join(lines) + "\n")
+    return rec
+
+
+def inbox_list(blobs_dir: Path, kind: str = "", limit: int = 40) -> List[dict]:
+    p = Path(blobs_dir) / "inbox.jsonl"
+    if not p.is_file():
+        return []
+    out = []
+    for ln in reversed(p.read_text().splitlines()):
+        if not ln.strip():
+            continue
+        try:
+            rec = json.loads(ln)
+            if kind and rec.get("kind") != kind:
+                continue
+            out.append(rec)
+            if len(out) >= limit:
+                break
+        except Exception:
+            continue
+    return out
 
 
 # ------------------------------------------------------------------ Hugging Face Link Resolver (Single File & Repo)
@@ -375,7 +640,6 @@ def resolve_hf_target(url: str) -> dict:
     prefix = "" if info["repo_type"] == "model" else f"{info['repo_type']}s/"
     pinned_base = f"https://huggingface.co/{prefix}{info['repo_id']}/resolve/{commit_sha}"
 
-    # Query tree API for exact sizes and LFS SHA-256 digests
     sub = info["subpath"]
     files: List[dict] = []
     if sub and info["mode"] in ("blob", "resolve", "raw"):
@@ -414,7 +678,6 @@ def resolve_hf_target(url: str) -> dict:
     is_single = len(files) == 1
     name = files[0]["path"].rsplit("/", 1)[-1] if is_single else f"{info['repo_id'].replace('/', '-')}-{commit_sha[:8]}"
 
-    # Compute deterministic manifest SHA-256 + synthetic BEP-3/BEP-52 hybrid infohash for zero-download HF hosting
     manifest_bytes = json.dumps({
         "repo_id": info["repo_id"],
         "repo_type": info["repo_type"],
@@ -423,7 +686,6 @@ def resolve_hf_target(url: str) -> dict:
     }, separators=(",", ":"), sort_keys=True).encode("utf-8")
     manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
 
-    # Build deterministic .torrent metainfo referencing exact commit + BEP-19 WebSeed url-list!
     if is_single:
         file_sha = files[0]["sha256"] or manifest_sha256
         info_dict = {
@@ -525,18 +787,70 @@ def parse_magnet(uri: str) -> dict:
     }
 
 
-# ------------------------------------------------------------------ Local File Hosting (.torrent + optional E2EE)
+# ------------------------------------------------------------------ Local File Hosting (.torrent + BEP-19 Index + E2EE)
+def _update_blob_index(out_dir: Path, rec: dict) -> None:
+    idx_p = out_dir / "index.json"
+    idx = {}
+    if idx_p.is_file():
+        try:
+            idx = json.loads(idx_p.read_text())
+        except Exception:
+            idx = {}
+    sha = rec["blob_sha256"]
+    ih1 = rec["infohash_v1"]
+    meta = {
+        "blob_sha256": sha,
+        "orig_sha256": rec["sha256"],
+        "infohash_v1": ih1,
+        "infohash_v2": rec["infohash_v2"],
+        "name": rec["blob_name"],
+        "size": rec["size"],
+        "encrypted": rec["kind"] == "encrypted-torrent",
+        "hosted_at": int(time.time()),
+    }
+    idx[sha] = meta
+    idx[ih1] = meta
+    idx_p.write_text(json.dumps(idx, indent=2))
+
+
+def lookup_hosted_blob(blobs_dir: Path, key: str) -> Optional[Tuple[Path, Path, dict]]:
+    """Resolve a 64-hex blob SHA-256 or 40-hex BitTorrent infohash_v1 to (blob_path, torrent_path, meta)."""
+    k = re.sub(r"[^0-9a-fA-F]", "", key or "").lower()
+    if len(k) not in (40, 64):
+        return None
+    blobs_dir = Path(blobs_dir)
+    idx_p = blobs_dir / "index.json"
+    meta = {}
+    sha = k if len(k) == 64 else ""
+    if idx_p.is_file():
+        try:
+            idx = json.loads(idx_p.read_text())
+            if k in idx:
+                meta = idx[k]
+                sha = meta.get("blob_sha256") or sha
+        except Exception:
+            pass
+    if not sha:
+        return None
+    bp = blobs_dir / f"{sha}.blob"
+    tp = blobs_dir / f"{sha}.torrent"
+    if not bp.is_file():
+        return None
+    return bp, tp, meta
+
+
 def host_local_file(
     file_path: str | Path,
     *,
     out_dir: Optional[Path] = None,
     piece_length: int = DEFAULT_PIECE_LENGTH,
     webseed_base: str = "",
+    webseed_bases: Optional[List[str]] = None,
     onion_peers: Optional[List[str]] = None,
     encrypt: bool = False,
     tor_private: bool = True,
 ) -> dict:
-    """Hash a local file, mint a real BitTorrent .torrent + magnet URI, and store in out_dir for seeding."""
+    """Hash a local file, mint a real BitTorrent .torrent + magnet URI, and store in out_dir for BEP-19 seeding."""
     src = Path(file_path).expanduser().resolve()
     if not src.is_file():
         raise FileNotFoundError(f"file not found: {src}")
@@ -557,7 +871,6 @@ def host_local_file(
         blob_name = f"{src.name}.qenc"
 
     blob_sha256 = hashlib.sha256(blob_bytes).hexdigest()
-    # Compute exact BEP-3 SHA-1 piece hashes + BEP-52 SHA-256 piece roots
     pieces_sha1 = bytearray()
     piece_hashes_v2 = []
     for off in range(0, max(1, len(blob_bytes)), piece_length):
@@ -579,9 +892,13 @@ def host_local_file(
     ih_v1 = hashlib.sha1(info_benc).hexdigest()
     ih_v2 = hashlib.sha256(info_benc).hexdigest()
 
-    webseeds = []
+    bases = []
     if webseed_base:
-        webseeds.append(f"{webseed_base.rstrip('/')}/graph/blob/{blob_sha256}")
+        bases.append(webseed_base)
+    for b in (webseed_bases or []):
+        if b and b not in bases:
+            bases.append(b)
+    webseeds = [f"{b.rstrip('/')}/graph/blob/{blob_sha256}" for b in bases]
 
     meta = {
         b"created by": b"qwencoin-blob/1",
@@ -594,6 +911,7 @@ def host_local_file(
 
     stored_torrent = ""
     if out_dir is not None:
+        out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / f"{blob_sha256}.blob").write_bytes(blob_bytes)
         tp = out_dir / f"{blob_sha256}.torrent"
@@ -624,6 +942,8 @@ def host_local_file(
         env["enc_alg"] = "chacha20-poly1305"
         env["enc_key"] = enc_key_hex
         env["enc_iv"] = enc_iv_hex
+    if out_dir is not None:
+        _update_blob_index(out_dir, env)
     return env
 
 
@@ -655,23 +975,42 @@ def fetch_blob(
     *,
     use_tor: bool = False,
     expected_sha256: str = "",
+    decrypt_sec: Optional[bytes] = None,
 ) -> dict:
-    """Download & SHA-256-verify a `qwen-blob/1` envelope or `magnet:` URI via Tor/WebSeed (incl. Hugging Face)."""
+    """Download & SHA-256-verify a `qwen-blob/1` envelope, `magnet:` URI, or decrypted `QWG-DM1`/`QWG-GC1` envelope."""
+    if isinstance(source, str) and source.strip().startswith(("QWG-DM1:", "QWG-GC1:")):
+        if not decrypt_sec:
+            raise ValueError("decrypt_sec required to unwrap QWG-DM1/QWG-GC1 blob envelope")
+        from graph.e2ee import decrypt_envelope
+        dec = decrypt_envelope(decrypt_sec, source.strip())
+        source = dec["text"]
     env = source if isinstance(source, dict) else (json.loads(source) if source.strip().startswith("{") else parse_magnet(source))
     webseeds = env.get("webseeds") or []
     if not webseeds:
         raise ValueError("no webseeds available in magnet/envelope (start a BitTorrent client for peer-only swarms)")
-    url = webseeds[0]
-    if use_tor or ".onion" in url:
-        st, _, data = tor_http_request(url, method="GET")
-        if st != 200:
-            raise ConnectionError(f"Tor webseed HTTP {st} for {url}")
-    else:
-        req = urllib.request.Request(url, headers={"User-Agent": "qwencoin-blob/1"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
+    # Prefer .onion webseed when use_tor=True and one is present
+    ordered = sorted(webseeds, key=lambda u: (0 if (use_tor and ".onion" in u) else 1))
+    last_err = None
+    data = None
+    used_url = ""
+    for url in ordered:
+        try:
+            if use_tor or ".onion" in url:
+                st, _, data = tor_http_request(url, method="GET")
+                if st != 200:
+                    raise ConnectionError(f"Tor webseed HTTP {st} for {url}")
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": "qwencoin-blob/1"})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    data = r.read()
+            used_url = url
+            break
+        except Exception as ex:
+            last_err = ex
+            continue
+    if data is None:
+        raise ConnectionError(f"all webseeds failed ({last_err})")
 
-    # Decrypt if private E2EE blob
     if env.get("enc_key") and env.get("enc_iv"):
         from graph.e2ee import aead_decrypt
         blob_sha = hashlib.sha256(data).hexdigest()
@@ -703,14 +1042,57 @@ def fetch_blob(
         "bytes": len(data),
         "sha256": actual_sha,
         "verified": verified,
-        "via_tor": bool(use_tor or ".onion" in url),
-        "source_url": url,
+        "via_tor": bool(use_tor or ".onion" in used_url),
+        "source_url": used_url,
     }
 
 
+def serve_blob_range(blobs_dir: Path, key: str, range_header: str = "") -> Tuple[int, Dict[str, str], bytes]:
+    """Build an HTTP 200/206 BEP-19 WebSeed response for `/graph/blob/<key>[.torrent]`."""
+    want_torrent = key.endswith(".torrent")
+    stem = key[:-8] if want_torrent else key
+    hit = lookup_hosted_blob(blobs_dir, stem)
+    if not hit:
+        return 404, {"Content-Type": "application/json"}, b'{"error":"blob not found"}'
+    bp, tp, meta = hit
+    if want_torrent:
+        if not tp.is_file():
+            return 404, {"Content-Type": "application/json"}, b'{"error":"torrent metainfo not found"}'
+        raw = tp.read_bytes()
+        return 200, {
+            "Content-Type": "application/x-bittorrent",
+            "Content-Disposition": f'attachment; filename="{stem}.torrent"',
+            "Cache-Control": "public, max-age=3600",
+        }, raw
+    total = bp.stat().st_size
+    base_h = {
+        "Content-Type": "application/octet-stream",
+        "Accept-Ranges": "bytes",
+        "ETag": f'"{bp.stem}"',
+        "Cache-Control": "public, max-age=86400, immutable",
+    }
+    if range_header and range_header.startswith("bytes="):
+        spec = range_header[6:].split(",", 1)[0].strip()
+        if "-" in spec:
+            lo_s, hi_s = spec.split("-", 1)
+            lo = int(lo_s) if lo_s else 0
+            hi = int(hi_s) if hi_s else total - 1
+            hi = min(hi, total - 1)
+            if 0 <= lo <= hi < total:
+                with bp.open("rb") as f:
+                    f.seek(lo)
+                    chunk = f.read(hi - lo + 1)
+                base_h["Content-Range"] = f"bytes {lo}-{hi}/{total}"
+                return 206, base_h, chunk
+            return 416, {"Content-Range": f"bytes */{total}"}, b""
+    return 200, base_h, bp.read_bytes()
+
+
 def transport_status(blobs_dir: Optional[Path] = None) -> dict:
-    """Report live Tor + BitTorrent + hosted blob availability on this node."""
+    """Report live Tor + ControlPort + detached .onions + BitTorrent + hosted blobs on this node."""
     tor_ok = tor_socks_probe()
+    ctrl_ok = tor_ctrl_probe(hint_dir=blobs_dir)
+    live_onions = tor_list_onions(hint_dir=blobs_dir) if ctrl_ok else []
     bt_cli = ""
     for cand in ("transmission-cli", "transmission-remote", "aria2c", "rqbit"):
         r = subprocess.run(["which", cand], capture_output=True, text=True)
@@ -718,25 +1100,125 @@ def transport_status(blobs_dir: Optional[Path] = None) -> dict:
             bt_cli = r.stdout.strip()
             break
     hosted = []
-    if blobs_dir and blobs_dir.is_dir():
-        for tp in sorted(blobs_dir.glob("*.torrent"))[:50]:
-            hosted.append({"sha256": tp.stem, "torrent_bytes": tp.stat().st_size})
+    inbox_cnt = 0
+    announcements = []
+    if blobs_dir and Path(blobs_dir).is_dir():
+        bd = Path(blobs_dir)
+        for tp in sorted(bd.glob("*.torrent"))[:50]:
+            bp = bd / f"{tp.stem}.blob"
+            hosted.append({
+                "sha256": tp.stem,
+                "size": bp.stat().st_size if bp.is_file() else 0,
+                "torrent_bytes": tp.stat().st_size,
+                "webseed_path": f"/graph/blob/{tp.stem}",
+                "torrent_path": f"/graph/blob/{tp.stem}.torrent",
+            })
+        ib = inbox_list(bd, limit=100)
+        inbox_cnt = len(ib)
+        announcements = [x["meta"] for x in ib if x.get("kind") == "onion_announcement"][:12]
+    mgr_state = NodeOnionManager(blobs_dir).current() if blobs_dir else {"onion": None, "history": [], "rotated_at": 0}
+    if mgr_state.get("onion"):
+        mgr_state["live_in_tor"] = mgr_state["onion"] in live_onions
     return {
         "schema": "qwencoin-transport/1",
         "tor_socks5_ready": tor_ok,
+        "tor_control_ready": ctrl_ok,
         "tor_socks5_addr": f"{DEFAULT_TOR_SOCKS[0]}:{DEFAULT_TOR_SOCKS[1]}",
         "tor_control_addr": f"{DEFAULT_TOR_CTRL[0]}:{DEFAULT_TOR_CTRL[1]}",
+        "live_onions": live_onions,
+        "active_onion": mgr_state,
         "bittorrent_seeder_bin": bt_cli or None,
         "bep19_hf_webseed_ready": True,
         "e2ee_blob_cipher": "chacha20-poly1305 (RFC 8439, graph/e2ee.py)",
         "hosted_blobs": hosted,
+        "inbox_count": inbox_cnt,
+        "signed_announcements": announcements,
         "host_directive_syntax": "host this file: <local_path | https://huggingface.co/... | hf://...>",
     }
+
+
+# ------------------------------------------------------------------ Standalone Node BEP-19 WebSeed + .onion Mailbox Daemon
+class NodeTransportDaemon:
+    """Lightweight HTTP BEP-19 WebSeed + Tor .onion E2EE Inbox server for headless nodes."""
+
+    def __init__(self, blobs_dir: Path, host: str = "127.0.0.1", port: int = 18082):
+        self.blobs_dir = Path(blobs_dir)
+        self.blobs_dir.mkdir(parents=True, exist_ok=True)
+        self.host = host
+        self.port = port
+        self._srv: Optional[socketserver.ThreadingTCPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, publish_onion: bool = False) -> dict:
+        bd = self.blobs_dir
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt, *a):
+                pass
+
+            def _send(self, code: int, hdrs: Dict[str, str], body: bytes):
+                self.send_response(code)
+                for k, v in hdrs.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+
+            def do_GET(self):
+                u = urllib.parse.urlsplit(self.path)
+                if u.path == "/api/v1/transport":
+                    body = json.dumps(transport_status(bd)).encode("utf-8")
+                    return self._send(200, {"Content-Type": "application/json"}, body)
+                if u.path == "/graph/onion-inbox":
+                    body = json.dumps({"messages": inbox_list(bd)}).encode("utf-8")
+                    return self._send(200, {"Content-Type": "application/json"}, body)
+                if u.path.startswith("/graph/blob/"):
+                    key = u.path[len("/graph/blob/"):].strip("/")
+                    code, hdrs, body = serve_blob_range(bd, key, self.headers.get("Range", ""))
+                    return self._send(code, hdrs, body)
+                return self._send(404, {"Content-Type": "application/json"}, b'{"error":"not found"}')
+
+            do_HEAD = do_GET
+
+            def do_POST(self):
+                u = urllib.parse.urlsplit(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 131072:
+                    return self._send(400, {"Content-Type": "application/json"}, b'{"error":"invalid body size"}')
+                raw = self.rfile.read(n).decode("utf-8", "replace")
+                if u.path == "/graph/onion-inbox":
+                    try:
+                        obj = json.loads(raw) if raw.lstrip().startswith("{") else {"envelope": raw}
+                        rec = inbox_append(bd, obj)
+                        return self._send(201, {"Content-Type": "application/json"}, json.dumps({"ok": True, "received": rec}).encode("utf-8"))
+                    except Exception as ex:
+                        return self._send(400, {"Content-Type": "application/json"}, json.dumps({"error": str(ex)[:200]}).encode("utf-8"))
+                return self._send(404, {"Content-Type": "application/json"}, b'{"error":"not found"}')
+
+        class _TCP(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+
+        self._srv = _TCP((self.host, self.port), Handler)
+        self.port = self._srv.server_address[1]
+        self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
+        self._thread.start()
+        info = {"host": self.host, "port": self.port, "blobs_dir": str(self.blobs_dir)}
+        if publish_onion:
+            mgr = NodeOnionManager(self.blobs_dir)
+            info["onion"] = mgr.ensure(local_port=self.port, virtual_port=80, reason="node-transport-daemon")
+        return info
+
+    def stop(self):
+        if self._srv:
+            self._srv.shutdown()
+            self._srv.server_close()
 
 
 def main():
     ap = argparse.ArgumentParser(description="Qwencoin Tor + BitTorrent / Hugging Face WebSeed Blob Transport CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
     p_h = sub.add_parser("host", help="Host a local file or Hugging Face link as magnet + BEP-19 WebSeed")
     p_h.add_argument("target")
     p_h.add_argument("--out-dir", default="")
@@ -746,17 +1228,41 @@ def main():
 
     p_p = sub.add_parser("parse", help="Parse `host this file: <target>` directive and produce envelope")
     p_p.add_argument("text")
+    p_p.add_argument("--out-dir", default="")
+    p_p.add_argument("--encrypt", action="store_true")
 
-    p_f = sub.add_parser("fetch", help="Fetch & SHA-256-verify a magnet URI or qwen-blob/1 envelope")
+    p_f = sub.add_parser("fetch", help="Fetch & SHA-256-verify a magnet URI, qwen-blob/1, or QWG-DM1 envelope")
     p_f.add_argument("source")
     p_f.add_argument("--out", required=True)
     p_f.add_argument("--tor", action="store_true")
+    p_f.add_argument("--decrypt-sec", default="")
 
-    sub.add_parser("status", help="Inspect Tor SOCKS5 & BitTorrent transport readiness")
+    p_o = sub.add_parser("onion", help="Manage live detached Tor v3 .onion hidden service (status | ensure | rotate)")
+    p_o.add_argument("action", choices=("status", "ensure", "rotate"))
+    p_o.add_argument("--state-dir", default=str(ROOT / "run" / "blobs"))
+    p_o.add_argument("--port", type=int, default=8080)
+    p_o.add_argument("--virtual-port", type=int, default=80)
+    p_o.add_argument("--reason", default="")
+    p_o.add_argument("--sign-sec", default="", help="64-hex BIP340 secp256k1 key to sign QWG-ONION1 announcement")
+
+    p_s = sub.add_parser("send", help="Send JSON or E2EE QWG-DM1 (optionally with hosted file/HF blob) over Tor .onion")
+    p_s.add_argument("url", help="Target http://<peer>.onion/graph/onion-inbox URL")
+    p_s.add_argument("payload", help="JSON/text message")
+    p_s.add_argument("--dm-to", default="", help="Recipient 64-hex BIP340 pubkey (encrypts as QWG-DM1)")
+    p_s.add_argument("--sec", default="", help="Sender 64-hex BIP340 private key")
+    p_s.add_argument("--attach", default="", help="Optional local file or HF link to host & embed inside the message")
+
+    p_srv = sub.add_parser("serve", help="Run standalone BEP-19 WebSeed + Tor .onion E2EE inbox daemon")
+    p_srv.add_argument("--port", type=int, default=18082)
+    p_srv.add_argument("--blobs-dir", default=str(ROOT / "run" / "blobs"))
+    p_srv.add_argument("--onion", action="store_true")
+
+    p_st = sub.add_parser("status", help="Inspect live Tor SOCKS5, ControlPort, .onions & BitTorrent transport readiness")
+    p_st.add_argument("--blobs-dir", default=str(ROOT / "run" / "blobs"))
     args = ap.parse_args()
 
     if args.cmd == "status":
-        print(json.dumps(transport_status(), indent=2))
+        print(json.dumps(transport_status(Path(args.blobs_dir)), indent=2))
     elif args.cmd == "host":
         res = host_target(
             args.target,
@@ -771,9 +1277,39 @@ def main():
         if not tgt:
             print(json.dumps({"error": "no `host this file: <target>` directive found"}))
             sys.exit(1)
-        print(json.dumps(host_target(tgt), indent=2))
+        print(json.dumps(host_target(tgt, out_dir=Path(args.out_dir) if args.out_dir else None, encrypt=args.encrypt), indent=2))
     elif args.cmd == "fetch":
-        print(json.dumps(fetch_blob(args.source, args.out, use_tor=args.tor), indent=2))
+        sec_b = bytes.fromhex(args.decrypt_sec) if args.decrypt_sec else None
+        print(json.dumps(fetch_blob(args.source, args.out, use_tor=args.tor, decrypt_sec=sec_b), indent=2))
+    elif args.cmd == "onion":
+        mgr = NodeOnionManager(Path(args.state_dir))
+        if args.action == "status":
+            print(json.dumps({"current": mgr.current(), "live_in_tor": mgr.list_live()}, indent=2))
+        elif args.action == "ensure":
+            print(json.dumps(mgr.ensure(local_port=args.port, virtual_port=args.virtual_port, reason=args.reason or "cli-ensure"), indent=2))
+        else:
+            sec_b = bytes.fromhex(args.sign_sec) if args.sign_sec else None
+            print(json.dumps(mgr.rotate(local_port=args.port, virtual_port=args.virtual_port, reason=args.reason, announce_sec=sec_b), indent=2))
+    elif args.cmd == "send":
+        msg = args.payload
+        if args.attach:
+            env = host_target(args.attach, encrypt=bool(args.dm_to and not parse_hf_url(args.attach)))
+            msg = json.dumps({"text": msg, "blob": {k: v for k, v in env.items() if k not in ("torrent_b64", "files")}})
+        if args.dm_to and args.sec:
+            from graph.e2ee import encrypt_dm
+            msg = encrypt_dm(bytes.fromhex(args.sec), bytes.fromhex(args.dm_to), msg)
+        body = json.dumps({"envelope": msg}).encode("utf-8")
+        st, _, resp = tor_http_request(args.url, method="POST", body=body, headers={"Content-Type": "application/json"})
+        print(json.dumps({"status": st, "response": resp.decode("utf-8", "replace")}, indent=2))
+    elif args.cmd == "serve":
+        d = NodeTransportDaemon(Path(args.blobs_dir), port=args.port)
+        info = d.start(publish_onion=args.onion)
+        print(json.dumps(info, indent=2), flush=True)
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            d.stop()
 
 
 if __name__ == "__main__":

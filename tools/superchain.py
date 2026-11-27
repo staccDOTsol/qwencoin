@@ -1036,6 +1036,483 @@ def otc_add(body: dict) -> dict:
     return o
 
 
+# ---------------- 3rd-Chain LP(A, B) Zero-Custody Atomic-Swap AMM & Swap State Machine ----------------
+POOL_LOCK = threading.Lock()
+SWAP_LOCK = threading.Lock()
+
+
+def _pools_path() -> Path:
+    root = Path(os.environ.get("QWEN_RUN") or Path(__file__).resolve().parent.parent / "run")
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "superchain-pools.json"
+
+
+def _swaps_path() -> Path:
+    root = Path(os.environ.get("QWEN_RUN") or Path(__file__).resolve().parent.parent / "run")
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "superchain-swaps.json"
+
+
+def _fmt_f(x: float) -> str:
+    s = f"{float(x):.8f}".rstrip("0").rstrip(".")
+    return s if s else "0"
+
+
+def pool_canonical_msg(p: dict) -> bytes:
+    """Exact bytes signed with BIP340 Schnorr (`lp-pool-v1`). Matches browser JS bit-for-bit."""
+    line = (
+        f"lp-pool-v1\n{p['creator']}\n{p['chain_a']}\n{p['chain_b']}\n"
+        f"{p['reserve_a_str']}\n{p['reserve_b_str']}\n{int(p['fee_bps'])}\n"
+        f"{p.get('por_a_addr','')}\n{p.get('por_a_utxo','')}\n"
+        f"{p.get('por_b_addr','')}\n{p.get('por_b_utxo','')}\n"
+        f"{p['lp_ticker']}\n{int(p['ts'])}"
+    )
+    return line.encode("utf-8")
+
+
+def pool_add_canonical_msg(d: dict) -> bytes:
+    """Exact bytes signed with BIP340 Schnorr (`lp-add-v1`). Matches browser JS bit-for-bit."""
+    line = (
+        f"lp-add-v1\n{d['lp_pub']}\n{d['pool_id']}\n{d['add_a_str']}\n{d['add_b_str']}\n"
+        f"{d.get('por_a_addr','')}\n{d.get('por_b_addr','')}\n{int(d['ts'])}"
+    )
+    return line.encode("utf-8")
+
+
+def swap_open_canonical_msg(s: dict) -> bytes:
+    """Exact bytes signed with BIP340 Schnorr (`lp-swap-v1`). Matches browser JS bit-for-bit."""
+    line = (
+        f"lp-swap-v1\n{s['taker']}\n{s['pool_id']}\n{s['direction']}\n"
+        f"{s['amount_in_str']}\n{s['hashlock']}\n{s.get('taker_recv_addr','')}\n"
+        f"{int(s['timelock_a'])}\n{int(s['timelock_b'])}\n{int(s['ts'])}"
+    )
+    return line.encode("utf-8")
+
+
+def swap_step_canonical_msg(d: dict) -> bytes:
+    """Exact bytes signed with BIP340 Schnorr (`lp-swap-step-v1`). Matches browser JS bit-for-bit."""
+    line = (
+        f"lp-swap-step-v1\n{d['actor']}\n{d['swap_id']}\n{d['action']}\n"
+        f"{d.get('txid','')}\n{d.get('htlc_addr','')}\n{d.get('secret','')}\n{int(d['ts'])}"
+    )
+    return line.encode("utf-8")
+
+
+def _check_btc_addr_balance(addr: str) -> dict | None:
+    if not addr or not re.fullmatch(r"(?:bc1[a-z0-9]{25,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})", addr):
+        return None
+    try:
+        info = _fetch_json(f"https://mempool.space/api/address/{addr}", timeout=3.0)
+        cs = info.get("chain_stats") or {}
+        ms = info.get("mempool_stats") or {}
+        conf = int(cs.get("funded_txo_sum", 0)) - int(cs.get("spent_txo_sum", 0))
+        unconf = int(ms.get("funded_txo_sum", 0)) - int(ms.get("spent_txo_sum", 0))
+        return {"confirmed_sats": conf, "unconfirmed_sats": unconf, "tx_count": int(cs.get("tx_count", 0))}
+    except Exception:
+        return None
+
+
+def pool_load() -> list[dict]:
+    p = _pools_path()
+    if not p.is_file():
+        return []
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return []
+
+
+def _pool_save(items: list[dict]) -> None:
+    _pools_path().write_text(json.dumps(items, indent=1))
+
+
+def pool_create(body: dict) -> dict:
+    """Create a BIP340-verified non-custodial 3rd-chain LP(A, B) AMM pool."""
+    import math
+    from graph import covenant as C
+
+    req = ("creator", "chain_a", "chain_b", "reserve_a", "reserve_b", "fee_bps", "lp_ticker", "ts", "sig")
+    for k in req:
+        if k not in body:
+            raise ValueError(f"missing field: {k}")
+    creator = str(body["creator"]).strip().lower()
+    sig = str(body["sig"]).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", creator) or not re.fullmatch(r"[0-9a-f]{128}", sig):
+        raise ValueError("creator must be 64-hex BIP340 pubkey and sig 128-hex BIP340 signature")
+    ca = _norm_ticker(str(body["chain_a"]))
+    cb = _norm_ticker(str(body["chain_b"]))
+    if not ca or not cb or ca == cb:
+        raise ValueError("chain_a and chain_b must be two distinct chains")
+    ra_s = str(body["reserve_a"]).strip()
+    rb_s = str(body["reserve_b"]).strip()
+    ra, rb = float(ra_s), float(rb_s)
+    if not (math.isfinite(ra) and math.isfinite(rb) and ra > 0 and rb > 0):
+        raise ValueError("reserve_a and reserve_b must be positive finite numbers")
+    fee_bps = int(body["fee_bps"])
+    if not (1 <= fee_bps <= 500):
+        raise ValueError("fee_bps must be between 1 and 500 (0.01% - 5.00%)")
+    lp_ticker = re.sub(r"[^A-Z0-9]", "", str(body["lp_ticker"]).strip().upper())[:10]
+    if len(lp_ticker) < 2:
+        lp_ticker = f"LP{ca[:3]}{cb[:3]}"[:10]
+    por_a_addr = str(body.get("por_a_addr") or "").strip()[:120]
+    por_a_utxo = str(body.get("por_a_utxo") or "").strip()[:100]
+    por_b_addr = str(body.get("por_b_addr") or "").strip()[:120]
+    por_b_utxo = str(body.get("por_b_utxo") or "").strip()[:100]
+    ts = int(body["ts"])
+
+    rec = {
+        "creator": creator,
+        "chain_a": ca,
+        "chain_b": cb,
+        "reserve_a_str": ra_s,
+        "reserve_b_str": rb_s,
+        "fee_bps": fee_bps,
+        "por_a_addr": por_a_addr,
+        "por_a_utxo": por_a_utxo,
+        "por_b_addr": por_b_addr,
+        "por_b_utxo": por_b_utxo,
+        "lp_ticker": lp_ticker,
+        "ts": ts,
+    }
+    msg = pool_canonical_msg(rec)
+    if not C.verify(bytes.fromhex(creator), bytes.fromhex(sig), msg):
+        raise ValueError("BIP340 Schnorr signature verification failed for lp-pool-v1")
+
+    pid = hashlib.sha256(msg + bytes.fromhex(sig)).hexdigest()[:16]
+    lp_supply = math.sqrt(ra * rb)
+    por_a_onchain = _check_btc_addr_balance(por_a_addr) if ca == "BTC" else None
+    pool = {
+        "id": pid,
+        "lp_ticker": lp_ticker,
+        "creator": creator,
+        "chain_a": ca,
+        "chain_b": cb,
+        "reserve_a": ra,
+        "reserve_b": rb,
+        "k": ra * rb,
+        "spot_b_per_a": rb / ra,
+        "fee_bps": fee_bps,
+        "lp_supply": lp_supply,
+        "lp_balances": {creator: lp_supply},
+        "lp_count": 1,
+        "por_a_addr": por_a_addr,
+        "por_a_utxo": por_a_utxo,
+        "por_a_sig": str(body.get("por_a_sig") or "").strip()[:240],
+        "por_a_wallet": str(body.get("por_a_wallet") or "").strip()[:40],
+        "por_a_onchain": por_a_onchain,
+        "por_b_addr": por_b_addr,
+        "por_b_utxo": por_b_utxo,
+        "por_b_sig": str(body.get("por_b_sig") or "").strip()[:240],
+        "por_b_wallet": str(body.get("por_b_wallet") or "").strip()[:40],
+        "volume_a": 0.0,
+        "volume_b": 0.0,
+        "fees_a": 0.0,
+        "fees_b": 0.0,
+        "swaps_settled": 0,
+        "fun_ticker": str(body.get("fun_ticker") or "").strip().upper()[:10],
+        "ts": ts,
+        "sig": sig,
+        "verified": True,
+    }
+    with POOL_LOCK:
+        items = [x for x in pool_load() if x.get("id") != pid]
+        items.insert(0, pool)
+        _pool_save(items[:200])
+    return pool
+
+
+def pool_add_lp(body: dict) -> dict:
+    """Add proportional self-custodial LP to an existing LP(A, B) pool & mint pro-rata LP tokens."""
+    import math
+    from graph import covenant as C
+
+    for k in ("lp_pub", "pool_id", "add_a", "add_b", "ts", "sig"):
+        if k not in body:
+            raise ValueError(f"missing field: {k}")
+    lp_pub = str(body["lp_pub"]).strip().lower()
+    sig = str(body["sig"]).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", lp_pub) or not re.fullmatch(r"[0-9a-f]{128}", sig):
+        raise ValueError("invalid BIP340 lp_pub or sig")
+    pid = str(body["pool_id"]).strip()
+    aa_s, ab_s = str(body["add_a"]).strip(), str(body["add_b"]).strip()
+    aa, ab = float(aa_s), float(ab_s)
+    if not (math.isfinite(aa) and math.isfinite(ab) and aa > 0 and ab > 0):
+        raise ValueError("add_a and add_b must be positive")
+    rec = {
+        "lp_pub": lp_pub, "pool_id": pid, "add_a_str": aa_s, "add_b_str": ab_s,
+        "por_a_addr": str(body.get("por_a_addr") or "").strip()[:120],
+        "por_b_addr": str(body.get("por_b_addr") or "").strip()[:120],
+        "ts": int(body["ts"]),
+    }
+    if not C.verify(bytes.fromhex(lp_pub), bytes.fromhex(sig), pool_add_canonical_msg(rec)):
+        raise ValueError("BIP340 signature verification failed for lp-add-v1")
+
+    with POOL_LOCK:
+        items = pool_load()
+        pool = next((x for x in items if x.get("id") == pid), None)
+        if not pool:
+            raise ValueError("pool not found")
+        ra, rb = float(pool["reserve_a"]), float(pool["reserve_b"])
+        ls = float(pool["lp_supply"])
+        minted = min(aa / ra, ab / rb) * ls
+        pool["reserve_a"] = ra + aa
+        pool["reserve_b"] = rb + ab
+        pool["k"] = pool["reserve_a"] * pool["reserve_b"]
+        pool["spot_b_per_a"] = pool["reserve_b"] / pool["reserve_a"]
+        pool["lp_supply"] = ls + minted
+        bals = pool.setdefault("lp_balances", {})
+        bals[lp_pub] = float(bals.get(lp_pub, 0.0)) + minted
+        pool["lp_count"] = len(bals)
+        _pool_save(items)
+        return {"pool": pool, "lp_minted": minted, "lp_balance": bals[lp_pub]}
+
+
+def quote_xyk(pool: dict, direction: str, amount_in: float) -> dict:
+    """Deterministic x*y=k AMM quote (zero oracle, matches JS bit-for-bit)."""
+    ra, rb = float(pool["reserve_a"]), float(pool["reserve_b"])
+    fee_bps = int(pool["fee_bps"])
+    if direction == "A_TO_B":
+        rin, rout, cin, cout = ra, rb, pool["chain_a"], pool["chain_b"]
+    elif direction == "B_TO_A":
+        rin, rout, cin, cout = rb, ra, pool["chain_b"], pool["chain_a"]
+    else:
+        raise ValueError("direction must be A_TO_B or B_TO_A")
+    if amount_in <= 0:
+        raise ValueError("amount_in must be positive")
+    fee_in = amount_in * (fee_bps / 10000.0)
+    in_net = amount_in - fee_in
+    amount_out = (rout * in_net) / (rin + in_net)
+    if amount_out <= 0 or amount_out >= rout:
+        raise ValueError("insufficient pool reserve for swap size")
+    spot_before = rout / rin
+    eff_price = amount_out / amount_in
+    impact_pct = max(0.0, (1.0 - eff_price / spot_before) * 100.0)
+    return {
+        "in_chain": cin, "out_chain": cout,
+        "amount_in": amount_in, "amount_out": amount_out,
+        "fee_in": fee_in, "lp_yield_80pct": fee_in * 0.8,
+        "spot_before": spot_before, "eff_price": eff_price,
+        "price_impact_pct": round(impact_pct, 4),
+    }
+
+
+def swap_load() -> list[dict]:
+    p = _swaps_path()
+    if not p.is_file():
+        return []
+    try:
+        items = json.loads(p.read_text())
+        now = int(time.time())
+        return [x for x in items if now - int(x.get("ts", 0)) < 14 * 86400]
+    except Exception:
+        return []
+
+
+def _swap_save(items: list[dict]) -> None:
+    _swaps_path().write_text(json.dumps(items, indent=1))
+
+
+def swap_open(body: dict) -> dict:
+    """Open a BIP340-signed atomic HTLC swap intent priced deterministically off LP(A, B)'s x*y=k curve."""
+    import math
+    from graph import covenant as C
+
+    req = ("taker", "pool_id", "direction", "amount_in", "hashlock", "timelock_a", "timelock_b", "ts", "sig")
+    for k in req:
+        if k not in body:
+            raise ValueError(f"missing field: {k}")
+    taker = str(body["taker"]).strip().lower()
+    sig = str(body["sig"]).strip().lower()
+    hashlock = str(body["hashlock"]).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", taker) or not re.fullmatch(r"[0-9a-f]{128}", sig):
+        raise ValueError("invalid BIP340 taker pubkey or signature")
+    if not re.fullmatch(r"[0-9a-f]{64}", hashlock):
+        raise ValueError("hashlock must be 64-hex SHA-256 digest of 32-byte secret")
+    pid = str(body["pool_id"]).strip()
+    direction = str(body["direction"]).strip().upper()
+    amt_s = str(body["amount_in"]).strip()
+    amt = float(amt_s)
+    if not (math.isfinite(amt) and amt > 0):
+        raise ValueError("amount_in must be positive")
+    tla, tlb = int(body["timelock_a"]), int(body["timelock_b"])
+    if tla <= tlb:
+        raise ValueError("Nash safety invariant violated: taker timelock_a MUST be strictly > maker timelock_b")
+    taker_recv = str(body.get("taker_recv_addr") or "").strip()[:120]
+    ts = int(body["ts"])
+
+    rec = {
+        "taker": taker, "pool_id": pid, "direction": direction, "amount_in_str": amt_s,
+        "hashlock": hashlock, "taker_recv_addr": taker_recv,
+        "timelock_a": tla, "timelock_b": tlb, "ts": ts,
+    }
+    msg = swap_open_canonical_msg(rec)
+    if not C.verify(bytes.fromhex(taker), bytes.fromhex(sig), msg):
+        raise ValueError("BIP340 signature verification failed for lp-swap-v1")
+
+    with POOL_LOCK:
+        pool = next((x for x in pool_load() if x.get("id") == pid), None)
+    if not pool:
+        raise ValueError("pool not found")
+    q = quote_xyk(pool, direction, amt)
+    sid = hashlib.sha256(msg + bytes.fromhex(sig)).hexdigest()[:16]
+    swap = {
+        "id": sid,
+        "pool_id": pid,
+        "lp_ticker": pool["lp_ticker"],
+        "direction": direction,
+        "in_chain": q["in_chain"],
+        "out_chain": q["out_chain"],
+        "amount_in": q["amount_in"],
+        "amount_out": q["amount_out"],
+        "fee_in": q["fee_in"],
+        "lp_yield_80pct": q["lp_yield_80pct"],
+        "price_impact_pct": q["price_impact_pct"],
+        "hashlock": hashlock,
+        "taker": taker,
+        "taker_recv_addr": taker_recv,
+        "taker_refund_pub": str(body.get("taker_refund_pub") or taker).strip().lower()[:66],
+        "timelock_a": tla,
+        "timelock_b": tlb,
+        "state": "QUOTED",
+        "maker": "",
+        "maker_pub_chain_in": "",
+        "maker_bond_qwc": "",
+        "txid_in": "",
+        "htlc_addr_in": "",
+        "htlc_script_in": "",
+        "txid_out": "",
+        "htlc_addr_out": "",
+        "htlc_script_out": "",
+        "secret": "",
+        "claim_txid_out": "",
+        "slash_proof": None,
+        "ts": ts,
+        "updated_ts": ts,
+        "sig": sig,
+        "verified": True,
+    }
+    with SWAP_LOCK:
+        items = [x for x in swap_load() if x.get("id") != sid]
+        items.insert(0, swap)
+        _swap_save(items[:300])
+    return swap
+
+
+def swap_update(body: dict) -> dict:
+    """Advance an atomic HTLC swap (`commit` -> `lock_in` -> `lock_out` -> `settle`, or `slash` anti-ghosting proof)."""
+    from graph import covenant as C
+
+    for k in ("actor", "swap_id", "action", "ts", "sig"):
+        if k not in body:
+            raise ValueError(f"missing field: {k}")
+    actor = str(body["actor"]).strip().lower()
+    sig = str(body["sig"]).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", actor) or not re.fullmatch(r"[0-9a-f]{128}", sig):
+        raise ValueError("invalid BIP340 actor pubkey or signature")
+    sid = str(body["swap_id"]).strip()
+    action = str(body["action"]).strip().lower()
+    txid = str(body.get("txid") or "").strip()[:120]
+    htlc_addr = str(body.get("htlc_addr") or "").strip()[:120]
+    secret = str(body.get("secret") or "").strip().lower()
+    ts = int(body["ts"])
+
+    rec = {"actor": actor, "swap_id": sid, "action": action, "txid": txid, "htlc_addr": htlc_addr, "secret": secret, "ts": ts}
+    if not C.verify(bytes.fromhex(actor), bytes.fromhex(sig), swap_step_canonical_msg(rec)):
+        raise ValueError("BIP340 signature verification failed for lp-swap-step-v1")
+
+    with SWAP_LOCK:
+        swaps = swap_load()
+        sw = next((x for x in swaps if x.get("id") == sid), None)
+        if not sw:
+            raise ValueError("swap not found")
+
+        if action == "commit":
+            if sw["state"] != "QUOTED":
+                raise ValueError(f"cannot commit swap in state {sw['state']}")
+            sw["maker"] = actor
+            sw["maker_pub_chain_in"] = str(body.get("maker_pub_chain_in") or actor).strip().lower()[:66]
+            sw["maker_bond_qwc"] = str(body.get("maker_bond_qwc") or "bonded-lp").strip()[:40]
+            sw["commit_sig"] = sig
+            sw["commit_ts"] = ts
+            sw["state"] = "MAKER_QUOTED"
+        elif action == "lock_in":
+            if sw["state"] not in ("QUOTED", "MAKER_QUOTED"):
+                raise ValueError(f"cannot lock_in swap in state {sw['state']}")
+            if actor != sw["taker"]:
+                raise ValueError("only the swap taker can submit lock_in")
+            if len(txid) < 12:
+                raise ValueError("txid of Chain-In HTLC funding transaction required")
+            sw["txid_in"] = txid
+            sw["htlc_addr_in"] = htlc_addr
+            sw["htlc_script_in"] = str(body.get("htlc_script") or "").strip().lower()[:600]
+            sw["taker_lock_ts"] = ts
+            sw["state"] = "TAKER_LOCKED"
+        elif action == "lock_out":
+            if sw["state"] not in ("MAKER_QUOTED", "TAKER_LOCKED"):
+                raise ValueError(f"cannot lock_out swap in state {sw['state']}")
+            if sw["maker"] and actor != sw["maker"]:
+                raise ValueError("only the committed LP maker can submit lock_out")
+            if len(txid) < 12:
+                raise ValueError("txid of Chain-Out counter-HTLC funding transaction required")
+            if not sw["maker"]:
+                sw["maker"] = actor
+            sw["txid_out"] = txid
+            sw["htlc_addr_out"] = htlc_addr
+            sw["htlc_script_out"] = str(body.get("htlc_script") or "").strip().lower()[:600]
+            sw["maker_lock_ts"] = ts
+            sw["state"] = "MAKER_LOCKED"
+        elif action == "settle":
+            if sw["state"] == "SETTLED":
+                return sw
+            if not re.fullmatch(r"[0-9a-f]{64}", secret):
+                raise ValueError("32-byte (64-hex) HTLC preimage secret required to settle")
+            got_h = hashlib.sha256(bytes.fromhex(secret)).hexdigest()
+            if got_h != sw["hashlock"]:
+                raise ValueError(f"SHA256(secret) mismatch! got {got_h[:16]}.. != hashlock {sw['hashlock'][:16]}..")
+            sw["secret"] = secret
+            sw["claim_txid_out"] = txid
+            sw["settled_ts"] = ts
+            sw["state"] = "SETTLED"
+            # Atomically update LP(A, B) pool x*y=k reserves & cumulative LP fee yield!
+            with POOL_LOCK:
+                pools = pool_load()
+                pool = next((x for x in pools if x.get("id") == sw["pool_id"]), None)
+                if pool:
+                    if sw["direction"] == "A_TO_B":
+                        pool["reserve_a"] = float(pool["reserve_a"]) + float(sw["amount_in"])
+                        pool["reserve_b"] = max(1e-9, float(pool["reserve_b"]) - float(sw["amount_out"]))
+                        pool["volume_a"] = float(pool.get("volume_a", 0)) + float(sw["amount_in"])
+                        pool["fees_a"] = float(pool.get("fees_a", 0)) + float(sw["fee_in"])
+                    else:
+                        pool["reserve_b"] = float(pool["reserve_b"]) + float(sw["amount_in"])
+                        pool["reserve_a"] = max(1e-9, float(pool["reserve_a"]) - float(sw["amount_out"]))
+                        pool["volume_b"] = float(pool.get("volume_b", 0)) + float(sw["amount_in"])
+                        pool["fees_b"] = float(pool.get("fees_b", 0)) + float(sw["fee_in"])
+                    pool["k"] = pool["reserve_a"] * pool["reserve_b"]
+                    pool["spot_b_per_a"] = pool["reserve_b"] / pool["reserve_a"]
+                    pool["swaps_settled"] = int(pool.get("swaps_settled", 0)) + 1
+                    _pool_save(pools)
+        elif action == "slash":
+            if sw["state"] != "TAKER_LOCKED" or not sw.get("maker"):
+                raise ValueError("slash proof only valid when maker committed and ghosted after TAKER_LOCKED")
+            sw["slash_proof"] = {
+                "kind": "lp-ghost-slash-v1",
+                "swap_id": sid,
+                "maker": sw["maker"],
+                "commit_sig": sw.get("commit_sig", ""),
+                "txid_in": sw["txid_in"],
+                "reported_by": actor,
+                "ts": ts,
+            }
+            sw["state"] = "SLASH_PROOF"
+        else:
+            raise ValueError(f"unknown swap action: {action}")
+
+        sw["updated_ts"] = ts
+        _swap_save(swaps)
+        return sw
+
+
 if __name__ == "__main__":
     res = full_radar_scan(local_qwen_height=13120)
     print(

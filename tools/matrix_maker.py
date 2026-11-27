@@ -22,6 +22,7 @@ import os
 import secrets
 import signal
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -130,7 +131,9 @@ def compute_funded_qty(inst: dict, side: str, px_sats: int, avail_sats: int, quo
 class RealL1MatrixMaker:
     def __init__(self, base_url: str, sec_hex: str) -> None:
         self.base_url = base_url.rstrip("/")
+        self.sec_hex = sec_hex
         self.client = ExchangeRESTClient(self.base_url, sec_hex)
+        self.claim_client = ExchangeRESTClient(self.base_url, sec_hex)
         self.last_ref: Dict[str, int] = {}
         self.last_bal_sig: str = ""
         self.last_claim: float = 0.0
@@ -155,7 +158,7 @@ class RealL1MatrixMaker:
         credited_any = {}
         for asset in L1_ASSETS:
             try:
-                st, res = self.client.request("POST", "/api/v1/deposit/claim", {"asset": asset, "txid": ""})
+                st, res = self.claim_client.request("POST", "/api/v1/deposit/claim", {"asset": asset, "txid": ""})
                 if st == 200 and res.get("credited"):
                     tot = sum(int(x.get("amount_sats") or 0) for x in res["credited"])
                     credited_any[asset] = tot
@@ -164,6 +167,18 @@ class RealL1MatrixMaker:
                 pass
         self.last_claim = time.time()
         return credited_any
+
+    def start_deposit_scanner(self, stop_flag: List[bool], interval: float = 75.0) -> None:
+        def _loop():
+            while not stop_flag[0]:
+                try:
+                    self.scan_real_l1_deposits()
+                except Exception:
+                    pass
+                t_end = time.time() + interval
+                while time.time() < t_end and not stop_flag[0]:
+                    time.sleep(1.0)
+        threading.Thread(target=_loop, name="l1-deposit-scanner", daemon=True).start()
 
     def get_spendable(self) -> Dict[str, int]:
         st, acct = self.client.request("GET", "/api/v1/account")
@@ -207,6 +222,8 @@ class RealL1MatrixMaker:
                     })
                     if st_b in (200, 201) and res_b.get("order"):
                         bids_ok += 1
+                    elif idx == 0:
+                        log(f"{sym} BUY lvl0 rejected ({st_b}): {res_b.get('error') or res_b}")
 
             if avail_sell > 0:
                 qa = compute_funded_qty(inst, "SELL", ask_px, avail_sell, quote_fx_e4, idx)
@@ -219,14 +236,14 @@ class RealL1MatrixMaker:
                     })
                     if st_a in (200, 201) and res_a.get("order"):
                         asks_ok += 1
+                    elif idx == 0:
+                        log(f"{sym} SELL lvl0 rejected ({st_a}): {res_a.get('error') or res_a}")
 
         self.last_ref[sym] = ref_px
         return bids_ok, asks_ok
 
     def cycle(self, *, force: bool = False) -> dict:
         self.client.request("POST", "/api/v1/orders/deadman", {"timeout_ms": DEADMAN_MS})
-        if force or time.time() - self.last_claim > 60:
-            self.scan_real_l1_deposits()
         st_i, data_i = self.client.request("GET", "/api/v1/instruments", auth=False)
         if st_i != 200:
             raise RuntimeError(f"GET /api/v1/instruments -> HTTP {st_i}")
@@ -314,6 +331,7 @@ def main() -> None:
             pass
         time.sleep(2.0)
 
+    mm.start_deposit_scanner(stop, interval=75.0)
     first = True
     while not stop[0]:
         try:

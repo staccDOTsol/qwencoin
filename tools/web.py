@@ -91,7 +91,8 @@ def _oracle_loop() -> None:
             snap = ORACLE_HUB[0].refresh_once()
             eng = EXCHANGE[0]
             if eng is not None:
-                ORACLE_HUB[0].feed_into_engine(eng)
+                _pools = superchain.pool_load() if superchain is not None else None
+                ORACLE_HUB[0].feed_into_engine(eng, pools=_pools)
             # Keep the full 55-pair Sovereign Peg AMM Matrix & OTC peg desk populated from real live Pyth spot rates
             if superchain is not None and snap.get("feeds") and (time.time() - last_mx > 1800 or len(superchain.pool_load()) < 55):
                 try:

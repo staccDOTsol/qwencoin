@@ -489,12 +489,21 @@ class LiveOracleHub:
                 },
             }
 
-    def feed_into_engine(self, engine) -> None:
+    def feed_into_engine(self, engine, pools: Optional[List[dict]] = None) -> None:
         """Push fresh live oracle prices into matching engine index sources (zero fake orders!)."""
         snap = self.snapshot()
         feeds = snap.get("feeds") or {}
-        if not feeds:
+        if not feeds and not pools:
             return
+        # Index AMM spot prices by (base, quote) -> float quote_per_base
+        amm_spot: Dict[Tuple[str, str], float] = {}
+        for p in (pools or []):
+            ca = str(p.get("chain_a") or "").upper()
+            cb = str(p.get("chain_b") or "").upper()
+            sp = float(p.get("spot_b_per_a") or 0)
+            if ca and cb and sp > 0:
+                amm_spot[(ca, cb)] = sp
+                amm_spot[(cb, ca)] = 1.0 / sp
         # Push live quote->BTC collateral FX rates (BTC sats * 10_000 per 1.0 quote unit) for USD/JPY/CNY/CHF perps
         btc_usd = float((feeds.get("BTC") or {}).get("usd_price") or 0)
         if btc_usd > 0 and hasattr(engine, "update_quote_fx"):
@@ -511,6 +520,8 @@ class LiveOracleHub:
                             pass
         for sym, inst in list(engine.instruments.items()):
             px = 0
+            src_name = "PYTH"
+            src_weight = 100
             # Direct USD-quoted instruments (BTC-USD-PERP, XAU-USD-PERP, XAG-USD-PERP, XPT-USD-PERP, XPD-USD-PERP, XCU-USD-PERP, EUR-USD-PERP, GBP-USD-PERP)
             if inst.quote_asset == "USD" and inst.base_asset in feeds:
                 q = feeds[inst.base_asset]
@@ -528,9 +539,15 @@ class LiveOracleHub:
             # BTC-quoted spot & perps (sats per 1 unit of base asset)
             elif inst.quote_asset == "BTC" and inst.base_asset in feeds:
                 px = int(feeds[inst.base_asset].get("sats_per_unit") or 0)
+            # Native Qwencoin / Hashfun AMM-priced markets (e.g. QWEN-BTC, LANT-QWEN, LANT-QWEN-PERP)
+            if px <= 0 and (inst.base_asset, inst.quote_asset) in amm_spot:
+                rate = amm_spot[(inst.base_asset, inst.quote_asset)]
+                px = max(inst.tick_size, int(round(rate * SCALE)))
+                src_name = "AMM"
+                src_weight = 50
             if px > 0:
                 px = max(inst.tick_size, (px // inst.tick_size) * inst.tick_size)
                 try:
-                    engine.update_index_source(sym, "PYTH", px, weight=100)
+                    engine.update_index_source(sym, src_name, px, weight=src_weight)
                 except Exception:
                     pass

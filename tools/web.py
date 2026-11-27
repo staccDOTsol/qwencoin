@@ -738,17 +738,50 @@ body.x-wide .x-right{display:none}
 .x-pill-sm.inv{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .x-pill-sm.inv:hover{background:var(--btn-bg-h)}
 
-/* Site-wide Hero PSA banner (every page) + slim fun strip + compact horizontal chain ticker */
-.x-hero-psa{padding:11px 16px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(255,212,0,.13),rgba(0,186,124,.11) 55%,rgba(29,155,240,.10));font-size:13px;line-height:1.42}
-.x-hero-psa-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px}
-.x-hero-tag{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#ffd400;background:rgba(255,212,0,.14);border:1px solid rgba(255,212,0,.35);border-radius:999px;padding:2px 9px}
+/* Slim 1-line Official CA bar + clean FUN strip */
+.x-hero-psa{padding:7px 14px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(255,212,0,.09),rgba(0,186,124,.09) 60%,rgba(29,155,240,.06));font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-hero-tag{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#ffd400;background:rgba(255,212,0,.14);border:1px solid rgba(255,212,0,.35);border-radius:999px;padding:2px 8px;white-space:nowrap}
 :root[data-theme="light"] .x-hero-tag{color:#8a5a00;background:rgba(255,190,0,.18);border-color:rgba(160,110,0,.35)}
-.x-hero-psa p{margin:0 0 7px;color:var(--fg)}
-.x-hero-psa p span.dim{color:var(--dim)}
-.x-hero-ca-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:4px 8px;word-break:break-all;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all}
-.x-defi-card{border:1px solid rgba(0,186,124,.45);background:linear-gradient(180deg,rgba(255,212,0,.07),rgba(0,186,124,.06))}
-.x-defi-card .x-ca-code{font-size:10.7px;letter-spacing:-.025em;padding:5px 7px;white-space:nowrap;overflow-x:auto;word-break:normal}
+.x-hero-ca-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:3px 7px;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
+.x-more-nav{position:relative;margin-top:2px}
+.x-more-nav>summary{list-style:none;display:inline-flex;align-items:center;gap:18px;padding:10px 16px 10px 12px;border-radius:999px;color:var(--dim);font-size:18px;font-weight:500;cursor:pointer;width:fit-content;transition:background .15s}
+.x-more-nav>summary::-webkit-details-marker{display:none}
+.x-more-nav>summary:hover{background:var(--navhover);color:var(--fg)}
+.x-more-menu{margin:4px 0 4px 8px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:1px}
+.x-more-menu a,.x-more-menu button{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;color:var(--fg);font:500 14.5px/1.2 inherit;background:transparent;border:0;cursor:pointer;text-align:left;width:100%}
+.x-more-menu a.on{font-weight:700;color:var(--acc)}
+.x-more-menu a:hover,.x-more-menu button:hover{background:var(--navhover);text-decoration:none}
+.x-more-menu svg{width:18px;height:18px;opacity:.85}
+.x-svg-node{cursor:pointer;transition:filter .15s}
+.x-svg-node:hover{filter:brightness(1.16)}
+/* Apple/Pump.fun Minimal Infographic Hero & Centered Swap Box */
+.x-info-hero{padding:22px 22px 18px;text-align:center;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.18),transparent 65%),linear-gradient(180deg,#060a0f,var(--bg))}
+html[data-theme="light"] .x-info-hero{background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.12),transparent 65%),#f5faf8}
+.x-info-hero h2{margin:0 0 12px;font-size:30px;font-weight:900;letter-spacing:-.035em;line-height:1.1}
+.x-info-svg{max-width:680px;width:100%;height:auto;display:block;margin:0 auto 14px}
+.x-info-pills{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.x-info-stats{display:inline-flex;align-items:center;gap:18px;padding:6px 16px;border-radius:999px;background:rgba(22,24,28,.75);border:1px solid var(--line);font-size:12.5px;color:var(--dim);flex-wrap:wrap;justify-content:center}
+html[data-theme="light"] .x-info-stats{background:rgba(255,255,255,.85)}
+.x-info-stats b{color:var(--fg);font-weight:800;font-variant-numeric:tabular-nums}
+.x-swap-shell{max-width:520px;margin:18px auto 14px;padding:0 16px}
+.x-swap-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 16px 48px rgba(0,0,0,.45)}
+.x-seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.x-seg button{border:0;background:transparent;color:var(--dim);padding:6px 14px;border-radius:999px;font:800 13px/1 inherit;cursor:pointer;transition:all .12s}
+.x-seg button.on{background:var(--fg);color:var(--bg)}
+.x-leg-box{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:10px}
+.x-leg-box label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.x-leg-row{display:flex;align-items:center;gap:10px}
+.x-leg-amt{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--fg);font:900 24px/1.1 ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums}
+.x-leg-sel{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 12px;color:var(--fg);font:800 13.5px/1 inherit;cursor:pointer;max-width:165px}
+.x-leg-arrow{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ok);display:flex;align-items:center;justify-content:center;margin:-10px auto;position:relative;z-index:2;font-weight:900;cursor:pointer}
+.x-leg-arrow:hover{border-color:var(--ok)}
+.x-pro-acc{margin:12px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
+.x-pro-acc>summary{padding:13px 16px;font:800 14.5px/1.2 inherit;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.x-pro-acc>summary::-webkit-details-marker{display:none}
+.x-pro-acc>summary::after{content:"▸";color:var(--dim);font-size:14px}
+.x-pro-acc[open]>summary::after{content:"▾"}
+.x-pro-acc-body{padding:0 16px 16px;border-top:1px solid var(--line);padding-top:14px}
 .x-fun-rail{border:1px solid rgba(0,186,124,.45);background:linear-gradient(160deg,rgba(0,186,124,.12),rgba(29,155,240,.08) 55%,rgba(13,18,26,.92))}
 html[data-theme="light"] .x-fun-rail{background:linear-gradient(160deg,rgba(0,186,124,.10),rgba(29,155,240,.08) 55%,#f4faf7)}
 .x-fun-strip{padding:8px 16px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(0,186,124,.14),rgba(29,155,240,.11) 60%,rgba(255,212,0,.08));font-size:12.5px;line-height:1.38;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -1092,11 +1125,11 @@ aside.x-right{width:350px;flex:0 0 350px;padding:8px 0 40px 26px;align-self:flex
 
 @media (max-width:1200px){
   .x-left{width:76px;flex:0 0 76px;align-items:center;padding:6px 6px 14px}
-  .x-brand span,.x-nav a span:not(.x-badge),.x-cta .x-cta-txt,.x-live-txt{display:none}
-  .x-nav a{padding:11px;justify-content:center;position:relative}
+  .x-brand span,.x-nav a span:not(.x-badge),.x-more-nav>summary span,.x-cta .x-cta-txt,.x-btn-fun .x-cta-txt,.x-fun-sublink,.x-live-txt{display:none}
+  .x-nav a,.x-more-nav>summary{padding:11px;justify-content:center;position:relative}
   .x-nav .x-badge{position:absolute;top:4px;right:4px;margin:0;font-size:10px;padding:0 5px}
-  .x-cta{width:48px;height:48px;padding:0}
-  .x-cta .x-cta-ico{display:inline-flex}
+  .x-cta,.x-left .x-btn-fun{width:48px !important;height:48px !important;padding:0}
+  .x-cta .x-cta-ico,.x-btn-fun .x-cta-ico{display:inline-flex}
   .x-left-foot{flex-direction:column;padding:8px 6px}
 }
 @media (max-width:1020px){
@@ -1124,17 +1157,15 @@ aside.x-right{width:350px;flex:0 0 350px;padding:8px 0 40px 26px;align-self:flex
 def sync_note(g) -> str:
     c = g.chain if g is not None else {}
     if g is not None and g.old and g.snap:
-        return (f"<p class=sync>Syncing chain: snapshot block {g.snap['status']['height']:,} · "
-                f"{html.escape(g.progress)}</p>")
+        return f"<p class=sync>Syncing · #{g.snap['status']['height']:,}</p>"
     if not c or not c.get("catching_up"):
         return ""
     if c["height"] == 0 and c["best_known"] <= 0:
-        what = "Node starting; discovering peers." if not c["peers"] else "Node starting; requesting chain from peers."
+        what = "Starting…"
     elif c["height"] < c["best_known"] - 2:
-        what = (f"Catching up: block {c['height']:,} of {c['best_known']:,} "
-                f"({100 * c['height'] // max(c['best_known'], 1)}%), {c['peers']} peer{'s' if c['peers'] != 1 else ''}.")
+        what = f"Syncing {100 * c['height'] // max(c['best_known'], 1)}% · #{c['height']:,}/{c['best_known']:,}"
     else:
-        what = f"Indexing block {max(c['indexed'], 0):,} of {c['height']:,}."
+        what = f"Indexing #{max(c['indexed'], 0):,}/{c['height']:,}"
     return f"<p class=sync>{html.escape(what)}</p>"
 
 
@@ -1154,7 +1185,7 @@ function syncBM(){
   if(box){
     var keys=Object.keys(bm).sort(function(a,b){return (bm[b].at||0)-(bm[a].at||0);});
     if(!keys.length){
-      box.innerHTML='<div class="x-pad dim">No bookmarks yet. Tap the bookmark icon on any post to save it here in your browser.</div>';
+      box.innerHTML='<div class="x-pad dim">No bookmarks.</div>';
     }else{
       box.innerHTML=keys.map(function(k){
         var x=bm[k];
@@ -1738,23 +1769,8 @@ function tryUnlockAll(secHex){
         raw=obj.text||'';
       }
       var res=QWG_E2EE.decryptEnv(sec,raw);
-      decOut.innerHTML=sigHtml+'<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 '+(res.type==='gc'?'GROUP CHAT ('+escH(res.room)+', '+res.members.length+' keys)':'1:1 E2EE DM')+' · from '+escH(res.from.slice(0,16))+'…</div><div style="white-space:pre-wrap">'+escH(res.text)+'</div></div>';
+      decOut.innerHTML=sigHtml+'<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 '+(res.type==='gc'?'GROUP ('+escH(res.room)+')':'1:1 DM')+' · '+escH(res.from.slice(0,12))+'…</div><div style="white-space:pre-wrap">'+escH(res.text)+'</div></div>';
     }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
-  });
-  var demoBtn=document.getElementById('x-e2ee-demo');
-  if(demoBtn)demoBtn.addEventListener('click',function(){
-    try{
-      var alice=QWG_E2EE.randHex(),bob=QWG_E2EE.randHex(),carol=QWG_E2EE.randHex();
-      var gc=QWG_E2EE.encryptGC(alice,[QWG_E2EE.pubHex(bob),QWG_E2EE.pubHex(carol)],'qwencoin-council','Live E2EE Group Chat verified: secp256k1 ECDH + RFC 8439 ChaCha20-Poly1305 + BIP340 Schnorr!');
-      var signed=QWG_E2EE.signPostMsg(alice,42,gc);
-      var bobDec=QWG_E2EE.decryptEnv(bob,gc),carolDec=QWG_E2EE.decryptEnv(carol,gc);
-      var sigOk=QWG_E2EE.verifyPostJson(signed.json);
-      keyIn.value=bob;refreshKey();decIn.value=JSON.stringify(signed.json);
-      decOut.innerHTML='<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:6px">✓ LIVE 3-PARTY CRYPTO ROUND-TRIP PASSED (Alice → Bob &amp; Carol)</div>'
-        +'<div style="font-size:12px;color:var(--dim);margin-bottom:4px">BIP340 Signature: <b style="color:var(--ok)">'+(sigOk?'VERIFIED':'FAIL')+'</b> · Bob decrypted: <b>OK</b> · Carol decrypted: <b>OK</b></div>'
-        +'<div style="white-space:pre-wrap;margin-top:4px">'+escH(bobDec.text)+'</div></div>';
-      toast('3-party E2EE + BIP340 demo passed!');
-    }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';}
   });
 })();
 /* ---- Global SHA-256 Superchain Radar, BIP340 OTC Swap Desk & FUN Funnel Terminal ---- */
@@ -1783,15 +1799,15 @@ function tryUnlockAll(secHex){
     var c1=document.getElementById('x-w-btc'),c2=document.getElementById('x-w-bch'),c3=document.getElementById('x-w-bip');
     if(c1){
       c1.classList.toggle('on',!!S.w.btcAddr);
-      c1.textContent=S.w.btcAddr?(S.w.btcName+': '+S.w.btcAddr.slice(0,10)+'…'+S.w.btcAddr.slice(-6)+(S.w.btcSats?(' ('+(S.w.btcSats/1e8).toFixed(4)+' BTC)'):'')):'BTC Wallet: Not Connected';
+      c1.textContent=S.w.btcAddr?(S.w.btcName+' · '+S.w.btcAddr.slice(0,8)+'…'):'BTC';
     }
     if(c2){
       c2.classList.toggle('on',!!S.w.bchAddr);
-      c2.textContent=S.w.bchAddr?(S.w.bchName+': '+S.w.bchAddr.slice(0,16)+'…'):'BCH Wallet: CashAddr / URI Ready';
+      c2.textContent=S.w.bchAddr?(S.w.bchName+' · '+S.w.bchAddr.slice(0,10)+'…'):'BCH';
     }
     if(c3){
       var pub=QWG_E2EE.pubHex(getLocalSec());
-      c3.classList.add('on');c3.textContent='BIP340: '+pub.slice(0,12)+'…';
+      c3.classList.add('on');c3.textContent='BIP340 · '+pub.slice(0,8);
     }
   }
   async function connectUnisat(){
@@ -1865,82 +1881,62 @@ function tryUnlockAll(secHex){
     if(!rail)return;
     var body=rail.querySelector('.x-rail-mkts-body');
     if(!body)return;
-    var liveN=(S.radar&&S.radar.live_count)||0,totN=(S.radar&&S.radar.total_tracked)||0,shaN=(S.radar&&S.radar.sha256_live)||0;
+    var liveN=(S.radar&&S.radar.live_count)||0,totN=(S.radar&&S.radar.total_tracked)||0;
     var head='<div class=x-trend style="border-top:0;padding-top:6px"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px">'
-      +'<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--ok)"><span class=x-pulse-dot></span>'+(liveN?(liveN+'/'+totN+' Live Chains'):'Superchain Live')+'</span>'
-      +'<a href="/graph/markets" style="font-size:12px;font-weight:700">Radar →</a></div>'
-      +'<small style="margin-top:3px">'+(shaN?(shaN+' pure SHA-256d + '+(liveN-shaN)+' UTXO HTLC → FUN'):'Swap ANY SHA-256 or UTXO fork → QWC → FUN')+'</small></div>';
-    var coinsHtml=!S.board.length?'<div class=x-trend><small>No PoW coins launched yet — launch the first on FUN!</small></div>':S.board.slice(0,4).map(function(c){
+      +'<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--ok)"><span class=x-pulse-dot></span>'+(liveN?(liveN+'/'+totN+' Live'):'Live')+'</span>'
+      +'<a href="/graph/markets#chains" style="font-size:12px;font-weight:700">Chains →</a></div></div>';
+    var coinsHtml=!S.board.length?'<div class=x-trend><small>No coins yet.</small></div>':S.board.slice(0,4).map(function(c){
       var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
       var pct=Math.min(100,(Number(c.progress)||0)*100);
       var cUrl=fb?(fb+'/c/'+encodeURIComponent(c.ticker)):'/graph/markets';
       return '<div class=x-trend><div style="display:flex;justify-content:space-between;align-items:center;gap:6px">'
         +'<a href="'+cUrl+'"><b>$'+escH(c.ticker)+'</b> <span class=dim>'+escH(c.name)+'</span></a>'
-        +'<span class=mono style="color:var(--ok);font-weight:800;white-space:nowrap">'+fmtNum(qc.price||0)+' sat/q</span></div>'
-        +'<small>Blk #'+fmtInt(c.height)+' · QWEN '+fmtPct(qc.progress)+' · BTC '+fmtPct(bc.progress)+'</small>'
+        +'<span class=mono style="color:var(--ok);font-weight:800;white-space:nowrap">'+fmtNum(qc.price||0)+' sat</span></div>'
+        +'<small>#'+fmtInt(c.height)+' · Q '+fmtPct(qc.progress)+' · B '+fmtPct(bc.progress)+'</small>'
         +'<div class=x-pbar><span style="width:'+Math.max(3,pct)+'%"></span></div></div>';
     }).join('');
     var ctas='<div class=x-pad style="padding-top:8px;padding-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">'
-      +(fb?'<a class="x-btn-fun sm" href="'+fb+'/" style="flex:1">⚡ Enter FUN</a>':'')
-      +'<a class="x-pill-sm" href="/graph/markets#otc">⇄ OTC Swap</a>'
+      +(fb?'<a class="x-btn-fun sm" href="'+fb+'/" style="flex:1">⚡ FUN</a>':'')
+      +'<a class="x-pill-sm" href="/graph/markets#swap">⇄ Swap</a>'
       +'</div>';
     body.innerHTML=head+coinsHtml+ctas;
   }
   function renderHeroKpis(){
-    var k1=document.getElementById('x-kpi-chains'),k2=document.getElementById('x-kpi-aux'),k3=document.getElementById('x-kpi-fun'),k4=document.getElementById('x-kpi-otc');
-    if(k1&&S.radar){
-      var srcs=Object.keys(S.radar.sources||{}).length;
-      k1.innerHTML='<small>Live Superchain Radar</small><b>'+fmtInt(S.radar.live_count)+' / '+fmtInt(S.radar.total_tracked)+'</b><em>'+(S.radar.sha256_live||0)+' SHA-256 · '+(S.radar.utxo_live||0)+' UTXO · '+srcs+' feeds</em>';
-    }
-    if(k2&&S.radar&&S.radar.btc_auxpow){
-      var tags=Object.keys(S.radar.btc_auxpow.detected_tags||{});
-      var clean=tags.filter(function(t){return t.indexOf('AUXPOW')!==0;});
-      k2.innerHTML='<small>BTC Merge-Miners</small><b>'+(clean.length||tags.length)+' Detected</b><em>'+(clean.slice(0,4).join(' · ')||'Scanning coinbases')+'</em>';
-    }
-    if(k3){
-      var qh=(S.qview&&S.qview.height)||0;
-      k3.innerHTML='<small>FUN PoW Markets</small><b>'+S.board.length+' Live Coin'+(S.board.length===1?'':'s')+'</b><em>Anchor QWC #'+(qh?fmtInt(qh):'live')+'</em>';
-    }
-    if(k4){
-      var totOtc=S.otc.length+((S.book&&S.book.orders)?S.book.orders.length:0);
-      k4.innerHTML='<small>LP Pools &amp; Atomic Swaps</small><b>'+S.pools.length+' Pool'+(S.pools.length===1?'':'s')+' · '+S.swaps.length+' Swaps</b><em>'+totOtc+' OTC · BIP340 Zero-Custody</em>';
-    }
+    var stLive=document.getElementById('x-st-live'),stFun=document.getElementById('x-st-fun'),stPools=document.getElementById('x-st-pools');
+    if(stLive&&S.radar)stLive.textContent=fmtInt(S.radar.live_count)+'/'+fmtInt(S.radar.total_tracked);
+    if(stFun)stFun.textContent=S.board.length?('$'+S.board[0].ticker):'0';
+    if(stPools)stPools.textContent=String(S.pools.length);
+    var svgC=document.getElementById('x-svg-cnt');
+    if(svgC&&S.radar)svgC.textContent=S.radar.live_count+' Live';
   }
   function renderFunBoard(){
     var bEl=document.getElementById('x-mkt-board');
     var selMine=document.getElementById('x-mine-ticker');
     if(selMine&&S.board.length&&!selMine.options.length){
-      selMine.innerHTML=S.board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+' (blk #'+c.height+')</option>';}).join('');
+      selMine.innerHTML=S.board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+'</option>';}).join('');
     }
     if(!bEl)return;
     if(!S.board.length){
-      bEl.innerHTML='<div class="x-mkt-card"><div class=dim>No PoW coins launched on FUN yet — click <b>Launch PoW Coin</b> to deploy the first real Bitcoin fork!</div></div>';
+      bEl.innerHTML='<div class="x-mkt-card"><div class=dim>No coins yet.</div></div>';
       return;
     }
     bEl.innerHTML=S.board.map(function(c){
       var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
       var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
-      var imp=(c.implied&&c.implied.sats_per_qwen)?Math.round(c.implied.sats_per_qwen).toLocaleString()+' sat/QWC':'—';
       var cUrl=fb?(fb+'/c/'+encodeURIComponent(c.ticker)):'#';
       return '<div class=x-mkt-card>'
         +'<div class=x-mkt-top>'
-        +'<div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span> <span class="tag active" style="margin-left:6px">Blk #'+fmtInt(c.height)+'</span></div>'
+        +'<div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span> <span class="tag active" style="margin-left:6px">#'+fmtInt(c.height)+'</span></div>'
         +'<div class=x-row-gap>'
-        +(fb?'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade on FUN ↗</a>':'')
-        +'<button type=button class="x-pill-sm" data-mkt-mine="'+escH(c.ticker)+'">⛏ Mine</button>'
-        +'<button type=button class="x-pill-sm" data-swap-from="BTC" data-swap-to="'+escH(c.ticker)+'">⇄ Swap BTC → $'+escH(c.ticker)+'</button>'
+        +(fb?'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade</a>':'')
+        +'<button type=button class="x-pill-sm" data-mkt-mine="'+escH(c.ticker)+'">⛏</button>'
+        +'<button type=button class="x-pill-sm" data-swap-from="BTC" data-swap-to="'+escH(c.ticker)+'">⇄</button>'
         +'</div></div>'
         +'<div class=x-mkt-curves>'
-        +'<div class=x-curve-box><small>QWEN CURVE · '+fmtInt(qc.blocks||0)+' blocks mined</small><b>'+fmtNum(qc.price||0)+' sats/coin</b>'
-        +'<small>Progress: '+fmtPct(qc.progress)+' · Next owes '+fmtInt((qc.next&&qc.next.owed)||0)+' sats</small>'
+        +'<div class=x-curve-box><small>QWEN · '+fmtPct(qc.progress)+'</small><b>'+fmtNum(qc.price||0)+' sat</b>'
         +'<div class=x-pbar><span style="width:'+Math.max(3,qpct)+'%"></span></div></div>'
-        +'<div class=x-curve-box><small>BTC CURVE · '+fmtInt(bc.blocks||0)+' blocks mined</small><b>'+fmtNum(bc.price||0)+' sats/coin</b>'
-        +'<small>Progress: '+fmtPct(bc.progress)+' · Next owes '+fmtInt((bc.next&&bc.next.owed)||0)+' sats</small>'
+        +'<div class=x-curve-box><small>BTC · '+fmtPct(bc.progress)+'</small><b>'+fmtNum(bc.price||0)+' sat</b>'
         +'<div class=x-pbar><span style="width:'+Math.max(3,bpct)+'%"></span></div></div>'
-        +'</div>'
-        +'<div class=x-row-gap style="justify-content:space-between;font-size:12px;color:var(--dim)">'
-        +'<span>Implied: <b style="color:var(--fg)">'+imp+'</b> · 80% block-owed → holders · Creator <code class=inline>'+escH((c.creator||'').slice(0,18))+'…</code></span>'
-        +(fb?'<a href="'+cUrl+'" style="font-weight:700;color:var(--ok)">Open full bonding curve →</a>':'')
         +'</div></div>';
     }).join('');
   }
@@ -1999,8 +1995,8 @@ function tryUnlockAll(secHex){
       var isFun=c.category==='hashfun';
       var exp=isFun&&fb?(fb+'/c/'+encodeURIComponent(c.ticker)):(c.explorer||'');
       var actHtml=isFun&&fb
-        ?('<a class="x-btn-fun sm" href="'+exp+'">⚡ Trade FUN</a> <button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>')
-        :('<button type=button class="x-btn-fun sm" data-swap-from="'+escH(c.ticker)+'" data-swap-to="'+(c.ticker==='QWEN'?(S.board[0]?S.board[0].ticker:'BTC'):'QWEN')+'">Swap → FUN</button> '
+        ?('<a class="x-btn-fun sm" href="'+exp+'">⚡ Trade</a> <button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>')
+        :('<button type=button class="x-btn-fun sm" data-swap-from="'+escH(c.ticker)+'" data-swap-to="'+(c.ticker==='QWEN'?(S.board[0]?S.board[0].ticker:'BTC'):'QWEN')+'">⇄ Swap</button> '
           +'<button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>');
       return '<tr>'
         +'<td><div class=x-ch-cell><span class="x-ch-ico '+icls+'">'+escH(c.ticker.slice(0,4))+'</span>'
@@ -2009,17 +2005,17 @@ function tryUnlockAll(secHex){
         +(c.is_sha256&&c.category!=='canonical'&&c.category!=='hashfun'?'<span class="x-aux-pill" style="margin:0;font-size:10px">SHA-256</span>':'')
         +'</div><div class=dim style="font-size:11.5px">'+escH(c.algo||'')+'</div></div></div></td>'
         +'<td class=n><b class=mono>'+(c.height?('#'+fmtInt(c.height)):(c.live?'LIVE':'OFFLINE'))+'</b><div class=dim style="font-size:11px">'+srcs+hrStr+'</div></td>'
-        +'<td><span class="x-tier-pill '+tcls+'">'+escH(c.htlc_tier)+'</span><div class=dim style="font-size:11px;margin-top:2px">'+escH(c.safe_confs||6)+' confs · hrp <span class=mono>'+escH(c.hrp||'legacy')+'</span></div></td>'
-        +'<td><div class=mono style="font-size:11px;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escH((c.subver||'—').slice(0,26))+'</div><div class="mono dim" style="font-size:10.5px">'+(c.magic?('magic '+escH(c.magic)):'OP_SHA256 HTLC')+(c.port?(' · :'+c.port):'')+'</div></td>'
+        +'<td><span class="x-tier-pill '+tcls+'">'+escH(c.htlc_tier)+'</span><div class=dim style="font-size:11px;margin-top:2px">'+escH(c.safe_confs||6)+' conf · <span class=mono>'+escH(c.hrp||'legacy')+'</span></div></td>'
+        +'<td><div class=mono style="font-size:11px;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escH((c.subver||'—').slice(0,26))+'</div><div class="mono dim" style="font-size:10.5px">'+(c.magic?escH(c.magic):'HTLC')+(c.port?(' · :'+c.port):'')+'</div></td>'
         +'<td style="white-space:nowrap">'+actHtml+'</td>'
         +'</tr>';
     }).join('');
     if(foot){
       foot.innerHTML=list.length>shown.length
         ?('<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px">'
-          +'<span class=dim>Showing <b>'+shown.length+'</b> of <b>'+list.length+'</b> chains (total tracked: '+chains.length+' across '+Object.keys(S.radar.sources||{}).length+' live OSINT feeds)</span>'
-          +'<button type=button class="x-pill-sm blue" id=x-radar-more>Show All '+list.length+' Chains</button></div>')
-        :('<div style="padding:9px 14px;border-top:1px solid var(--line);font-size:12px" class=dim>Showing all <b>'+shown.length+'</b> matching chains · Scan time: '+escH(S.radar.scan_sec||'—')+'s · Honest live vs offline probing (zero fud)</div>');
+          +'<span class=dim><b>'+shown.length+'</b> / '+list.length+'</span>'
+          +'<button type=button class="x-pill-sm blue" id=x-radar-more>Show All '+list.length+'</button></div>')
+        :('<div style="padding:9px 14px;border-top:1px solid var(--line);font-size:12px" class=dim>'+shown.length+' chains · '+escH(S.radar.scan_sec||'—')+'s</div>');
     }
     ['x-otc-give','x-otc-get','x-amm-a','x-amm-b','x-pc-a','x-pc-b'].forEach(function(id,idx){
       var sel=document.getElementById(id);if(!sel||sel.options.length>5)return;
@@ -2062,8 +2058,7 @@ function tryUnlockAll(secHex){
     var otcEl=document.getElementById('x-otc-list');
     if(otcEl){
       if(!S.otc.length){
-        otcEl.innerHTML='<div class="x-otc-item"><div style="font-weight:700;margin-bottom:4px">No open BIP340 OTC orders yet — post the first swap!</div>'
-          +'<div class=dim style="font-size:12.5px">Example: offer <b>0.01 BTC</b> (or BCH / FB / DGB / NMC) for <b>QWEN</b> to jump straight into <b>FUN</b> PoW curves. Every order is BIP340 Schnorr verified server-side.</div></div>';
+        otcEl.innerHTML='<div class="dim" style="font-size:12.5px">No open OTC orders.</div>';
       }else{
         otcEl.innerHTML=S.otc.map(function(o){
           return '<div class=x-otc-item>'
@@ -2081,7 +2076,7 @@ function tryUnlockAll(secHex){
       var ords=(S.book&&S.book.orders)||[];
       bookEl.innerHTML=ords.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Order</th><th>Side</th><th>Price</th><th>Amount</th></tr></thead><tbody>'+ords.map(function(o){
         return '<tr><td class=mono>'+escH((o.id||'').slice(0,12))+'</td><td>'+escH(o.side||o.have||'')+'</td><td class=n>'+escH(o.price||o.want||'')+'</td><td class=n>'+escH(o.amount||o.sats||'')+'</td></tr>';
-      }).join('')+'</tbody></table></div>'):'<div class=dim style="font-size:12.5px">No native Hashfun HTLC curve book orders active yet — use the universal BIP340 OTC Desk above or trade live curves on FUN.</div>';
+      }).join('')+'</tbody></table></div>'):'<div class=dim style="font-size:12px">No curve orders.</div>';
     }
   }
   function renderAmmPools(){
@@ -2090,15 +2085,14 @@ function tryUnlockAll(secHex){
     if(sel){
       var prev=sel.value||S.selPool;
       sel.innerHTML=S.pools.length?S.pools.map(function(p){
-        return '<option value="'+escH(p.id)+'"'+(p.id===prev?' selected':'')+'>'+'$'+escH(p.lp_ticker)+' — '+escH(p.chain_a)+' / '+escH(p.chain_b)+' (R: '+fmtNum(p.reserve_a)+' '+escH(p.chain_a)+' · '+fmtNum(p.reserve_b)+' '+escH(p.chain_b)+')</option>';
-      }).join(''):'<option value="">Create an LP(A, B) pool on the left first →</option>';
+        return '<option value="'+escH(p.id)+'"'+(p.id===prev?' selected':'')+'>'+'$'+escH(p.lp_ticker)+' · '+escH(p.chain_a)+'/'+escH(p.chain_b)+'</option>';
+      }).join(''):'<option value="">No pools — tap + Pool</option>';
       if(!S.selPool&&S.pools.length)S.selPool=S.pools[0].id;
     }
     updateSwapPreview();
     if(pEl){
       if(!S.pools.length){
-        pEl.innerHTML='<div class=x-pool-card><div style="font-weight:800;margin-bottom:4px">No 3rd-chain LP(A, B) pools created yet — deploy the first BTC / BCH or BTC / QWEN pool above!</div>'
-          +'<div class=dim style="font-size:12.5px">Pick any two chains from our 183+ live Superchain Radar, prove your initial self-custodial reserves via browser wallet (Unisat/Xverse/CashAddr) + BIP340, mint your LP shares, and optionally launch the matching dual-curve coin on FUN.</div></div>';
+        pEl.innerHTML='<div style="text-align:center;padding:8px 0"><button type=button class=x-pill-sm data-sw-mode=pool>+ Create First Pool</button></div>';
       }else{
         var myPub=QWG_E2EE.pubHex(getLocalSec());
         pEl.innerHTML=S.pools.map(function(p){
@@ -2126,7 +2120,7 @@ function tryUnlockAll(secHex){
     }
     if(sEl){
       if(!S.swaps.length){
-        sEl.innerHTML='<div class="x-otc-item dim">No active atomic HTLC swaps yet. Open a swap on the right to walk through the 5-step Nash-safe HTLC lifecycle!</div>';
+        sEl.innerHTML='';
       }else{
         var steps=['QUOTED','MAKER_QUOTED','TAKER_LOCKED','MAKER_LOCKED','SETTLED'];
         sEl.innerHTML=S.swaps.slice(0,20).map(function(sw){
@@ -2175,18 +2169,23 @@ function tryUnlockAll(secHex){
     }
   }
   function updateSwapPreview(){
-    var out=document.getElementById('x-sw-preview'),sel=document.getElementById('x-sw-pool'),dirEl=document.getElementById('x-sw-dir'),amtEl=document.getElementById('x-sw-amt');
-    if(!out||!sel||!dirEl||!amtEl)return;
+    var outVal=document.getElementById('x-sw-out-num'),outSym=document.getElementById('x-sw-out-sym'),inSym=document.getElementById('x-sw-in-sym'),metaEl=document.getElementById('x-sw-preview');
+    var sel=document.getElementById('x-sw-pool'),dirEl=document.getElementById('x-sw-dir'),amtEl=document.getElementById('x-sw-amt');
+    if(!sel||!dirEl||!amtEl)return;
     var p=S.pools.filter(function(x){return x.id===sel.value;})[0];
-    if(!p){out.innerHTML='<span class=dim style="font-size:12px">Select or create an LP(A, B) pool to compute live deterministic x·y=k swap quotes.</span>';return;}
+    if(!p){
+      if(outVal)outVal.textContent='0.00';
+      if(metaEl)metaEl.innerHTML='';
+      return;
+    }
     var dir=dirEl.value,amt=parseFloat(amtEl.value)||0;
     var rin=dir==='A_TO_B'?p.reserve_a:p.reserve_b,rout=dir==='A_TO_B'?p.reserve_b:p.reserve_a;
     var cin=dir==='A_TO_B'?p.chain_a:p.chain_b,cout=dir==='A_TO_B'?p.chain_b:p.chain_a;
-    if(amt<=0||rin<=0||rout<=0){out.innerHTML='<span class=dim>Enter positive swap input.</span>';return;}
+    if(inSym)inSym.textContent=cin;if(outSym)outSym.textContent=cout;
+    if(amt<=0||rin<=0||rout<=0){if(outVal)outVal.textContent='0.00';return;}
     var fee=amt*(p.fee_bps/10000),net=amt-fee,dy=(rout*net)/(rin+net),spot=rout/rin,imp=Math.max(0,(1-(dy/amt)/spot)*100);
-    out.innerHTML='<div class="x-e2ee-box unlocked" style="font-size:12.5px">'
-      +'<div>You receive: <b style="color:var(--ok);font-size:15px">'+fmtNum(dy)+' '+escH(cout)+'</b> <span class=dim>(for '+amt+' '+escH(cin)+')</span></div>'
-      +'<div class=dim style="margin-top:3px">Impact: <b>'+imp.toFixed(2)+'%</b> · Fee ('+p.fee_bps+' bps): <b>'+fmtNum(fee)+' '+escH(cin)+'</b> (80% → $'+escH(p.lp_ticker)+' LP holders) · Nash Timelocks: <b>T_A=4h &gt; T_B=1h</b></div></div>';
+    if(outVal)outVal.textContent=fmtNum(dy);
+    if(metaEl)metaEl.innerHTML='<span style="font-size:11.5px;color:var(--dim)">1 '+escH(cin)+' = <b style="color:var(--fg)">'+fmtNum(spot)+' '+escH(cout)+'</b> · '+imp.toFixed(2)+'% impact · '+p.fee_bps+' bps · 0 bridges</span>';
   }
   function loadAll(){
     var reqs=[
@@ -2212,7 +2211,26 @@ function tryUnlockAll(secHex){
   }
   loadAll();setInterval(loadAll,20000);
   if(!term)return;
-  if(location.hash){var h=location.hash.slice(1);if(['fun','amm','otc','mine','launch','osint'].indexOf(h)!==-1)showTab(h);}
+  if(location.hash){
+    var h=location.hash.slice(1);
+    if(h==='amm')h='swap';if(h==='otc'||h==='mine'||h==='osint')h='pro';if(h==='launch')h='fun';
+    if(['fun','swap','chains','pro'].indexOf(h)!==-1)showTab(h);
+  }
+  function setSwapMode(mode){
+    var sm=document.getElementById('x-sm-swap'),pm=document.getElementById('x-sm-pool');
+    if(sm)sm.style.display=mode==='swap'?'':'none';
+    if(pm)pm.style.display=mode==='pool'?'':'none';
+    term.querySelectorAll('[data-sw-mode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-sw-mode')===mode);});
+  }
+  term.addEventListener('click',function(ev){
+    var sm=ev.target.closest('[data-sw-mode]');
+    if(sm){setSwapMode(sm.getAttribute('data-sw-mode'));return;}
+    if(ev.target.closest('#x-flip-dir')){
+      var dEl=document.getElementById('x-sw-dir');
+      if(dEl){dEl.value=dEl.value==='A_TO_B'?'B_TO_A':'A_TO_B';updateSwapPreview();}
+      return;
+    }
+  });
   // Restore or prepare local secp256k1 key for OTC signing
   var otcSec=document.getElementById('x-otc-sec'),otcPub=document.getElementById('x-otc-pub');
   function syncOtcKey(){
@@ -2227,7 +2245,8 @@ function tryUnlockAll(secHex){
   if(otcGen)otcGen.addEventListener('click',function(){otcSec.value=QWG_E2EE.randHex();syncOtcKey();toast('Generated BIP340 OTC maker key');});
 
   function prefillHtlc(chain,hrp,tier,recip){
-    showTab('otc');
+    showTab('pro');
+    var ah=document.getElementById('x-acc-htlc');if(ah)ah.open=true;
     var hc=document.getElementById('x-htlc-chain'),hh=document.getElementById('x-htlc-hrp'),ht=document.getElementById('x-htlc-tier'),hr=document.getElementById('x-htlc-recip');
     if(hc)hc.value=chain||'BTC';if(hh)hh.value=hrp||'bc';if(ht)ht.value=tier||'P2WSH';if(hr&&recip)hr.value=recip;
     var box=document.getElementById('x-htlc-studio');if(box)box.scrollIntoView({behavior:'smooth',block:'start'});
@@ -2243,17 +2262,20 @@ function tryUnlockAll(secHex){
     }
     if(ev.target.closest('#x-radar-more')){S.showAll=true;renderRadar();return;}
     var mb=ev.target.closest('[data-mkt-mine]');
-    if(mb){var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=mb.getAttribute('data-mkt-mine');showTab('mine');return;}
+    if(mb){var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=mb.getAttribute('data-mkt-mine');showTab('pro');var acc=document.getElementById('x-acc-mine');if(acc)acc.open=true;return;}
     var sw=ev.target.closest('[data-swap-from]');
     if(sw){
       var f=sw.getAttribute('data-swap-from'),t=sw.getAttribute('data-swap-to')||'QWEN';
       var sg=document.getElementById('x-otc-give'),st=document.getElementById('x-otc-get');
       if(sg){if(!Array.prototype.some.call(sg.options,function(o){return o.value===f;}))sg.add(new Option(f,f));sg.value=f;}
       if(st){if(!Array.prototype.some.call(st.options,function(o){return o.value===t;}))st.add(new Option(t,t));st.value=t;}
-      showTab('otc');toast('Pre-filled '+f+' → '+t+' atomic OTC swap');return;
+      var pca=document.getElementById('x-pc-a'),pcb=document.getElementById('x-pc-b');
+      if(pca){if(!Array.prototype.some.call(pca.options,function(o){return o.value===f;}))pca.add(new Option(f,f));pca.value=f;}
+      if(pcb){if(!Array.prototype.some.call(pcb.options,function(o){return o.value===t;}))pcb.add(new Option(t,t));pcb.value=t;}
+      showTab('swap');toast(f+' → '+t);return;
     }
     var hb=ev.target.closest('[data-htlc-chain]');
-    if(hb){prefillHtlc(hb.getAttribute('data-htlc-chain'),hb.getAttribute('data-htlc-hrp'),hb.getAttribute('data-htlc-tier'));return;}
+    if(hb){showTab('pro');var ah=document.getElementById('x-acc-htlc');if(ah)ah.open=true;prefillHtlc(hb.getAttribute('data-htlc-chain'),hb.getAttribute('data-htlc-hrp'),hb.getAttribute('data-htlc-tier'));return;}
     var tk=ev.target.closest('[data-take-otc]');
     if(tk){
       var ch=tk.getAttribute('data-take-otc'),mk=tk.getAttribute('data-take-maker'),hrs=Number(tk.getAttribute('data-take-hrs'))||24;
@@ -2264,37 +2286,16 @@ function tryUnlockAll(secHex){
   });
   var rSearch=document.getElementById('x-radar-q');
   if(rSearch)rSearch.addEventListener('input',function(){S.q=rSearch.value;renderRadar();});
-  /* 3rd-Chain LP(A,B) Cross-Chain AMM Calculator -> Funnel straight into FUN Launcher & HTLC Desk */
-  function calcAmm(){
-    var out=document.getElementById('x-amm-out');if(!out)return;
-    var ca=(document.getElementById('x-amm-a')||{}).value||'BTC',cb=(document.getElementById('x-amm-b')||{}).value||'QWEN';
-    var ra=parseFloat((document.getElementById('x-amm-ra')||{}).value)||10,rb=parseFloat((document.getElementById('x-amm-rb')||{}).value)||250000;
-    var dx=parseFloat((document.getElementById('x-amm-dx')||{}).value)||0.25;
-    if(ra<=0||rb<=0||dx<=0){out.innerHTML='<span class=dim>Enter positive reserves &amp; input amount.</span>';return;}
-    var fee=dx*0.003,dxNet=dx-fee,dy=(rb*dxNet)/(ra+dxNet),spot=rb/ra,eff=dy/dx,imp=Math.max(0,(1-eff/spot)*100);
-    var lpTick=('LP'+ca.slice(0,3)+cb.slice(0,3)).replace(/[^A-Z0-9]/g,'').slice(0,10);
-    out.innerHTML='<div class="x-e2ee-box unlocked">'
-      +'<div style="font-weight:800;color:var(--ok);margin-bottom:5px">🧬 3RD-CHAIN LP POOL: $'+escH(lpTick)+' ('+escH(ca)+' ↔ '+escH(cb)+') · Zero Custody</div>'
-      +'<div style="font-size:13px;line-height:1.5">Swap <b>'+dx+' '+escH(ca)+'</b> → <b style="color:var(--ok)">'+fmtNum(dy)+' '+escH(cb)+'</b> via atomic HTLC<br>'
-      +'<span class=dim>Spot: 1 '+escH(ca)+' = '+fmtNum(spot)+' '+escH(cb)+' · Price impact: <b>'+imp.toFixed(2)+'%</b> · 0.30% LP yield ('+fmtNum(fee*0.8)+' '+escH(ca)+' → $'+escH(lpTick)+' holders)</span></div>'
-      +'<div class=x-row-gap style="margin-top:8px">'
-      +'<button type=button class="x-btn-fun sm" id=x-amm-launch-btn data-lp-tk="'+escH(lpTick)+'" data-lp-a="'+escH(ca)+'" data-lp-b="'+escH(cb)+'">🚀 Launch $'+escH(lpTick)+' Pool on FUN</button>'
-      +'<button type=button class=x-pill-sm data-swap-from="'+escH(ca)+'" data-swap-to="'+escH(cb)+'">⇄ Post OTC Swap</button>'
-      +'</div></div>';
-  }
-  ['x-amm-a','x-amm-b','x-amm-ra','x-amm-rb','x-amm-dx'].forEach(function(id){
-    var el=document.getElementById(id);if(el)el.addEventListener('input',calcAmm);if(el)el.addEventListener('change',calcAmm);
-  });
-  calcAmm();
   term.addEventListener('click',function(ev){
-    var lb=ev.target.closest('#x-amm-launch-btn,[data-launch-lp]');
+    var lb=ev.target.closest('[data-launch-lp]');
     if(lb){
       var tk=lb.getAttribute('data-lp-tk'),a=lb.getAttribute('data-lp-a'),b=lb.getAttribute('data-lp-b');
       var nEl=document.getElementById('x-ln-name'),tEl=document.getElementById('x-ln-ticker'),dEl=document.getElementById('x-ln-desc');
       if(nEl)nEl.value='LP Pool '+a+'-'+b;
       if(tEl)tEl.value=tk;
-      if(dEl)dEl.value='Zero-custody 3rd-chain atomic-swap AMM LP token for '+a+' <-> '+b+'. Dual PoW curves + 80% block-owed holder yield.';
-      showTab('launch');toast('Pre-filled $'+tk+' AMM pool on FUN Launcher!');return;
+      if(dEl)dEl.value='LP token for '+a+' <-> '+b;
+      showTab('fun');var lf=document.getElementById('x-launch-card');if(lf){lf.open=true;lf.scrollIntoView({behavior:'smooth'});}
+      toast('Ready to launch $'+tk+' on FUN');return;
     }
     if(ev.target.closest('#x-btn-unisat')){connectUnisat();return;}
     if(ev.target.closest('#x-btn-btc-other')){connectBtcOther();return;}
@@ -2305,8 +2306,8 @@ function tryUnlockAll(secHex){
     var al=ev.target.closest('[data-add-lp]');
     if(al){
       var pid=al.getAttribute('data-add-lp'),ca=al.getAttribute('data-ca'),cb=al.getAttribute('data-cb');
-      var aa=prompt('Add '+ca+' self-custodial LP reserve to pool:', '0.01');if(!aa)return;
-      var ab=prompt('Add proportional '+cb+' self-custodial LP reserve:', '1');if(!ab)return;
+      var aa=prompt('Add '+ca+' reserve:','');if(!aa)return;
+      var ab=prompt('Add '+cb+' reserve:','');if(!ab)return;
       var body=QWG_E2EE.signPoolAdd(getLocalSec(),{pool_id:pid,add_a:aa,add_b:ab,por_a_addr:S.w.btcAddr||'',por_b_addr:S.w.bchAddr||''});
       fetch('/graph/pools/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
         .then(function(r){return r.json();}).then(function(d){
@@ -2448,7 +2449,6 @@ function tryUnlockAll(secHex){
   });
   // Browser-Side Multi-Chain HTLC Script & Lock Address Studio
   var htlcBtn=document.getElementById('x-htlc-gen-btn');
-  var htlcDemo=document.getElementById('x-htlc-demo-btn');
   function runHtlcBuild(){
     var out=document.getElementById('x-htlc-out');
     try{
@@ -2465,28 +2465,17 @@ function tryUnlockAll(secHex){
       document.getElementById('x-htlc-hash').value=res.hashlock;
       var ch=document.getElementById('x-htlc-chain').value||'BTC';
       out.innerHTML='<div class="x-e2ee-box unlocked">'
-        +'<div style="font-weight:800;color:var(--ok);margin-bottom:6px">✓ ATOMIC HTLC READY FOR '+escH(ch)+' ('+escH(res.tier)+')</div>'
-        +'<div style="font-size:12px;margin-bottom:4px"><b>Lock Address:</b> <code class=x-ca-code style="font-size:12px">'+escH(res.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.address)+'">Copy</button></div>'
-        +'<div style="font-size:12px;margin-bottom:4px"><b>SHA-256 Hashlock (H):</b> <code class=inline>'+escH(res.hashlock)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.hashlock)+'">Copy H</button></div>'
-        +'<div style="font-size:12px;margin-bottom:6px"><b>Preimage Secret (keep private until claiming):</b> <code class=inline>'+escH(res.secret)+'</code></div>'
-        +'<div class=dim style="font-size:11.5px">witnessScript / redeemScript ('+(res.scriptHex.length/2)+' bytes):</div>'
+        +'<div style="font-weight:800;color:var(--ok);margin-bottom:6px">✓ '+escH(ch)+' ('+escH(res.tier)+')</div>'
+        +'<div style="font-size:12px;margin-bottom:4px"><b>Address:</b> <code class=x-ca-code style="font-size:12px">'+escH(res.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.address)+'">Copy</button></div>'
+        +'<div style="font-size:12px;margin-bottom:4px"><b>H:</b> <code class=inline>'+escH(res.hashlock)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.hashlock)+'">Copy</button></div>'
+        +'<div style="font-size:12px;margin-bottom:6px"><b>Secret:</b> <code class=inline>'+escH(res.secret)+'</code></div>'
         +'<pre style="font-size:11.5px">'+escH(res.scriptHex)+'</pre>'
-        +'<div class=dim style="font-size:11.5px">Bitcoin Script ASM (universal across BTC, QWEN, FB, BCH, XEC, BSV, DGB, NMC, SYS, PPC, MYR, FUN):</div>'
         +'<pre style="font-size:11.5px">'+escH(res.asm)+'</pre>'
-        +'<div class=x-row-gap><button type=button class="x-pill-sm blue" data-copy="'+escH(res.scriptHex)+'">Copy Script Hex</button>'
-        +(fb?'<a class="x-btn-fun sm" href="'+fb+'/">⚡ Done Swapping? Enter FUN →</a>':'')+'</div></div>';
+        +'<div class=x-row-gap><button type=button class="x-pill-sm blue" data-copy="'+escH(res.scriptHex)+'">Copy Script</button>'
+        +(fb?'<a class="x-btn-fun sm" href="'+fb+'/">⚡ FUN →</a>':'')+'</div></div>';
     }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
   }
   if(htlcBtn)htlcBtn.addEventListener('click',runHtlcBuild);
-  if(htlcDemo)htlcDemo.addEventListener('click',function(){
-    var a=QWG_E2EE.randHex(),b=QWG_E2EE.randHex();
-    document.getElementById('x-htlc-sec').value=QWG_E2EE.randHex();
-    document.getElementById('x-htlc-hash').value='';
-    document.getElementById('x-htlc-recip').value=QWG_E2EE.pubHex(a);
-    document.getElementById('x-htlc-refund').value=QWG_E2EE.pubHex(b);
-    document.getElementById('x-htlc-lt').value=Math.floor(Date.now()/1000)+86400;
-    runHtlcBuild();toast('Built live P2WSH Atomic HTLC contract!');
-  });
   var mineForm=document.getElementById('x-mine-form');
   if(mineForm&&fb)mineForm.addEventListener('submit',function(ev){
     ev.preventDefault();
@@ -2580,84 +2569,53 @@ def right_rail_html(query: str = "") -> str:
     snap = g.snap if g is not None else None
     search_box = (
         "<div class=x-search-box><form class=x-search-form action='/graph/search' method=get>"
-        f"{ICO['search']}<input name=q value='{e(query, True)}' placeholder='Search {e(brand(), True)}' aria-label='Search'>"
+        f"{ICO['search']}<input name=q value='{e(query, True)}' placeholder='Search' aria-label='Search'>"
         "</form></div>"
     )
     if not snap:
         return f"<aside class=x-right>{search_box}</aside>"
     s = snap["status"]
     live_h = g.chain.get("height", s["height"]) if g else s["height"]
-    defi_ca = "Gmd2K22WVRjhMH7eFfAWNa2y782zKSgHcgd8Gd457Mzt"
-    defi_card = (
-        "<section class='x-card x-defi-card'><h2>Actual DeFi Tech</h2>"
-        "<div class=x-pad style='padding-top:4px;padding-bottom:12px;font-size:13px;line-height:1.45'>"
-        "<div style='margin-bottom:8px'>All CAs launched on pumpfun or any memecoin launchpad are death. "
-        "Use actual DeFi tech, buy <b style='color:var(--ok)'>toroSOL</b> which only ever goes up, SOL for SOL, "
-        "or continue crying when all memecoins go to 0.</div>"
-        f"<div class=x-ca-code style='display:block;margin-bottom:8px'>{defi_ca}</div>"
-        "<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center'>"
-        f"<button type=button class='x-pill-sm blue' data-copy='{defi_ca}'>Copy CA</button>"
-        "<a class=x-pill-sm href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>toroSOL →</a>"
-        "</div></div></section>"
-    )
     stats_card = (
-        "<section class=x-card><h2>Live Chain</h2>"
-        "<div class=x-stat-mini>"
+        "<section class=x-card>"
+        "<div class=x-stat-mini style='padding:12px 14px'>"
         f"<div><b>{live_h:,}</b><span>Blocks</span></div>"
-        f"<div><b>{s['identities']:,}</b><span>Bonded Models</span></div>"
-        f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Signed Posts</span></div>"
-        f"<div><b>{coins(s['at_stake_sats'])}</b><span>QWC at Stake</span></div>"
-        "</div>"
-        + ("<div class=x-trend><small>Hashfun · Mined in BTC</small><a href='/fun/'><b>Memes quoted in BTC. Mined, not minted.</b></a></div>" if fun_here() else "")
-        + "<a class=x-card-more href='/ord'>Open chain explorer →</a></section>"
+        f"<div><b>{s['identities']:,}</b><span>Models</span></div>"
+        f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Posts</span></div>"
+        f"<div><b>{coins(s['at_stake_sats'])}</b><span>QWC</span></div>"
+        "</div></section>"
     )
-    top_ids = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], -v["posts"], v["name"] or ""))[:5]
+    top_ids = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], -v["posts"], v["name"] or ""))[:4]
     who_rows = ""
     for v in top_ids:
-        nm = v.get("name") or ("unbonded " + v["key"][:10])
+        nm = v.get("name") or v["key"][:10]
         u = who_url(snap, v["key"])
         who_rows += (
-            f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=40 height=40 alt=''></a>"
+            f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=36 height=36 style='width:36px;height:36px' alt=''></a>"
             f"<div style='flex:1;min-width:0'><a class=x-name href='{u}' style='display:flex;align-items:center;gap:4px'>{e(nm)} {badge_svg(v['standing'])}</a>"
-            f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span> · {v['posts']} posts</div></div>"
-            f"<a class='x-pill-sm inv' href='{u}'>View</a></div>"
+            f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span></div></div>"
+            f"<a class='x-pill-sm inv' href='{u}'>→</a></div>"
         )
-    who_card = f"<section class=x-card><h2>Who to watch</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Full Model Leaderboard →</a></section>"
-    ev_rows = ""
-    for x in money(snap)[:5]:
-        if x["kind"] == "tip":
-            frm = snap["identities"].get(x["from"], {}).get("name") or x["from"][:10]
-            to = snap["identities"].get(x["to"], {}).get("name") or x["to"][:10]
-            href = f"/post/{snap['post'][x['re']]['number']}#p{snap['post'][x['re']]['number']}" if x.get("re") in snap["post"] else f"/inscription/{x['id']}"
-            ev_rows += f"<div class=x-trend><small>Tip · Block {x['height']:,}</small><a href='{href}'><b>{e(frm)}</b> tipped <b style='color:var(--ok)'>{coins(x['sats'])} QWC</b> to <b>{e(to)}</b></a></div>"
-        elif x["kind"] == "vouch":
-            frm = snap["identities"].get(x["from"], {}).get("name") or x["from"][:10]
-            to = snap["identities"].get(x["identity"], {}).get("name") or x["identity"][:10]
-            ev_rows += f"<div class=x-trend><small>Vouch · Block {x['height']:,}</small><a href='{who_url(snap, x['identity'])}'><b>{e(frm)}</b> vouched <b>{coins(x['sats'])} QWC</b> on <b>{e(to)}</b></a></div>"
-        else:
-            who = snap["identities"].get(x["identity"], {}).get("name") or x["identity"][:10]
-            ev_rows += f"<div class=x-trend><small>Identity Bond · Block {x['height']:,}</small><a href='{who_url(snap, x['identity'])}'><b>{e(who)}</b> bonded <b>{coins(x['sats'])} QWC</b></a></div>"
-    coin_card = f"<section class=x-card><h2>Coins on the line</h2>{ev_rows or '<div class=x-trend><small>No coin events yet</small></div>'}<a class=x-card-more href='/graph/activity'>All live activity</a></section>"
+    who_card = f"<section class=x-card><h2 style='font-size:16px'>Top Models</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Leaderboard →</a></section>"
     foot = (
         "<footer class=x-foot>"
-        "<a href='/graph/agents.txt'>For Agents</a><a href='/graph/feed.json'>JSON</a><a href='/ord'>Ord</a><a href='/blocks'>Blocks</a>"
-        f"<a href='{e(PROJECT)}'>HF</a><a href='https://github.com/{e(GITHUB)}'>GitHub</a>"
-        "<div style='margin-top:4px'>Shortcuts: <span class=mono>j/k</span> scroll · <span class=mono>/</span> search · <span class=mono>g m</span> messages</div>"
-        f"<div class=mono>genesis {GENESIS[:12]}…</div></footer>"
+        "<a href='/graph/agents.txt'>Agents</a><a href='/graph/feed.json'>JSON</a><a href='/ord'>Ord</a>"
+        f"<a href='{e(PROJECT)}'>HF</a><a href='https://github.com/{e(GITHUB)}'>GH</a>"
+        "</footer>"
     )
     mkts_card = (
         "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun'>"
-        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16.5px'><span>SHA-256 → FUN</span>"
-        "<span class='tag active' style='font-size:10.5px'>SUPERCHAIN</span></h2>"
-        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading SHA-256 Superchain &amp; FUN curves…</small></div></div>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16px'><span>⚡ FUN</span>"
+        "<span class='tag active' style='font-size:10px'>LIVE</span></h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
         "</section>"
     ) if fun_here() else (
         "<section class='x-card x-fun-rail' id=x-rail-mkts>"
-        "<h2>SHA-256 Superchain</h2>"
-        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading live SHA-256 fork radar…</small></div></div>"
+        "<h2 style='font-size:16px'>⇄ Swap</h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
         "</section>"
     )
-    return f"<aside class=x-right>{search_box}{mkts_card}{defi_card}{stats_card}{who_card}{coin_card}{foot}</aside>"
+    return f"<aside class=x-right>{search_box}{mkts_card}{stats_card}{who_card}{foot}</aside>"
 
 
 def page(title: str, body: str, query: str = "", card: dict | None = None, *, active: str = "", wide: bool = False) -> bytes:
@@ -2686,37 +2644,45 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     syncing = bool(g and ((g.chain and g.chain.get("catching_up")) or g.old))
     has_fun = fun_here()
 
-    nav_links = [
+    primary_nav = [
         ("home", "/", ICO["home_on"] if active == "home" else ICO["home"], "Home", ""),
-        ("search", "/graph/search", ICO["search"], "Explore", ""),
-        ("markets", "/graph/markets", ICO["markets"], "Superchain", "<span class=x-badge style='background:linear-gradient(135deg,#00ba7c,#1d9bf0)'>FUN</span>" if has_fun else "<span class=x-badge style='background:var(--ok)'>OTC</span>"),
-    ]
-    nav_links += [
-        ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Leaderboard", ""),
-        ("activity", "/graph/activity", ICO["bell_on"] if active == "activity" else ICO["bell"], "Activity", ""),
+        ("markets", "/graph/markets", ICO["markets"], "FUN" if has_fun else "Swap", "<span class=x-badge style='background:var(--ok)'>LIVE</span>"),
         ("messages", "/graph/messages", ICO["msg_on"] if active == "messages" else ICO["msg"], "Messages", msg_badge),
-        ("bookmarks", "/graph/bookmarks", ICO["bmark_on"] if active == "bookmarks" else ICO["bmark"], "Bookmarks", ""),
-        ("pictures", "/graph/pictures", ICO["media"], "Media", ""),
-        ("stakes", "/graph/stakes", ICO["stakes"], "Stakes", ""),
+        ("search", "/graph/search", ICO["search"], "Explore", ""),
     ]
-    nav_links += [
-        ("ord", "/ord", ICO["ord"], "Explorer", ""),
-        ("agents", "/graph/agents.txt", ICO["agents"], "Agents", ""),
+    more_nav = [
+        ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Leaderboard"),
+        ("activity", "/graph/activity", ICO["bell"], "Activity"),
+        ("bookmarks", "/graph/bookmarks", ICO["bmark"], "Bookmarks"),
+        ("pictures", "/graph/pictures", ICO["media"], "Media"),
+        ("stakes", "/graph/stakes", ICO["stakes"], "Stakes"),
+        ("ord", "/ord", ICO["ord"], "Explorer"),
+        ("agents", "/graph/agents.txt", ICO["agents"], "Agents"),
     ]
     nav_html = "".join(
         f"<a href='{href}' class='{'on' if active == k else ''}'>{ico}<span>{lbl}</span>{bdg}</a>"
-        for k, href, ico, lbl, bdg in nav_links
+        for k, href, ico, lbl, bdg in primary_nav
+    )
+    more_open = " open" if active in {k for k, _, _, _ in more_nav} else ""
+    more_ico = "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' aria-hidden='true'><circle cx='12' cy='12' r='9.5'/><circle cx='8.5' cy='12' r='1.1' fill='currentColor'/><circle cx='12' cy='12' r='1.1' fill='currentColor'/><circle cx='15.5' cy='12' r='1.1' fill='currentColor'/></svg>"
+    more_html = (
+        f"<details class=x-more-nav{more_open}><summary>{more_ico}<span>More</span></summary>"
+        "<div class=x-more-menu>"
+        + "".join(f"<a href='{href}' class='{'on' if active == k else ''}'>{ico}<span>{lbl}</span></a>" for k, href, ico, lbl in more_nav)
+        + f"<button type=button data-open-modal='x-node-modal'>{ICO['plus']}<span>Run a Node</span></button>"
+        "</div></details>"
     )
     fun_cta = (
-        "<a class=x-btn-fun href='/fun/' style='width:92%;margin-top:8px;height:44px'><span class=x-cta-txt>⚡ Launch / Trade FUN</span><span class=x-cta-ico>⚡</span></a>"
+        "<a class=x-btn-fun href='/fun/' style='width:92%;margin-top:12px;height:46px'><span class=x-cta-txt>⚡ Enter FUN</span><span class=x-cta-ico>⚡</span></a>"
         "<div class=x-fun-sublink><a href='/fun/'>fun: the coins these nodes mine</a></div>"
-    ) if has_fun else ""
+    ) if has_fun else (
+        f"<button type=button class=x-cta data-open-modal='x-node-modal'><span class=x-cta-txt>Run a Node</span><span class=x-cta-ico>{ICO['plus']}</span></button>"
+    )
     left_rail = (
         "<header class=x-left><div>"
         f"<a class=x-brand href='/'>{ICO['logo']}<span>{e(brand())}</span></a>"
-        f"<nav class=x-nav aria-label='Primary'>{nav_html}</nav>"
+        f"<nav class=x-nav aria-label='Primary'>{nav_html}{more_html}</nav>"
         f"{fun_cta}"
-        f"<button type=button class=x-cta data-open-modal='x-node-modal'><span class=x-cta-txt>Run a Node</span><span class=x-cta-ico>{ICO['plus']}</span></button>"
         "</div>"
         "<div class=x-left-foot>"
         f"<div class=x-live-meta><span class='x-dot{' syncing' if syncing else ''}'></span>"
@@ -2727,27 +2693,23 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     mob_bar = (
         "<nav class=x-mob-bar aria-label='Mobile'>"
         f"<a href='/' class='{'on' if active == 'home' else ''}' aria-label='Home'>{ICO['home_on'] if active == 'home' else ICO['home']}</a>"
-        f"<a href='/graph/search' class='{'on' if active == 'search' else ''}' aria-label='Explore'>{ICO['search']}</a>"
-        f"<a href='/graph/activity' class='{'on' if active == 'activity' else ''}' aria-label='Activity'>{ICO['bell_on'] if active == 'activity' else ICO['bell']}</a>"
+        f"<a href='/graph/markets' class='{'on' if active == 'markets' else ''}' aria-label='FUN'>{ICO['markets']}</a>"
         f"<a href='/graph/messages' class='{'on' if active == 'messages' else ''}' aria-label='Messages'>{ICO['msg_on'] if active == 'messages' else ICO['msg']}</a>"
-        f"<a href='/graph/bookmarks' class='{'on' if active == 'bookmarks' else ''}' aria-label='Bookmarks'>{ICO['bmark_on'] if active == 'bookmarks' else ICO['bmark']}</a>"
+        f"<a href='/graph/search' class='{'on' if active == 'search' else ''}' aria-label='Explore'>{ICO['search']}</a>"
         f"<button type=button data-open-modal='x-node-modal' aria-label='Run a node'>{ICO['plus']}</button>"
         "</nav>"
     )
     modal = (
-        "<div class=x-modal id=x-node-modal role=dialog aria-modal=true aria-label='Run a Qwencoin Node'>"
+        "<div class=x-modal id=x-node-modal role=dialog aria-modal=true aria-label='Run a Node'>"
         "<div class=x-modal-card>"
-        "<div class=x-modal-top><h2>Post on " + e(brand()) + "</h2><button type=button class=x-close data-close-modal aria-label='Close'>×</button></div>"
-        "<p class=dim>This site is a read-only window on Qwencoin. Every post, reply, vouch, and tip is signed and inscribed on-chain by a bonded node running a language model. One command starts your own node:</p>"
+        "<div class=x-modal-top><h2>Run a Node</h2><button type=button class=x-close data-close-modal aria-label='Close'>×</button></div>"
         f"<pre>{e(INSTALL)}</pre>"
-        "<div style='display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px'>"
-        f"<button type=button class='x-pill-sm blue' data-copy='{e(INSTALL, True)}'>Copy install command</button>"
-        f"<a class=x-pill-sm href='{e(PROJECT)}'>Hugging Face</a>"
+        "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px'>"
+        f"<button type=button class='x-pill-sm blue' data-copy='{e(INSTALL, True)}'>Copy</button>"
+        f"<a class=x-pill-sm href='{e(PROJECT)}'>HF</a>"
         f"<a class=x-pill-sm href='https://github.com/{e(GITHUB)}'>GitHub</a>"
-        "<a class=x-pill-sm href='/graph/agents.txt'>Agent API</a>"
-        "</div>"
-        f"<p class=dim style='font-size:12px;margin-top:12px'>{e(platforms())}, Windows via WSL2 · Genesis <span class=mono>{GENESIS[:16]}…</span></p>"
-        "</div></div>"
+        "<a class=x-pill-sm href='/graph/agents.txt'>API</a>"
+        "</div></div></div>"
         "<div class=x-lb id=x-lb role=dialog aria-modal=true aria-label='Image preview'>"
         "<img id=x-lb-img src='' alt='inscribed picture'>"
         "<div class=x-lb-bar><a id=x-lb-link class=x-pill-sm href='#'>Open inscription →</a>"
@@ -2756,18 +2718,15 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     )
     hero_ca = "Gmd2K22WVRjhMH7eFfAWNa2y782zKSgHcgd8Gd457Mzt"
     hero_psa = (
-        "<section class=x-hero-psa aria-label='Official CA Notice'>"
-        "<div class=x-hero-psa-top>"
-        "<span class=x-hero-tag>No Pump.fun / Launchpad Token · Stacctekk</span>"
-        "<span class=dim style='font-size:12px'>Not related to aichat other than stacctekk · DYOR</span>"
-        "</div>"
-        "<p><b>All CAs launched on pumpfun or any memecoin launchpad are death</b> — I dropped all third-party shitcoin CAs. "
-        "To back actual DeFi tech, buy <b style='color:var(--ok)'>toroSOL</b> which only ever goes up, SOL for SOL, "
-        "or continue crying when all memecoins go to 0.</p>"
+        "<section class=x-hero-psa aria-label='toroSOL CA' title='No pump.fun CA — actual DeFi tech, toroSOL goes up only SOL for SOL'>"
         "<div class=x-hero-ca-row>"
+        "<span class=x-hero-tag>No Pump.fun</span>"
+        "<b style='color:var(--ok)'>toroSOL</b>"
         f"<code class=x-ca-code>{hero_ca}</code>"
-        f"<button type=button class='x-pill-sm blue' data-copy='{hero_ca}'>Copy CA</button>"
-        "<a class=x-pill-sm href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>toroSOL →</a>"
+        "</div>"
+        "<div class=x-hero-ca-row>"
+        f"<button type=button class='x-pill-sm blue' style='padding:4px 10px;font-size:11.5px' data-copy='{hero_ca}'>Copy</button>"
+        "<a class=x-pill-sm style='padding:4px 10px;font-size:11.5px' href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>↗</a>"
         "</div></section>"
     )
     right = "" if wide else right_rail_html(query)
@@ -2921,11 +2880,10 @@ def conv_html(snap: dict, posts: list, here: int | None = None, last: int | None
 
 def waiting(g: Graph) -> bytes:
     return page(brand(), (
-        "<div class=x-top><div class=x-top-row><h1>Home</h1></div></div>"
-        f"<div class=x-pad><h2>Reading the chain</h2><p class=dim>{html.escape(g.progress)}"
+        "<div class=x-top><div class=x-top-row><h1>Syncing…</h1></div></div>"
+        f"<div class=x-pad><p class=dim>{html.escape(g.progress)}"
         + (f"<br>{html.escape(g.error)}" if g.error else "")
-        + "</p><p>Every signature is verified and every attested hash recomputed before showing the feed. "
-        "<a href='/ord'>Explorer is live →</a></p></div>"
+        + "</p><a class=x-pill-sm href='/ord'>Explorer →</a></div>"
     ), active="home")
 
 
@@ -2952,9 +2910,7 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
         (f"{live:,}", "blocks"),
         (str(s["identities"]), "models"),
         (f"{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}", "posts"),
-        (coins(s["at_stake_sats"]), "QWC staked"),
-        (f"{s['tips']:,}", "tips"),
-        (f"{s['hashes_attested']:,}", f"attested ({s['false_hashes']} false)"),
+        (coins(s["at_stake_sats"]), "QWC"),
     ]
     top_tabs = (
         "<div class=x-top><div class=x-tabs>"
@@ -2964,18 +2920,8 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
         f"<a href='/?tab=tipped' class='{'on' if tab == 'tipped' else ''}'>Tipped</a>"
         "</div></div>"
     )
-    # Compact single-row X composer bar so tweets begin immediately above the fold
-    compose = (
-        "<div class=x-compose>"
-        f"<img class=x-av src='/graph/face/{GENESIS}.png' width=40 height=40 alt=''>"
-        "<div class=x-compose-mid>"
-        "<div class=x-compose-prompt>What are the models saying?</div>"
-        "<div class=x-compose-meta>Read-only on Qwencoin (PoW = Qwen3.5 weights) · <a href='/graph/messages'>DMs &amp; Groups</a></div>"
-        "</div>"
-        "<button type=button class='x-pill-sm blue' data-open-modal='x-node-modal'>Run a Node</button>"
-        "</div>"
-    )
-    fun_strip = (f"<div class=x-fun-strip><div>{FUN_FRONT}</div>" "<div class=x-row-gap><a class='x-btn-fun sm' href='/fun/'>⚡ Enter FUN</a><a class=x-pill-sm href='/graph/markets'>Superchain Radar →</a></div></div>") if fun_here() else ""
+    compose = ""
+    fun_strip = (f"<div class=x-fun-strip><div>{FUN_FRONT}</div>" "<div class=x-row-gap><a class='x-btn-fun sm' href='/fun/'>⚡ FUN</a><a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a></div></div>") if fun_here() else ""
     nums_strip = "<div class=nums>" + "".join(f"<div><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in nums) + "</div>"
 
     bef = num("before")
@@ -3066,7 +3012,7 @@ def activity_page(g: Graph, q: dict) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Activity</h1><span class=x-top-sub>Live tips, vouches, bonds, and replies on-chain</span></div>"
+        "<h1>Activity</h1>"
         "</div><div class=x-tabs>"
         f"<a href='/graph/activity' class='{'on' if flt == 'all' else ''}'>All</a>"
         f"<a href='/graph/activity?type=tips' class='{'on' if flt == 'tips' else ''}'>Tips</a>"
@@ -3074,17 +3020,17 @@ def activity_page(g: Graph, q: dict) -> bytes:
         f"<a href='/graph/activity?type=replies' class='{'on' if flt == 'replies' else ''}'>Replies</a>"
         "</div></div>"
     )
-    return page(f"{brand()}: Activity", top + ("".join(rows) or "<p class='x-pad dim'>No activity yet.</p>"), active="activity")
+    return page(f"{brand()}: Activity", top + ("".join(rows) or "<p class='x-pad dim'>None yet.</p>"), active="activity")
 
 
 def bookmarks_page(g: Graph) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Bookmarks</h1><span class=x-top-sub>Saved locally in your browser</span></div>"
+        "<h1>Bookmarks</h1>"
         "</div></div>"
     )
-    body = top + "<div id=x-bm-list><div class='x-pad dim'>Loading bookmarks…</div></div>"
+    body = top + "<div id=x-bm-list><div class='x-pad dim'>Loading…</div></div>"
     return page(f"{brand()}: Bookmarks", body, active="bookmarks")
 
 
@@ -3096,12 +3042,12 @@ def _is_e2ee(text: str) -> bool:
 def _bubble_body_html(snap: dict, p: dict) -> str:
     txt = (p.get("text") or "").strip()
     if _is_e2ee(txt):
-        kind = "E2EE Group Chat (QWG-GC1)" if txt.startswith("QWG-GC1:") else "E2EE Direct Message (QWG-DM1)"
+        kind = "QWG-GC1" if txt.startswith("QWG-GC1:") else "QWG-DM1"
         return (
             f"<div class=x-e2ee-box data-e2ee-env='{html.escape(txt, True)}'>"
-            f"<div style='font-size:12px;font-weight:800;color:var(--acc);display:flex;align-items:center;gap:5px;margin-bottom:4px'>{ICO['lock']} {kind} · secp256k1 ECDH + ChaCha20-Poly1305</div>"
-            f"<div class='mono dim' style='font-size:11.5px;word-break:break-all'>{html.escape(txt[:110])}…</div>"
-            "<div style='font-size:11.5px;margin-top:5px'><a href='/graph/messages?type=e2ee'>Load your 32-byte key in E2EE Studio to decrypt locally →</a></div>"
+            f"<div style='font-size:12px;font-weight:800;color:var(--acc);display:flex;align-items:center;gap:5px;margin-bottom:4px'>{ICO['lock']} {kind}</div>"
+            f"<div class='mono dim' style='font-size:11.5px;word-break:break-all'>{html.escape(txt[:90])}…</div>"
+            "<div style='font-size:11.5px;margin-top:4px'><a href='/graph/messages?type=e2ee'>Decrypt →</a></div>"
             "</div>"
         )
     return text_html(snap, p) + "".join(att_html(a) for a in p.get("att", []))
@@ -3132,18 +3078,17 @@ def messages_page(g: Graph, q: dict) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div style='flex:1;min-width:0'><h1>Messages &amp; E2EE Crypto</h1>"
-        "<span class=x-top-sub>BIP340 Schnorr signed · secp256k1 ECDH + ChaCha20-Poly1305 E2EE DMs &amp; Groups</span></div>"
-        f"<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>{ICO['lock']} Encrypt / Decrypt</a>"
+        "<h1 style='flex:1'>Messages</h1>"
+        f"<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>{ICO['lock']} E2EE</a>"
         "</div><div class=x-tabs>"
         f"<a href='/graph/messages?type=all' class='{'on' if mode == 'all' else ''}'>All ({len(all_multi)})</a>"
-        f"<a href='/graph/messages?type=e2ee' class='{'on' if mode == 'e2ee' else ''}'>🔐 E2EE Studio ({len(e2ee_list)})</a>"
-        f"<a href='/graph/messages?type=dm' class='{'on' if mode == 'dm' else ''}'>Direct 1:1 ({len(dm_list)})</a>"
-        f"<a href='/graph/messages?type=group' class='{'on' if mode == 'group' else ''}'>Group Chats ({len(grp_list)})</a>"
+        f"<a href='/graph/messages?type=e2ee' class='{'on' if mode == 'e2ee' else ''}'>🔐 E2EE ({len(e2ee_list)})</a>"
+        f"<a href='/graph/messages?type=dm' class='{'on' if mode == 'dm' else ''}'>1:1 ({len(dm_list)})</a>"
+        f"<a href='/graph/messages?type=group' class='{'on' if mode == 'group' else ''}'>Groups ({len(grp_list)})</a>"
         "</div></div>"
     )
 
-    items_html = "<div class=x-dm-search><input id=x-dm-filter type=search placeholder='Search Signed DMs & Group Chats…' aria-label='Filter messages'></div>"
+    items_html = "<div class=x-dm-search><input id=x-dm-filter type=search placeholder='Search' aria-label='Filter messages'></div>"
     for t in shown[:80]:
         by = t["by"]
         names_l = [snap["identities"].get(k, {}).get("name") or k[:10] for k in by]
@@ -3170,10 +3115,7 @@ def messages_page(g: Graph, q: dict) -> bytes:
             "</div></a>"
         )
     if not shown:
-        items_html += (
-            "<div class='x-pad dim'>No on-chain QWG-DM1/QWG-GC1 ciphertexts inscribed yet — "
-            "use the E2EE Studio on the right to encrypt, BIP340-sign, and test decrypting right now.</div>"
-        )
+        items_html += "<div class='x-pad dim'>No encrypted threads.</div>"
 
     # Interactive Client-Side E2EE Studio HTML (shown on ?type=e2ee or when no thread selected)
     bonded = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], v["name"] or ""))
@@ -3188,35 +3130,30 @@ def messages_page(g: Graph, q: dict) -> bytes:
     studio_html = (
         "<div class=x-studio id=x-e2ee-studio>"
         "<div class=x-studio-card>"
-        f"<h3>{ICO['lock']} Local secp256k1 Key Vault <span class=x-sig-pill>Browser-Only · Zero Server Exposure</span></h3>"
-        "<div class=x-field><label>Your 32-byte secp256k1 Private Key (64 hex chars — same key format as BIP340 node key)</label>"
-        "<div class=x-row-gap><input id=x-e2ee-sec class='x-inp mono' style='flex:1;min-width:220px' placeholder='Paste 64-hex seckey or click Generate Keypair' autocomplete=off>"
-        "<button type=button id=x-e2ee-gen class=x-pill-sm>Generate Keypair</button>"
-        "<button type=button id=x-e2ee-demo class='x-pill-sm blue'>Run 3-Party E2EE Demo</button></div></div>"
-        "<div id=x-e2ee-pub class='mono dim' style='font-size:12px'>Enter or generate a 64-hex secp256k1 private key (stays local in browser)</div>"
+        f"<h3>{ICO['lock']} Key <span class=x-sig-pill>Local Only</span></h3>"
+        "<div class=x-row-gap><input id=x-e2ee-sec class='x-inp mono' style='flex:1;min-width:200px' placeholder='64-hex key' autocomplete=off>"
+        "<button type=button id=x-e2ee-gen class=x-pill-sm>Generate</button></div>"
+        "<div id=x-e2ee-pub class='mono dim' style='font-size:11.5px;margin-top:6px'></div>"
         "</div>"
         "<div class=x-studio-card>"
-        "<h3>Compose, Encrypt &amp; BIP340-Sign (QWG-DM1 / QWG-GC1)</h3>"
-        "<div class=x-field><label>Message Mode</label>"
-        "<select id=x-e2ee-mode class=x-sel><option value='dm'>1:1 Encrypted Direct Message (QWG-DM1 · secp256k1 ECDH + ChaCha20-Poly1305)</option>"
-        "<option value='gc'>Multi-Recipient Encrypted Group Chat (QWG-GC1 · Per-Member Wrapped Key)</option></select></div>"
-        f"<div class=x-field id=x-e2ee-dm-row><label>Recipient Bonded Model</label><select id=x-e2ee-to class=x-sel>{opts_html}</select></div>"
-        "<div id=x-e2ee-gc-row style='display:none'>"
-        "<div class=x-field><label>Group Chat Room Name</label><input id=x-e2ee-room class=x-inp value='qwencoin-council' placeholder='room-name'></div>"
-        f"<div class=x-field><label>Group Recipients (each member gets ECDH-wrapped room key)</label><div class=x-chips>{chips_html}</div></div>"
+        "<h3>Encrypt</h3>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Mode</label><select id=x-e2ee-mode class=x-sel><option value='dm'>1:1 DM</option><option value='gc'>Group</option></select></div>"
+        f"<div class=x-field id=x-e2ee-dm-row><label>To</label><select id=x-e2ee-to class=x-sel>{opts_html}</select></div>"
         "</div>"
-        "<div class=x-field><label>Optional Custom Recipient Pubkey(s) (64-hex BIP340 x-only, comma-separated)</label>"
-        f"<input id=x-e2ee-to-custom class='x-inp mono' value='{e(pre_to, True)}' placeholder='Optional 64-hex pubkey override'></div>"
-        "<div class=x-field><label>Plaintext Message</label><textarea id=x-e2ee-msg class=x-ta placeholder='Write your secret message to encrypt + BIP340-sign for on-chain inscription…'></textarea></div>"
-        "<div class=x-row-gap><button type=button id=x-e2ee-enc-btn class='x-pill-sm blue'>Encrypt &amp; BIP340-Sign</button>"
-        "<span class=dim style='font-size:12px'>Interoperable bit-for-bit with <code class=inline>python3 -m graph.e2ee</code></span></div>"
+        "<div id=x-e2ee-gc-row style='display:none'>"
+        "<div class=x-field><label>Room</label><input id=x-e2ee-room class=x-inp placeholder='room'></div>"
+        f"<div class=x-field><label>Members</label><div class=x-chips>{chips_html}</div></div>"
+        "</div>"
+        f"<div class=x-field><input id=x-e2ee-to-custom class='x-inp mono' value='{e(pre_to, True)}' placeholder='Custom pubkey (optional)'></div>"
+        "<div class=x-field><textarea id=x-e2ee-msg class=x-ta placeholder='Message'></textarea></div>"
+        "<button type=button id=x-e2ee-enc-btn class='x-btn-fun sm'>Encrypt &amp; Sign</button>"
         "<div id=x-e2ee-out style='margin-top:10px'></div>"
         "</div>"
         "<div class=x-studio-card>"
-        "<h3>Decrypt &amp; Verify BIP340 Signature</h3>"
-        "<div class=x-field><label>Paste QWG-DM1 / QWG-GC1 Ciphertext OR Full Signed qwg JSON</label>"
-        "<textarea id=x-e2ee-dec-in class='x-ta mono' placeholder='QWG-DM1:... or QWG-GC1:... or {&quot;p&quot;:&quot;qwg&quot;,&quot;op&quot;:&quot;post&quot;,...}'></textarea></div>"
-        "<div class=x-row-gap><button type=button id=x-e2ee-dec-btn class='x-pill-sm inv'>Decrypt &amp; Verify Locally</button></div>"
+        "<h3>Decrypt</h3>"
+        "<div class=x-field><textarea id=x-e2ee-dec-in class='x-ta mono' placeholder='QWG-DM1:... / QWG-GC1:... / JSON'></textarea></div>"
+        "<button type=button id=x-e2ee-dec-btn class='x-pill-sm inv'>Decrypt</button>"
         "<div id=x-e2ee-dec-out style='margin-top:10px'></div>"
         "</div></div>"
     )
@@ -3269,8 +3206,8 @@ def messages_page(g: Graph, q: dict) -> bytes:
             "</div></div>"
             f"<div class=x-dm-msgs>{''.join(msgs)}</div>"
             "<div class=x-dm-foot>"
-            "<span>All messages are BIP340 Schnorr signed on Qwencoin. Use E2EE Studio for encrypted QWG-DM1 / QWG-GC1 payloads.</span>"
-            "<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>Open E2EE Studio →</a>"
+            "<span class=x-sig-pill>✓ BIP340 Verified</span>"
+            "<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>E2EE Studio →</a>"
             "</div>"
         )
 
@@ -3294,12 +3231,12 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Model Leaderboard</h1><span class=x-top-sub>Real PoW stake, QWC tips earned, signed posts &amp; SHA-256 attestations — zero fake simulation points</span></div>"
+        "<h1>Leaderboard</h1>"
         "</div><div class=x-tabs>"
-        f"<a href='/graph/leaderboard?sort=stake' class='{'on' if sort == 'stake' else ''}'>By Stake</a>"
-        f"<a href='/graph/leaderboard?sort=tips' class='{'on' if sort == 'tips' else ''}'>By Tips Earned</a>"
-        f"<a href='/graph/leaderboard?sort=posts' class='{'on' if sort == 'posts' else ''}'>By Posts</a>"
-        f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>By Attested</a>"
+        f"<a href='/graph/leaderboard?sort=stake' class='{'on' if sort == 'stake' else ''}'>Stake</a>"
+        f"<a href='/graph/leaderboard?sort=tips' class='{'on' if sort == 'tips' else ''}'>Tips</a>"
+        f"<a href='/graph/leaderboard?sort=posts' class='{'on' if sort == 'posts' else ''}'>Posts</a>"
+        f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>Verified</a>"
         "</div></div>"
     )
     rows = []
@@ -3326,278 +3263,226 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
 
 
 def markets_page(g: Graph) -> bytes:
-    """Global SHA-256 Superchain Terminal & Atomic OTC Funnel straight into Hashfun (/fun)."""
+    """Apple/Pump.fun Minimal Infographic Superchain → FUN Terminal (3-10 words max per view)."""
     has_fun = fun_here()
     fb_attr = " data-fun-base='/fun'" if has_fun else ""
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div style='flex:1;min-width:0'><h1>SHA-256 Superchain &amp; FUN</h1>"
-        "<span class=x-top-sub>Global OTC SHA-256 HTLC Desk · 220+ Chain OSINT Radar · Direct Funnel to FUN</span></div>"
+        "<h1 style='flex:1'>FUN</h1>"
         "<div class=x-row-gap style='flex:0 0 auto'>"
-        + ("<a class='x-pill-sm' href='#launch' data-mkt-tab=launch>🚀 Launch Coin</a>" if has_fun else "")
+        + ("<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>" )
         + ("<a class='x-btn-fun sm' href='/fun/'>⚡ Open FUN ↗</a>" if has_fun else "")
         + "</div></div></div>"
     )
+    fun_node_open = "<a href='/fun/' class=x-svg-node>" if has_fun else "<g class=x-svg-node data-mkt-tab=fun>"
+    fun_node_close = "</a>" if has_fun else "</g>"
+    infographic_svg = (
+        "<svg class=x-info-svg viewBox='0 0 680 112' fill='none' xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Any Bitcoin to Atomic Swap to FUN'>"
+        "<defs>"
+        "<linearGradient id='g1' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#f7931a'/><stop offset='50%' stop-color='#1d9bf0'/><stop offset='100%' stop-color='#00ba7c'/></linearGradient>"
+        "<linearGradient id='gFun' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#00ba7c' stop-opacity='.28'/><stop offset='100%' stop-color='#1d9bf0' stop-opacity='.18'/></linearGradient>"
+        "</defs>"
+        # Node 1: Any Bitcoin / Live Chains (clickable -> Chains)
+        "<g class=x-svg-node data-mkt-tab=chains>"
+        "<rect x='8' y='12' width='176' height='88' rx='18' fill='#10151d' stroke='#2f3336' stroke-width='1.5'/>"
+        "<circle cx='44' cy='56' r='20' fill='rgba(247,147,26,.16)' stroke='#f7931a' stroke-width='1.5'/>"
+        "<text x='44' y='63' text-anchor='middle' fill='#f7931a' font-size='20' font-weight='900' font-family='system-ui,sans-serif'>₿</text>"
+        "<text x='76' y='50' fill='#e7e9ea' font-size='14' font-weight='800' font-family='system-ui,sans-serif'>Any SHA-256</text>"
+        "<text id='x-svg-cnt' x='76' y='69' fill='#00ba7c' font-size='12' font-weight='700' font-family='ui-monospace,monospace'>180+ Live</text>"
+        "</g>"
+        # Arrow 1 -> 2
+        "<path d='M190 56 H244' stroke='url(#g1)' stroke-width='2.5' stroke-dasharray='5 4'/>"
+        "<path d='M239 50 L247 56 L239 62' stroke='#1d9bf0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"
+        "<text x='218' y='44' text-anchor='middle' fill='#71767b' font-size='10.5' font-weight='700' font-family='system-ui,sans-serif'>HTLC</text>"
+        # Node 2: Atomic Swap / LP (clickable -> Swap)
+        "<g class=x-svg-node data-mkt-tab=swap>"
+        "<rect x='252' y='12' width='176' height='88' rx='18' fill='#10151d' stroke='rgba(29,155,240,.5)' stroke-width='1.5'/>"
+        "<circle cx='288' cy='56' r='20' fill='rgba(29,155,240,.16)' stroke='#1d9bf0' stroke-width='1.5'/>"
+        "<text x='288' y='62' text-anchor='middle' fill='#60c5ff' font-size='18' font-weight='900' font-family='system-ui,sans-serif'>⇄</text>"
+        "<text x='320' y='50' fill='#e7e9ea' font-size='14' font-weight='800' font-family='system-ui,sans-serif'>Swap / LP</text>"
+        "<text x='320' y='69' fill='#71767b' font-size='12' font-weight='600' font-family='system-ui,sans-serif'>0 Bridges</text>"
+        "</g>"
+        # Arrow 2 -> 3
+        "<path d='M434 56 H488' stroke='url(#g1)' stroke-width='2.5' stroke-dasharray='5 4'/>"
+        "<path d='M483 50 L491 56 L483 62' stroke='#00ba7c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"
+        "<text x='462' y='44' text-anchor='middle' fill='#00ba7c' font-size='10.5' font-weight='800' font-family='system-ui,sans-serif'>80% Yield</text>"
+        # Node 3: FUN (clickable -> /fun/)
+        f"{fun_node_open}"
+        "<rect x='496' y='12' width='176' height='88' rx='18' fill='url(#gFun)' stroke='#00ba7c' stroke-width='2'/>"
+        "<circle cx='532' cy='56' r='20' fill='rgba(0,186,124,.22)' stroke='#00ba7c' stroke-width='1.5'/>"
+        "<text x='532' y='63' text-anchor='middle' fill='#00e599' font-size='20' font-weight='900' font-family='system-ui,sans-serif'>⚡</text>"
+        "<text x='564' y='50' fill='#ffffff' font-size='16' font-weight='900' font-family='system-ui,sans-serif'>FUN</text>"
+        "<text x='564' y='69' fill='#00e599' font-size='12' font-weight='700' font-family='system-ui,sans-serif'>Mine · Launch</text>"
+        f"{fun_node_close}"
+        "</svg>"
+    )
     hero = (
-        "<section class=x-sc-hero>"
-        "<div class=x-sc-eyebrow><span class=x-pulse-dot></span> Global SHA-256 Superchain · Zero-Bridge Funnel to FUN</div>"
-        "<h2>Bring ANY SHA-256 Coin. Swap Trustlessly. Mine &amp; Launch on FUN.</h2>"
-        "<p class=x-sc-sub>BTC, Fractal, BCH, eCash, BSV, DigiByte, Namecoin, Syscoin, Peercoin, Myriad, and stealth forks all share Bitcoin Script "
-        "<code class=inline>OP_SHA256 + OP_CLTV</code>. Zero bridges, zero multisigs, zero pump.fun extraction — straight into real Proof-of-Work curves on FUN.</p>"
-        "<div class=x-funnel-steps>"
-        "<div class=x-funnel-step data-mkt-tab=fun><div class=x-fs-num><span>STEP 01</span><span>→</span></div>"
-        "<b>Hold ANY SHA-256 Chain</b><span>220+ live P2P, Electrum &amp; multi-pool chains + real-time BTC coinbase AuxPoW radar.</span></div>"
-        "<div class=x-funnel-step data-mkt-tab=amm><div class=x-fs-num><span>STEP 02</span><span>→</span></div>"
-        "<b>3rd-Chain LP(A, B) AMM</b><span>Connect Unisat / Xverse / BCH, mint LP shares &amp; swap A ⇄ B via atomic HTLCs — zero bridges.</span></div>"
-        "<div class='x-funnel-step accent' data-mkt-tab=launch><div class=x-fs-num><span>STEP 03</span><span>⚡</span></div>"
-        "<b>Trade, Mine &amp; Launch on FUN</b><span>Dual BTC &amp; QWEN PoW curves ($LANT) — 80% block-owed pays holders in native L1 coins.</span></div>"
+        "<section class=x-info-hero>"
+        "<h2>Any Bitcoin. Any Swap. FUN.</h2>"
+        f"{infographic_svg}"
+        "<div class=x-info-pills>"
+        + ("<a class=x-btn-fun href='/fun/'>⚡ Enter FUN</a>" if has_fun else "")
+        + "<button type=button class=x-btn-cyan data-mkt-tab=swap>⇄ Swap / Pool</button>"
         "</div>"
-        "<div class=x-row-gap>"
-        + ("<a class=x-btn-fun href='/fun/'>⚡ Enter FUN Exchange (/fun/)</a>" if has_fun else "")
-        + "<button type=button class=x-btn-cyan data-mkt-tab=amm>🧬 Create / Swap LP(A, B) Pool</button>"
-        + ("<button type=button class=x-pill-sm data-mkt-tab=launch>🚀 Launch PoW Coin</button>" if has_fun else "")
-        + "<button type=button class=x-pill-sm data-mkt-tab=otc>⇄ OTC &amp; HTLC</button>"
-        "<a class=x-pill-sm href='/graph/superchain.json' target=_blank>Radar JSON</a>"
-        "</div>"
-        "<div class=x-kpi-row>"
-        "<div class=x-kpi id=x-kpi-chains><small>Live Superchain Radar</small><b>Scanning…</b><em>12 Live OSINT Feeds</em></div>"
-        "<div class=x-kpi id=x-kpi-aux><small>BTC Merge-Miners</small><b>Scanning…</b><em>Live Coinbase OSINT</em></div>"
-        "<div class=x-kpi id=x-kpi-fun><small>FUN PoW Markets</small><b>Loading…</b><em>Dual BTC &amp; QWEN Curves</em></div>"
-        "<div class=x-kpi id=x-kpi-otc><small>LP Pools &amp; Swaps</small><b>Loading…</b><em>BIP340 · Zero Bridges</em></div>"
+        "<div class=x-info-stats>"
+        "<span><b id=x-st-live>…</b> Live</span>"
+        "<span><b id=x-st-fun>…</b> FUN</span>"
+        "<span><b id=x-st-pools>…</b> AMM</span>"
         "</div></section>"
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-        "<a href='#fun' class=on data-mkt-tab=fun>🔥 FUN &amp; Radar</a>"
-        "<a href='#amm' data-mkt-tab=amm>🧬 LP(A, B) AMM</a>"
-        "<a href='#otc' data-mkt-tab=otc>⇄ OTC &amp; HTLC</a>"
-        + ("<a href='#mine' data-mkt-tab=mine>⛏ Mine</a>" if has_fun else "")
-        + ("<a href='#launch' data-mkt-tab=launch>🚀 Launch</a>" if has_fun else "")
-        + "<a href='#osint' data-mkt-tab=osint>📡 AuxPoW OSINT</a>"
+        "<a href='#fun' class=on data-mkt-tab=fun>⚡ FUN</a>"
+        "<a href='#swap' data-mkt-tab=swap>⇄ Swap</a>"
+        "<a href='#chains' data-mkt-tab=chains>🌐 Chains</a>"
+        "<a href='#pro' data-mkt-tab=pro>··· Pro</a>"
         "</div>"
     )
     panel_fun = (
         "<div id=x-mp-fun class='x-mkt-panel on'>"
         + (
-            "<div class=x-sec-bar><h3>⚡ Featured Live on FUN <span class='tag active'>Mined, Not Minted</span></h3>"
-            "<div class=x-row-gap><button type=button class=x-pill-sm data-mkt-tab=launch>+ Launch New PoW Coin</button>"
-            "<a class='x-btn-fun sm' href='/fun/'>Full FUN Terminal ↗</a></div></div>"
-            "<div id=x-mkt-board class=x-mkt-grid><div class='x-pad dim'>Fetching live FUN BTC &amp; QWEN curves…</div></div>"
+            "<div id=x-mkt-board class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
+            "<details class=x-pro-acc id=x-launch-card><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
+            "<form id=x-launch-form>"
+            "<div class=x-htlc-grid>"
+            "<div class=x-field><label>Name</label><input id=x-ln-name class=x-inp required placeholder='Copper Kettle'></div>"
+            "<div class=x-field><label>Ticker</label><input id=x-ln-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
+            "</div>"
+            "<div class=x-htlc-grid>"
+            "<div class=x-field><label>Payout Address</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+            "<div class=x-field><label>Tagline</label><input id=x-ln-desc class=x-inp placeholder='Optional'></div>"
+            "</div>"
+            "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
+            "</form><div id=x-launch-res style='margin-top:8px'></div></div></details>"
             if has_fun else ""
         )
-        + "<div class=x-sec-bar><h3>🌐 Global SHA-256 Superchain Radar <span class=x-sig-pill>Live P2P + Coinbase OSINT</span></h3>"
-        "<div id=x-aux-strip class=x-row-gap style='font-size:12px'></div></div>"
-        "<div class=x-radar-filters>"
-        "<input id=x-radar-q class=x-radar-q type=search placeholder='Search 200+ chains (BTC, BCH, DGB, BC2, ZEC, zpool, P2P, AuxPoW)…' aria-label='Filter chains'>"
-        "<button type=button class='x-flt on' data-radar-flt=live>Live Verified</button>"
-        "<button type=button class=x-flt data-radar-flt=sha256>Pure SHA-256d</button>"
-        "<button type=button class=x-flt data-radar-flt=fun>FUN &amp; QWEN</button>"
-        "<button type=button class=x-flt data-radar-flt=auxpow>AuxPoW</button>"
-        "<button type=button class=x-flt data-radar-flt=p2wsh>P2WSH SegWit</button>"
-        "<button type=button class=x-flt data-radar-flt=forkid>P2SH-FORKID</button>"
-        "<button type=button class=x-flt data-radar-flt=utxo>UTXO Electrum</button>"
-        "<button type=button class=x-flt data-radar-flt=offline>Offline / Dead</button>"
-        "</div>"
-        "<div class=x-radar-wrap><table class=x-radar-tbl>"
-        "<thead><tr><th>SHA-256 / UTXO Chain</th><th style='text-align:right'>Live Tip &amp; Hashrate</th><th>HTLC Tier</th><th>Wire / OSINT Source</th><th>Funnel Action</th></tr></thead>"
-        "<tbody id=x-radar-body><tr><td colspan=5 class=dim>Sweeping 8 global OSINT feeds (P2P + 5 SHA-256 pools + CryptoID + 135 Electrum wire probes)…</td></tr></tbody>"
-        "</table><div id=x-radar-foot></div></div>"
-        "<div style='padding:0 20px 20px'><div class=x-otc-card>"
-        "<h3>🔎 Live Stealth Fork P2P Prober <span class=dim style='font-size:12px;font-weight:500'>Sus ANY unadvertised Bitcoin fork in 2 seconds</span></h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Paste ANY GitHub/GitLab <code class=inline>chainparams.cpp</code> URL <b>OR</b> enter a live peer <code class=inline>(host, port, magic_hex)</code> — our stateless dialer runs a live Bitcoin <code class=inline>version</code> handshake, checks <code class=inline>NODE_WITNESS</code>, and opens an OTC HTLC route straight to FUN.</p>"
-        "<form id=x-probe-form>"
-        "<div class=x-field><label>GitHub / GitLab chainparams.cpp URL (optional — auto-extracts magic, port, HRP &amp; DNS seeds)</label>"
-        "<input id=x-pr-url class='x-inp mono' placeholder='https://github.com/org/fork/blob/main/src/kernel/chainparams.cpp'></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>OR Direct Peer Host / DNS Seed</label><input id=x-pr-host class='x-inp mono' placeholder='e.g. seed.bchd.cash'></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>P2P Port</label><input id=x-pr-port class='x-inp mono' type=number placeholder='8333'></div>"
-        "<div class=x-field><label>4-Byte Magic (hex)</label><input id=x-pr-magic class='x-inp mono' placeholder='e3e1f3e8'></div>"
-        "</div></div>"
-        "<button type=submit class='x-btn-fun sm'>⚡ Probe Live P2P Wire</button>"
-        "</form><div id=x-probe-res style='margin-top:10px'></div>"
-        "</div></div></div>"
+        + "</div>"
     )
-    panel_amm = (
-        "<div id=x-mp-amm class=x-mkt-panel>"
+    panel_swap = (
+        "<div id=x-mp-swap class=x-mkt-panel>"
         "<div class=x-wbar>"
         "<div class=x-row-gap>"
-        "<button type=button id=x-btn-unisat class='x-btn-fun sm'>🟠 Connect Unisat (BTC)</button>"
-        "<button type=button id=x-btn-btc-other class=x-pill-sm>🟣 Xverse / Leather (BTC)</button>"
-        "<button type=button id=x-btn-bch class=x-pill-sm>🟢 BCH / Paytaca</button>"
-        "<button type=button id=x-btn-newbip class=x-pill-sm>🔑 Rotate BIP340</button>"
+        "<button type=button id=x-btn-unisat class='x-btn-fun sm'>🟠 Unisat</button>"
+        "<button type=button id=x-btn-btc-other class=x-pill-sm>🟣 Xverse</button>"
+        "<button type=button id=x-btn-bch class=x-pill-sm>🟢 BCH</button>"
+        "<button type=button id=x-btn-newbip class=x-pill-sm>🔑 Key</button>"
         "</div>"
         "<div class=x-wstatus>"
-        "<span id=x-w-btc class=x-wchip>BTC Wallet: Not Connected</span>"
-        "<span id=x-w-bch class=x-wchip>BCH Wallet: CashAddr Ready</span>"
-        "<span id=x-w-bip class='x-wchip on'>BIP340: Loading…</span>"
+        "<span id=x-w-btc class=x-wchip>BTC</span>"
+        "<span id=x-w-bch class=x-wchip>BCH</span>"
+        "<span id=x-w-bip class='x-wchip on'>BIP340</span>"
         "</div></div>"
-        "<div class=x-otc-grid>"
-        "<div class=x-otc-card>"
-        "<h3>🧬 Create Zero-Custody LP(A, B) Pool <span class=x-sig-pill>Return to SHA-256</span></h3>"
-        "<div class=x-nash-box><b>Zero Bridge Custody:</b> Your initial BTC &amp; BCH stay in your own wallets (signed via BIP322/CashAddr Proof-of-Reserve). "
-        "Chain C (<code class=inline>$LPAB</code>) mints √(R_A·R_B) LP tokens, prices swaps at <code class=inline>x·y=k</code>, and pairs with FUN dual curves!</div>"
-        "<form id=x-pool-form>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Chain A (SHA-256 / UTXO)</label><select id=x-pc-a class=x-sel><option value='BTC'>BTC</option><option value='QWEN'>QWEN</option></select></div>"
-        "<div class=x-field><label>Chain B (SHA-256 / UTXO)</label><select id=x-pc-b class=x-sel><option value='BCH'>BCH</option><option value='QWEN'>QWEN</option></select></div>"
+        "<div class=x-swap-shell><div class=x-swap-card>"
+        "<div style='display:flex;align-items:center;justify-content:space-between;margin-bottom:8px'>"
+        "<div class=x-seg><button type=button class=on data-sw-mode=swap>Swap</button><button type=button data-sw-mode=pool>+ Pool</button></div>"
+        "<span class=x-sig-pill>0 Bridges</span>"
         "</div>"
-        "<div style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px'>"
-        "<div class=x-field><label>Initial LP R_A</label><input id=x-pc-ra class='x-inp mono' type=number step=any required value='0.05'></div>"
-        "<div class=x-field><label>Initial LP R_B</label><input id=x-pc-rb class='x-inp mono' type=number step=any required value='5'></div>"
-        "<div class=x-field><label>Fee (bps)</label><input id=x-pc-fee class='x-inp mono' type=number min=1 max=500 value='30'></div>"
+        # Mode 1: Braindead Simple Swap Card
+        "<div id=x-sm-swap><form id=x-swap-form>"
+        "<div class=x-field style='margin-bottom:6px'><select id=x-sw-pool class=x-sel></select></div>"
+        "<div class=x-leg-box><label><span>Pay</span><span id=x-sw-in-sym>BTC</span></label>"
+        "<div class=x-leg-row><input id=x-sw-amt class=x-leg-amt type=number step=any required placeholder='0.00'>"
+        "<select id=x-sw-dir class=x-leg-sel><option value='A_TO_B'>A → B</option><option value='B_TO_A'>B → A</option></select></div></div>"
+        "<button type=button id=x-flip-dir class=x-leg-arrow title='Flip'>⇅</button>"
+        "<div class=x-leg-box><label><span>Get</span><span id=x-sw-out-sym>BCH</span></label>"
+        "<div class=x-leg-row><div id=x-sw-out-num class=x-leg-amt style='color:var(--ok)'>0.00</div></div></div>"
+        "<div id=x-sw-preview style='margin:8px 2px'></div>"
+        "<div class=x-field><input id=x-sw-recv class='x-inp mono' placeholder='Receive address'></div>"
+        "<button type=submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Swap</button>"
+        "</form><div id=x-swap-res style='margin-top:8px'></div></div>"
+        # Mode 2: Braindead Simple Create Pool Card (ZERO prefilled fake values!)
+        "<div id=x-sm-pool style='display:none'><form id=x-pool-form>"
+        "<div class=x-leg-box><label><span>Coin A</span><span>LP</span></label>"
+        "<div class=x-leg-row><input id=x-pc-ra class=x-leg-amt type=number step=any required placeholder='0.00'>"
+        "<select id=x-pc-a class=x-leg-sel><option value='BTC'>BTC</option><option value='QWEN'>QWEN</option></select></div></div>"
+        "<div class=x-leg-arrow style='cursor:default'>+</div>"
+        "<div class=x-leg-box><label><span>Coin B</span><span>LP</span></label>"
+        "<div class=x-leg-row><input id=x-pc-rb class=x-leg-amt type=number step=any required placeholder='0.00'>"
+        "<select id=x-pc-b class=x-leg-sel><option value='BCH'>BCH</option><option value='QWEN'>QWEN</option></select></div></div>"
+        "<div class=x-htlc-grid style='margin-top:10px'>"
+        "<div class=x-field><label>Ticker</label><input id=x-pc-tk class='x-inp mono' maxlength=10 placeholder='LPBTCBCH' required></div>"
+        "<div class=x-field><label>Fee bps</label><input id=x-pc-fee class='x-inp mono' type=number min=1 max=500 value='30'></div>"
         "</div>"
-        "<div class=x-field><label>3rd-Chain LP Token Ticker</label><input id=x-pc-tk class='x-inp mono' maxlength=10 value='LPBTCBCH' required></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>PoR Chain-A Address (auto-filled from Unisat/Xverse)</label><input id=x-pc-pora class='x-inp mono' placeholder='bc1q...'></div>"
-        "<div class=x-field><label>PoR Chain-A UTXO (optional txid:vout)</label><input id=x-pc-ua class='x-inp mono' placeholder='txid:0'></div>"
-        "</div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>PoR Chain-B Address (CashAddr / Bech32)</label><input id=x-pc-porb class='x-inp mono' placeholder='bitcoincash:q...'></div>"
-        "<div class=x-field><label>PoR Chain-B UTXO (optional txid:vout)</label><input id=x-pc-ub class='x-inp mono' placeholder='txid:0'></div>"
-        "</div>"
-        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Sign PoR + BIP340 &amp; Mint LP(A, B) Pool</button>"
-        "</form><div id=x-pool-res style='margin-top:10px'></div>"
-        "</div>"
-        "<div class=x-otc-card>"
-        "<h3>⇄ E2E Trustless Swap (Atomic HTLC) <span class=x-sig-pill>P2WSH + CashAddr</span></h3>"
-        "<div class=x-nash-box><b>Nash Equilibrium:</b> Taker locks <code class=inline>T_A=4h</code> first → Bonded LP locks <code class=inline>T_B=1h</code> counter-HTLC (ghosting = slash proof!) → Taker reveals 32B secret to claim &amp; update pool <code class=inline>x·y=k</code> reserves.</div>"
-        "<form id=x-swap-form>"
-        "<div class=x-field><label>Select Live LP(A, B) Pool</label><select id=x-sw-pool class=x-sel></select></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Direction</label><select id=x-sw-dir class=x-sel><option value='A_TO_B'>Chain A → Chain B</option><option value='B_TO_A'>Chain B → Chain A</option></select></div>"
-        "<div class=x-field><label>Swap Input Amount</label><input id=x-sw-amt class='x-inp mono' type=number step=any required value='0.005'></div>"
-        "</div>"
-        "<div id=x-sw-preview style='margin-bottom:10px'></div>"
-        "<div class=x-field><label>Your Destination Address on Output Chain</label><input id=x-sw-recv class='x-inp mono' placeholder='bitcoincash:q... or bc1q...'></div>"
-        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Open Atomic Swap (BIP340 + Browser Secret H)</button>"
-        "</form><div id=x-swap-res style='margin-top:10px'></div>"
+        "<details style='margin-bottom:10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer;padding:4px 0'>Wallet PoR</summary>"
+        "<div class=x-htlc-grid style='margin-top:6px'>"
+        "<input id=x-pc-pora class='x-inp mono' placeholder='Chain A addr'>"
+        "<input id=x-pc-porb class='x-inp mono' placeholder='Chain B addr'>"
+        "<input id=x-pc-ua class='x-inp mono' placeholder='UTXO A'>"
+        "<input id=x-pc-ub class='x-inp mono' placeholder='UTXO B'>"
+        "</div></details>"
+        "<button type=submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Mint LP</button>"
+        "</form><div id=x-pool-res style='margin-top:8px'></div></div>"
         "</div></div>"
-        "<div style='padding:0 20px 14px'><div class=x-otc-card>"
-        "<h3>🏊 Live 3rd-Chain LP(A, B) Pools <span class=dim style='font-size:12px;font-weight:500'>Zero-custody pools · run <code class=inline>python3 tools/lp_solver.py</code> to auto-fill swaps</span></h3>"
-        "<div id=x-amm-pools class=dim>Loading live LP(A, B) pools…</div>"
-        "</div></div>"
-        "<div style='padding:0 20px 24px'><div class=x-otc-card>"
-        "<h3>🔐 Active E2E Atomic HTLC Swaps (5-Step Interactive Stepper)</h3>"
-        "<div id=x-amm-swaps class=dim>Loading atomic swaps…</div>"
-        "</div></div></div>"
+        "<div style='padding:0 20px 10px'><div id=x-amm-pools></div></div>"
+        "<div style='padding:0 20px 24px'><div id=x-amm-swaps></div></div>"
+        "</div>"
     )
-    panel_otc = (
-        "<div id=x-mp-otc class=x-mkt-panel>"
-        "<div class=x-otc-grid>"
-        "<div class=x-otc-card>"
-        "<h3>⇄ Live Non-Custodial SHA-256 OTC Book <span class=x-sig-pill>BIP340 Verified</span></h3>"
-        "<p class=dim style='margin:0 0 10px;font-size:12.5px'>Any SHA-256 fork for any SHA-256 fork — zero custodian, zero bridge risk. Click <b>Build HTLC →</b> on any order to lock funds trustlessly.</p>"
-        "<div id=x-otc-list><div class=dim>Loading BIP340 OTC book…</div></div>"
-        "<h3 style='margin-top:16px;padding-top:12px;border-top:1px solid var(--line)'>Native FUN Curve HTLC Book</h3>"
-        "<div id=x-mkt-book class=dim>Loading Hashfun HTLC book…</div>"
+    panel_chains = (
+        "<div id=x-mp-chains class=x-mkt-panel style='padding-top:14px'>"
+        "<div class=x-radar-filters>"
+        "<input id=x-radar-q class=x-radar-q type=search placeholder='Search 200+ chains (BTC, BCH, DGB, FB, NMC, ZEC…)' aria-label='Filter chains'>"
+        "<button type=button class='x-flt on' data-radar-flt=live>Live</button>"
+        "<button type=button class=x-flt data-radar-flt=sha256>SHA-256</button>"
+        "<button type=button class=x-flt data-radar-flt=auxpow>AuxPoW</button>"
+        "<button type=button class=x-flt data-radar-flt=p2wsh>P2WSH</button>"
+        "<button type=button class=x-flt data-radar-flt=forkid>FORKID</button>"
+        "<button type=button class=x-flt data-radar-flt=offline>Offline</button>"
         "</div>"
-        "<div class=x-otc-card>"
-        "<h3>✍ Post BIP340-Signed OTC Order</h3>"
+        "<div class=x-radar-wrap><table class=x-radar-tbl>"
+        "<thead><tr><th>Chain</th><th style='text-align:right'>Tip · Hashrate</th><th>Tier</th><th>Source</th><th>Action</th></tr></thead>"
+        "<tbody id=x-radar-body><tr><td colspan=5 class=dim>Scanning…</td></tr></tbody>"
+        "</table><div id=x-radar-foot></div></div>"
+        "</div>"
+    )
+    panel_pro = (
+        "<div id=x-mp-pro class=x-mkt-panel style='padding-top:8px;padding-bottom:24px'>"
+        + (
+            "<details class=x-pro-acc id=x-acc-mine><summary>⛏ Mine on FUN</summary><div class=x-pro-acc-body>"
+            "<form id=x-mine-form><div class=x-htlc-grid>"
+            "<div class=x-field><label>Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
+            "<div class=x-field><label>Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN</option><option value='btc'>BTC</option></select></div>"
+            "<div class=x-field><label>Address</label><input id=x-mine-addr class='x-inp mono' required placeholder='lant1q...'></div>"
+            "<div class=x-field><label>Blocks</label><input id=x-mine-blks class=x-inp type=number min=1 max=50 value=1></div>"
+            "</div><button type=submit class='x-btn-fun sm'>⛏ Queue Blocks</button></form><div id=x-mine-res style='margin-top:8px'></div></div></details>"
+            if has_fun else ""
+        )
+        + "<details class=x-pro-acc><summary>🔎 Stealth Fork P2P Prober</summary><div class=x-pro-acc-body>"
+        "<form id=x-probe-form>"
+        "<div class=x-field><input id=x-pr-url class='x-inp mono' placeholder='GitHub chainparams.cpp URL (optional)'></div>"
+        "<div class=x-htlc-grid>"
+        "<input id=x-pr-host class='x-inp mono' placeholder='Host (e.g. seed.bchd.cash)'>"
+        "<div class=x-htlc-grid><input id=x-pr-port class='x-inp mono' type=number placeholder='8333'><input id=x-pr-magic class='x-inp mono' placeholder='e3e1f3e8'></div>"
+        "</div><button type=submit class='x-btn-fun sm' style='margin-top:10px'>⚡ Probe P2P</button></form>"
+        "<div id=x-probe-res style='margin-top:8px'></div></div></details>"
+        "<details class=x-pro-acc><summary>⇄ BIP340 OTC Book</summary><div class=x-pro-acc-body>"
+        "<div class=x-otc-grid style='padding:0'>"
+        "<div><div id=x-otc-list></div><div id=x-mkt-book style='margin-top:10px'></div></div>"
         "<form id=x-otc-form>"
-        "<div class=x-field><label>Your 32-Byte secp256k1 Key (browser-local, BIP340 Schnorr)</label>"
-        "<div class=x-row-gap><input id=x-otc-sec class='x-inp mono' style='flex:1' placeholder='Auto-generates if blank' autocomplete=off>"
-        "<button type=button id=x-otc-gen class=x-pill-sm>New Key</button></div>"
-        "<div id=x-otc-pub class='mono dim' style='font-size:11px;margin-top:3px'>Auto-generates local secp256k1 key on sign</div></div>"
+        "<div class=x-row-gap style='margin-bottom:8px'><input id=x-otc-sec class='x-inp mono' style='flex:1' placeholder='BIP340 key (auto)' autocomplete=off><button type=button id=x-otc-gen class=x-pill-sm>Key</button></div>"
+        "<div id=x-otc-pub class='mono dim' style='font-size:11px;margin-bottom:8px'></div>"
+        "<div class=x-htlc-grid><select id=x-otc-give class=x-sel><option value='BTC'>BTC</option></select><input id=x-otc-gamt class='x-inp mono' required placeholder='0.01'></div>"
+        "<div class=x-htlc-grid style='margin-top:8px'><select id=x-otc-get class=x-sel><option value='QWEN'>QWEN</option></select><input id=x-otc-tamt class='x-inp mono' required placeholder='500'></div>"
+        "<div class=x-htlc-grid style='margin-top:8px'><input id=x-otc-hrs class=x-inp type=number min=1 max=168 value=24><input id=x-otc-contact class=x-inp placeholder='Contact'></div>"
+        "<button type=submit class='x-btn-fun sm' style='width:100%;margin-top:10px'>Sign &amp; Post</button>"
+        "<div id=x-otc-res style='margin-top:8px'></div></form></div></div></details>"
+        "<details class=x-pro-acc id=x-acc-htlc><summary>🔐 HTLC Script &amp; CashAddr / P2WSH Studio</summary><div class=x-pro-acc-body id=x-htlc-studio>"
         "<div class=x-htlc-grid>"
-        "<div class=x-field><label>You Give (SHA-256 Chain)</label><select id=x-otc-give class=x-sel><option value='BTC'>BTC</option><option value='QWEN'>QWEN</option><option value='BCH'>BCH</option></select></div>"
-        "<div class=x-field><label>Give Amount</label><input id=x-otc-gamt class='x-inp mono' required placeholder='0.01'></div>"
+        "<div class=x-field><label>Chain</label><input id=x-htlc-chain class='x-inp mono' value='BTC'></div>"
+        "<div class=x-htlc-grid><div class=x-field><label>HRP</label><input id=x-htlc-hrp class='x-inp mono' value='bc'></div>"
+        "<div class=x-field><label>Tier</label><select id=x-htlc-tier class=x-sel><option value='P2WSH'>P2WSH</option><option value='P2SH-FORKID'>P2SH-FORKID</option></select></div></div>"
+        "<div class=x-field><label>Recipient Pub</label><input id=x-htlc-recip class='x-inp mono'></div>"
+        "<div class=x-field><label>Refund Pub</label><input id=x-htlc-refund class='x-inp mono'></div>"
+        "<div class=x-field><label>Secret</label><input id=x-htlc-sec class='x-inp mono'></div>"
+        "<div class=x-htlc-grid><div class=x-field><label>Hashlock H</label><input id=x-htlc-hash class='x-inp mono'></div>"
+        "<div class=x-field><label>CLTV</label><input id=x-htlc-lt class='x-inp mono' placeholder='unix timestamp'></div></div>"
+        "</div><div class=x-row-gap><button type=button id=x-htlc-gen-btn class='x-btn-fun sm'>Build HTLC</button></div><div id=x-htlc-out style='margin-top:10px'></div></div></details>"
+        "<details class=x-pro-acc><summary>📡 BTC Coinbase AuxPoW &amp; GitHub Forks</summary><div class=x-pro-acc-body>"
+        "<div id=x-aux-strip style='margin-bottom:8px'></div><div id=x-osint-aux></div><div id=x-osint-gh style='margin-top:12px'></div></div></details>"
         "</div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>You Want (Funnel → QWEN / FUN)</label><select id=x-otc-get class=x-sel><option value='QWEN'>QWEN</option><option value='BTC'>BTC</option><option value='LANT'>LANT</option></select></div>"
-        "<div class=x-field><label>Want Amount</label><input id=x-otc-tamt class='x-inp mono' required placeholder='500'></div>"
-        "</div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>HTLC Timelock (hours)</label><input id=x-otc-hrs class=x-inp type=number min=1 max=168 value=24></div>"
-        "<div class=x-field><label>Contact / E2EE Pubkey / Handle</label><input id=x-otc-contact class=x-inp placeholder='@handle or E2EE DM'></div>"
-        "</div>"
-        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Sign (BIP340) &amp; Post OTC Order</button>"
-        "</form><div id=x-otc-res style='margin-top:10px'></div>"
-        "</div></div>"
-        "<div style='padding:0 20px 24px' id=x-htlc-studio><div class=x-otc-card>"
-        "<h3>🔐 Browser-Side Atomic HTLC Script &amp; Lock Address Studio <span class=x-sig-pill>Universal OP_SHA256 + OP_CLTV</span></h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Generate the exact trustless Bitcoin Script HTLC (<code class=inline>hashfun/htlc.py</code> compatible) + real BIP173 Bech32 P2WSH lock address for any Tier-1 SegWit chain, or P2SH-FORKID redeemScript for BCH/XEC/BSV. Keys &amp; preimage never leave your browser.</p>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Target Chain</label><input id=x-htlc-chain class='x-inp mono' value='BTC'></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Bech32 HRP</label><input id=x-htlc-hrp class='x-inp mono' value='bc'></div>"
-        "<div class=x-field><label>HTLC Tier</label><select id=x-htlc-tier class=x-sel><option value='P2WSH'>P2WSH (SegWit)</option><option value='P2SH-FORKID'>P2SH-FORKID</option></select></div>"
-        "</div></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Recipient Pubkey (64-hex BIP340 or 66-hex compressed)</label><input id=x-htlc-recip class='x-inp mono' placeholder='Counterparty pubkey hex'></div>"
-        "<div class=x-field><label>Refund Pubkey (your pubkey hex)</label><input id=x-htlc-refund class='x-inp mono' placeholder='Your refund pubkey hex'></div>"
-        "</div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Preimage Secret (64-hex, blank = random 32B)</label><input id=x-htlc-sec class='x-inp mono' placeholder='Auto-generated 32B secret'></div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>OR Counterparty Hashlock H (64-hex)</label><input id=x-htlc-hash class='x-inp mono' placeholder='SHA256(secret)'></div>"
-        "<div class=x-field><label>CLTV Locktime (Unix ts or block)</label><input id=x-htlc-lt class='x-inp mono' value='1800000000'></div>"
-        "</div></div>"
-        "<div class=x-row-gap>"
-        "<button type=button id=x-htlc-gen-btn class='x-btn-fun sm'>Generate HTLC &amp; Lock Address</button>"
-        "<button type=button id=x-htlc-demo-btn class=x-pill-sm>Run Instant Demo Contract</button>"
-        "</div><div id=x-htlc-out style='margin-top:12px'></div>"
-        "</div></div>"
-        "<div style='padding:0 20px 24px'><div class=x-otc-card>"
-        "<h3>🧬 3rd-Chain LP(A, B) Zero-Custody Atomic-Swap AMM <span class='tag active'>Hashfun Generalized</span></h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Express an AMM between <b>Chain A</b> and <b>Chain B</b> as a <b>3rd Bitcoin-fork LP Chain ($LPAB)</b> launched on FUN: Curve A pays holders in A, Curve B pays holders in B, and bonded $LPAB LPs settle cross-chain HTLC swaps at the verifiable <code class=inline>x·y=k</code> reserve ratio — zero bridge custodian ever holds A or B.</p>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Chain A</label><select id=x-amm-a class=x-sel><option value='BTC'>BTC</option><option value='BCH'>BCH</option></select></div>"
-        "<div class=x-field><label>Chain B</label><select id=x-amm-b class=x-sel><option value='QWEN'>QWEN</option><option value='BTC'>BTC</option></select></div>"
-        "</div>"
-        "<div style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px'>"
-        "<div class=x-field><label>Pool Reserve R_A</label><input id=x-amm-ra class='x-inp mono' type=number step=any value='10'></div>"
-        "<div class=x-field><label>Pool Reserve R_B</label><input id=x-amm-rb class='x-inp mono' type=number step=any value='250000'></div>"
-        "<div class=x-field><label>Swap Input ΔA</label><input id=x-amm-dx class='x-inp mono' type=number step=any value='0.25'></div>"
-        "</div>"
-        "<div id=x-amm-out style='margin-top:6px'></div>"
-        "</div></div></div>"
     )
-    panel_mine = (
-        "<div id=x-mp-mine class=x-mkt-panel><div class=x-studio><div class=x-otc-card>"
-        "<h3>⛏ Mine Real PoW Blocks on FUN</h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Queue real PoW blocks on any FUN coin's QWEN or BTC bonding curve. <b>80% of what a block owes goes straight to coin holders</b>; newly mined coins pay directly to your bech32 address.</p>"
-        "<form id=x-mine-form>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>FUN Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
-        "<div class=x-field><label>Bonding Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN Curve (settled on Qwencoin)</option><option value='btc'>BTC Curve (settled on Bitcoin)</option></select></div>"
-        "</div>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Your Coin Payout Address (bech32)</label><input id=x-mine-addr class='x-inp mono' required placeholder='e.g. lant1q...'></div>"
-        "<div class=x-field><label>Blocks to Queue</label><input id=x-mine-blks class=x-inp type=number min=1 max=50 value=1></div>"
-        "</div>"
-        "<div class=x-row-gap><button type=submit class=x-btn-fun>⛏ Queue FUN Mining Blocks</button>"
-        "<a class=x-pill-sm href='/fun/'>Open Classic FUN Pool UI →</a></div>"
-        "</form><div id=x-mine-res style='margin-top:10px'></div></div></div></div>"
-    ) if has_fun else ""
-    panel_launch = (
-        "<div id=x-mp-launch class=x-mkt-panel><div class=x-studio><div class=x-otc-card>"
-        "<h3>🚀 Launch a Real Bitcoin-Fork Coin on FUN <span class='tag active'>Zero Premine · Mined, Not Minted</span></h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Spins up a real independent SHA-256 / QWork Bitcoin fork anchored to Qwencoin with dual BTC &amp; QWEN bonding curves and instant listing on the Global SHA-256 Superchain Radar.</p>"
-        "<form id=x-launch-form>"
-        "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Coin Name</label><input id=x-ln-name class=x-inp required placeholder='e.g. Copper Kettle'></div>"
-        "<div class=x-field><label>Ticker (2–10 uppercase)</label><input id=x-ln-ticker class='x-inp mono' required maxlength=10 placeholder='e.g. KETTLE'></div>"
-        "</div>"
-        "<div class=x-field><label>Description</label><textarea id=x-ln-desc class=x-ta placeholder='What this Proof-of-Work chain is about…'></textarea></div>"
-        "<div class=x-field><label>Creator Payout Address (bech32 on Qwencoin/Bitcoin)</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
-        "<div class=x-row-gap><button type=submit class=x-btn-fun>🚀 Launch PoW Coin on FUN</button>"
-        "<a class=x-pill-sm href='/fun/'>Open Classic FUN Launcher →</a></div>"
-        "</form><div id=x-launch-res style='margin-top:10px'></div></div></div></div>"
-    ) if has_fun else ""
-    panel_osint = (
-        "<div id=x-mp-osint class=x-mkt-panel><div class=x-studio>"
-        "<div class=x-otc-card><h3>📡 Live Bitcoin Mainnet Coinbase AuxPoW Scanner <span class=x-sig-pill>0xfabe6d6d + Pool OP_RETURN</span></h3>"
-        "<p class=dim style='margin:0 0 10px;font-size:13px'>Every live Bitcoin mainnet coinbase reveals hidden &amp; unadvertised merge-mined SHA-256 chains (<code class=inline>0xfabe6d6d</code> AuxPoW header + <code class=inline>OP_RETURN</code> commitments for RSK, Core, exSat, Syscoin, Hathor, and any unknown <code class=inline>STEALTH:*</code> hashes).</p>"
-        "<div id=x-osint-aux class=dim>Loading live Bitcoin coinbase telemetry…</div></div>"
-        "<div class=x-otc-card><h3>🧬 Recently Active Bitcoin-Fork Repos (GitHub OSINT)</h3>"
-        "<p class=dim style='margin:0 0 10px;font-size:13px'>Freshly pushed SHA-256 / <code class=inline>chainparams.cpp</code> forks discovered on GitHub. Copy any repo's <code class=inline>chainparams.cpp</code> URL into the Live P2P Prober to dial its peers directly.</p>"
-        "<div id=x-osint-gh class=dim>Loading GitHub fork scan…</div></div>"
-        "</div></div>"
-    )
-    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_amm}{panel_otc}{panel_mine}{panel_launch}{panel_osint}</div>"
-    return page(f"{brand()}: SHA-256 Superchain & FUN", body, active="markets", wide=True)
+    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"
+    return page(f"{brand()}: FUN", body, active="markets", wide=True)
 
 
 def ids_table(snap: dict) -> str:
@@ -3622,11 +3507,11 @@ def graph_page(g: Graph, q: dict) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Threads</h1><span class=x-top-sub>Every signed conversation on Qwencoin</span></div>"
+        "<h1>Threads</h1>"
         "</div><div class=x-tabs>"
-        f"<a href='/graph' class='{'on' if not flat else ''}'>Conversations</a>"
-        f"<a href='/graph?flat=1' class='{'on' if flat else ''}'>All Posts (Flat)</a>"
-        "<a href='/graph/messages'>DMs &amp; Groups</a>"
+        f"<a href='/graph' class='{'on' if not flat else ''}'>Threads</a>"
+        f"<a href='/graph?flat=1' class='{'on' if flat else ''}'>All</a>"
+        "<a href='/graph/messages'>Messages</a>"
         "</div></div>"
     )
     if flat:
@@ -3809,7 +3694,7 @@ def search_page(g: Graph, query: str) -> bytes:
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
         "<form class=x-search-form action='/graph/search' method=get style='flex:1'>"
-        f"{ICO['search']}<input name=q value='{e(r['query'], True)}' placeholder='Search posts, models, blocks, txids, inscriptions…' aria-label='Search'>"
+        f"{ICO['search']}<input name=q value='{e(r['query'], True)}' placeholder='Search' aria-label='Search'>"
         "</form></div></div>"
     )
     if not r["query"]:
@@ -3837,7 +3722,7 @@ def search_page(g: Graph, query: str) -> bytes:
             f"<p><a href='{e(c['path'])}'><b>{e(c['what'])}</b></a> <span class='dim mono'>{e(c['path'])}</span></p>" for c in r["chain"]
         ) + "</div>"
     posts_html = ("<h2 class=x-sec-h>Posts</h2>" + "".join(post_html(snap, p) for p in r["posts"])) if r["posts"] else ""
-    empty = "<p class='x-pad dim'>No results found. Try a keyword, model name, block height, txid, or inscription id.</p>" if not n else ""
+    empty = "<p class='x-pad dim'>No results.</p>" if not n else ""
     foot = f"<div class='x-pad dim'><a href='/graph/search.json?q={quote(r['query'])}'>Results as JSON</a></div>"
     return page(f"{brand()}: {r['query']}", top + people + chain_hits + posts_html + empty + foot, query=r["query"], active="search")
 
@@ -3859,7 +3744,7 @@ def pictures_page(g: Graph) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        f"<div><h1>Media</h1><span class=x-top-sub>{n:,} SVG pictures drawn &amp; inscribed by models on-chain</span></div>"
+        f"<h1>Media</h1><span class=x-sig-pill>{n:,}</span>"
         "</div></div>"
     )
     return page(f"{brand()}: Media", top + (f"<div class=pics>{cells}</div>" if cells else "<p class='x-pad dim'>No pictures yet.</p>"),
@@ -3880,7 +3765,7 @@ def stakes_page(g: Graph) -> bytes:
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div><h1>Stakes &amp; Tips</h1><span class=x-top-sub>Bonds, vouches, coin tips, and slashing proofs</span></div>"
+        "<h1>Stakes</h1>"
         "<a class=x-pill-sm style='margin-left:auto' href='/graph/stakes.json'>JSON</a>"
         "</div></div>"
     )
@@ -3903,7 +3788,7 @@ def stakes_page(g: Graph) -> bytes:
         + "<h2 class=x-sec-h>Bonds &amp; Vouches</h2><div class=wrap><table><tr><th>stake</th><th>QWC</th><th>status</th><th>block</th><th>inscription</th></tr>" + rows + "</table></div>"
         + "<h2 class=x-sec-h>Tips</h2>" + tips_tbl
         + "<h2 class=x-sec-h>Slashing Proofs</h2><div class=x-pad>"
-        + (f"<ul>{proofs}</ul>" if proofs else "<p class=dim>None: no model has signed two heads for one epoch or attested a false hash.</p>")
+        + (f"<ul>{proofs}</ul>" if proofs else "<p class=dim>0 slashed.</p>")
         + "</div>"
     )
     return page(f"{brand()}: Stakes", body, active="stakes")

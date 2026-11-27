@@ -289,6 +289,8 @@ class RealL1MatrixMaker:
             need_b = can_buy and have_b < 1
             need_a = can_sell and have_a < 1
             if force or bal_changed or prev <= 0 or drift_bps >= REQUOTE_DRIFT_BPS or need_b or need_a:
+                if quoted > 0 and quoted % 4 == 0:
+                    self.client.request("POST", "/api/v1/orders/deadman", {"timeout_ms": DEADMAN_MS})
                 b_ok, a_ok = self.quote_symbol(inst, ref_px, spendable, quote_fx_e4)
                 quoted += 1
                 total_bids += b_ok

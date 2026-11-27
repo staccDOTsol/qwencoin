@@ -44,16 +44,20 @@ for _p in (str(ROOT), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import net  # noqa: E402
-from exchange_engine import _SECP_G, _SECP_N, _SECP_P, _padd, _pmul  # noqa: E402
+from exchange_engine import _PureBIP340, _SECP_G, _SECP_N, _SECP_P, _padd, _pmul, _thash  # noqa: E402
 from exchange_vault import (  # noqa: E402
     HASHFUN_ASSETS,
     _B32_CHARSET,
     _b32_hrp_expand,
     _b32_polymod,
     _compress_point,
+    asset_hrp,
     derive_child_privkey,
+    derive_child_taproot_privkey,
     hash160,
     segwit_v0_encode,
+    segwit_v1_encode,
+    taproot_output_point,
 )
 
 UA = "qwencoin-vault-signer/1"
@@ -206,15 +210,44 @@ def ecdsa_verify_der(comp_pub33: bytes, der_sig: bytes, sighash32: bytes) -> boo
     return pt is not None and (pt[0] % _SECP_N) == r
 
 
-# ------------------------------------------------------------------ BIP143 SegWit v0 P2WPKH Transaction Builder
-def build_signed_p2wpkh_tx(
+# ------------------------------------------------------------------ BIP143 (P2WPKH) + BIP341 (Taproot P2TR) Transaction Builder
+def derive_master_taproot_privkey(master_sec: bytes) -> bytes:
+    d_int = int.from_bytes(master_sec, "big")
+    p_int = _pmul(d_int, _SECP_G)
+    d_even = d_int if (p_int[1] & 1) == 0 else (_SECP_N - d_int)
+    t = int.from_bytes(_thash("TapTweak", p_int[0].to_bytes(32, "big")), "big") % _SECP_N
+    return ((d_even + t) % _SECP_N).to_bytes(32, "big")
+
+
+def master_taproot_spk_and_addr(master_sec: bytes, hrp: str = "bc") -> Tuple[bytes, str]:
+    p_master = _pmul(int.from_bytes(master_sec, "big"), _SECP_G)
+    q = taproot_output_point(p_master)
+    xonly = q[0].to_bytes(32, "big")
+    return b"\x51\x20" + xonly, segwit_v1_encode(hrp, xonly)
+
+
+def _input_spk(inp: dict) -> bytes:
+    if inp.get("script_pubkey"):
+        sp = inp["script_pubkey"]
+        return bytes.fromhex(sp) if isinstance(sp, str) else bytes(sp)
+    st = inp.get("script_type", "p2wpkh")
+    d = int.from_bytes(inp["priv32"], "big")
+    pt = _pmul(d, _SECP_G)
+    if st == "p2tr":
+        return b"\x51\x20" + pt[0].to_bytes(32, "big")
+    return b"\x00\x14" + hash160(_compress_point(pt))
+
+
+def build_signed_segwit_tx(
     inputs: List[dict],
     outputs: List[Tuple[bytes, int]],
     locktime: int = 0,
 ) -> Tuple[str, str]:
-    """Build & sign a real SegWit v0 P2WPKH transaction (BIP141 + BIP143).
-    Each input dict: {"txid": hex, "vout": int, "value": sats, "priv32": bytes}.
-    Each output tuple: (script_pubkey_bytes, value_sats).
+    """Build & sign a real SegWit transaction supporting BOTH:
+      - BIP341 Taproot key-path (`script_type="p2tr"`, BIP340 Schnorr, SIGHASH_DEFAULT 0x00)
+      - BIP143 SegWit v0 (`script_type="p2wpkh"`, RFC6979 low-S ECDSA, SIGHASH_ALL 0x01)
+    Even mixed P2TR + P2WPKH inputs in the same transaction are handled identically to Bitcoin Core.
+    Each input dict: {"txid": hex, "vout": int, "value": sats, "priv32": bytes, "script_type": "p2tr"|"p2wpkh"}.
     Returns (txid_hex, raw_tx_hex).
     """
     version = struct.pack("<I", 2)
@@ -224,36 +257,65 @@ def build_signed_p2wpkh_tx(
     outpoints = b"".join(bytes.fromhex(inp["txid"])[::-1] + struct.pack("<I", int(inp["vout"])) for inp in inputs)
     seqs = seq_bytes * len(inputs)
     outs_ser = b"".join(struct.pack("<Q", int(val)) + varint(len(spk)) + spk for spk, val in outputs)
+    inp_spks = [_input_spk(inp) for inp in inputs]
 
-    hash_prevouts = dsha256(outpoints)
-    hash_sequence = dsha256(seqs)
-    hash_outputs = dsha256(outs_ser)
+    # BIP143 double-SHA256 digests (for P2WPKH inputs)
+    hash_prevouts_143 = dsha256(outpoints)
+    hash_sequence_143 = dsha256(seqs)
+    hash_outputs_143 = dsha256(outs_ser)
+
+    # BIP341 single-SHA256 digests (for P2TR Taproot inputs)
+    sha_prevouts_341 = hashlib.sha256(outpoints).digest()
+    sha_amounts_341 = hashlib.sha256(b"".join(struct.pack("<Q", int(inp["value"])) for inp in inputs)).digest()
+    sha_spks_341 = hashlib.sha256(b"".join(varint(len(spk)) + spk for spk in inp_spks)).digest()
+    sha_sequences_341 = hashlib.sha256(seqs).digest()
+    sha_outputs_341 = hashlib.sha256(outs_ser).digest()
 
     witnesses: List[bytes] = []
-    for inp in inputs:
+    for idx, inp in enumerate(inputs):
         priv32 = inp["priv32"]
-        d = int.from_bytes(priv32, "big")
-        comp_pub = _compress_point(_pmul(d, _SECP_G))
-        pkh = hash160(comp_pub)
-        script_code = b"\x19\x76\xa9\x14" + pkh + b"\x88\xac"
-        outpoint = bytes.fromhex(inp["txid"])[::-1] + struct.pack("<I", int(inp["vout"]))
-        preimage = (
-            version
-            + hash_prevouts
-            + hash_sequence
-            + outpoint
-            + script_code
-            + struct.pack("<Q", int(inp["value"]))
-            + seq_bytes
-            + hash_outputs
-            + lt_bytes
-            + struct.pack("<I", 1)  # SIGHASH_ALL
-        )
-        sighash = dsha256(preimage)
-        sig_der = ecdsa_sign_der_low_s(priv32, sighash)
-        assert ecdsa_verify_der(comp_pub, sig_der, sighash), "self-check ECDSA failed"
-        sig_all = sig_der + b"\x01"
-        witnesses.append(b"\x02" + varint(len(sig_all)) + sig_all + varint(len(comp_pub)) + comp_pub)
+        st = inp.get("script_type") or ("p2tr" if inp_spks[idx].startswith(b"\x51\x20") else "p2wpkh")
+        if st == "p2tr":
+            sigmsg = (
+                b"\x00"  # epoch
+                + b"\x00"  # hash_type = SIGHASH_DEFAULT
+                + version
+                + lt_bytes
+                + sha_prevouts_341
+                + sha_amounts_341
+                + sha_spks_341
+                + sha_sequences_341
+                + sha_outputs_341
+                + b"\x00"  # spend_type = key-path, no annex
+                + struct.pack("<I", idx)
+            )
+            sighash = _thash("TapSighash", sigmsg)
+            sig64 = _PureBIP340.sign_schnorr(priv32, sighash, b"\x00" * 32)
+            assert len(sig64) == 64, "bad BIP340 sig len"
+            witnesses.append(b"\x01\x40" + sig64)
+        else:
+            d = int.from_bytes(priv32, "big")
+            comp_pub = _compress_point(_pmul(d, _SECP_G))
+            pkh = hash160(comp_pub)
+            script_code = b"\x19\x76\xa9\x14" + pkh + b"\x88\xac"
+            outpoint = bytes.fromhex(inp["txid"])[::-1] + struct.pack("<I", int(inp["vout"]))
+            preimage = (
+                version
+                + hash_prevouts_143
+                + hash_sequence_143
+                + outpoint
+                + script_code
+                + struct.pack("<Q", int(inp["value"]))
+                + seq_bytes
+                + hash_outputs_143
+                + lt_bytes
+                + struct.pack("<I", 1)  # SIGHASH_ALL
+            )
+            sighash = dsha256(preimage)
+            sig_der = ecdsa_sign_der_low_s(priv32, sighash)
+            assert ecdsa_verify_der(comp_pub, sig_der, sighash), "self-check ECDSA failed"
+            sig_all = sig_der + b"\x01"
+            witnesses.append(b"\x02" + varint(len(sig_all)) + sig_all + varint(len(comp_pub)) + comp_pub)
 
     tx_ins = varint(len(inputs)) + b"".join(
         bytes.fromhex(inp["txid"])[::-1] + struct.pack("<I", int(inp["vout"])) + b"\x00" + seq_bytes
@@ -264,6 +326,10 @@ def build_signed_p2wpkh_tx(
     txid = dsha256(legacy_ser)[::-1].hex()
     segwit_ser = version + b"\x00\x01" + tx_ins + tx_outs + b"".join(witnesses) + lt_bytes
     return txid, segwit_ser.hex()
+
+
+# Backward-compatible alias
+build_signed_p2wpkh_tx = build_signed_segwit_tx
 
 
 # ------------------------------------------------------------------ Cold Key Helpers & L1 Mainnet Broadcaster
@@ -318,20 +384,39 @@ def broadcast_btc_raw_tx(raw_hex: str) -> str:
     raise RuntimeError(f"BTC mainnet broadcast failed ({last_err})")
 
 
-def collect_btc_vault_utxos(master_sec: bytes, derived_records: List[dict]) -> List[dict]:
-    """Scan Bitcoin mainnet confirmed UTXOs across the master vault address + all derived BTC deposit addresses."""
+def _vault_targets_for_asset(master_sec: bytes, asset: str, derived_records: List[dict]) -> Dict[str, Tuple[bytes, str]]:
+    """Return {address: (spending_priv32, script_type)} across master + all derived Taproot (p2tr) & legacy (p2wpkh) addresses."""
+    a = asset.upper()
+    hrp = asset_hrp(a)
     pub33 = _compress_point(_pmul(int.from_bytes(master_sec, "big"), _SECP_G))
-    master_addr = segwit_v0_encode("bc", hash160(pub33))
-    targets: Dict[str, bytes] = {master_addr: master_sec}
+    master_v0 = segwit_v0_encode(hrp, hash160(pub33))
+    _, master_tr = master_taproot_spk_and_addr(master_sec, hrp)
+    targets: Dict[str, Tuple[bytes, str]] = {
+        master_tr: (derive_master_taproot_privkey(master_sec), "p2tr"),
+        master_v0: (master_sec, "p2wpkh"),
+    }
     for rec in derived_records:
-        if str(rec.get("asset") or "").upper() != "BTC":
+        if str(rec.get("asset") or "").upper() != a:
             continue
         acct = str(rec.get("account") or "").lower()
-        addr = str(rec.get("address") or "")
-        if len(acct) == 64 and addr.startswith("bc1q"):
-            targets[addr] = derive_child_privkey(master_sec, acct, "BTC")
+        if len(acct) != 64:
+            continue
+        # Always include BOTH Taproot (p2tr) and legacy (p2wpkh) derived addresses for each account
+        priv_v0 = derive_child_privkey(master_sec, acct, a)
+        p_int = _pmul(int.from_bytes(priv_v0, "big"), _SECP_G)
+        addr_v0 = segwit_v0_encode(hrp, hash160(_compress_point(p_int)))
+        q_tr = taproot_output_point(p_int)
+        addr_tr = segwit_v1_encode(hrp, q_tr[0].to_bytes(32, "big"))
+        targets[addr_tr] = (derive_child_taproot_privkey(master_sec, acct, a), "p2tr")
+        targets[addr_v0] = (priv_v0, "p2wpkh")
+    return targets
+
+
+def collect_btc_vault_utxos(master_sec: bytes, derived_records: List[dict]) -> List[dict]:
+    """Scan Bitcoin mainnet confirmed UTXOs across BOTH Taproot (bc1p...) and P2WPKH (bc1q...) vault addresses."""
+    targets = _vault_targets_for_asset(master_sec, "BTC", derived_records)
     utxos: List[dict] = []
-    for addr, priv32 in targets.items():
+    for addr, (priv32, stype) in targets.items():
         for base in ("https://mempool.space/api", "https://blockstream.info/api"):
             try:
                 rows = _http_json(f"{base}/address/{addr}/utxo", timeout=8.0)
@@ -343,12 +428,71 @@ def collect_btc_vault_utxos(master_sec: bytes, derived_records: List[dict]) -> L
                                 "vout": int(u["vout"]),
                                 "value": int(u["value"]),
                                 "priv32": priv32,
+                                "script_type": stype,
                                 "address": addr,
                             })
                     break
             except Exception:
                 continue
     return utxos
+
+
+def collect_local_vault_utxos(asset: str, master_sec: bytes, derived_records: List[dict]) -> List[dict]:
+    """Scan local qwencoind (QWEN) or local hashfund (XAU..LANT) confirmed UTXOs across Taproot + P2WPKH vault addresses."""
+    a = asset.upper()
+    targets = _vault_targets_for_asset(master_sec, a, derived_records)
+    descs = [f"addr({addr})" for addr in targets]
+    if not descs:
+        return []
+    if a == "QWEN":
+        res = net.cli(1, "scantxoutset", "start", json.dumps(descs), timeout=25)
+    elif a in HASHFUN_ASSETS:
+        import fun
+        res = fun.rpc(a, "scantxoutset", "start", descs, timeout=25)
+    else:
+        return []
+    utxos: List[dict] = []
+    for u in (res or {}).get("unspents") or []:
+        spk_hex = str(u.get("scriptPubKey") or "").lower()
+        sats = int(round(float(u.get("amount") or 0) * 1e8))
+        if sats <= 546:
+            continue
+        # Match output back to target by scriptPubKey
+        matched = None
+        for addr, (priv32, stype) in targets.items():
+            if address_to_script_pubkey(addr).hex() == spk_hex:
+                matched = (addr, priv32, stype)
+                break
+        if matched:
+            addr, priv32, stype = matched
+            utxos.append({
+                "txid": str(u["txid"]),
+                "vout": int(u["vout"]),
+                "value": sats,
+                "priv32": priv32,
+                "script_type": stype,
+                "script_pubkey": spk_hex,
+                "address": addr,
+            })
+    return utxos
+
+
+def _spend_vault_utxos(utxos: List[dict], dest: str, amt: int, change_spk: bytes, sat_vb: int) -> Tuple[str, str]:
+    sel, total_in = [], 0
+    for u in sorted(utxos, key=lambda x: -x["value"]):
+        sel.append(u)
+        total_in += u["value"]
+        est_vb = 11 + sum(58 if x.get("script_type") == "p2tr" else 68 for x in sel) + 2 * 43
+        if total_in >= amt + est_vb * sat_vb:
+            break
+    fee = (11 + sum(58 if x.get("script_type") == "p2tr" else 68 for x in sel) + 2 * 43) * sat_vb
+    if total_in < amt + fee:
+        raise RuntimeError(f"vault confirmed UTXOs {total_in} < needed {amt + fee} sats")
+    outs = [(address_to_script_pubkey(dest), amt)]
+    change = total_in - amt - fee
+    if change > 546:
+        outs.append((change_spk, change))
+    return build_signed_segwit_tx(sel, outs)
 
 
 def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes) -> dict:
@@ -358,8 +502,6 @@ def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes)
     derived = data.get("derived_addresses") or []
     if not pending:
         return {"pending": 0, "broadcast": 0}
-    pub33 = _compress_point(_pmul(int.from_bytes(master_sec, "big"), _SECP_G))
-    change_spk = b"\x00\x14" + hash160(pub33)
     broadcast_n = 0
     for w in pending:
         wid = w["withdraw_id"]
@@ -367,34 +509,22 @@ def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes)
         amt = int(w["amount_sats"])
         dest = str(w["dest_addr"]).strip()
         try:
+            change_spk, _ = master_taproot_spk_and_addr(master_sec, asset_hrp(asset))
             if asset == "BTC":
                 utxos = collect_btc_vault_utxos(master_sec, derived)
                 fee_info = _http_json("https://mempool.space/api/v1/fees/recommended", timeout=6.0)
                 sat_vb = max(2, min(80, int((fee_info or {}).get("halfHourFee") or 5)))
-                sel, total_in = [], 0
-                for u in sorted(utxos, key=lambda x: -x["value"]):
-                    sel.append(u)
-                    total_in += u["value"]
-                    est_vb = 11 + len(sel) * 68 + 2 * 31
-                    if total_in >= amt + est_vb * sat_vb:
-                        break
-                fee = (11 + len(sel) * 68 + 2 * 31) * sat_vb
-                if total_in < amt + fee:
-                    log(f"skip BTC {wid}: vault confirmed UTXOs {total_in} < needed {amt + fee} sats")
-                    continue
-                outs = [(address_to_script_pubkey(dest), amt)]
-                change = total_in - amt - fee
-                if change > 546:
-                    outs.append((change_spk, change))
-                txid, raw_hex = build_signed_p2wpkh_tx(sel, outs)
+                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb)
                 live_txid = broadcast_btc_raw_tx(raw_hex)
             elif asset == "QWEN":
-                r = net.cli(1, "send", json.dumps([{dest: f"{amt / 1e8:.8f}"}]), "null", "unset", "2", json.dumps({"change_type": "bech32"}), wallet="ord")
-                live_txid = str(r["txid"])
+                utxos = collect_local_vault_utxos("QWEN", master_sec, derived)
+                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
+                live_txid = str(net.cli(1, "sendrawtransaction", raw_hex, timeout=15)).strip()
             elif asset in HASHFUN_ASSETS:
                 import fun
-                r = fun.rpc(asset, "send", [{dest: f"{amt / 1e8:.8f}"}], None, "unset", 2, {"change_type": "bech32"}, wallet=fun.WALLET)
-                live_txid = str(r["txid"])
+                utxos = collect_local_vault_utxos(asset, master_sec, derived)
+                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
+                live_txid = str(fun.rpc(asset, "sendrawtransaction", raw_hex, timeout=15)).strip()
             else:
                 log(f"skip unsupported withdrawal asset {asset} ({wid})")
                 continue
@@ -415,22 +545,34 @@ def self_test() -> None:
     master_sec = hashlib.sha256(b"cold-vault-self-test-master").digest()
     master_pub33 = _compress_point(_pmul(int.from_bytes(master_sec, "big"), _SECP_G))
     acct = hashlib.sha256(b"trader-pubkey").hexdigest()
-    # 1. Verify watch-only public tweak == private child key derivation bit-for-bit!
+    # 1. Verify watch-only public tweak == private child key derivation bit-for-bit (BOTH P2TR Taproot & P2WPKH)!
     p_child_watch = _padd(_decompress_pubkey(master_pub33), _pmul(derive_child_tweak(acct, "BTC"), _SECP_G))
-    child_priv = derive_child_privkey(master_sec, acct, "BTC")
-    p_child_priv = _pmul(int.from_bytes(child_priv, "big"), _SECP_G)
+    child_priv_v0 = derive_child_privkey(master_sec, acct, "BTC")
+    p_child_priv = _pmul(int.from_bytes(child_priv_v0, "big"), _SECP_G)
     assert p_child_watch == p_child_priv, "watch-only vs private tweak mismatch!"
-    addr_watch = segwit_v0_encode("bc", hash160(_compress_point(p_child_watch)))
-    addr_priv = segwit_v0_encode("bc", hash160(_compress_point(p_child_priv)))
-    assert addr_watch == addr_priv and addr_watch.startswith("bc1q")
-    # 2. Build & sign a real BIP143 SegWit v0 P2WPKH withdrawal transaction and verify ECDSA low-S!
-    dest_spk = address_to_script_pubkey(addr_watch)
-    txid, raw_hex = build_signed_p2wpkh_tx(
-        inputs=[{"txid": "11" * 32, "vout": 0, "value": 100_000, "priv32": child_priv}],
-        outputs=[(dest_spk, 90_000), (dest_spk, 9_500)],
+
+    q_watch = taproot_output_point(p_child_watch)
+    child_priv_tr = derive_child_taproot_privkey(master_sec, acct, "BTC")
+    q_priv = _pmul(int.from_bytes(child_priv_tr, "big"), _SECP_G)
+    assert q_watch[0] == q_priv[0], "BIP86 Taproot watch-only vs cold privkey mismatch!"
+
+    addr_tr = segwit_v1_encode("bc", q_watch[0].to_bytes(32, "big"))
+    addr_v0 = segwit_v0_encode("bc", hash160(_compress_point(p_child_watch)))
+    assert addr_tr.startswith("bc1p") and addr_v0.startswith("bc1q")
+
+    # 2. Build & sign a MIXED BIP341 Taproot (P2TR) + BIP143 SegWit v0 (P2WPKH) tx!
+    dest_tr_spk = address_to_script_pubkey(addr_tr)
+    dest_v0_spk = address_to_script_pubkey(addr_v0)
+    assert dest_tr_spk == b"\x51\x20" + q_watch[0].to_bytes(32, "big")
+    txid, raw_hex = build_signed_segwit_tx(
+        inputs=[
+            {"txid": "11" * 32, "vout": 0, "value": 100_000, "priv32": child_priv_tr, "script_type": "p2tr"},
+            {"txid": "22" * 32, "vout": 1, "value": 50_000, "priv32": child_priv_v0, "script_type": "p2wpkh"},
+        ],
+        outputs=[(dest_tr_spk, 140_000), (dest_v0_spk, 9_500)],
     )
     assert len(txid) == 64 and raw_hex.startswith("020000000001")
-    print(f"vault_signer SELF-TEST PASS: watch-only == cold-priv ({addr_watch}), SegWit txid={txid[:16]}.. len={len(raw_hex)//2}B")
+    print(f"vault_signer SELF-TEST PASS: Taproot({addr_tr}) + P2WPKH({addr_v0}) mixed BIP341+BIP143 txid={txid[:16]}.. len={len(raw_hex)//2}B")
 
 
 def main() -> None:

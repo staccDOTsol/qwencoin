@@ -539,10 +539,12 @@ class LiveOracleHub:
             # BTC-quoted spot & perps (sats per 1 unit of base asset)
             elif inst.quote_asset == "BTC" and inst.base_asset in feeds:
                 px = int(feeds[inst.base_asset].get("sats_per_unit") or 0)
-            # Native Qwencoin / Hashfun AMM-priced markets (e.g. QWEN-BTC, LANT-QWEN, LANT-QWEN-PERP)
+            # Native Qwencoin / Hashfun AMM-priced markets (e.g. QWEN-BTC, QWEN-USD, LANT-QWEN, LANT-QWEN-PERP)
             if px <= 0 and (inst.base_asset, inst.quote_asset) in amm_spot:
+                from exchange_spec import quote_price_scale as _qps
                 rate = amm_spot[(inst.base_asset, inst.quote_asset)]
-                px = max(inst.tick_size, int(round(rate * SCALE)))
+                ps = _qps(inst)
+                px = max(inst.tick_size, int(round(rate * (ps if ps > 1 else SCALE))))
                 src_name = "AMM"
                 src_weight = 50
             if px > 0:

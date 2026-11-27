@@ -97,14 +97,20 @@ def calc_collateral_notional_sats(
     quote_fx_e4: int = 0,
 ) -> int:
     """Exact notional converted into `inst.collateral_asset` satoshis.
-    - When quote_asset == collateral_asset (all *-BTC and *-QWEN pairs): exact calc_notional_sats().
+    - When quote_asset == collateral_asset and price_scale == 1 (*-BTC, *-QWEN): qty * price // SCALE.
+    - When quote_asset == collateral_asset and price_scale > 1 (e.g. XAU-USD Spot / XAU-USD-LPERP in USD cents,
+      or USD-JPY in 1e-2 JPY where 1 whole collateral unit == SCALE satoshis): qty * price * mult // ps.
     - When quote_asset != collateral_asset (e.g. XAU-USD-PERP margined in BTC):
       converts quote ticks into real collateral satoshis via `quote_fx_e4`
       (collateral satoshis * 10_000 per 1.0 whole quote unit, e.g. 16_736_400 when 1 USD = 1673.64 BTC sats).
     """
-    if inst.quote_asset == inst.collateral_asset or int(quote_fx_e4 or 0) <= 0:
-        return calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
     ps = quote_price_scale(inst)
+    if inst.quote_asset == inst.collateral_asset:
+        if ps > 1:
+            return (qty_sats * price_sats * inst.contract_multiplier) // ps
+        return calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
+    if int(quote_fx_e4 or 0) <= 0:
+        return calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
     return (qty_sats * price_sats * inst.contract_multiplier * int(quote_fx_e4)) // (SCALE * ps * 10_000)
 
 
@@ -116,9 +122,12 @@ def calc_collateral_pnl_sats(
 ) -> int:
     """Exact signed P&L in `inst.collateral_asset` satoshis, truncating symmetrically toward zero."""
     raw = signed_qty_sats * price_diff_sats * inst.contract_multiplier
-    if inst.quote_asset == inst.collateral_asset or int(quote_fx_e4 or 0) <= 0:
-        return (raw // SCALE) if raw >= 0 else -((-raw) // SCALE)
     ps = quote_price_scale(inst)
+    if inst.quote_asset == inst.collateral_asset:
+        denom = ps if ps > 1 else SCALE
+        return (raw // denom) if raw >= 0 else -((-raw) // denom)
+    if int(quote_fx_e4 or 0) <= 0:
+        return (raw // SCALE) if raw >= 0 else -((-raw) // SCALE)
     denom = SCALE * ps * 10_000
     num = raw * int(quote_fx_e4)
     return (num // denom) if num >= 0 else -((-num) // denom)
@@ -707,6 +716,152 @@ def default_instruments() -> List[Instrument]:
             settle_mode="PERP_MARGIN", batch_net_eligible=False,
             index_sources=("CLOB", "FUN", "AMM"),
             display_currency="BTC", feed_tier="PERMISSIONLESS_FORK",
+        ),
+        # ---- Two-Sided Sovereign-Peg Spot Pairs (settled in real L1 USD / JPY / CNY chains) ----
+        Instrument(
+            symbol="XAU-USD", kind="SPOT", base_asset="XAU", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=346, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XAG-USD", kind="SPOT", base_asset="XAG", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=1, lot_size=10_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=345, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XPT-USD", kind="SPOT", base_asset="XPT", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=347, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XPD-USD", kind="SPOT", base_asset="XPD", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=348, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XCU-USD", kind="SPOT", base_asset="XCU", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=10, lot_size=10_000_000, min_notional=1_000,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="USD-JPY", kind="SPOT", base_asset="USD", quote_asset="JPY",
+            collateral_asset="JPY", payoff="SPOT", contract_multiplier=1,
+            tick_size=1, lot_size=10_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=343, display_currency="JPY", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="USD-CNY", kind="SPOT", base_asset="USD", quote_asset="CNY",
+            collateral_asset="CNY", payoff="SPOT", contract_multiplier=1,
+            tick_size=10, lot_size=10_000_000, min_notional=1_000,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("PYTH", "CLOB", "AMM"),
+            pyth_lazer_id=340, display_currency="CNY", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="QWEN-USD", kind="SPOT", base_asset="QWEN", quote_asset="USD",
+            collateral_asset="USD", payoff="SPOT", contract_multiplier=1,
+            tick_size=1, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            settle_mode="BATCH_NET_HTLC", batch_net_eligible=True,
+            index_sources=("AMM", "CLOB"),
+            display_currency="USD", feed_tier="PERMISSIONLESS_FORK",
+        ),
+        # ---- Linear Sovereign-USD-Margined 50x-100x Perpetuals (100% real L1 USD collateral) ----
+        Instrument(
+            symbol="XAU-USD-LPERP", kind="PERP", base_asset="XAU", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=200, mm_bps=100, max_leverage_bps=500_000,
+            max_position_sats=5_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            pyth_lazer_id=346, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="BTC-USD-LPERP", kind="PERP", base_asset="BTC", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=10, lot_size=100_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=100, mm_bps=50, max_leverage_bps=1_000_000,
+            max_position_sats=1_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            pyth_lazer_id=1, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XAG-USD-LPERP", kind="PERP", base_asset="XAG", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=1, lot_size=10_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=250, mm_bps=125, max_leverage_bps=400_000,
+            max_position_sats=50_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            pyth_lazer_id=345, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XPT-USD-LPERP", kind="PERP", base_asset="XPT", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=250, mm_bps=125, max_leverage_bps=400_000,
+            max_position_sats=5_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            pyth_lazer_id=347, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XPD-USD-LPERP", kind="PERP", base_asset="XPD", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=10, lot_size=1_000_000, min_notional=100,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=300, mm_bps=150, max_leverage_bps=333_333,
+            max_position_sats=5_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            pyth_lazer_id=348, display_currency="USD", feed_tier="PYTH_PEGGED",
+        ),
+        Instrument(
+            symbol="XCU-USD-LPERP", kind="PERP", base_asset="XCU", quote_asset="USD",
+            collateral_asset="USD", payoff="LINEAR", contract_multiplier=1,
+            tick_size=10, lot_size=10_000_000, min_notional=1_000,
+            maker_fee_bps=-1, taker_fee_bps=5,
+            im_bps=300, mm_bps=150, max_leverage_bps=333_333,
+            max_position_sats=500_000 * SCALE,
+            funding_interval_sec=28800, funding_interest_bps=1, funding_clamp_bps=75,
+            settle_mode="PERP_MARGIN", batch_net_eligible=False,
+            index_sources=("PYTH", "CLOB"),
+            display_currency="USD", feed_tier="PYTH_PEGGED",
         ),
     ]
 

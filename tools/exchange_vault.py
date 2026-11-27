@@ -38,7 +38,7 @@ for _p in (str(ROOT), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import net  # noqa: E402
-from exchange_engine import _SECP_G, _SECP_N, _SECP_P, _padd, _pmul  # noqa: E402
+from exchange_engine import _SECP_G, _SECP_N, _SECP_P, _padd, _pmul, _thash  # noqa: E402
 from exchange_spec import CANONICAL_ASSETS, SCALE  # noqa: E402
 
 UA = "qwencoin-vault/1"
@@ -146,11 +146,48 @@ def _convertbits(data: bytes, frombits: int, tobits: int, pad: bool = True) -> L
     return ret
 
 
+BECH32_CONST = 1
+BECH32M_CONST = 0x2BC830A3
+
+
 def segwit_v0_encode(hrp: str, prog: bytes) -> str:
     data = [0] + _convertbits(prog, 8, 5, pad=True)
-    polymod = _b32_polymod(_b32_hrp_expand(hrp) + data + [0, 0, 0, 0, 0, 0]) ^ 1
+    polymod = _b32_polymod(_b32_hrp_expand(hrp) + data + [0, 0, 0, 0, 0, 0]) ^ BECH32_CONST
     chk = [(polymod >> (5 * (5 - i))) & 31 for i in range(6)]
     return hrp + "1" + "".join(_B32_CHARSET[d] for d in (data + chk))
+
+
+def segwit_v1_encode(hrp: str, xonly32: bytes) -> str:
+    """BIP350 Bech32m SegWit v1 (Taproot P2TR: bc1p... / xau1p... / usd1p...)."""
+    if len(xonly32) != 32:
+        raise ValueError("Taproot witness program must be 32 bytes")
+    data = [1] + _convertbits(xonly32, 8, 5, pad=True)
+    polymod = _b32_polymod(_b32_hrp_expand(hrp) + data + [0, 0, 0, 0, 0, 0]) ^ BECH32M_CONST
+    chk = [(polymod >> (5 * (5 - i))) & 31 for i in range(6)]
+    return hrp + "1" + "".join(_B32_CHARSET[d] for d in (data + chk))
+
+
+def taproot_output_point(internal_pt: Tuple[int, int]) -> Tuple[int, int]:
+    """BIP86 key-path-only Taproot output key: Q = even_y(P) + tagged_hash('TapTweak', P.x) * G."""
+    px, py = internal_pt
+    p_even = (px, py if (py & 1) == 0 else _SECP_P - py)
+    t = int.from_bytes(_thash("TapTweak", px.to_bytes(32, "big")), "big") % _SECP_N
+    q = _padd(p_even, _pmul(t, _SECP_G))
+    if q is None:
+        raise ValueError("degenerate TapTweak point")
+    return q
+
+
+def derive_child_taproot_privkey(master_sec: bytes, account_pub_hex: str, asset: str) -> bytes:
+    """BIP86 key-path tweaked spending scalar for the cold local Mac signer (signs BIP341 P2TR outputs)."""
+    d_int = int.from_bytes(derive_child_privkey(master_sec, account_pub_hex, asset), "big")
+    p_int = _pmul(d_int, _SECP_G)
+    d_even = d_int if (p_int[1] & 1) == 0 else (_SECP_N - d_int)
+    t = int.from_bytes(_thash("TapTweak", p_int[0].to_bytes(32, "big")), "big") % _SECP_N
+    d_out = (d_even + t) % _SECP_N
+    if d_out == 0:
+        raise ValueError("degenerate tweaked privkey")
+    return d_out.to_bytes(32, "big")
 
 
 # ------------------------------------------------------------------ Vault Key Management & Watch-Only Public Derivation
@@ -229,7 +266,7 @@ def derive_child_privkey(master_sec: bytes, account_pub_hex: str, asset: str) ->
     return d_child.to_bytes(32, "big")
 
 
-def _record_derived_addr(account: str, asset: str, addr: str) -> None:
+def _record_derived_addr(account: str, asset: str, addr: str, script_type: str = "p2tr") -> None:
     p = _vault_addr_log()
     p.parent.mkdir(parents=True, exist_ok=True)
     key = f"{asset}:{account}:{addr}"
@@ -237,7 +274,7 @@ def _record_derived_addr(account: str, asset: str, addr: str) -> None:
         if p.is_file() and key in p.read_text(errors="ignore"):
             return
         with open(p, "a", encoding="utf-8") as fp:
-            fp.write(json.dumps({"key": key, "account": account, "asset": asset, "address": addr, "ts": int(time.time())}, separators=(",", ":")) + "\n")
+            fp.write(json.dumps({"key": key, "account": account, "asset": asset, "address": addr, "script_type": script_type, "ts": int(time.time())}, separators=(",", ":")) + "\n")
     except OSError:
         pass
 
@@ -268,8 +305,11 @@ def asset_hrp(asset: str) -> str:
 
 
 def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
-    """Derive a unique, deterministic, spendable P2WPKH deposit address for (account, asset)
-    using watch-only public key tweaking: P_child = P_master + tweak * G."""
+    """Derive a unique, deterministic, spendable Native Taproot (BIP86 P2TR bc1p.../xau1p...) deposit address
+    for (account, asset) using watch-only public key tweaking:
+      P_int = P_master + tweak * G
+      Q     = even_y(P_int) + tagged_hash("TapTweak", P_int.x) * G
+    Also exposes the legacy P2WPKH (bc1q.../xau1q...) address for backward-compatible dual scanning & spending."""
     a = asset.strip().upper()
     if a not in SUPPORTED_DEPOSIT_ASSETS:
         raise ValueError(f"unsupported deposit asset {a}")
@@ -282,25 +322,36 @@ def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
     p_child = _padd(p_master, _pmul(tweak, _SECP_G))
     if p_child is None:
         raise ValueError("degenerate tweak point")
+    hrp = asset_hrp(a)
+    # Primary: Native Taproot (BIP86 key-path-only P2TR, Bech32m witness v1 -> bc1p... / xau1p...)
+    q_tr = taproot_output_point(p_child)
+    tr_xonly = q_tr[0].to_bytes(32, "big")
+    tr_addr = segwit_v1_encode(hrp, tr_xonly)
+    tr_spk = "5120" + tr_xonly.hex()
+    # Legacy v0 P2WPKH (for backward-compatible scanning/spending of pre-Taproot deposits)
     comp_pub = _compress_point(p_child)
     h160 = hash160(comp_pub)
-    hrp = asset_hrp(a)
-    addr = segwit_v0_encode(hrp, h160)
-    spk = "0014" + h160.hex()
+    v0_addr = segwit_v0_encode(hrp, h160)
+    v0_spk = "0014" + h160.hex()
     min_confs = 1 if a == "BTC" else 2
-    _record_derived_addr(acct, a, addr)
+    _record_derived_addr(acct, a, tr_addr, script_type="p2tr")
+    _record_derived_addr(acct, a, v0_addr, script_type="p2wpkh")
     return {
         "account": acct,
         "asset": a,
         "network": "mainnet",
-        "address": addr,
-        "script_pubkey": spk,
+        "address": tr_addr,
+        "script_pubkey": tr_spk,
+        "taproot_output_xonly": tr_xonly.hex(),
+        "internal_pubkey_compressed": comp_pub.hex(),
         "pubkey_compressed": comp_pub.hex(),
+        "legacy_p2wpkh_address": v0_addr,
+        "legacy_script_pubkey": v0_spk,
         "vault_master_pubkey": master_pub_bytes.hex(),
         "custody_mode": custody_mode,
         "bip21_scheme": "bitcoin" if a == "BTC" else a.lower(),
         "min_confs": min_confs,
-        "vault_scheme": "secp256k1-watch-only-tweaked-p2wpkh-v1",
+        "vault_scheme": "bip86-taproot-watch-only-tweaked-p2tr-v1",
     }
 
 
@@ -441,18 +492,41 @@ def _scan_local_rpc(asset: str, addr: str, spk: str, txid_hint: str = "") -> Tup
 
 
 def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", txid_hint: str = "") -> dict:
-    """Scan real L1 chain for deposits to the trader's derived vault address and credit confirmed UTXOs."""
+    """Scan real L1 chain for deposits to BOTH the trader's primary Taproot (bc1p.../xau1p...)
+    and legacy P2WPKH (bc1q.../xau1q...) vault addresses, crediting confirmed UTXOs idempotently."""
     info = derive_deposit_address(account_pub_hex, asset)
     a = info["asset"]
     addr = info["address"]
     spk = info["script_pubkey"]
+    v0_addr = info.get("legacy_p2wpkh_address") or ""
+    v0_spk = info.get("legacy_script_pubkey") or ""
     min_confs = int(info["min_confs"])
     txh = (txid_hint or "").strip().lower()
 
     if a == "BTC":
         tip, outs, src = _scan_btc_mainnet(addr, spk, txid_hint=txh)
+        if v0_addr:
+            try:
+                tip2, outs2, _ = _scan_btc_mainnet(v0_addr, v0_spk, txid_hint=txh)
+                tip = max(tip, tip2)
+                seen = {(o["txid"], o["vout"]) for o in outs}
+                for o in outs2:
+                    if (o["txid"], o["vout"]) not in seen:
+                        outs.append(o)
+            except Exception:
+                pass
     else:
         tip, outs, src = _scan_local_rpc(a, addr, spk, txid_hint=txh)
+        if v0_addr:
+            try:
+                tip2, outs2, _ = _scan_local_rpc(a, v0_addr, v0_spk, txid_hint=txh)
+                tip = max(tip, tip2)
+                seen = {(o["txid"], o["vout"]) for o in outs}
+                for o in outs2:
+                    if (o["txid"], o["vout"]) not in seen:
+                        outs.append(o)
+            except Exception:
+                pass
 
     credited: List[dict] = []
     already_credited: List[dict] = []
@@ -473,6 +547,7 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
         "network": "mainnet",
         "asset": a,
         "address": addr,
+        "legacy_p2wpkh_address": v0_addr,
         "source": src,
         "tip_height": tip,
         "min_confs": min_confs,

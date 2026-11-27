@@ -73,12 +73,14 @@ def round_tick(px: int, tick: int, up: bool = False) -> int:
 def notional_collateral_sats(inst: dict, qty_sats: int, px_sats: int, quote_fx_e4: dict) -> int:
     mult = max(1, int(inst.get("contract_multiplier") or 1))
     qa, ca = inst.get("quote_asset", ""), inst.get("collateral_asset", "")
+    ps = max(1, int(inst.get("price_scale") or 1))
     if qa == ca:
+        if ps > 1:
+            return (qty_sats * px_sats * mult) // ps
         return (qty_sats * px_sats * mult) // SCALE
     fx = int(quote_fx_e4.get(f"{qa}:{ca}") or 0)
     if fx <= 0:
         return (qty_sats * px_sats * mult) // SCALE
-    ps = max(1, int(inst.get("price_scale") or 1))
     return (qty_sats * px_sats * mult * fx) // (SCALE * ps * 10_000)
 
 
@@ -89,6 +91,7 @@ def compute_funded_qty(inst: dict, side: str, px_sats: int, avail_sats: int, quo
     lot = max(1, int(inst.get("lot_size") or 1))
     min_not = max(1, int(inst.get("min_notional") or 1_000))
     mult = max(1, int(inst.get("contract_multiplier") or 1))
+    ps = max(1, int(inst.get("price_scale") or 1))
     # Minimum qty to clear min_notional (quote ticks)
     min_q = ((min_not * 12 // 10) * SCALE + (px_sats * mult) - 1) // max(1, px_sats * mult)
     min_q = max(lot, ((min_q + lot - 1) // lot) * lot)
@@ -99,17 +102,19 @@ def compute_funded_qty(inst: dict, side: str, px_sats: int, avail_sats: int, quo
         if side == "SELL":
             max_q = (budget // lot) * lot
         else:
-            # BUY spot needs quote sats = qty * px / SCALE (+ taker fee buffer)
-            max_q = ((budget * 98 // 100) * SCALE) // max(1, px_sats * mult)
+            # BUY spot needs quote sats = qty * px / (ps if ps>1 else SCALE) (+ taker fee buffer)
+            denom_mult = ps if ps > 1 else SCALE
+            max_q = ((budget * 98 // 100) * denom_mult) // max(1, px_sats * mult)
             max_q = (max_q // lot) * lot
     else:
         # PERP needs collateral IM (+ fee buffer)
         im_bps = max(100, int(inst.get("im_bps") or 1000)) + 20
         qa, ca = inst.get("quote_asset", ""), inst.get("collateral_asset", "")
         fx = int(quote_fx_e4.get(f"{qa}:{ca}") or 0)
-        ps = max(1, int(inst.get("price_scale") or 1))
         if qa != ca and fx > 0:
             max_q = (budget * 10_000 * SCALE * ps * 10_000) // max(1, im_bps * px_sats * mult * fx)
+        elif ps > 1:
+            max_q = (budget * 10_000 * ps) // max(1, im_bps * px_sats * mult)
         else:
             max_q = (budget * 10_000 * SCALE) // max(1, im_bps * px_sats * mult)
         max_q = (max_q // lot) * lot
@@ -118,7 +123,7 @@ def compute_funded_qty(inst: dict, side: str, px_sats: int, avail_sats: int, quo
         # Check if full remaining budget can still fund 1 clean min_q order on level 0
         if level_idx == 0:
             if inst.get("kind") == "SPOT":
-                need = min_q if side == "SELL" else ((min_q * px_sats * mult) // SCALE) * 102 // 100
+                need = min_q if side == "SELL" else (notional_collateral_sats(inst, min_q, px_sats, quote_fx_e4) * 102 // 100)
             else:
                 not_c = notional_collateral_sats(inst, min_q, px_sats, quote_fx_e4)
                 need = calc_margin_sats(not_c, int(inst.get("im_bps") or 1000) + 20)

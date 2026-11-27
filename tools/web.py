@@ -3228,6 +3228,8 @@ function tryUnlockAll(secHex){
     if(pxInt&&qInt){
       if(cur.quote_asset!==cur.collateral_asset&&fxE4>0){
         notSats=Math.floor((qInt*pxInt*(cur.contract_multiplier||1)*fxE4)/(1e8*pScale*10000));
+      }else if(pScale>1){
+        notSats=Math.floor((qInt*pxInt*(cur.contract_multiplier||1))/pScale);
       }else{
         notSats=Math.floor((qInt*pxInt*(cur.contract_multiplier||1))/1e8);
       }
@@ -3522,11 +3524,14 @@ function tryUnlockAll(secHex){
           if(cur.kind==='PERP'){
             if(cur.quote_asset!==cur.collateral_asset&&fxE4>0){
               qtySats=Math.floor((avail*10000*1e8*pScale*10000)/Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1)*fxE4));
+            }else if(pScale>1){
+              qtySats=Math.floor((avail*10000*pScale)/Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1)));
             }else{
               qtySats=Math.floor((avail*10000*1e8)/Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1)));
             }
           }else{
-            qtySats=T.side==='BUY'?Math.floor((avail*1e8)/Math.max(1,pxInt)):avail;
+            var sDen=pScale>1?pScale:1e8;
+            qtySats=T.side==='BUY'?Math.floor((avail*sDen)/Math.max(1,pxInt)):avail;
           }
           qtySats=Math.max(cur.lot_size,Math.floor(qtySats/cur.lot_size)*cur.lot_size);
           qi.value=(qtySats/1e8).toFixed(4);
@@ -3591,7 +3596,7 @@ function tryUnlockAll(secHex){
   ['x-tr-price','x-tr-qty'].forEach(function(id){var el=document.getElementById(id);if(el)el.addEventListener('input',updateTicketSummary);});
   /* ---- Wallet Connect + Mainnet BTC Deposit / Withdraw Modal ---- */
   async function connectTradeUnisat(){
-    if(!window.unisat){openWalletModal('deposit');toast('Unisat not detected — use your mainnet bc1q deposit address or BIP21 URI');return;}
+    if(!window.unisat){openWalletModal('deposit');toast('Unisat not detected — use your mainnet Taproot bc1p deposit address or BIP21 URI');return;}
     try{
       var accs=await window.unisat.requestAccounts();
       T.btcAddr=accs[0]||'';T.btcName='Unisat';
@@ -3615,7 +3620,7 @@ function tryUnlockAll(secHex){
         var xa=(xr&&xr.result&&xr.result[0])||null;
         if(xa){T.btcAddr=xa.address;T.btcName='Xverse';renderKeyChip();var wd2=document.getElementById('x-wd-dest');if(wd2&&!wd2.value)wd2.value=T.btcAddr;toast('Connected Xverse: '+T.btcAddr.slice(0,14)+'…');return;}
       }
-      openWalletModal('deposit');toast('No Xverse/Leather extension — send mainnet BTC to your derived bc1q deposit address');
+      openWalletModal('deposit');toast('No Xverse/Leather extension — send mainnet BTC to your derived Taproot bc1p deposit address');
     }catch(ex){toast('BTC Wallet: '+(ex.message||ex));}
   }
   var wModal=document.getElementById('x-tr-modal');
@@ -5274,7 +5279,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "</select></div>"
         "<div class=x-field><label>Amount</label><input id=x-wd-amt class='x-inp mono' type=number min=0 step=any required placeholder='0.001'></div>"
         "</div>"
-        "<div class=x-field><label>Mainnet Destination Address</label><input id=x-wd-dest class='x-inp mono' required placeholder='bc1q... or xau1q...'></div>"
+        "<div class=x-field><label>Mainnet Destination Address (Taproot bc1p / SegWit bc1q)</label><input id=x-wd-dest class='x-inp mono' required placeholder='bc1p... or xau1p...'></div>"
         "<button type=submit class=x-btn-fun style='width:100%'>⬆ Sign &amp; Queue Mainnet Withdrawal</button>"
         "</form><div id=x-wd-res style='margin-top:8px;font-size:12.5px'></div>"
         "</div>"

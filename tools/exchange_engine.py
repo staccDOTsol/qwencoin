@@ -1083,7 +1083,7 @@ class ExchangeEngine:
     def _calc_order_reserve(self, inst: Instrument, account: str, side: str, price_sats: int, qty_sats: int, reduce_only: bool) -> Tuple[str, int]:
         if inst.kind == "SPOT":
             if side == "BUY":
-                notional = calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
+                notional = calc_collateral_notional_sats(inst, qty_sats, price_sats, 0)
                 max_fee = max(0, calc_fee_sats(notional, inst.taker_fee_bps))
                 return inst.quote_asset, notional + max_fee
             return inst.base_asset, qty_sats
@@ -1320,7 +1320,7 @@ class ExchangeEngine:
                 exec_price = resting.price_sats
                 fill_qty = min(incoming.leaves_qty, resting.leaves_qty)
                 notional = (
-                    calc_notional_sats(fill_qty, exec_price, inst.contract_multiplier)
+                    calc_collateral_notional_sats(inst, fill_qty, exec_price, 0)
                     if inst.kind == "SPOT"
                     else calc_collateral_notional_sats(inst, fill_qty, exec_price, self._fx_e4(inst))
                 )
@@ -1384,7 +1384,8 @@ class ExchangeEngine:
 
         # Buyer's proportional quote reserve for this fill slice
         buyer_needed = notional + max(0, buyer_fee)
-        orig_slice = calc_notional_sats(fill_qty, buyer_ord.price_sats, inst.contract_multiplier) + max(0, calc_fee_sats(calc_notional_sats(fill_qty, buyer_ord.price_sats, inst.contract_multiplier), inst.taker_fee_bps))
+        _orig_not = calc_collateral_notional_sats(inst, fill_qty, buyer_ord.price_sats, 0)
+        orig_slice = _orig_not + max(0, calc_fee_sats(_orig_not, inst.taker_fee_bps))
         slice_take = min(buyer_ord.reserved_sats, max(buyer_needed, orig_slice))
         # Ensure we pull exact buyer_needed from reserved_orders (and refund price-improvement surplus to spendable!)
         b_buck.reserved_orders -= slice_take

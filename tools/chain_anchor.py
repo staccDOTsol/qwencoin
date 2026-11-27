@@ -121,16 +121,26 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
         except Exception:
             st = {}
 
-    health = _http_json(f"{base}/api/v1/health")
+    insts = _http_json(f"{base}/api/v1/instruments")
     reserves = _http_json(f"{base}/api/v1/vault/reserves")
-    pyth = _http_json(f"{base}/graph/pyth.json")
+    pyth = _http_json(f"{base}/api/v1/oracle")
 
-    event_seq = int(health.get("event_seq") or 0)
-    state_hash = str(health.get("state_hash") or "")
+    event_seq = int(insts.get("event_seq") or 0)
+    fence_epoch = int(insts.get("fence_epoch") or 0)
+    state_hash = str(insts.get("state_hash") or "")
     if len(state_hash) != 64:
-        # Fallback deterministic hash of health + reserves
+        # Deterministic SHA-256 commitment over event_seq, fence_epoch, vault reserves, and live FX
         state_hash = hashlib.sha256(
-            json.dumps({"event_seq": event_seq, "assets": reserves.get("assets") or {}}, sort_keys=True, separators=(",", ":")).encode()
+            json.dumps(
+                {
+                    "event_seq": event_seq,
+                    "fence_epoch": fence_epoch,
+                    "assets": reserves.get("assets") or {},
+                    "quote_fx_e4": reserves.get("quote_fx_e4") or {},
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
         ).hexdigest()
 
     prev_seq = int(st.get("last_event_seq") or -1)

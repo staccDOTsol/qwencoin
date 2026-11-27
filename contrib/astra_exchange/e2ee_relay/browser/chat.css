@@ -1,0 +1,11 @@
+:root{color-scheme:light dark;font:16px system-ui,sans-serif}
+body{max-width:74rem;margin:auto;padding:1rem}header{border-bottom:1px solid GrayText}
+main{display:grid;grid-template-columns:minmax(14rem,20rem) minmax(0,1fr);gap:2rem}
+section,form,textarea,select{min-width:0}details{margin:.8rem 0}summary{cursor:pointer;font-weight:650}
+form,label,textarea,select,nav button{display:block;margin:.4rem 0}
+textarea,select{box-sizing:border-box;width:100%;font:inherit}textarea{resize:vertical}button{font:inherit;padding:.3rem .6rem}
+#rooms button{display:block;text-align:left;width:100%}#rooms [aria-current=true]{font-weight:bold;text-decoration:underline}
+#peers,#messages{padding-left:1.35rem;overflow-wrap:anywhere;white-space:pre-wrap}
+#messages li{padding:.35rem .5rem;border-bottom:1px solid GrayText}
+#room-status{min-height:1.5rem} [hidden]{display:none!important}
+@media(max-width:700px){main{grid-template-columns:1fr;gap:.4rem}body{padding:.65rem}}

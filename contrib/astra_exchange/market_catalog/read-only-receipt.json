@@ -1,0 +1,355 @@
+{
+  "as_of": 1795747561,
+  "display_currency": "USD",
+  "markets": [
+    {
+      "active": false,
+      "base": {
+        "asset_id": "hashfun:launch:28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+        "chain": "hashfun:launch",
+        "decimals": 8,
+        "denomination": "LANT",
+        "explorer": "/fun/c/LANT",
+        "genesis": null,
+        "identity": "launch-id",
+        "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+        "ticker": "LANT"
+      },
+      "book": {
+        "asks": 0,
+        "bids": 0,
+        "symbol": null
+      },
+      "btc_display": {
+        "assurance": "indicative",
+        "details": {
+          "basis": "unmined launch terms",
+          "blocks": 0,
+          "curve": "btc",
+          "graduated": false,
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+          "raw_sats_per_whole_base": "0.294099104777941",
+          "trade": false
+        },
+        "freshness": "unknown",
+        "kind": "fun-mining-curve",
+        "lower": null,
+        "observed_at": null,
+        "price": {
+          "denominator": "100000000000000000000000",
+          "numerator": "294099104777941"
+        },
+        "price_display": "0.000000002940991",
+        "proof": {
+          "genesis": null,
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+        },
+        "quote_unit": "BTC",
+        "source": "/fun/api/board",
+        "upper": null
+      },
+      "liquidity": "not-established",
+      "listed": false,
+      "market_id": "hashfun:launch:28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c/bitcoin:main:000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+      "quote": {
+        "asset_id": "bitcoin:main:000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+        "chain": "bitcoin:main",
+        "decimals": 8,
+        "denomination": "BTC",
+        "genesis": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+        "identity": "configured",
+        "ticker": "BTC"
+      },
+      "reference": {
+        "assurance": "indicative",
+        "details": {
+          "basis": "unmined launch terms",
+          "blocks": 0,
+          "curve": "btc",
+          "graduated": false,
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+          "raw_sats_per_whole_base": "0.294099104777941",
+          "trade": false
+        },
+        "freshness": "unknown",
+        "kind": "fun-mining-curve",
+        "lower": null,
+        "observed_at": null,
+        "price": {
+          "denominator": "100000000000000000000000",
+          "numerator": "294099104777941"
+        },
+        "price_display": "0.000000002940991",
+        "proof": {
+          "genesis": null,
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+        },
+        "quote_unit": "BTC",
+        "source": "/fun/api/board",
+        "upper": null
+      },
+      "references": [
+        {
+          "assurance": "indicative",
+          "details": {
+            "basis": "unmined launch terms",
+            "blocks": 0,
+            "curve": "btc",
+            "graduated": false,
+            "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+            "raw_sats_per_whole_base": "0.294099104777941",
+            "trade": false
+          },
+          "freshness": "unknown",
+          "kind": "fun-mining-curve",
+          "lower": null,
+          "observed_at": null,
+          "price": {
+            "denominator": "100000000000000000000000",
+            "numerator": "294099104777941"
+          },
+          "price_display": "0.000000002940991",
+          "proof": {
+            "genesis": null,
+            "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+          },
+          "quote_unit": "BTC",
+          "source": "/fun/api/board",
+          "upper": null
+        }
+      ],
+      "route_executable": false,
+      "status": "reference-only",
+      "symbol": "LANT/BTC",
+      "usd_display": {
+        "assurance": "indicative",
+        "details": {
+          "btc_reference_at": null,
+          "btc_reference_freshness": "unknown",
+          "btc_reference_kind": "fun-mining-curve",
+          "btc_usd_at": 1795747547,
+          "btc_usd_freshness": "fresh",
+          "btc_usd_kind": "venue-usd-last"
+        },
+        "kind": "usd-presentation-only",
+        "lower": null,
+        "observed_at": null,
+        "price": {
+          "denominator": "10000000000000000000000000",
+          "numerator": "1803682458386367804487"
+        },
+        "price_display": "0.0001803682458386",
+        "proof": {
+          "btc_reference": {
+            "genesis": null,
+            "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+          },
+          "btc_usd": {
+            "venue_trade_id": "1148871313"
+          }
+        },
+        "quote_unit": "USD",
+        "source": "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+        "upper": null
+      }
+    },
+    {
+      "active": false,
+      "base": {
+        "asset_id": "qwen:main:51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+        "chain": "qwen:main",
+        "decimals": 8,
+        "denomination": "QWEN",
+        "genesis": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+        "identity": "configured",
+        "ticker": "QWEN"
+      },
+      "book": {
+        "asks": 0,
+        "bids": 0,
+        "symbol": null
+      },
+      "btc_display": {
+        "assurance": "indicative",
+        "details": {
+          "basis": "launch curve ratio, not a trade or independent oracle",
+          "via": "LANT"
+        },
+        "freshness": "stale",
+        "kind": "fun-qwen-ceiling",
+        "lower": null,
+        "observed_at": 1795643825,
+        "price": {
+          "denominator": "500000000000000000",
+          "numerator": "494592195369281"
+        },
+        "price_display": "0.0009891843907385",
+        "proof": {
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+        },
+        "quote_unit": "BTC",
+        "source": "/fun/api/board",
+        "upper": null
+      },
+      "liquidity": "not-established",
+      "listed": false,
+      "market_id": "qwen:main:51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5/bitcoin:main:000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+      "quote": {
+        "asset_id": "bitcoin:main:000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+        "chain": "bitcoin:main",
+        "decimals": 8,
+        "denomination": "BTC",
+        "genesis": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+        "identity": "configured",
+        "ticker": "BTC"
+      },
+      "reference": {
+        "assurance": "indicative",
+        "details": {
+          "basis": "launch curve ratio, not a trade or independent oracle",
+          "via": "LANT"
+        },
+        "freshness": "stale",
+        "kind": "fun-qwen-ceiling",
+        "lower": null,
+        "observed_at": 1795643825,
+        "price": {
+          "denominator": "500000000000000000",
+          "numerator": "494592195369281"
+        },
+        "price_display": "0.0009891843907385",
+        "proof": {
+          "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+        },
+        "quote_unit": "BTC",
+        "source": "/fun/api/board",
+        "upper": null
+      },
+      "references": [
+        {
+          "assurance": "indicative",
+          "details": {
+            "basis": "launch curve ratio, not a trade or independent oracle",
+            "via": "LANT"
+          },
+          "freshness": "stale",
+          "kind": "fun-qwen-ceiling",
+          "lower": null,
+          "observed_at": 1795643825,
+          "price": {
+            "denominator": "500000000000000000",
+            "numerator": "494592195369281"
+          },
+          "price_display": "0.0009891843907385",
+          "proof": {
+            "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+          },
+          "quote_unit": "BTC",
+          "source": "/fun/api/board",
+          "upper": null
+        }
+      ],
+      "route_executable": false,
+      "status": "reference-only",
+      "symbol": "QWEN/BTC",
+      "usd_display": {
+        "assurance": "indicative",
+        "details": {
+          "btc_reference_at": 1795643825,
+          "btc_reference_freshness": "stale",
+          "btc_reference_kind": "fun-qwen-ceiling",
+          "btc_usd_at": 1795747547,
+          "btc_usd_freshness": "fresh",
+          "btc_usd_kind": "venue-usd-last"
+        },
+        "kind": "usd-presentation-only",
+        "lower": null,
+        "observed_at": 1795643825,
+        "price": {
+          "denominator": "50000000000000000000",
+          "numerator": "3033287937125631029867"
+        },
+        "price_display": "60.6657587425126205",
+        "proof": {
+          "btc_reference": {
+            "launch_id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c"
+          },
+          "btc_usd": {
+            "venue_trade_id": "1148871313"
+          }
+        },
+        "quote_unit": "USD",
+        "source": "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+        "upper": null
+      }
+    }
+  ],
+  "native_pairs": [
+    "LANT/BTC",
+    "LANT/QWEN",
+    "QWEN/BTC"
+  ],
+  "radar_count": 222,
+  "source_errors": {},
+  "sources": {
+    "book": {
+      "endpoint": "/fun/api/book",
+      "observations": 0,
+      "snapshot_at": 1795747549
+    },
+    "fun": {
+      "endpoint": "/fun/api/board",
+      "observations": 3,
+      "snapshot_at": null
+    },
+    "otc": {
+      "endpoint": "/graph/otc.json",
+      "observations": 0,
+      "snapshot_at": 1795747549
+    },
+    "pools": {
+      "endpoint": "/graph/pools.json",
+      "observations": 0,
+      "snapshot_at": 1795747549
+    },
+    "qwen": {
+      "endpoint": "/fun/api/qwen",
+      "observations": 0,
+      "snapshot_at": null
+    },
+    "superchain": {
+      "endpoint": "/graph/superchain.json",
+      "observations": 0,
+      "snapshot_at": 1795747333
+    },
+    "swaps": {
+      "endpoint": "/graph/swaps.json",
+      "observations": 0,
+      "snapshot_at": 1795747549
+    }
+  },
+  "usd_rate": {
+    "assurance": "indicative",
+    "details": {
+      "method": "Coinbase Exchange BTC/USD last print; presentation only"
+    },
+    "freshness": "fresh",
+    "kind": "venue-usd-last",
+    "lower": null,
+    "observed_at": 1795747547,
+    "price": {
+      "denominator": "100",
+      "numerator": "6132907"
+    },
+    "price_display": "61329.07",
+    "proof": {
+      "venue_trade_id": "1148871313"
+    },
+    "quote_unit": "USD",
+    "source": "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+    "upper": null
+  },
+  "usd_status": "available",
+  "verified_pairs": 0,
+  "warnings": []
+}

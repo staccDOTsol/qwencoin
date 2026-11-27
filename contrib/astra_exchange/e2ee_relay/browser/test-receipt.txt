@@ -1,0 +1,1 @@
+Chromium 158.0.8127.0: 4 isolated browser contexts, 2-way DMs, authenticated group add/remove, same-origin CSP, draft absent from HTTP and SQLite, IndexedDB identity reload, Python↔WebCrypto wire, no page errors or horizontal overflow

@@ -1,0 +1,61 @@
+{
+  "cancel": {
+    "book_empty": true,
+    "native_block": "6972b70d768a1ac056030a6b4ca6285eb052262ed2d5019c03a6d23fd81a0c23",
+    "order_status": "canceled"
+  },
+  "domain": "3ff01430e3cc5aaa16a31fc98b5be3e0645dec07d9597236cc7e666ae6e900cb",
+  "http_forbidden_actions": {
+    "mine": 404,
+    "rpc": 404,
+    "settle": 404
+  },
+  "inclusion": {
+    "bitcoin_output_position": [
+      2,
+      0
+    ],
+    "confirmed_final": false,
+    "fills": [
+      {
+        "cursor": 3,
+        "price": 100,
+        "qty": 3,
+        "seq": 5,
+        "settlement": "pending",
+        "stream": "@public",
+        "symbol": "GLD/BTC",
+        "taker_side": "buy",
+        "trade_id": "5:1",
+        "type": "trade"
+      }
+    ],
+    "native_block": "35f5a06fe13cf97183494aeda1dea927bf96aa02404ce0fec2087504770f4859",
+    "settled": false
+  },
+  "native_activation_anchor": "773b493036300324788d2336c6a6bc202c09f0b04deb6286936ef8cf8af8d754",
+  "native_version": "/Satoshi:28.1.0/",
+  "network": "regtest:spot-interactive",
+  "private_key_transmitted": false,
+  "quote_symbol": "GLD/BTC",
+  "real_money_or_live_network": false,
+  "reorg": {
+    "ask_restored": [
+      100,
+      2
+    ],
+    "cancel_status": "reorged",
+    "fill_status": "reorged",
+    "orphans_not_requeued": true,
+    "pending_inventory_rolled_back": true
+  },
+  "scope": "two Bitcoin Core local regtest nodes; application validation only",
+  "separate_peer_matched_all_tips": true,
+  "sign_submit": {
+    "book_unchanged": true,
+    "foreign_domain_denied": true,
+    "idempotency": true,
+    "nonce_alternative_denied": true,
+    "provisional_receipt": "provisional"
+  }
+}

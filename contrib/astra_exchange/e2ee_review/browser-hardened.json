@@ -1,0 +1,14 @@
+{
+  "baseline": false,
+  "isolated_contexts": 4,
+  "local_non_get_requests": 0,
+  "browser_exceptions": 0,
+  "checks": [
+    "browser DM round trip and no opening by unaddressed context",
+    "three-member group round trip and fresh per-message recipients after manual swap; no cryptographic membership epoch",
+    "recipient reload within the same tab retained its session key",
+    "manual viewer refuses bare or unsigned data",
+    "real v8 protocol/parser/index + HTTP feed preserve only encrypted bodies; fixture supplies nodal metadata instead of mining inscriptions",
+    "published signed-only E2EE bubbles unlock in same tab with valid author binding, including 64-bit reply with signed attachment reference; reload and outsider isolation pass"
+  ]
+}

@@ -1,0 +1,158 @@
+--- a/tools/web.py
++++ b/tools/web.py
+@@ -335,6 +335,11 @@
+                 number, height, ts = self.about(iid, ix)
+                 posts.append({"number": number, "id": iid, "height": height, "time": iso(ts), "author": m["id"],
+                               "name": names.get(bytes.fromhex(m["id"])), "seq": int(m["seq"]), "text": m["text"], "sig": m["sig"]})
++                if _is_e2ee(m["text"]):
++                    # Preserve the exact signed reply/attachment semantics before display enrichment.
++                    x = {k: m[k] for k in ("p", "op", "id", "text", "sig", "re", "att") if k in m}
++                    x["seq"] = str(int(m["seq"]))  # preserve uint64 without JS float rounding
++                    posts[-1]["signed_e2ee"] = x
+         posts.sort(key=lambda p: p["number"])
+         # The conversations (graph/index.py threads): which post a post answers, the post its conversation starts
+         # with, what it carries, how many answers it has; and who it is written to: the author of the post it answers,
+@@ -1593,12 +1598,33 @@
+   function verifyPostJson(obj){
+     try{
+       if(!obj||obj.p!=='qwg'||obj.op!=='post')return false;
+-      var pid=h2b(obj.id),sig=h2b(obj.sig),seqB=new Uint8Array(8),sv=BigInt(obj.seq||0);
++      if(typeof obj.id!=='string'||!/^[0-9a-f]{64}$/.test(obj.id)
++          ||typeof obj.sig!=='string'||!/^[0-9a-f]{128}$/.test(obj.sig)
++          ||typeof obj.text!=='string'||obj.text.length>1048576)return false;
++      var has=function(k){return Object.prototype.hasOwnProperty.call(obj,k);};
++      var ins=function(s){return typeof s==='string'&&/^[a-f0-9]{64}i[0-9]{1,5}$/.test(s);};
++      if((has('re')&&!ins(obj.re))||(has('att')&&(!Array.isArray(obj.att)||obj.att.length<1||obj.att.length>4||!obj.att.every(ins))))return false;
++      var s=obj.seq;
++      if((typeof s==='number'&&(!Number.isSafeInteger(s)||s<0))
++          ||(typeof s!=='number'&&(typeof s!=='string'||!/^([0-9]{1,20})$/.test(s))))return false;
++      var pid=h2b(obj.id),sig=h2b(obj.sig),seqB=new Uint8Array(8),sv=BigInt(s);
++      if(sv<0n||sv>18446744073709551615n)return false;
+       for(var i=7;i>=0;i--){seqB[i]=Number(sv&255n);sv>>=8n;}
+-      var msg=cat(u8('qwg/post'),pid,seqB,sha256(u8(obj.text||'')));
++      var ext=has('re')||has('att');
++      var msg=cat(u8(ext?'qwg/post2':'qwg/post'),pid,seqB,sha256(u8(obj.text)));
++      if(ext)msg=cat(msg,sha256(u8(obj.re||'')),sha256(u8((obj.att||[]).join(','))));
+       return schnorrVerify(pid,sig,msg);
+     }catch(ex){return false;}
+   }
++  function decryptSigned(secHex,obj){
++    if(!verifyPostJson(obj))throw new Error('No valid signed message');
++    var s=obj.text.trim(), prefix=s.slice(0,8);
++    if(prefix!=='QWG-DM1:'&&prefix!=='QWG-GC1:')throw new Error('Unsupported encrypted message');
++    var env=JSON.parse(u8s(b64d(s.slice(8))));
++    if(!env||env.v!==1||env.t!==(prefix==='QWG-DM1:'?'dm':'gc')||env.from!==obj.id)
++      throw new Error('Encrypted message sender does not match signed author');
++    var dec=decryptEnv(secHex,s);return dec;
++  }
+   /* BIP340 OTC Order Signing (matches superchain.otc_canonical_msg bit-for-bit) */
+   function signOtcOrder(secHex,o){
+     var sec=h2b(secHex),maker=b2h(pubkeyX(sec)),ts=o.ts||Math.floor(Date.now()/1000);
+@@ -1739,7 +1765,7 @@
+     var asm='OP_IF\n  OP_SIZE 32 OP_EQUALVERIFY\n  OP_SHA256 '+b2h(hashB)+' OP_EQUALVERIFY\n  '+b2h(rPub)+'\nOP_ELSE\n  '+lt+' OP_CHECKLOCKTIMEVERIFY OP_DROP\n  '+b2h(fPub)+'\nOP_ENDIF\nOP_CHECKSIG';
+     return {secret:opts.hashHex&&!opts.secretHex?'(counterparty secret)':b2h(secB),hashlock:b2h(hashB),scriptHex:b2h(script),scriptSha256:b2h(wshHash),scriptHash160:b2h(h160),p2shLegacy:p2shLegacy,address:addr,locktime:lt,tier:tier,hrp:hrp,asm:asm};
+   }
+-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,buildHTLC:buildHTLC};
++  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,decryptSigned:decryptSigned,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,buildHTLC:buildHTLC};
+ })();
+ function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+ /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
+@@ -1748,9 +1774,11 @@
+   var n=0;
+   document.querySelectorAll('[data-e2ee-env]').forEach(function(el){
+     try{
+-      var dec=QWG_E2EE.decryptEnv(secHex,el.getAttribute('data-e2ee-env'));
++      var signed=JSON.parse(el.getAttribute('data-e2ee-signed')||'null');
++      if(!signed||signed.text.trim()!==el.getAttribute('data-e2ee-env')||signed.id!==el.getAttribute('data-e2ee-author'))return;
++      var dec=QWG_E2EE.decryptSigned(secHex,signed);
+       el.classList.add('unlocked');
+-      el.innerHTML='<div style="font-size:11px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 DECRYPTED ('+(dec.type==='gc'?'Group: '+escH(dec.room):'1:1 E2EE DM')+') · ChaCha20-Poly1305 AEAD OK</div><div>'+escH(dec.text)+'</div>';
++      el.innerHTML='<div style="font-size:11px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 VERIFIED MESSAGE ('+(dec.type==='gc'?'Group: '+escH(dec.room):'1:1 E2EE DM')+') · ChaCha20-Poly1305 AEAD OK</div><div>'+escH(dec.text)+'</div>';
+       n++;
+     }catch(ex){}
+   });
+@@ -1758,7 +1786,8 @@
+ }
+ /* ---- E2EE Studio UI wiring on /graph/messages ---- */
+ (function initStudio(){
+-  var st=document.getElementById('x-e2ee-studio');if(!st)return;
++  var st=document.getElementById('x-e2ee-studio');
++  if(!st){try{tryUnlockAll(sessionStorage.getItem('qwg-e2ee-sec')||'');}catch(ex){}return;}
+   var keyIn=document.getElementById('x-e2ee-sec'),pubOut=document.getElementById('x-e2ee-pub');
+   var modeSel=document.getElementById('x-e2ee-mode'),dmRow=document.getElementById('x-e2ee-dm-row'),gcRow=document.getElementById('x-e2ee-gc-row');
+   var toSel=document.getElementById('x-e2ee-to'),toCustom=document.getElementById('x-e2ee-to-custom'),roomIn=document.getElementById('x-e2ee-room'),msgIn=document.getElementById('x-e2ee-msg');
+@@ -1815,14 +1844,10 @@
+   if(decBtn)decBtn.addEventListener('click',function(){
+     try{
+       var sec=keyIn.value.trim();if(sec.length!==64)throw new Error('Load your 64-hex private key first');
+-      var raw=decIn.value.trim(),sigHtml='';
+-      if(raw.charAt(0)==='{'){
+-        var obj=JSON.parse(raw);
+-        var ok=QWG_E2EE.verifyPostJson(obj);
+-        sigHtml='<div style="font-size:12px;margin-bottom:6px;color:'+(ok?'var(--ok)':'var(--bad)')+'">'+(ok?'✓ BIP340 Schnorr Signature VERIFIED for '+escH(obj.id.slice(0,16))+'…':'✗ BIP340 Signature INVALID')+'</div>';
+-        raw=obj.text||'';
+-      }
+-      var res=QWG_E2EE.decryptEnv(sec,raw);
++      var raw=decIn.value.trim();
++      if(raw.length>1100000||raw.charAt(0)!=='{')throw new Error('Paste signed qwg JSON, not bare ciphertext');
++      var res=QWG_E2EE.decryptSigned(sec,JSON.parse(raw));
++      var sigHtml='<div style="font-size:12px;margin-bottom:6px;color:var(--ok)">✓ Signed author verified · '+escH(res.from.slice(0,16))+'…</div>';
+       decOut.innerHTML=sigHtml+'<div class="x-e2ee-box unlocked"><div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:4px">🔓 '+(res.type==='gc'?'GROUP ('+escH(res.room)+')':'1:1 DM')+' · '+escH(res.from.slice(0,12))+'…</div><div style="white-space:pre-wrap">'+escH(res.text)+'</div></div>';
+     }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+   });
+@@ -3343,8 +3368,11 @@
+     txt = (p.get("text") or "").strip()
+     if _is_e2ee(txt):
+         kind = "QWG-GC1" if txt.startswith("QWG-GC1:") else "QWG-DM1"
++        original = p.get("signed_e2ee")
++        wrapper = html.escape(json.dumps(original, ensure_ascii=True, separators=(",", ":")), True) if original else ""
++        author = html.escape(p.get("author", ""), True)
+         return (
+-            f"<div class=x-e2ee-box data-e2ee-env='{html.escape(txt, True)}'>"
++            f"<div class=x-e2ee-box data-e2ee-env='{html.escape(txt, True)}' data-e2ee-author='{author}' data-e2ee-signed='{wrapper}'>"
+             f"<div style='font-size:12px;font-weight:800;color:var(--acc);display:flex;align-items:center;gap:5px;margin-bottom:4px'>{ICO['lock']} {kind}</div>"
+             f"<div class='mono dim' style='font-size:11.5px;word-break:break-all'>{html.escape(txt[:90])}…</div>"
+             "<div style='font-size:11.5px;margin-top:4px'><a href='/graph/messages?type=e2ee'>Decrypt →</a></div>"
+@@ -3431,12 +3459,12 @@
+         "<div class=x-studio id=x-e2ee-studio>"
+         "<div class=x-studio-card>"
+         f"<h3>{ICO['lock']} Key <span class=x-sig-pill>Local Only</span></h3>"
+-        "<div class=x-row-gap><input id=x-e2ee-sec class='x-inp mono' style='flex:1;min-width:200px' placeholder='64-hex key' autocomplete=off>"
++        "<div class=x-row-gap><input id=x-e2ee-sec type=password spellcheck=false class='x-inp mono' style='flex:1;min-width:200px' placeholder='64-hex key' autocomplete=off>"
+         "<button type=button id=x-e2ee-gen class=x-pill-sm>Generate</button></div>"
+         "<div id=x-e2ee-pub class='mono dim' style='font-size:11.5px;margin-top:6px'></div>"
+         "</div>"
+         "<div class=x-studio-card>"
+-        "<h3>Encrypt</h3>"
++        "<h3>Legacy envelope export</h3><p class=dim>Copy to deliver manually. Group recipients apply only to this message.</p>"
+         "<div class=x-htlc-grid>"
+         "<div class=x-field><label>Mode</label><select id=x-e2ee-mode class=x-sel><option value='dm'>1:1 DM</option><option value='gc'>Group</option></select></div>"
+         f"<div class=x-field id=x-e2ee-dm-row><label>To</label><select id=x-e2ee-to class=x-sel>{opts_html}</select></div>"
+@@ -3451,15 +3479,15 @@
+         "<div id=x-e2ee-out style='margin-top:10px'></div>"
+         "</div>"
+         "<div class=x-studio-card>"
+-        "<h3>Decrypt</h3>"
+-        "<div class=x-field><textarea id=x-e2ee-dec-in class='x-ta mono' placeholder='QWG-DM1:... / QWG-GC1:... / JSON'></textarea></div>"
++        "<h3>Open signed envelope</h3>"
++        "<div class=x-field><textarea id=x-e2ee-dec-in class='x-ta mono' placeholder='Signed qwg JSON'></textarea></div>"
+         "<button type=button id=x-e2ee-dec-btn class='x-pill-sm inv'>Decrypt</button>"
+         "<div id=x-e2ee-dec-out style='margin-top:10px'></div>"
+         "</div></div>"
+     )
+ 
+     pane_html = studio_html
+-    if selected and mode != "e2ee":
++    if selected:
+         posts = [full(snap, snap["post"][i]) for i in selected["posts"]]
+         by = selected["by"]
+         is_grp = len(by) >= 3
+@@ -3490,7 +3518,7 @@
+                 f"<a href='{u}'><img class=x-av src='/graph/face/{p['author']}.png' width=34 height=34 style='width:34px;height:34px' alt=''></a>"
+                 "<div class=x-bubble-col>"
+                 f"<div class=x-bubble-who><a href='{u}'{nm_col}><b>{e(nm)}</b></a>{badge_svg(p['standing'])}<span>{coins(p['at_stake_sats'])} QWC</span>"
+-                f"<span class=x-sig-pill title='BIP340 Schnorr signature verified by chain consensus'>✓ BIP340 · {p['author'][:8]}</span></div>"
++                f"<span class=x-sig-pill title='BIP340 Schnorr signature checked by the graph index'>✓ BIP340 · {p['author'][:8]}</span></div>"
+                 f"<div class=x-bubble>{_bubble_body_html(snap, p)}</div>"
+                 f"<div class=x-bubble-meta>{rel_time(p['time'])} · <a href='/post/{p['number']}#p{p['number']}'>post #{p['number']}</a> · <a href='/block/{p['height']}'>block #{p['height']:,}</a>{tip_b}</div>"
+                 "</div></div>"

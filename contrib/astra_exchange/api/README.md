@@ -81,3 +81,44 @@ A stale mark blocks risk-increasing trades. An official feeder must record authe
 - Authenticated GET `/api/v1/derivatives/account?symbol=...` returns only that principal's isolated balance, position, lots, margin, orders, watch deadline and private cursor. Authenticated `/api/v1/derivatives/private/events` and `/api/v1/ws/derivatives/private` likewise require symbol. Snapshots and streams are sequenced independently per symbol and channel. Events include public marks, funding, fills and L2 changes; private acks, fills, positions and dead-man expiry. Transport wakes WebSocket readers upon local command commit; journal changes from another writer are polled every 100 ms.
 - Signed POST `/api/v1/derivatives/command?symbol=...`: `{"op":"place","id":"p1","order":"o1","side":"sell","qty":4,"price":10010,"tif":"GTC","post_only":true,"reduce_only":false}`. The server supplies authoritative admission time, reuses it only for an identical accepted request ID, and scopes order IDs by account. Also permits amend, cancel, cancel_all and deadman (same deadline semantics as spot, but only this contract). Settling/crediting, mark or time overrides, funding, liquidation or direct fills are inaccessible to the trader. Keep the auth database and each risk journal for restart; expiries use an idempotent cancellation before clearing the persistent watchdog. Rebuilt streams are deterministic and redact other parties. No cross-margin facility, multi-node fencing or automated public-chain liquidator is implied.
 - For both books, signed GET `/api/v1/private/rejects` and WebSocket `/api/v1/ws/private/rejects` carry only the authenticated account's semantic rejections (`venue,symbol,request_id,code,message`) in a separate, durable per-account cursor space; auth, malformed transport and rate-limit errors are synchronous only. Keys must not be recycled across principals. Source of truth for command results remains the matching/risk journal, not this diagnostic channel.
+
+### Loopback fan-out performance
+
+Equivalent authenticated WebSocket page requests share one durable page read
+and JSON encoding per wake. The key includes the channel, contract instance,
+account, cursor and page size. A sole subscriber takes a direct read. Writes
+still commit in WAL/FULL before acknowledgment, and independent SQLite writers
+are observed by the shared 100 ms fallback. If caught up, skip the empty range
+query. Cursor checks, account isolation, reconnect and per-socket backpressure
+remain separate from the broker. See `test_stream_fanout.py` for the concurrent
+admission, cancellation, page-gap, isolation and external-writer cases.
+
+Reproduce the comparison on the same host, running each variant with the same
+load generator and alternating pair order:
+
+```sh
+python -m api.benchmark_compare --baseline 2cd6af4 --n 80 --lanes 4 --trials 7 --subscribers 1 12
+```
+
+The machine in `benchmark-fanout.json` reported an AMD EPYC 9V74, 9 visible
+logical CPUs and Python 3.12.14. Each run used one instrument, 80 request samples
+per phase, four burst accounts and one or 12 loopback subscribers. All listeners
+reconstructed the exact trade IDs and contiguous event cursors. These are medians
+across seven trials; latency columns report the median of trial p99s.
+
+| Public WS subscribers | Steady fills/s | Burst fills/s | Burst IOC reply p99 | Slowest-listener trade feed p99 |
+|---:|---:|---:|---:|---:|
+| 1 | 965 → 970 | 879 → 931 | 11.58 → 10.10 ms | 9.74 → 9.78 ms |
+| 12 | 275 → 781 | 469 → 863 | 22.63 → 10.79 ms | 34.18 → 10.94 ms |
+
+The improvement is principally **multiple-listener fan-out**. The one-listener
+throughput change was not consistently repeatable in paired comparisons. Its
+steady IOC p99 went from 1.66 to 1.91 ms, while its feed p99 was flat. A trial
+variant that removed writer-lock serialization increased single-listener burst
+tails and did not ship. Complete trial data, candidate source hashes and median
+paired changes remain in the receipt.
+
+This is the isolated loopback exchange and its simulated pending-fill path,
+not the canonical native-chain matching adapter. None of the timing measures
+block inclusion, PoW confirmations, externally authoritative fills, production
+performance, or funded settlement.

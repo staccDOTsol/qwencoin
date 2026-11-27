@@ -39,4 +39,14 @@ substitute('        "<a class=x-pill-sm href=\'/ord\'>Explorer</a>"\n        "</
 '''        "<a class=x-pill-sm href='/ord'>Explorer</a>"
         + exchange_link(tk)
         + "</div></div></div>"''')
+substitute('''    def do_POST(self) -> None:  # ord answers POST /inscriptions and /outputs (lists of ids): passed on, nothing else
+        try:
+            u = urlsplit(self.path)
+''','''    def do_POST(self) -> None:  # ord answers POST /inscriptions and /outputs (lists of ids): passed on, nothing else
+        try:
+            u = urlsplit(self.path)
+            if u.path in ("/graph/exchange", "/graph/exchange/", "/graph/exchange.json"):
+                self.close_connection = True
+                return self.send(405, "Read-only preview\\n", "text/plain; charset=utf-8", {"Allow": "GET, HEAD", "Cache-Control": "no-store"})
+''')
 dst.write_text(text)

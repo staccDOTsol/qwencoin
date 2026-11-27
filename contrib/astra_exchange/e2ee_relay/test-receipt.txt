@@ -1,0 +1,11 @@
+test_dm_round_trip_relay_restart_pin_and_ciphertext (e2ee_relay.test_relay.RelayTests.test_dm_round_trip_relay_restart_pin_and_ciphertext) ... ok
+test_invite_pins_genesis_and_secure_loopback (e2ee_relay.test_relay.RelayTests.test_invite_pins_genesis_and_secure_loopback) ... ok
+test_replay_stays_expired_after_clock_rollback (e2ee_relay.test_relay.RelayTests.test_replay_stays_expired_after_clock_rollback) ... ok
+test_room_add_remove_cannot_decrypt_future_or_prejoin (e2ee_relay.test_relay.RelayTests.test_room_add_remove_cannot_decrypt_future_or_prejoin) ... ok
+test_signature_authorization_replay_membership_fork_and_wrappers (e2ee_relay.test_relay.RelayTests.test_signature_authorization_replay_membership_fork_and_wrappers) ... ok
+test_trust_on_independent_channel_and_duplicate_keys (e2ee_relay.test_relay.RelayTests.test_trust_on_independent_channel_and_duplicate_keys) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.667s
+
+OK

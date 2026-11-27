@@ -115,13 +115,10 @@ class Gateway:
         need(abs(int(ts)-now)<=self.skew and n<=MAX_I64,401,"expired_or_invalid_signature")
         need(scope in k.scopes,403,"scope_required")
         with self.mu:
-            self.auth.execute("BEGIN IMMEDIATE")
-            try:
-                added=self.auth.execute("INSERT INTO nonces VALUES(?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n WHERE excluded.n>nonces.n",(kid,n)).rowcount
-                need(added==1,409,"nonce_replay")
-                self.auth.execute("COMMIT")
-            except BaseException:
-                self.auth.execute("ROLLBACK");raise
+            # One atomic conditional UPSERT in autocommit mode (WAL/FULL).
+            # No verifier can observe or accept a nonce before it is durable.
+            added=self.auth.execute("INSERT INTO nonces VALUES(?,?) ON CONFLICT(k) DO UPDATE SET n=excluded.n WHERE excluded.n>nonces.n",(kid,n)).rowcount
+            need(added==1,409,"nonce_replay")
             # Only authenticated keys get rate buckets. Rejected/expired signatures cannot exhaust another key.
             q=self.window.setdefault(kid,deque()); t=time.monotonic()
             while q and q[0]<=t-60:q.popleft()
@@ -166,8 +163,9 @@ class Gateway:
         with self.mu:
             head=self.engine.head(account=account)
             need(after<=head,409,"cursor_ahead_resnapshot")
-            rows=self.engine.events(after=after,limit=limit,account=account)
-            # Another process may append; only publish rows covered by the sampled watermark.
+            # A caught-up subscriber needs no range read. For a nonempty page,
+            # cap the range at the sampled head in case a second process appended.
+            rows=self.engine.events(after=after,limit=limit,account=account) if after<head else []
             rows=[r for r in rows if r["cursor"]<=head]
             if rows: need(rows[0]["cursor"]==after+1,409,"cursor_expired_resnapshot")
             end=rows[-1]["cursor"] if rows else after

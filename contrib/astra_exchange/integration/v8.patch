@@ -1,16 +1,16 @@
 diff --git a/tools/web.py b/tools/web.py
-index 63bbabd..732a2cc 100644
+index 63bbabd..06932af 100644
 --- a/tools/web.py
 +++ b/tools/web.py
 @@ -2808,6 +2808,7 @@ function tryUnlockAll(secHex){
  })();
  
  })();"""
-+LIVE_JS += "\n(() => {\n  'use strict';\n  const root = document.getElementById('x-exchange');\n  if (!root) return;\n  const get = id => document.getElementById('x-ex-' + id);\n  const menu = get('market'), status = get('status'), book = get('book');\n  const derivatives = root.dataset.view === 'derivatives';\n  let req = 0, historyCursor = null;\n  async function read(path) {\n    if (derivatives) path += (path ? '&' : '?') + 'view=derivatives';\n    const response = await fetch('/graph/exchange.json' + path, {cache:'no-store'});\n    if (!response.ok) throw Error('Exchange unavailable');\n    return response.json();\n  }\n  const empty = (el) => { el.textContent=''; };\n  function rows(side, values) {\n    const box = get(side); empty(box);\n    for (const item of (Array.isArray(values) ? values : []).slice(0, 15)) {\n      const [price, quantity] = Array.isArray(item) ? item : [item.price, item.qty ?? item.quantity];\n      if (price == null || quantity == null) continue;\n      const row = document.createElement('p');\n      row.textContent = String(price) + ' · ' + String(quantity);\n      box.append(row);\n    }\n    if (!box.children.length) box.textContent = '—';\n  }\n  async function refresh() {\n    const mine = ++req, priceView = get('prices'), symbol = menu.value;\n    if (!symbol) { book.hidden = priceView.hidden = true; return; }\n    try {\n      const [r, all] = await Promise.all([\n        read('?symbol=' + encodeURIComponent(symbol)),\n        derivatives ? read('') : Promise.resolve(null),\n      ]);\n      if (mine !== req) return;\n      const metadata = all && all.instruments.find(x => x.symbol === symbol);\n      priceView.hidden = !metadata;\n      if (metadata) {\n        priceView.textContent = 'Index ' + (metadata.index ?? '—') + ' · Mark ' +\n            (metadata.mark ?? '—') + ' · Last ' + (metadata.last ?? '—');\n      }\n      const b = r.book || r.data || r;\n      rows('bids', b.bids); rows('asks', b.asks);\n      book.hidden = false;\n      historyCursor = b.cursor ?? r.cursor ?? b.seq;\n      status.textContent = historyCursor == null ? 'Order book' : 'Book #' + historyCursor;\n    } catch (err) {\n      if (mine === req) { book.hidden = priceView.hidden = true; status.textContent = err.message; }\n    }\n  }\n  menu.addEventListener('change', refresh);\n  read('').then(r => {\n    const markets = Array.isArray(r) ? r : r.instruments || r.markets || r.data || [];\n    const symbols = Array.isArray(markets) ? markets : Object.keys(markets);\n    let matched = false;\n    for (const item of symbols) {\n      const symbol = typeof item === 'string' ? item : item.symbol;\n      if (typeof symbol !== 'string') continue;\n      const opt = document.createElement('option');\n      opt.value = symbol;\n      opt.textContent = symbol;\n      menu.append(opt);\n      if (!matched && root.dataset.asset && (symbol === root.dataset.asset || symbol.startsWith(root.dataset.asset+'-') || symbol.startsWith(root.dataset.asset+'/'))) {\n        menu.value = symbol; matched = true;\n      }\n    }\n    if (!menu.options.length) { menu.disabled = true; status.textContent = 'No markets listed'; }\n    else {\n      if (root.dataset.asset && !matched) {\n        menu.selectedIndex = -1;\n        status.textContent = 'Select another market';\n      }\n      refresh(); setInterval(refresh, 2000);\n    }\n  }).catch(err => { menu.disabled = true; status.textContent = err.message; });\n})();\n"
++LIVE_JS += "\n(() => {\n  'use strict';\n  const root = document.getElementById('x-exchange');\n  if (!root) return;\n  const get = id => document.getElementById('x-ex-' + id);\n  const menu = get('market'), status = get('status'), book = get('book');\n  const derivative = root.dataset.view === 'derivatives';\n  const pollsEvery = 2000, catalogEvery = 60_000;\n  const format = new Intl.NumberFormat();\n  let catalog = new Map(), catalogAt = 0, controller, timer, bookKey = null, failures = 0;\n  const asBig = x => typeof x === 'string' && /^\\d{1,128}$/.test(x) ? BigInt(x) : null;\n  const num = x => x == null ? '—' : format.format(x);\n  const put = (el, s) => { if (el.textContent !== s) el.textContent = s; };\n  const positive = x => x !== null && x > 0n;\n  function reset() { bookKey = null; book.hidden = get('prices').hidden = true; put(get('cursor'), '—'); }\n  function emptyState(title, note, statusText) {\n    reset(); get('empty').hidden = false;\n    put(get('empty-title'), title); put(get('empty-note'), note); put(status, statusText);\n  }\n  async function read(symbol, signal) {\n    const q = new URLSearchParams();\n    if (symbol) q.set('symbol', symbol);\n    if (derivative) q.set('view', 'derivatives');\n    const response = await fetch('/graph/exchange.json' + (q.size ? '?' + q : ''), {cache:'no-store', signal});\n    if (!response.ok) throw new Error(response.status === 404 ? 'Market not listed' : 'Exchange unavailable');\n    return response.json();\n  }\n  function installMarkets(data) {\n    const previous = menu.value, asset = root.dataset.asset, selected = new URL(location.href).searchParams.get('market');\n    const rows = Array.isArray(data.instruments) ? data.instruments : [];\n    const next = new Map(rows.filter(m => m && typeof m.symbol === 'string').map(m => [m.symbol, m]));\n    const optionsChanged = next.size !== catalog.size || Array.from(next.keys()).some((sym, i) => menu.options[i + 1]?.value !== sym);\n    catalog = next;\n    if (optionsChanged) {\n      const options = document.createDocumentFragment(), choose = document.createElement('option');\n      choose.value = ''; choose.textContent = 'Select market'; options.append(choose);\n      for (const sym of catalog.keys()) {\n        const option = document.createElement('option'); option.value = option.textContent = sym; options.append(option);\n      }\n      menu.replaceChildren(options);\n    }\n    const related = [...catalog.keys()].find(sym => sym === asset || sym.startsWith(asset + '/') || sym.startsWith(asset + '-'));\n    menu.value = (catalog.has(previous) && previous) || (catalog.has(selected) && selected) ||\n           (asset ? related || '' : catalog.keys().next().value || '');\n    menu.disabled = !catalog.size;\n  }\n  function parsed(xs) {\n    return (Array.isArray(xs) ? xs : []).slice(0, 15).map(x => {\n      if (!Array.isArray(x) || x.length !== 2) return null;\n      const p = asBig(x[0]), q = asBig(x[1]);\n      return positive(p) && positive(q) ? [p, q] : null;\n    }).filter(Boolean);\n  }\n  function levels(side, list, max) {\n    const frag = document.createDocumentFragment();\n    for (const [p, q] of list) {\n      const li = document.createElement('li'); li.className = 'x-ex-level';\n      li.style.setProperty('--depth', (Number(q * 1000n / max) / 10) + '%');\n      const price = document.createElement('span'), qty = document.createElement('span');\n      price.textContent = num(p); qty.textContent = num(q); li.append(price, qty); frag.append(li);\n    }\n    if (!list.length) {\n      const li = document.createElement('li'); li.className = 'x-ex-no-levels'; li.textContent = 'No ' + side; frag.append(li);\n    }\n    get(side).replaceChildren(frag);\n    put(get(side === 'bids' ? 'bid-count' : 'ask-count'), list.length + (list.length === 1 ? ' level' : ' levels'));\n  }\n  function paint(data, symbol) {\n    const cursor = typeof data.cursor === 'string' && data.cursor ? data.cursor : null;\n    const metadata = catalog.get(symbol);\n    get('prices').hidden = !derivative;\n    get('index-cadence').hidden = !derivative;\n    if (derivative) for (const name of ['index','mark','last']) put(get(name), num(asBig(metadata?.[name])));\n    book.hidden = false; get('empty').hidden = true;\n    put(status, cursor ? 'Book #' + cursor : 'Book available');\n    put(get('cursor'), cursor ?? '—');\n    const key = JSON.stringify([symbol, cursor, data.bids, data.asks]);\n    if (key === bookKey) return;\n    bookKey = key;\n    const bids = parsed(data.bids), asks = parsed(data.asks);\n    const max = [...bids, ...asks].reduce((max, [,q]) => q > max ? q : max, 1n);\n    levels('bids', bids, max); levels('asks', asks, max);\n    const spread = bids.length && asks.length && asks[0][0] >= bids[0][0] ? asks[0][0] - bids[0][0] : null;\n    put(get('spread'), num(spread)); get('spread-unit').hidden = spread == null;\n    put(get('spread-unit'), spread === 1n ? 'tick' : 'ticks');\n  }\n  async function refresh({catalogNow=false, foreground=false}={}) {\n    clearTimeout(timer);\n    if (document.hidden) return;\n    if (controller) controller.abort();\n    const ac = new AbortController();\n    controller = ac;\n    const timed = setTimeout(() => ac.abort(), 6500);\n    if (foreground) reset();\n    try {\n      if (catalogNow || performance.now() - catalogAt >= catalogEvery) {\n        installMarkets(await read('', ac.signal)); catalogAt = performance.now();\n      }\n      if (!catalog.size) {\n        const haveRefs=root.dataset.haveReferences==='true';\n        emptyState(haveRefs?'No executable order book':'No markets listed',\n          haveRefs?'Price references do not imply liquidity.':'Pools and OTC are separate venues.',\n          haveRefs?'Reference markets only':'No market data');\n      } else if (!menu.value) {\n        emptyState('Select a market', 'This asset has no listing here.', 'No matching market');\n      } else {\n        const symbol = menu.value; const data = await read(symbol, ac.signal);\n        if (ac.signal.aborted || controller !== ac) return;\n        paint(data, symbol);\n      }\n      failures = 0;\n    } catch (err) {\n      if (controller !== ac) return;\n      failures++;\n      emptyState(err.name === 'AbortError' ? 'Exchange unavailable' : err.message, 'Refresh markets or explore pools.', 'No current snapshot');\n    } finally {\n      clearTimeout(timed);\n      if (controller === ac) {\n        controller = null;\n        if (!document.hidden) timer = setTimeout(() => refresh({catalogNow: !catalog.size || !!failures}), failures ? Math.min(30_000, pollsEvery * 2 ** Math.min(failures, 3)) : catalog.size ? pollsEvery : catalogEvery);\n      }\n    }\n  }\n  menu.addEventListener('change', () => {\n    const url = new URL(location.href);\n    if (menu.value) url.searchParams.set('market', menu.value); else url.searchParams.delete('market');\n    history.replaceState(null, '', url);\n    put(status, 'Loading order book…'); refresh({foreground: true});\n  });\n  get('refresh').addEventListener('click', () => refresh({catalogNow: true}));\n  document.addEventListener('visibilitychange', () => {\n    if (document.hidden) {\n      clearTimeout(timer);\n      if (controller) { const old = controller; controller = null; old.abort(); }\n    } else refresh({catalogNow: !catalog.size});\n  });\n  refresh({catalogNow: true});\n})();\n\n(() => {\n  'use strict';\n  const $ = (id) => document.getElementById('x-ex-'+id);\n  const section=$('ref'), base=$('base'), quote=$('quote');\n  if (!section || document.getElementById('x-exchange')?.dataset.view !== 'spot') return;\n  const get=async (args='')=>{\n    const r=await fetch('/graph/exchange.json?view=catalog'+args,{cache:'no-store'});\n    if(!r.ok) throw Error('References unavailable');\n    return r.json();\n  };\n  function options(select, assets){\n    select.replaceChildren();\n    for (const a of assets) {\n      const el=document.createElement('option');\n      el.value=a.asset_id;\n      el.textContent=a.ticker;\n      select.append(el);\n    }\n  }\n  const safeTxt=(x)=>typeof x==='string'?x:'';\n  let cat, req=0;\n  function selected(){\n    const a=cat.assets[base.value], b=cat.assets[quote.value];\n    return [a,b];\n  }\n  async function refresh(){\n    const mine=++req;\n    const [a,b]=selected();\n    const direct = cat.markets.find(x => x.base.asset_id===a?.asset_id);\n    const usd = a?.ticker==='BTC' ? cat.usd_rate : direct?.usd_display;\n    const shown=usd?.freshness==='stale'||usd?.freshness==='future' ? '' : (usd?.price_display || usd?.display);\n    $('ref-price').textContent=shown ? '≈ $'+shown+' / '+a.ticker : 'USD quote unavailable';\n    $('ref-state').textContent='';\n    $('ref-source').textContent='';\n    $('ref-link').hidden=true;\n    if (!a || !b || a.asset_id===b.asset_id){$('ref-state').textContent='Choose different assets';return;}\n    try {\n      const akeys=encodeURIComponent(a.asset_id), bkeys=encodeURIComponent(b.asset_id);\n      const r=await get('&base='+akeys+'&quote='+bkeys);\n      if(mine!==req)return;\n      const q=r.reference || r.known_indicative || (b.ticker==='BTC' ? direct?.reference : null);\n      const pts=[];\n      if (q && typeof q.price_display==='string') {\n        const uq=safeTxt(q.quote_unit)||b.ticker;\n        pts.push(q.price_display+' '+uq+' / '+a.ticker);\n        if(q.freshness)pts.push(q.freshness);\n        if(q.observed_at)pts.push(new Date(q.observed_at*1000).toISOString().slice(0,16)+'Z');\n        const src=safeTxt(q.source);\n        if(src && src.startsWith('/') && !src.startsWith('//')){\n          $('ref-link').href=src;$('ref-link').hidden=false;\n        } else if (src) pts.push(src);\n      }\n      if(shown && marketRateLabel(cat))pts.push(marketRateLabel(cat));\n      const fx=cat.usd_rate;\n      if(shown && fx?.price_display) pts.push('BTC/USD '+fx.price_display+' ('+\n        (fx.assurance==='verified'?'verified':'venue indication')+\n        (fx.observed_at?', '+new Date(fx.observed_at*1000).toISOString().slice(0,16)+'Z':'')+')');\n      if (r.reason && !r.reference) pts.push(r.reason);\n      $('ref-source').textContent=pts.join(' · ')||'No BTC reference';\n      const available=r.route_executable?'Route available':r.listed?'Listed · No verified liquidity':'Reference · Not executable';\n      const label=r.reference?'Verified price':q?'Indicative only':'No verified BTC quote';\n      $('ref-state').textContent=label+' · '+available;\n    } catch(err){if(mine===req)$('ref-state').textContent=err.message;}\n  }\n  function marketRateLabel(c){return c.usd_status==='available'?'USD conversion is presentation only':'';}\n  get().then(c => {\n    cat=c;\n    const assets=Object.values(cat.assets||{}).sort((a,b)=>a.ticker.localeCompare(b.ticker));\n    if (assets.length<2 || !(cat.markets||[]).length) return;\n    options(base,assets); options(quote,assets);\n    const preferred=document.getElementById('x-exchange')?.dataset.asset;\n    base.value=assets.find(a=>a.ticker===preferred)?.asset_id || cat.markets[0].base.asset_id;\n    quote.value=assets.find(a=>a.ticker==='BTC')?.asset_id || assets[0].asset_id;\n    const root=document.getElementById('x-exchange');\n    root.dataset.haveReferences='true';\n    $('caption').textContent='BTC quotes · USD display';\n    if(!$('empty').hidden){$('empty-title').textContent='No executable order book';$('empty-note').textContent='Price references do not imply liquidity.';}\n    section.hidden=false;refresh();\n  }).catch(()=>{});\n  base.addEventListener('change',refresh);quote.addEventListener('change',refresh);\n})();\n"
  LIVE = f"<script>{LIVE_JS}</script>"
  _policy = []
  
-@@ -3562,6 +3563,112 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
+@@ -3562,6 +3563,202 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
      return page(f"{brand()}: Leaderboard", top + ("".join(rows) or "<p class='x-pad dim'>No bonded models yet.</p>"), active="leaderboard")
  
  
@@ -35,10 +35,20 @@ index 63bbabd..732a2cc 100644
 +def exchange_public(query: str) -> tuple[int, str]:
 +    query = parse_qs(query, keep_blank_values=True)
 +    derivative = query.pop("view", None)
-+    if derivative not in (None, ["derivatives"]):
++    catalog = derivative == ["catalog"]
++    if catalog:
++        if not query:
++            route="/api/v1/references"
++        elif set(query)=={"base","quote"} and all(len(v)==1 and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:+-]{0,126}",v[0]) for v in query.values()):
++            route="/api/v1/references?base="+quote(query["base"][0],safe="")+"&quote="+quote(query["quote"][0],safe="")
++        else:
++            return 400,'{"error":"Invalid pair"}'
++    if derivative not in (None, ["derivatives"], ["catalog"]):
 +        return 400, '{"error":"Invalid market"}'
 +    prefix = "/api/v1/derivatives" if derivative else "/api/v1"
-+    if not query:
++    if catalog:
++        pass
++    elif not query:
 +        route = prefix + "/instruments"
 +    elif set(query) == {"symbol"} and len(query["symbol"]) == 1 and EXCHANGE_SYMBOL.fullmatch(query["symbol"][0]):
 +        route = prefix + "/book?symbol=" + quote(query["symbol"][0], safe="")
@@ -56,7 +66,9 @@ index 63bbabd..732a2cc 100644
 +        obj = json.loads(raw)
 +        if not isinstance(obj, (dict, list)):
 +            return 503, '{"error":"Exchange unavailable"}'
-+        if "symbol" in query:
++        if catalog:
++            pass
++        elif "symbol" in query:
 +            if type(obj) is not dict:
 +                return 503, '{"error":"Exchange unavailable"}'
 +            # JSON numbers wider than 53 bits cannot be read exactly by the web runtime.
@@ -94,36 +106,114 @@ index 63bbabd..732a2cc 100644
 +        conn.close()
 +
 +
++EXCHANGE_STYLE = r'''.x-ex-shell{--ex-ink:#eaf2e8;--ex-muted:#a0afa4;--ex-line:#344139;--ex-buy:#b8eb83;--ex-sell:#ffaaa4;max-width:1080px;margin:0 auto;padding:16px 20px 34px;color:var(--ex-ink);color-scheme:dark}
++.x-ex-shell [hidden]{display:none!important}.x-ex-shell h2,.x-ex-shell h3,.x-ex-shell h4,.x-ex-shell p{margin:0}
++.x-ex-hero{position:relative;isolation:isolate;overflow:hidden;display:flex;justify-content:space-between;align-items:center;min-height:132px;padding:17px 22px;border:1px solid #405244;border-radius:17px;background:radial-gradient(ellipse at 92% 41%,#304930 0,transparent 54%),#1a261f}
++.x-ex-hero>div:first-child{z-index:1}.x-ex-kicker{display:flex;align-items:center;gap:7px;font:700 .66rem ui-monospace,monospace;letter-spacing:.14em;color:#b8eb83}
++.x-ex-kicker span{font:800 1rem system-ui;color:#18241b;background:#b8eb83;border-radius:30%;padding:0 4px}
++.x-ex-hero h2{font-size:clamp(1.52rem,4.15vw,2.8rem);line-height:1.04;letter-spacing:-.058em;margin:8px 0}
++.x-ex-caption{color:#c5d5c4;font-size:.78rem}.x-ex-orbit{position:absolute;right:10px;bottom:-6px;pointer-events:none}
++.x-ex-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:13px 0 12px}
++.x-ex-tabs,.x-ex-venues{display:flex;align-items:center;gap:3px}.x-ex-tabs{background:#18221d;border:1px solid var(--ex-line);padding:3px;border-radius:11px}
++.x-ex-tabs a,.x-ex-venues a,.x-ex-empty a{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:36px;white-space:nowrap;font-size:.81rem;font-weight:700}
++.x-ex-tabs a{color:#b4c2b7;padding:0 13px;border-radius:8px}.x-ex-tabs a[aria-current]{background:#bddf9a;color:#182319}.x-ex-tabs a:hover:not([aria-current]),.x-ex-venues a:hover,.x-ex-empty a:hover{background:#2f4033}
++.x-ex-venues a{color:#d3dfd5;padding:0 9px;border-radius:8px}.x-ex-controls{display:grid;grid-template-columns:auto minmax(90px,226px) 38px minmax(0,1fr);align-items:center;gap:8px;margin-bottom:10px}.x-ex-controls label,.x-ex-status{font-size:.76rem;color:var(--ex-muted)}
++.x-ex-select,.x-ex-refresh{width:100%;min-height:38px;border:1px solid var(--ex-line);border-radius:9px;background:#1a241e;color:var(--ex-ink);font:inherit}.x-ex-select{padding:0 9px}.x-ex-select:disabled{color:#bdc8bf;opacity:1}.x-ex-refresh{cursor:pointer;font-size:1.25rem}.x-ex-refresh:hover{background:#2f4033}.x-ex-status{text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
++.x-ex-shell :is(a,button,select,summary):focus-visible{outline:2px solid #baf681;outline-offset:3px}
++.x-ex-empty,.x-ex-book,.x-ex-prices,.x-ex-details{border:1px solid var(--ex-line);border-radius:13px;background:#18221d}
++.x-ex-empty{display:grid;justify-items:center;align-content:center;min-height:230px;padding:18px;text-align:center}
++.x-ex-empty-icon{display:grid;place-items:center;width:45px;height:45px;border:1px solid #4b6447;background:#26392b;color:#b8eb83;border-radius:14px;margin-bottom:10px;font-size:1.5rem}
++.x-ex-empty h3,.x-ex-book h3{font-size:1rem;letter-spacing:-.02em}.x-ex-empty p{font-size:.83rem;color:#b2c0b4;margin-top:4px}
++.x-ex-empty a{margin-top:9px;color:#cde6bf;border:1px solid #4b6447;border-radius:9px;padding:0 9px}
++.x-ex-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px}.x-ex-prices div{min-width:0;padding:9px 12px}.x-ex-prices div+div{border-left:1px solid var(--ex-line)}.x-ex-prices span{display:block;color:var(--ex-muted);font-size:.7rem}.x-ex-prices b{font:700 .85rem ui-monospace,monospace;overflow-wrap:anywhere}
++.x-ex-book-head,.x-ex-side>header,.x-ex-col,.x-ex-level{display:flex;justify-content:space-between;align-items:center;gap:7px}
++.x-ex-book-head{padding:10px 12px;border-bottom:1px solid var(--ex-line)}.x-ex-book-head>div,.x-ex-side>header>span,.x-ex-col{font-size:.72rem;color:#a9b8ac}
++.x-ex-book-head strong{color:#ebf1e8;font-family:ui-monospace,monospace}.x-ex-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
++.x-ex-side{padding:7px 10px;min-width:0;--ex-side:#a5e85d;--ex-depth:#2b4427}.x-ex-side+.x-ex-side{border-left:1px solid var(--ex-line)}.x-ex-sell{--ex-side:#ffaaa4;--ex-depth:#482d2f}
++.x-ex-side h4{font-size:.83rem;color:var(--ex-side)}.x-ex-side h4:before{content:"";width:6px;height:6px;display:inline-block;background:currentColor;border-radius:50%;margin-right:6px;vertical-align:2px}.x-ex-col{border-bottom:1px solid #324138;margin-top:6px;padding-bottom:4px}.x-ex-col small{font-size:.64rem}
++.x-ex-side ol{list-style:none;padding:0;margin:2px 0 0;min-width:0}.x-ex-level{position:relative;isolation:isolate;padding:3px 5px;border-radius:4px;min-height:25px;font:600 .8rem/1.28 ui-monospace,monospace;font-variant-numeric:tabular-nums}
++.x-ex-level:before{content:"";position:absolute;z-index:-1;right:0;top:2px;bottom:2px;width:var(--depth,0%);border-radius:3px;background:var(--ex-depth)}
++.x-ex-level span{min-width:0;overflow-wrap:anywhere}.x-ex-level span:first-child{color:var(--ex-side)}.x-ex-level span:last-child{text-align:right}.x-ex-no-levels{padding:11px 4px;color:var(--ex-muted);font-size:.75rem}.x-ex-details{margin-top:10px;padding:0 11px}
++.x-ex-details summary{cursor:pointer;min-height:40px;line-height:40px;color:#b9c6bb;font-size:.78rem;font-weight:700}.x-ex-details dl{margin:0 0 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 14px;font-size:.72rem}.x-ex-details dl div{display:flex;justify-content:space-between;gap:3px;min-width:0}.x-ex-details dt{color:var(--ex-muted)}.x-ex-details dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
++@media(max-width:560px){.x-ex-shell{padding:10px 11px 22px}.x-ex-hero{min-height:105px;padding:12px 13px;border-radius:12px}.x-ex-orbit{right:-101px;bottom:-20px;opacity:.66;transform:scale(.88)}.x-ex-bar{margin:9px 0}.x-ex-tabs a{padding:0 7px;min-height:40px;font-size:.75rem}.x-ex-venues a{padding:0 4px;font-size:.72rem}.x-ex-controls{grid-template-columns:auto minmax(0,1fr) 38px;gap:6px;margin-bottom:7px}.x-ex-select,.x-ex-refresh{min-height:41px}.x-ex-status{grid-column:1/-1;text-align:left}.x-ex-empty{min-height:171px}.x-ex-side{padding:6px}.x-ex-col small{display:none}.x-ex-details dl{grid-template-columns:1fr}}
++.x-ex-reference{margin:12px 0;padding:12px;border:1px solid var(--ex-line);border-radius:13px;background:#18221d}
++.x-ex-reference .x-ex-pair{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
++.x-ex-reference select{max-width:160px}.x-ex-reference p{margin:5px 0}.x-ex-ref-price{font-size:1.25rem;font-weight:750;overflow-wrap:anywhere}
++.x-ex-reference details{font-size:.75rem;color:var(--ex-muted);margin-top:6px}
++@media(prefers-reduced-motion:reduce){.x-ex-shell *{scroll-behavior:auto!important}}
++'''
++
++
 +def exchange_page(query: str) -> bytes:
 +    query = parse_qs(query)
 +    view = "derivatives" if query.get("view") == ["derivatives"] else "spot"
 +    asset = query.get("asset", [""])[0]
 +    asset = asset if EXCHANGE_ASSET.fullmatch(asset) else ""
-+    body = (
-+        "<div class=x-top><div class=x-top-row>"
-+        f"<a class=x-back href='/graph/markets' aria-label='Back'>{ICO['back']}</a>"
-+        "<h1 style='flex:1'>Exchange</h1>"
-+        "<a class=x-pill-sm href='/graph/markets#swap'>Pools</a>"
-+        "<a class=x-pill-sm href='/graph/markets#pro'>OTC</a></div></div>"
-+        f"<section id=x-exchange class=x-fun-shell data-asset='{asset}' data-view='{view}'>"
-+        "<nav class=x-row-gap aria-label='Venue'>"
-+        "<a href='/graph/exchange' class=x-pill-sm>Spot</a>"
-+        "<a href='/graph/exchange?view=derivatives' class=x-pill-sm>Perps / Futures</a></nav>"
-+        "<p id=x-ex-prices hidden class=dim></p>"
-+        "<label for=x-ex-market>Market </label><select id=x-ex-market class=x-inp></select>"
-+        "<p id=x-ex-status role=status>Loading markets…</p>"
-+        "<div id=x-ex-book hidden class=x-fun-stats style='grid-template-columns:repeat(2,minmax(0,1fr))'>"
-+        "<div><b>Bids</b><div id=x-ex-bids></div></div>"
-+        "<div><b>Asks</b><div id=x-ex-asks></div></div></div>"
-+        "<p class=dim>Local preview · read only</p></section>"
-+    )
++    current = " aria-current='page'"
++    spot = current if view == "spot" else ""
++    perp = current if view == "derivatives" else ""
++    qs = ("?asset=" + quote(asset, safe="")) if asset else ""
++    dqs = ("&amp;asset=" + quote(asset, safe="")) if asset else ""
++    body = f"""<div class=x-top><div class=x-top-row>
++        <a class=x-back href='/graph/markets' aria-label='Back to Markets'>{ICO['back']}</a><h1>Exchange</h1>
++        </div></div>
++        <section id=x-exchange class=x-ex-shell data-asset='{asset}' data-view='{view}'>
++        <div class=x-ex-hero>
++          <div><div class=x-ex-kicker><span aria-hidden=true>₿</span> BTC MARKETS</div>
++          <h2>Cross-chain markets.</h2><div id=x-ex-caption class=x-ex-caption>Local preview · Read only</div></div>
++          <div class=x-ex-orbit aria-hidden=true><svg viewBox='0 0 266 138' width=266 height=138 fill=none>
++          <defs><linearGradient id=xex-line><stop stop-color='#a5e85d' stop-opacity='.05'/><stop offset='.6' stop-color='#a5e85d' stop-opacity='.64'/><stop offset='1' stop-color='#a5e85d' stop-opacity='.12'/></linearGradient></defs>
++          <g stroke='url(#xex-line)'><path d='M21 90h57l21-27h89l29-34h47M31 122h63l19-25h46l34 22h67M54 26h63l23 23h33l29 28h61'/><circle cx=143 cy=74 r='40'/><circle cx=143 cy=74 r=60 stroke-dasharray='3 6'/></g>
++          <g fill='#91c85a'><circle cx=78 cy=90 r='3'/><circle cx=217 cy=29 r='3'/><circle cx=193 cy=119 r='3'/><circle cx=117 cy=26 r='3'/><circle cx=202 cy=77 r='3'/></g>
++          <path d='m143 59 13 7v16l-13 7-13-7V66z' fill='#baf681'/><path d='m143 67 6 3.5v7l-6 3.5-6-3.5v-7z' fill='#1d2a1a'/></svg></div>
++        </div>
++        <div class=x-ex-bar><nav class=x-ex-tabs aria-label='Market type'>
++          <a href='/graph/exchange{qs}'{spot}>Spot</a>
++          <a href='/graph/exchange?view=derivatives{dqs}'{perp}>Perps / Futures</a>
++        </nav><div class=x-ex-venues><a href='/graph/markets#swap'>Pools</a><a href='/graph/markets#pro'>OTC</a></div></div>
++        <div class=x-ex-controls>
++          <label for=x-ex-market>Market</label>
++          <select id=x-ex-market class=x-ex-select disabled><option value=''>Select market</option></select>
++          <button type=button class=x-ex-refresh id=x-ex-refresh aria-label='Refresh markets' title='Refresh markets'>↻</button>
++          <span id=x-ex-status class=x-ex-status role=status>Loading markets…</span>
++        </div>
++        <section id=x-ex-ref class=x-ex-reference hidden aria-labelledby=x-ex-ref-title>
++          <h3 id=x-ex-ref-title>Price references</h3>
++          <div class=x-ex-pair><label>Base <select id=x-ex-base class=x-ex-select></select></label><span aria-hidden=true> / </span><label>Quote <select id=x-ex-quote class=x-ex-select></select></label></div>
++          <p id=x-ex-ref-price class=x-ex-ref-price aria-live=polite></p>
++          <p id=x-ex-ref-state class=dim></p>
++          <details><summary>BTC and source details</summary><div id=x-ex-ref-source></div><a id=x-ex-ref-link>Source</a></details>
++        </section>
++        <div id=x-ex-empty class=x-ex-empty hidden>
++          <div class=x-ex-empty-icon aria-hidden=true>↔</div>
++          <h3 id=x-ex-empty-title>No markets listed</h3>
++          <p id=x-ex-empty-note>Pools and OTC are separate venues.</p>
++          <a id=x-ex-empty-next href='/graph/markets#swap'>Explore pools</a>
++        </div>
++        <div id=x-ex-prices class=x-ex-prices hidden>
++          <div><span>Index</span><b id=x-ex-index>—</b></div><div><span>Mark</span><b id=x-ex-mark>—</b></div>
++          <div><span>Last</span><b id=x-ex-last>—</b></div>
++        </div>
++        <section id=x-ex-book class=x-ex-book aria-label='Order book' hidden>
++          <header class=x-ex-book-head><h3>Order book</h3><div>Spread <strong id=x-ex-spread>—</strong> <span id=x-ex-spread-unit hidden>ticks</span></div></header>
++          <div class=x-ex-sides>
++            <section class='x-ex-side x-ex-buy' aria-labelledby=xex-bids-label><header><h4 id=xex-bids-label>Bids</h4><span id=x-ex-bid-count>0 levels</span></header><div class=x-ex-col><span>Price <small>ticks</small></span><span>Size <small>lots</small></span></div><ol id=x-ex-bids aria-label='Bid levels'></ol></section>
++            <section class='x-ex-side x-ex-sell' aria-labelledby=xex-asks-label><header><h4 id=xex-asks-label>Asks</h4><span id=x-ex-ask-count>0 levels</span></header><div class=x-ex-col><span>Price <small>ticks</small></span><span>Size <small>lots</small></span></div><ol id=x-ex-asks aria-label='Ask levels'></ol></section>
++          </div>
++        </section>
++        <details id=x-ex-evidence class=x-ex-details><summary>Market data &amp; settlement</summary>
++         <dl><div><dt>Book cursor</dt><dd id=x-ex-cursor>—</dd></div><div><dt>Oracle proof</dt><dd>Not exposed</dd></div>
++         <div><dt>Chain confirmation</dt><dd>Not reported</dd></div><div><dt>Order entry</dt><dd>Disabled</dd></div><div id=x-ex-index-cadence hidden><dt>Index, mark, last</dt><dd>Catalog snapshot · 60s</dd></div></dl>
++        </details>
++        </section>
++        <style>{EXCHANGE_STYLE}</style>"""
 +    return page(f"{brand()}: Exchange", body, active="markets", wide=True)
 +
 +
  def markets_page(g: Graph) -> bytes:
      """Apple/Pump.fun Minimal Infographic Superchain → FUN Terminal (3-10 words max per view)."""
      has_fun = fun_here()
-@@ -3572,6 +3679,7 @@ def markets_page(g: Graph) -> bytes:
+@@ -3572,6 +3769,7 @@ def markets_page(g: Graph) -> bytes:
          "<h1 style='flex:1'>FUN</h1>"
          "<div class=x-row-gap style='flex:0 0 auto'>"
          + ("<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>" )
@@ -131,7 +221,7 @@ index 63bbabd..732a2cc 100644
          + ("<a class='x-btn-fun sm' href='/fun/'>⚡ Open FUN ↗</a>" if has_fun else "")
          + "</div></div></div>"
      )
-@@ -3808,7 +3916,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+@@ -3808,7 +4006,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
              "<div class=x-row-gap style='flex:0 0 auto'>"
              "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
              "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
@@ -141,7 +231,7 @@ index 63bbabd..732a2cc 100644
          )
          body = (
              top
-@@ -3837,7 +3946,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+@@ -3837,7 +4036,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
          "<div class=x-row-gap style='flex:0 0 auto'>"
          "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
          "<a class=x-pill-sm href='/ord'>Explorer</a>"
@@ -151,7 +241,17 @@ index 63bbabd..732a2cc 100644
      )
      tabs = (
          "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-@@ -4463,6 +4573,12 @@ class Handler(BaseHTTPRequestHandler):
+@@ -4336,6 +4536,9 @@ class Handler(BaseHTTPRequestHandler):
+     def do_POST(self) -> None:  # ord answers POST /inscriptions and /outputs (lists of ids): passed on, nothing else
+         try:
+             u = urlsplit(self.path)
++            if u.path in ("/graph/exchange", "/graph/exchange/", "/graph/exchange.json"):
++                self.close_connection = True
++                return self.send(405, "Read-only preview\n", "text/plain; charset=utf-8", {"Allow": "GET, HEAD", "Cache-Control": "no-store"})
+             if u.path == "/fun" or u.path.startswith("/fun/"):
+                 return self.fun(u)
+             if u.path in ("/graph/superchain/probe", "/graph/otc", "/graph/pools", "/graph/pools/add", "/graph/swaps", "/graph/swaps/update"):
+@@ -4463,6 +4666,12 @@ class Handler(BaseHTTPRequestHandler):
          u = urlsplit(self.path)
          if u.path == "/fun" or u.path.startswith("/fun/"):
              return self.fun(u)

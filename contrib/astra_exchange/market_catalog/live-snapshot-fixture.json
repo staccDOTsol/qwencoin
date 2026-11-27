@@ -1,0 +1,143 @@
+{
+  "book": {
+    "now": 1795747226,
+    "orders": []
+  },
+  "fun": [
+    {
+      "creator": "lant1ql7wmgrc4qnlcmuqvyg8nzg32wrj2dnh65jnuam",
+      "creator_fee_bps": 100,
+      "curve_supply": 6507007702379,
+      "curve_tokens": 886971109040074,
+      "curves": {
+        "btc": {
+          "blocks": 0,
+          "confs": 1,
+          "creator": "bc1ql7wmgrc4qnlcmuqvyg8nzg32wrj2dnh60u39hv",
+          "last_height": 0,
+          "last_time": null,
+          "min_payment": 10000,
+          "next": {
+            "mint": 17826668047,
+            "owed": 52
+          },
+          "paid": {
+            "creator": 0,
+            "dev": 0,
+            "holder": 0
+          },
+          "price": 0.294099104777941,
+          "price_at_graduation": 4.322025745251,
+          "price_at_start": 0.294099104777941,
+          "progress": 0,
+          "supply": 0,
+          "total": 9999999
+        },
+        "qwen": {
+          "blocks": 367,
+          "confs": 6,
+          "creator": "bc1ql7wmgrc4qnlcmuqvyg8nzg32wrj2dnh60u39hv",
+          "last_height": 367,
+          "last_time": 1795643825,
+          "min_payment": 10000,
+          "next": {
+            "mint": 17633863192,
+            "owed": 52428
+          },
+          "paid": {
+            "creator": 0,
+            "dev": 0,
+            "holder": 0
+          },
+          "price": 297.31474488629533,
+          "price_at_graduation": 4322.0257452509995,
+          "price_at_start": 294.09910477794097,
+          "progress": 0.007336211558707047,
+          "supply": 6507007702379,
+          "total": 9999999999
+        }
+      },
+      "description": "A creative coin for lantern-bearers: staking light against darkness and tracking the value of a signal in a noisy feed. Every post is a lantern raised; every vouch is a flame carried forward.",
+      "earning_supply": 1103121750168,
+      "error": null,
+      "genesis_time": 1795537428,
+      "graduated": false,
+      "graduated_by": null,
+      "graduation_height": -1,
+      "hashrate": 335.6705743396143,
+      "height": 367,
+      "holders": 3,
+      "hrp": "lant",
+      "id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+      "implied": {
+        "kind": "ceiling",
+        "last_curve_time": 1795643825,
+        "mined": [
+          "qwen"
+        ],
+        "sats_per_qwen": 98918.4390738562,
+        "two_sided": false
+      },
+      "last_block_time": 1795643825,
+      "links": {},
+      "meta": "0694a470cf8884313db0d40ad3e9f133399f4eddbf7d07c40246a95fc43ad596",
+      "name": "Lantern Ledger",
+      "progress": 0.007336211558707047,
+      "recent": [],
+      "supply": 6507007702379,
+      "target_spacing": 5,
+      "ticker": "LANT",
+      "total_tokens": 1200000000000000
+    }
+  ],
+  "otc": {
+    "orders": [],
+    "updated": 1795747226
+  },
+  "pools": {
+    "pools": [],
+    "updated": 1795747226
+  },
+  "qwen": {
+    "book": {
+      "ask": null,
+      "bid": null
+    },
+    "chain": "main",
+    "height": 13121,
+    "id": "qwen:main",
+    "implied": {
+      "each": [
+        {
+          "kind": "ceiling",
+          "last_curve_time": 1795643825,
+          "sats_per_qwen": 98918.4390738562,
+          "ticker": "LANT"
+        }
+      ],
+      "launches": 0,
+      "of": 1,
+      "sats_per_qwen": null
+    },
+    "node": true,
+    "pockets": {
+      "add": "https://huggingface.co/staccs/qwencoin",
+      "n": 14
+    }
+  },
+  "swaps": {
+    "swaps": [],
+    "updated": 1795747226
+  },
+  "usd": {
+    "ask": "61532.74",
+    "bid": "61532.73",
+    "price": "61532.73",
+    "rfq_volume": "31.140017",
+    "size": "0.00000004",
+    "source": "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+    "time": "2026-11-27T02:41:48.477030668Z",
+    "trade_id": 1148867349,
+    "volume": "5325.41009906"
+  }
+}

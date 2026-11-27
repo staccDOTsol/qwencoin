@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astra local encrypted chat</title><link rel="stylesheet" href="/chat.css"><script defer src="/chat.js"></script></head>
+<body><header><h1>Encrypted chat</h1><p id="state" role="status">Opening local identity…</p></header>
+<main>
+<section aria-label="Identity and rooms">
+<details open><summary>Your contact card</summary><label for="identity">Public contact card</label><textarea id="identity" rows="2" readonly spellcheck="false"></textarea><button id="copy-contact" type="button">Copy contact</button></details>
+<details><summary>Trusted contacts</summary><p>Compare this contact card in a trusted channel first.</p>
+<form id="pin-form"><label for="contact">Verified contact card JSON</label><textarea id="contact" required rows="2" spellcheck="false"></textarea><button>Trust contact</button></form><ul id="peers"></ul></details>
+<details open><summary>New chat</summary><form id="create-form">
+<label for="kind">Conversation type</label><select id="kind"><option value="dm">Direct message</option><option value="group">Group chat</option></select>
+<label for="invitees">Trusted participants</label><select id="invitees" multiple required></select><button>Create chat</button></form></details>
+<details open><summary>Join a chat</summary><form id="join-form"><label for="invite">Verified invitation JSON</label><textarea id="invite" rows="2" required spellcheck="false"></textarea><button>Join chat</button></form></details>
+<h2>Chats</h2><nav id="rooms" aria-label="Chats"></nav>
+</section>
+<section aria-label="Conversation">
+<h2 id="title">Select or create a chat</h2><p id="room-status" role="status"></p>
+<div id="room-tools" hidden>
+<details><summary>Invite</summary><label for="invitation">Public room invitation</label><textarea id="invitation" rows="2" readonly spellcheck="false"></textarea><button id="copy-invite" type="button">Copy invitation</button></details>
+<details id="manage" hidden><summary>Group membership</summary><form id="manage-form"><label for="roster">Participants in next epoch</label><select id="roster" required multiple></select><button>Update membership</button></form></details>
+</div>
+<ol id="messages" aria-live="polite" aria-label="Messages"></ol>
+<form id="compose" hidden><label for="draft">Message</label><textarea id="draft" maxlength="4096" required rows="3"></textarea><button>Send</button></form>
+</section>
+</main></body></html>

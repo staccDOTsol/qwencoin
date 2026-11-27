@@ -42,6 +42,18 @@ LADDER_BPS = (15, 45, 100)
 REQUOTE_DRIFT_BPS = 15
 DEADMAN_MS = 180_000
 L1_ASSETS = ("BTC", "QWEN", "XAU", "XAG", "XPT", "XPD", "XCU", "USD", "JPY", "CNY", "LANT")
+PRIORITY_SYMBOLS = {
+    s: idx
+    for idx, s in enumerate([
+        "XAU-USD-PERP", "BTC-USD-PERP", "XAU-BTC", "XAU-USD", "XAU-USD-LPERP",
+        "QWEN-BTC", "QWEN-BTC-PERP", "QWEN-USD",
+        "XAG-USD-PERP", "XPT-USD-PERP", "XPD-USD-PERP", "XCU-USD-PERP",
+        "USD-JPY-PERP", "USD-CNY-PERP", "EUR-USD-PERP", "GBP-USD-PERP", "USD-CHF-PERP",
+        "BTC-USD-LPERP", "XAG-USD", "XAG-USD-LPERP", "XPT-USD", "XPT-USD-LPERP",
+        "XPD-USD", "XPD-USD-LPERP", "XCU-USD", "XCU-USD-LPERP",
+        "USD-JPY", "USD-CNY", "LANT-QWEN", "LANT-QWEN-PERP",
+    ])
+}
 
 
 def log(*args) -> None:
@@ -252,7 +264,10 @@ class RealL1MatrixMaker:
         st_i, data_i = self.client.request("GET", "/api/v1/instruments", auth=False)
         if st_i != 200:
             raise RuntimeError(f"GET /api/v1/instruments -> HTTP {st_i}")
-        insts: List[dict] = data_i.get("instruments") or []
+        insts: List[dict] = sorted(
+            data_i.get("instruments") or [],
+            key=lambda x: (PRIORITY_SYMBOLS.get(x.get("symbol", ""), 999), x.get("symbol", "")),
+        )
         quote_fx_e4: dict = data_i.get("quote_fx_e4") or {}
         st_c, cat = self.client.request("GET", "/graph/exchange.json?view=catalog", auth=False)
         cat_map = {m["symbol"]: m for m in (cat.get("markets") or [])} if st_c == 200 else {}

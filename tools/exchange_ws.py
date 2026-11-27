@@ -366,9 +366,23 @@ def handle_exchange_rest(
                     res["vault_master_pubkey"] = mpub.hex()
                     res["custody_mode"] = cmode
                     res["derived_deposit_addresses_count"] = len(_vault.list_derived_addresses())
+                    anchors = _vault.list_chain_anchors(limit=5, enrich_confs=True)
+                    res["chain_anchors_count"] = len(anchors)
+                    res["latest_chain_anchor"] = anchors[0] if anchors else None
                 except Exception:
                     pass
             return 200, res
+        if method == "GET" and path == "/api/v1/chain/anchors":
+            if _vault is None:
+                return 503, {"error": "L1 anchor store unavailable", "code": ERR_INVALID_FLAGS}
+            lim = max(1, min(100, int(q.get("limit", ["25"])[0] or 25)))
+            anchors = _vault.list_chain_anchors(limit=lim, enrich_confs=True)
+            return 200, {
+                "schema": "qwencoin-l1-anchors/1",
+                "count": len(anchors),
+                "latest": anchors[0] if anchors else None,
+                "anchors": anchors,
+            }
         if method == "GET" and path == "/api/v1/oracle":
             if oracle_hub is not None:
                 return 200, oracle_hub.snapshot()
@@ -460,7 +474,104 @@ def handle_exchange_rest(
                 return 200, {"account": acct, "network": "mainnet", "addresses": _vault.all_deposit_addresses(acct)}
             return 200, _vault.derive_deposit_address(acct, asset)
 
+        if method == "GET" and path == "/api/v1/nc/vault":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            if _vault is None:
+                return 503, {"error": "L1 deposit vault unavailable", "code": ERR_INVALID_FLAGS}
+            asset = (q.get("asset", ["BTC"])[0] or "BTC").strip().upper()
+            csv_raw = (q.get("csv_blocks", [""])[0] or "").strip()
+            csv_opt = int(csv_raw) if csv_raw.isdigit() and 1 <= int(csv_raw) <= 65535 else None
+            desc = _vault.derive_nc_deposit_address(acct, asset, csv_blocks=csv_opt)
+            tip, utxos, src = 0, [], ""
+            try:
+                tip, raw_outs, src = _vault.scan_address_utxos(asset, desc["address"], desc["script_pubkey"])
+                csv_b = int(desc["csv_blocks"])
+                for o in raw_outs:
+                    c = int(o.get("confs") or 0)
+                    utxos.append({
+                        **o,
+                        "value": int(o.get("amount_sats") or 0),
+                        "escape_ready": c >= csv_b,
+                        "blocks_until_escape": max(0, csv_b - c),
+                    })
+            except Exception as ex:
+                src = f"scan-warn: {str(ex)[:80]}"
+            conf_sats = sum(u["value"] for u in utxos if u.get("confirmed"))
+            mp_sats = sum(u["value"] for u in utxos if not u.get("confirmed"))
+            return 200, {
+                **desc,
+                "tip_height": tip,
+                "source": src,
+                "utxos": utxos,
+                "confirmed_sats": conf_sats,
+                "mempool_sats": mp_sats,
+            }
+
         data = json.loads(body.decode("utf-8")) if body else {}
+        if method == "POST" and path == "/api/v1/nc/withdraw":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="WITHDRAW")
+            if _vault is None:
+                return 503, {"error": "L1 deposit vault unavailable", "code": ERR_INVALID_FLAGS}
+            import taproot_nc as nc
+            import vault_signer as vs
+            asset = str(data.get("asset") or "BTC").strip().upper()
+            amount_sats = int(data.get("amount_sats") or 0)
+            dest_addr = str(data.get("dest_addr") or "").strip()
+            utxos_in = data.get("utxos") or []
+            outputs_spec = data.get("outputs_spec") or []
+            trader_sigs = data.get("trader_sigs_hex") or []
+            csv_raw = data.get("csv_blocks")
+            csv_opt = int(csv_raw) if isinstance(csv_raw, int) and 1 <= csv_raw <= 65535 else None
+            if len(dest_addr) < 14 or amount_sats <= 546:
+                raise ExchangeError(ERR_INVALID_FLAGS, "valid mainnet dest_addr and amount_sats > 546 required")
+            if not isinstance(utxos_in, list) or not utxos_in or not isinstance(outputs_spec, list) or not outputs_spec:
+                raise ExchangeError(ERR_INVALID_FLAGS, "utxos and outputs_spec required for Leaf 1 2-of-2 co-sign")
+            if not isinstance(trader_sigs, list) or len(trader_sigs) != len(utxos_in):
+                raise ExchangeError(ERR_INVALID_FLAGS, "trader_sigs_hex count must equal utxos count")
+            desc = _vault.derive_nc_deposit_address(acct, asset, csv_blocks=csv_opt)
+            dest_spk = vs.address_to_script_pubkey(dest_addr)
+            nc_spk = bytes.fromhex(desc["script_pubkey"])
+            leaf1 = bytes.fromhex(desc["leaf1_coop"]["script_hex"])
+            trader_pub = bytes.fromhex(desc["trader_xonly"])
+            outs_ser: List[Tuple[bytes, int]] = []
+            paid_dest = 0
+            for o in outputs_spec:
+                o_addr = str(o.get("addr") or "").strip()
+                o_sats = int(o.get("sats") or 0)
+                if o_sats <= 546:
+                    raise ExchangeError(ERR_INVALID_FLAGS, "output below dust (546 sats)")
+                o_spk = vs.address_to_script_pubkey(o_addr)
+                if o_spk == dest_spk:
+                    paid_dest += o_sats
+                elif o_spk != nc_spk:
+                    raise ExchangeError(ERR_INVALID_FLAGS, f"extra output must return change to trader NC vault {desc['address']}")
+                outs_ser.append((o_spk, o_sats))
+            if paid_dest < amount_sats:
+                raise ExchangeError(ERR_INVALID_FLAGS, f"outputs_spec pays {paid_dest} < amount_sats {amount_sats}")
+            norm_inputs = [
+                {"txid": str(u["txid"]).strip().lower(), "vout": int(u["vout"]), "value": int(u["value"]), "script_pubkey": nc_spk, "sequence": 0xFFFFFFFD}
+                for u in utxos_in
+            ]
+            for idx in range(len(norm_inputs)):
+                sh = nc.bip342_tapscript_sighash(inputs=norm_inputs, outputs=outs_ser, input_index=idx, leaf_script=leaf1)
+                sig_b = bytes.fromhex(str(trader_sigs[idx]).strip().lower())
+                if len(sig_b) != 64 or not nc.bip340_verify_xonly(trader_pub, sh, sig_b):
+                    raise ExchangeError(ERR_AUTH_INVALID, f"invalid trader BIP342 Leaf 1 Schnorr signature on input {idx}", 401)
+            wid = str(data.get("withdraw_id") or f"ncwd-{acct[:10]}-{int(time.time() * 1000)}")
+            bal = engine.withdraw_request(acct, asset, amount_sats, dest_addr, withdraw_id=wid)
+            rec = _vault.record_nc_coop_withdrawal(
+                account=acct,
+                asset=asset,
+                amount_sats=amount_sats,
+                dest_addr=dest_addr,
+                withdraw_id=wid,
+                balance=bal,
+                vault_desc=desc,
+                utxos=[{"txid": i["txid"], "vout": i["vout"], "value": i["value"]} for i in norm_inputs],
+                outputs_spec=[{"addr": str(o["addr"]).strip(), "sats": int(o["sats"])} for o in outputs_spec],
+                trader_sigs_hex=[str(s).strip().lower() for s in trader_sigs],
+            )
+            return 201, {"ok": True, "custody_mode": "p2tr_nc_leaf1_2of2", "withdrawal": rec}
         if method == "POST" and path == "/api/v1/deposit/claim":
             acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
             if _vault is None:

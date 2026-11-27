@@ -355,6 +355,74 @@ def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
     }
 
 
+def derive_nc_deposit_address(account_pub_hex: str, asset: str = "BTC", csv_blocks: Optional[int] = None) -> dict:
+    """Derive the trader's NON-CUSTODIAL 2-of-2 MuSig2 + CSV Unilateral Escape Taproot vault address.
+    Requires ZERO private keys on the pod (watch-only public derivation!).
+    """
+    from taproot_nc import build_nc_taproot_vault
+    a = asset.strip().upper()
+    if a not in SUPPORTED_DEPOSIT_ASSETS:
+        raise ValueError(f"unsupported deposit asset {a}")
+    acct = account_pub_hex.strip().lower()
+    if len(acct) != 64:
+        raise ValueError("account must be 64-hex BIP340 x-only pubkey")
+    master_pub_bytes, custody_mode = load_vault_master_pub()
+    p_master = _decompress_pubkey(master_pub_bytes)
+    tweak = derive_child_tweak(acct, a)
+    p_child = _padd(p_master, _pmul(tweak, _SECP_G))
+    if p_child is None:
+        raise ValueError("degenerate tweak point")
+    vault_child_xonly = p_child[0].to_bytes(32, "big").hex()
+    desc = build_nc_taproot_vault(acct, vault_child_xonly, asset=a, csv_blocks=csv_blocks)
+    desc["account"] = acct
+    desc["vault_master_pubkey"] = master_pub_bytes.hex()
+    desc["pod_custody_mode"] = custody_mode
+    _record_derived_addr(acct, a, desc["address"], script_type=f"p2tr_nc:{desc['csv_blocks']}")
+    return desc
+
+
+def scan_address_utxos(asset: str, addr: str, spk: str, txid_hint: str = "") -> Tuple[int, List[dict], str]:
+    a = asset.strip().upper()
+    if a == "BTC":
+        return _scan_btc_mainnet(addr, spk, txid_hint=txid_hint)
+    return _scan_local_rpc(a, addr, spk, txid_hint=txid_hint)
+
+
+def record_nc_coop_withdrawal(
+    *,
+    account: str,
+    asset: str,
+    amount_sats: int,
+    dest_addr: str,
+    withdraw_id: str,
+    balance: dict,
+    vault_desc: dict,
+    utxos: List[dict],
+    outputs_spec: List[dict],
+    trader_sigs_hex: List[str],
+) -> dict:
+    rec = {
+        "withdraw_id": withdraw_id,
+        "account": account,
+        "asset": asset,
+        "amount_sats": int(amount_sats),
+        "dest_addr": dest_addr,
+        "custody_mode": "p2tr_nc_leaf1_2of2",
+        "vault_desc": vault_desc,
+        "utxos": utxos,
+        "outputs_spec": outputs_spec,
+        "trader_sigs_hex": trader_sigs_hex,
+        "status": "QUEUED_FOR_L1_BROADCAST",
+        "ts": int(time.time()),
+        "balance": balance,
+    }
+    qp = net.RUN / "exchange-withdrawals.jsonl"
+    qp.parent.mkdir(parents=True, exist_ok=True)
+    with open(qp, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(rec, separators=(",", ":")) + "\n")
+    return rec
+
+
 def all_deposit_addresses(account_pub_hex: str) -> Dict[str, dict]:
     return {a: derive_deposit_address(account_pub_hex, a) for a in SUPPORTED_DEPOSIT_ASSETS}
 
@@ -492,41 +560,45 @@ def _scan_local_rpc(asset: str, addr: str, spk: str, txid_hint: str = "") -> Tup
 
 
 def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", txid_hint: str = "") -> dict:
-    """Scan real L1 chain for deposits to BOTH the trader's primary Taproot (bc1p.../xau1p...)
-    and legacy P2WPKH (bc1q.../xau1q...) vault addresses, crediting confirmed UTXOs idempotently."""
+    """Scan real L1 chain for deposits to ALL THREE of the trader's deterministic vault addresses:
+      1. Primary BIP86 Taproot (bc1p.../xau1p...)
+      2. Legacy P2WPKH (bc1q.../xau1q...)
+      3. Non-Custodial 2-of-2 MuSig2 + CSV Escape Taproot (bc1p.../xau1p...)
+    Crediting confirmed UTXOs idempotently."""
     info = derive_deposit_address(account_pub_hex, asset)
     a = info["asset"]
     addr = info["address"]
     spk = info["script_pubkey"]
     v0_addr = info.get("legacy_p2wpkh_address") or ""
     v0_spk = info.get("legacy_script_pubkey") or ""
+    nc_info = None
+    try:
+        nc_info = derive_nc_deposit_address(account_pub_hex, a)
+    except Exception:
+        nc_info = None
+    nc_addr = (nc_info or {}).get("address") or ""
+    nc_spk = (nc_info or {}).get("script_pubkey") or ""
     min_confs = int(info["min_confs"])
     txh = (txid_hint or "").strip().lower()
 
-    if a == "BTC":
-        tip, outs, src = _scan_btc_mainnet(addr, spk, txid_hint=txh)
-        if v0_addr:
-            try:
-                tip2, outs2, _ = _scan_btc_mainnet(v0_addr, v0_spk, txid_hint=txh)
-                tip = max(tip, tip2)
-                seen = {(o["txid"], o["vout"]) for o in outs}
-                for o in outs2:
-                    if (o["txid"], o["vout"]) not in seen:
-                        outs.append(o)
-            except Exception:
-                pass
-    else:
-        tip, outs, src = _scan_local_rpc(a, addr, spk, txid_hint=txh)
-        if v0_addr:
-            try:
-                tip2, outs2, _ = _scan_local_rpc(a, v0_addr, v0_spk, txid_hint=txh)
-                tip = max(tip, tip2)
-                seen = {(o["txid"], o["vout"]) for o in outs}
-                for o in outs2:
-                    if (o["txid"], o["vout"]) not in seen:
-                        outs.append(o)
-            except Exception:
-                pass
+    scan_fn = (lambda ad, sp: _scan_btc_mainnet(ad, sp, txid_hint=txh)) if a == "BTC" else (lambda ad, sp: _scan_local_rpc(a, ad, sp, txid_hint=txh))
+    tip, outs, src = scan_fn(addr, spk)
+    for o in outs:
+        o.setdefault("vault_mode", "p2tr")
+    seen = {(o["txid"], o["vout"]) for o in outs}
+    for extra_addr, extra_spk, vmode in ((v0_addr, v0_spk, "p2wpkh"), (nc_addr, nc_spk, "p2tr_nc")):
+        if not extra_addr or extra_addr in (addr,):
+            continue
+        try:
+            tip2, outs2, _ = scan_fn(extra_addr, extra_spk)
+            tip = max(tip, tip2)
+            for o in outs2:
+                if (o["txid"], o["vout"]) not in seen:
+                    seen.add((o["txid"], o["vout"]))
+                    o["vault_mode"] = vmode
+                    outs.append(o)
+        except Exception:
+            pass
 
     credited: List[dict] = []
     already_credited: List[dict] = []
@@ -548,6 +620,8 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
         "asset": a,
         "address": addr,
         "legacy_p2wpkh_address": v0_addr,
+        "nc_address": nc_addr,
+        "nc_csv_blocks": (nc_info or {}).get("csv_blocks"),
         "source": src,
         "tip_height": tip,
         "min_confs": min_confs,
@@ -556,6 +630,52 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
         "pending_mempool": pending_mempool,
         "balance": engine.get_balance(info["account"], a),
     }
+
+
+def _chain_anchors_path() -> Path:
+    return net.RUN / "exchange-chain-anchors.jsonl"
+
+
+def record_chain_anchor(rec: dict) -> dict:
+    """Append a verified Qwencoin Mainnet L1 QCSC/QWOR state-commitment receipt."""
+    p = _chain_anchors_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    clean = dict(rec)
+    clean.setdefault("ts", int(time.time()))
+    with open(p, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(clean, separators=(",", ":")) + "\n")
+    return clean
+
+
+def list_chain_anchors(limit: int = 25, enrich_confs: bool = True) -> List[dict]:
+    """Return latest Qwencoin Mainnet L1 QCSC/QWOR state commitments (newest first)."""
+    p = _chain_anchors_path()
+    if not p.is_file():
+        return []
+    rows: List[dict] = []
+    for ln in p.read_text(errors="replace").splitlines()[-max(1, int(limit) * 2):]:
+        try:
+            r = json.loads(ln)
+            if r.get("qcsc_txid"):
+                rows.append(r)
+        except Exception:
+            pass
+    rows = rows[-max(1, int(limit)):][::-1]
+    if enrich_confs and rows:
+        # Enrich top 5 with live confirmations from local qwencoind if reachable
+        for r in rows[:5]:
+            for key, ckey, bhkey in (("qcsc_txid", "qcsc_confs", "qcsc_blockhash"), ("qwor_txid", "qwor_confs", "qwor_blockhash")):
+                tid = str(r.get(key) or "").strip()
+                if len(tid) == 64:
+                    try:
+                        tx = net.cli(1, "getrawtransaction", tid, "true", timeout=4)
+                        if isinstance(tx, dict):
+                            r[ckey] = int(tx.get("confirmations") or 0)
+                            if tx.get("blockhash"):
+                                r[bhkey] = str(tx["blockhash"])
+                    except Exception:
+                        pass
+    return rows
 
 
 def record_withdrawal_queue(account: str, asset: str, amount_sats: int, dest_addr: str, withdraw_id: str, balance: dict) -> dict:

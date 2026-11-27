@@ -544,7 +544,55 @@ def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes)
         try:
             change_spk, _ = master_taproot_spk_and_addr(master_sec, asset_hrp(asset))
             sel_used: List[dict] = []
-            if asset == "BTC":
+            if w.get("custody_mode") == "p2tr_nc_leaf1_2of2":
+                import taproot_nc as nc
+                acct = str(w.get("account") or "").strip().lower()
+                vdesc_in = w.get("vault_desc") or {}
+                utxos_in = w.get("utxos") or []
+                outs_in = w.get("outputs_spec") or []
+                tsigs = w.get("trader_sigs_hex") or []
+                if not utxos_in or not outs_in or len(tsigs) != len(utxos_in):
+                    raise RuntimeError("incomplete non-custodial leaf1 payload")
+                # Independently re-derive the vault child key & non-custodial Taproot scriptPubKey on the cold Mac!
+                vault_child_sec = derive_child_privkey(master_sec, acct, asset)
+                v_pub_x, _ = _PureBIP340.compute_xonly_pubkey(vault_child_sec)
+                csv_b = int(vdesc_in.get("csv_blocks") or nc.default_csv_for_asset(asset))
+                vdesc_local = nc.build_nc_taproot_vault(acct, v_pub_x.hex(), asset=asset, csv_blocks=csv_b)
+                if vdesc_local["script_pubkey"] != str(vdesc_in.get("script_pubkey") or "").lower():
+                    raise RuntimeError("vault_desc scriptPubKey mismatch — refusing untrusted descriptor")
+                dest_spk = address_to_script_pubkey(dest)
+                nc_spk = bytes.fromhex(vdesc_local["script_pubkey"])
+                outputs_ser: List[Tuple[bytes, int]] = []
+                paid_dest = 0
+                for o in outs_in:
+                    o_addr = str(o.get("addr") or "").strip()
+                    o_sats = int(o.get("sats") or 0)
+                    o_spk = address_to_script_pubkey(o_addr)
+                    if o_spk == dest_spk:
+                        paid_dest += o_sats
+                    elif o_spk != nc_spk:
+                        raise RuntimeError(f"unauthorized extra output address {o_addr} (must be dest or trader's own NC vault)")
+                    outputs_ser.append((o_spk, o_sats))
+                if paid_dest < amt:
+                    raise RuntimeError(f"output to dest {paid_dest} < requested {amt}")
+                _, raw_hex = nc.finalize_coop_leaf1_vault(
+                    vault_desc=vdesc_local,
+                    utxos=utxos_in,
+                    outputs=outputs_ser,
+                    trader_sigs_hex=tsigs,
+                    vault_sec32=vault_child_sec,
+                )
+                sel_used = utxos_in
+                if asset == "BTC":
+                    live_txid = broadcast_btc_raw_tx(raw_hex)
+                elif asset == "QWEN":
+                    live_txid = str(net.cli(1, "sendrawtransaction", raw_hex, timeout=15)).strip()
+                elif asset in HASHFUN_ASSETS:
+                    import fun
+                    live_txid = str(fun.rpc(asset, "sendrawtransaction", raw_hex, timeout=15)).strip()
+                else:
+                    raise RuntimeError(f"unsupported NC asset {asset}")
+            elif asset == "BTC":
                 utxos = collect_btc_vault_utxos(master_sec, derived)
                 fee_info = _http_json("https://mempool.space/api/v1/fees/recommended", timeout=6.0)
                 sat_vb = max(2, min(80, int((fee_info or {}).get("halfHourFee") or 5)))
@@ -608,7 +656,17 @@ def self_test() -> None:
         outputs=[(dest_tr_spk, 140_000), (dest_v0_spk, 9_500)],
     )
     assert len(txid) == 64 and raw_hex.startswith("020000000001")
-    print(f"vault_signer SELF-TEST PASS: Taproot({addr_tr}) + P2WPKH({addr_v0}) mixed BIP341+BIP143 txid={txid[:16]}.. len={len(raw_hex)//2}B")
+    # 3. Verify Non-Custodial 2-of-2 + CSV Taproot (Leaf 1 OP_CHECKSIGADD co-sign + Leaf 0 CSV escape)!
+    import taproot_nc as nc
+    t_sec = hashlib.sha256(b"trader-nc-self-test").digest()
+    t_pub, _ = _PureBIP340.compute_xonly_pubkey(t_sec)
+    v_pub, _ = _PureBIP340.compute_xonly_pubkey(child_priv_v0)
+    vdesc = nc.build_nc_taproot_vault(t_pub.hex(), v_pub.hex(), asset="BTC", csv_blocks=1008)
+    nc_utxos = [{"txid": "33" * 32, "vout": 0, "value": 80_000}]
+    t_sigs = nc.sign_coop_leaf1_trader(vault_desc=vdesc, utxos=nc_utxos, outputs=[(dest_tr_spk, 79_200)], trader_sec32=t_sec)
+    nc_txid, nc_raw = nc.finalize_coop_leaf1_vault(vault_desc=vdesc, utxos=nc_utxos, outputs=[(dest_tr_spk, 79_200)], trader_sigs_hex=t_sigs, vault_sec32=child_priv_v0)
+    assert len(nc_txid) == 64 and nc_raw.startswith("020000000001")
+    print(f"vault_signer SELF-TEST PASS: Taproot({addr_tr}) + P2WPKH({addr_v0}) mixed txid={txid[:16]}.. | NC-2of2-Leaf1({vdesc['address'][:16]}..) txid={nc_txid[:16]}..")
 
 
 def main() -> None:

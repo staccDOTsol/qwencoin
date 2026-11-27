@@ -1995,7 +1995,96 @@ var QWG_E2EE=(function(){
     var sig=schnorrSign(sec,u8(line));
     return {'X-API-KEY':pub,'X-API-EXPIRES':String(expires),'X-API-NONCE':String(nonce),'X-API-SIGNATURE':b2h(sig)};
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC};
+  /* Pure-JS BIP342 Tapscript Sighash + Unilateral CSV Escape Hatch + Leaf 1 2-of-2 Co-Signer (matches tools/taproot_nc.py bit-for-bit!) */
+  function u32le(n){var o=new Uint8Array(4),v=(Number(n)>>>0);o[0]=v&255;o[1]=(v>>>8)&255;o[2]=(v>>>16)&255;o[3]=(v>>>24)&255;return o;}
+  function vi(n){n=Number(n)||0;if(n<0xfd)return new Uint8Array([n]);if(n<=0xffff)return new Uint8Array([0xfd,n&255,(n>>>8)&255]);return cat(new Uint8Array([0xfe]),u32le(n));}
+  function revBytes(b){var o=new Uint8Array(b.length);for(var i=0;i<b.length;i++)o[i]=b[b.length-1-i];return o;}
+  function b32DecodeAddr(addr){
+    addr=String(addr||'').trim().toLowerCase();
+    var pos=addr.lastIndexOf('1');if(pos<1||pos+7>addr.length||addr.length>90)return null;
+    var hrp=addr.slice(0,pos),dp=addr.slice(pos+1),vals=[];
+    for(var i=0;i<dp.length;i++){var idx=B32.indexOf(dp.charAt(i));if(idx<0)return null;vals.push(idx);}
+    var exp=[];for(var j=0;j<hrp.length;j++)exp.push(hrp.charCodeAt(j)>>5);exp.push(0);for(var j2=0;j2<hrp.length;j2++)exp.push(hrp.charCodeAt(j2)&31);
+    var chk=b32Poly(exp.concat(vals));
+    if(chk!==1&&chk!==0x2bc830a3)return null;
+    var wv=vals[0],acc=0,bits=0,out=[];
+    for(var k=1;k<vals.length-6;k++){acc=(acc<<5)|vals[k];bits+=5;while(bits>=8){bits-=8;out.push((acc>>>bits)&255);}}
+    if(bits>=5||((acc<<(8-bits))&255))return null;
+    return {hrp:hrp,witver:wv,prog:new Uint8Array(out)};
+  }
+  function addrToSpk(addr){
+    var d=b32DecodeAddr(addr);
+    if(d){var op=d.witver===0?0:(0x50+d.witver);return cat(new Uint8Array([op,d.prog.length]),d.prog);}
+    throw new Error('Address must be native SegWit/Taproot (bc1p/bc1q/xau1p/usd1p...)');
+  }
+  function tapleafHash(scriptBytes){return taggedHash('TapLeaf',cat(new Uint8Array([0xc0]),vi(scriptBytes.length),scriptBytes));}
+  function bip342TapscriptSighash(inputs,outputs,inputIndex,leafScript){
+    var verB=u32le(2),ltB=u32le(0);
+    var ops=[],amts=[],spks=[],seqs=[],outs=[];
+    for(var i=0;i<inputs.length;i++){
+      var inp=inputs[i];
+      ops.push(cat(revBytes(h2b(inp.txid)),u32le(inp.vout)));
+      amts.push(u64le(inp.value));
+      var sp=inp.script_pubkey instanceof Uint8Array?inp.script_pubkey:h2b(inp.script_pubkey);
+      spks.push(cat(vi(sp.length),sp));
+      seqs.push(u32le(inp.sequence));
+    }
+    for(var j=0;j<outputs.length;j++){
+      outs.push(cat(u64le(outputs[j].sats),vi(outputs[j].spk.length),outputs[j].spk));
+    }
+    var catA=function(arr){return cat.apply(null,arr);};
+    var sigmsg=cat(
+      new Uint8Array([0,0]),verB,ltB,
+      sha256(catA(ops)),sha256(catA(amts)),sha256(catA(spks)),sha256(catA(seqs)),sha256(catA(outs)),
+      new Uint8Array([2]),u32le(inputIndex),tapleafHash(leafScript),new Uint8Array([0,0xff,0xff,0xff,0xff])
+    );
+    return taggedHash('TapSighash',sigmsg);
+  }
+  function serTapscriptTx(inputs,outputs,witnesses){
+    var verB=u32le(2),ltB=u32le(0);
+    var ins=[vi(inputs.length)];
+    for(var i=0;i<inputs.length;i++)ins.push(cat(revBytes(h2b(inputs[i].txid)),u32le(inputs[i].vout),new Uint8Array([0]),u32le(inputs[i].sequence)));
+    var outs=[vi(outputs.length)];
+    for(var j=0;j<outputs.length;j++)outs.push(cat(u64le(outputs[j].sats),vi(outputs[j].spk.length),outputs[j].spk));
+    var txIns=cat.apply(null,ins),txOuts=cat.apply(null,outs);
+    var legacy=cat(verB,txIns,txOuts,ltB);
+    var txid=b2h(revBytes(sha256(sha256(legacy))));
+    var wits=[];
+    for(var k=0;k<witnesses.length;k++){
+      var st=witnesses[k];wits.push(vi(st.length));
+      for(var m=0;m<st.length;m++)wits.push(cat(vi(st[m].length),st[m]));
+    }
+    var raw=cat(verB,new Uint8Array([0,1]),txIns,txOuts,cat.apply(null,wits),ltB);
+    return {txid:txid,rawHex:b2h(raw),bytes:raw.length};
+  }
+  function buildNcEscapeTx(vaultDesc,utxos,destAddr,feeSats,secHex){
+    var csv=Number(vaultDesc.csv_blocks)||1008;
+    var spk=h2b(vaultDesc.script_pubkey),leaf0=h2b(vaultDesc.leaf0_escape.script_hex),cb0=h2b(vaultDesc.leaf0_escape.control_block_hex);
+    var destSpk=addrToSpk(destAddr),sec=h2b(secHex);
+    var inputs=utxos.map(function(u){return {txid:u.txid,vout:Number(u.vout),value:Number(u.value||u.amount_sats),script_pubkey:spk,sequence:csv};});
+    var totalIn=inputs.reduce(function(s,x){return s+x.value;},0);
+    var outSats=totalIn-Math.max(150,Math.floor(Number(feeSats)||600));
+    if(outSats<=546)throw new Error('Escape output '+outSats+' <= 546 sat dust limit');
+    var outputs=[{spk:destSpk,sats:outSats}];
+    var wits=inputs.map(function(_,idx){
+      var sh=bip342TapscriptSighash(inputs,outputs,idx,leaf0);
+      var sig64=schnorrSign(sec,sh);
+      return [sig64,leaf0,cb0];
+    });
+    var ser=serTapscriptTx(inputs,outputs,wits);
+    return {txid:ser.txid,rawHex:ser.rawHex,bytes:ser.bytes,outSats:outSats,feeSats:totalIn-outSats,csvBlocks:csv};
+  }
+  function signNcCoopLeaf1(vaultDesc,utxos,outputsSpec,secHex){
+    var spk=h2b(vaultDesc.script_pubkey),leaf1=h2b(vaultDesc.leaf1_coop.script_hex),sec=h2b(secHex);
+    var inputs=utxos.map(function(u){return {txid:u.txid,vout:Number(u.vout),value:Number(u.value||u.amount_sats),script_pubkey:spk,sequence:0xfffffffd};});
+    var outputs=outputsSpec.map(function(o){return {spk:addrToSpk(o.addr),sats:Math.floor(Number(o.sats))};});
+    var sigs=inputs.map(function(_,idx){
+      var sh=bip342TapscriptSighash(inputs,outputs,idx,leaf1);
+      return b2h(schnorrSign(sec,sh));
+    });
+    return {trader_sigs_hex:sigs,outputs_spec:outputsSpec};
+  }
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC,buildNcEscapeTx:buildNcEscapeTx,signNcCoopLeaf1:signNcCoopLeaf1};
 })();
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
@@ -3367,6 +3456,16 @@ function tryUnlockAll(secHex){
           return '<span class="x-vbadge ok">'+escH(k)+': '+((amap[k].net_real_l1_vault_sats||0)/1e8).toFixed(4)+'</span>';
         }).join(' ');
         var opSum=Object.keys(amap).reduce(function(s,k){return s+Number(amap[k].operator_quote_credit_sats||0);},0);
+        var anc=r.latest_chain_anchor||null;
+        var ancHtml=anc
+          ?('<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:center">'
+            +'<span class="x-vbadge ok">⛓ L1 State Anchor (QCSC\\x01)</span>'
+            +'<a class=mono href="/tx/'+escH(anc.qcsc_txid)+'" target=_blank>'+escH((anc.qcsc_txid||'').slice(0,14))+'…</a>'
+            +'<span class=dim>seq #'+fInt(anc.event_seq)+' · root <code class=inline>'+escH((anc.state_hash||'').slice(0,12))+'…</code>'
+            +(anc.qcsc_confs!=null?(' · <b style="color:var(--ok)">'+anc.qcsc_confs+' confs</b>'):'')
+            +(anc.qwor_txid?(' · <a href="/tx/'+escH(anc.qwor_txid)+'" target=_blank>QWOR\\x01 Oracle</a>'):'')
+            +' · <a href="/api/v1/chain/anchors" target=_blank>All ('+(r.chain_anchors_count||1)+')</a></span></div>')
+          :'<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px" class=dim>⛓ Qwencoin L1 State Commitment (QCSC\\x01 + QWOR\\x01): awaiting next anchor block · <a href="/api/v1/chain/anchors" target=_blank>Anchors JSON</a></div>';
         var por='<div style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px">'
           +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>🛡 Vault Proof-of-Reserves (100% Mainnet L1)</b>'
           +'<span class="x-row-gap"><span class="x-vbadge ok">'+escH(r.custody_mode||'watch-only')+'</span>'
@@ -3375,7 +3474,7 @@ function tryUnlockAll(secHex){
           +'<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class=dim>Verified L1 Vault:</span> '
           +(realChips||'<span class=dim>0.000000 BTC (awaiting first L1 mainnet deposit)</span>')
           +(r.vault_master_pubkey?(' · <span class=dim>Master Pub:</span> <code class=inline>'+escH(r.vault_master_pubkey.slice(0,18))+'…</code>'):'')
-          +'</div></div>';
+          +'</div>'+ancHtml+'</div>';
         if(!ks.length)return por+'<div class="x-pad dim">0 balances on this BIP340 key — <button type=button class="x-pill-sm blue" data-open-wallet=deposit>Deposit Mainnet BTC</button> to trade live.</div>';
         return por+'<div class=wrap><table class=x-radar-tbl><thead><tr><th>Asset</th><th>Spendable</th><th>Orders</th><th>Margin</th><th>Pending Settle</th><th>Pending Exit</th><th>Total</th></tr></thead><tbody>'
           +ks.map(function(a){
@@ -3629,6 +3728,7 @@ function tryUnlockAll(secHex){
     wModal.querySelectorAll('[data-w-tab]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-w-tab')===tab);});
     wModal.querySelectorAll('.x-w-pane').forEach(function(p){p.style.display=(p.id==='x-wp-'+tab)?'':'none';});
     if(tab==='deposit')loadDepositAddr();
+    if(tab==='nc')loadNcVault();
     if(tab==='keys')renderMyKeys();
     if(tab==='withdraw'){
       var wd=document.getElementById('x-wd-dest'),wa=document.getElementById('x-wd-asset');
@@ -3643,16 +3743,56 @@ function tryUnlockAll(secHex){
     wModal.classList.add('open');
     setWalletTab(tab||'deposit');
   }
+  function loadNcVault(){
+    var sel=document.getElementById('x-nc-asset'),box=document.getElementById('x-nc-box'),uBox=document.getElementById('x-nc-utxos');
+    var asset=(sel&&sel.value)||'BTC';
+    if(box)box.innerHTML='<div class=dim>Deriving Non-Custodial 2-of-2 MuSig2 + CSV Taproot Vault…</div>';
+    if(uBox)uBox.innerHTML='';
+    signedFetch('GET','/api/v1/nc/vault?asset='+encodeURIComponent(asset)).then(function(d){
+      if(d.error){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(d.error)+'</div>';return;}
+      T.ncVault=d;
+      var wd=document.getElementById('x-nc-dest');
+      if(wd&&!wd.value)wd.value=(d.asset==='BTC'&&T.btcAddr)?T.btcAddr:QWG_E2EE.segwitAddr(getSec(),QWG_E2EE.chainHrp(d.asset));
+      var recJson=JSON.stringify({address:d.address,asset:d.asset,csv_blocks:d.csv_blocks,internal_xonly:d.internal_xonly,trader_xonly:d.trader_xonly,vault_xonly:d.vault_xonly,script_pubkey:d.script_pubkey,leaf0_escape:d.leaf0_escape,leaf1_coop:d.leaf1_coop});
+      if(box)box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">'
+        +'<span class="x-vbadge ok">🛡 2-of-2 MuSig2 + CSV('+d.csv_blocks+' blks)</span>'
+        +'<span class=dim style="font-size:11px">Operator CANNOT steal or freeze</span></div>'
+        +'<div class=x-row-gap style="margin-bottom:6px"><code class=x-ca-code style="flex:1;max-width:100%;font-size:11.5px">'+escH(d.address)+'</code>'
+        +'<button type=button class=x-pill-sm data-copy="'+escH(d.address)+'">Copy</button></div>'
+        +'<div class=x-row-gap style="margin-bottom:8px;font-size:11.5px">'
+        +'<button type=button id=x-nc-scan class="x-pill-sm blue">🔍 Scan &amp; Credit</button>'
+        +'<button type=button class=x-pill-sm data-copy="'+escH(recJson)+'">📋 Copy Recovery Descriptor JSON</button></div>'
+        +'<details style="font-size:11px;color:var(--dim);margin-bottom:6px"><summary style="cursor:pointer">Tapscript Leaves (Leaf 0 CSV Escape · Leaf 1 2-of-2 OP_CHECKSIGADD)</summary>'
+        +'<div class=mono style="margin-top:4px;word-break:break-all"><b>Internal KeyAgg:</b> '+escH(d.internal_xonly)+'<br>'
+        +'<b>Leaf 0 (CSV '+d.csv_blocks+'):</b> '+escH(d.leaf0_escape&&d.leaf0_escape.script_hex||'')+'<br>'
+        +'<b>Control Block 0:</b> '+escH(d.leaf0_escape&&d.leaf0_escape.control_block_hex||'')+'<br>'
+        +'<b>Leaf 1 (2-of-2):</b> '+escH(d.leaf1_coop&&d.leaf1_coop.script_hex||'')+'</div></details>';
+      var us=d.utxos||[];
+      if(uBox){
+        if(!us.length){
+          uBox.innerHTML='<div class=dim style="font-size:12px;padding:6px 0">0 UTXOs currently locked in your Non-Custodial '+escH(d.asset)+' Vault (tip #'+fInt(d.tip_height)+'). Send mainnet '+escH(d.asset)+' to the <code class=inline>'+escH(d.address.slice(0,14))+'…</code> Taproot address above and click <b>Scan &amp; Credit</b>.</div>';
+        }else{
+          uBox.innerHTML='<div style="font-size:11.5px;font-weight:700;margin:4px 0">Locked Non-Custodial UTXOs ('+us.length+' · '+((d.confirmed_sats||0)/1e8).toFixed(6)+' confirmed):</div>'
+            +us.map(function(u){
+              return '<div style="display:flex;justify-content:space-between;gap:6px;padding:5px 8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;margin-bottom:4px;font-size:11.5px">'
+                +'<span class=mono>'+escH(u.txid.slice(0,12))+'…:'+u.vout+' · <b>'+(u.value/1e8).toFixed(6)+' '+escH(d.asset)+'</b></span>'
+                +'<span class="x-vbadge '+(u.escape_ready?'ok':'warn')+'">'+(u.escape_ready?'✓ Escape Ready':('CSV '+u.confs+'/'+d.csv_blocks))+'</span></div>';
+            }).join('');
+        }
+      }
+    }).catch(function(ex){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  }
   function loadDepositAddr(){
     var sel=document.getElementById('x-dep-asset'),box=document.getElementById('x-dep-addr-box');
     var asset=(sel&&sel.value)||'BTC';
-    if(box)box.innerHTML='<div class=dim>Deriving mainnet SegWit vault address…</div>';
+    if(box)box.innerHTML='<div class=dim>Deriving mainnet Taproot (bc1p) vault address…</div>';
     signedFetch('GET','/api/v1/deposit/address?asset='+encodeURIComponent(asset)).then(function(d){
       if(d.error){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(d.error)+'</div>';return;}
       T.depInfo=d;
-      if(box)box.innerHTML='<div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">Your unique <b>'+escH(d.asset)+' Mainnet</b> SegWit deposit address ('+d.min_confs+' conf to credit):</div>'
+      if(box)box.innerHTML='<div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">Your unique <b>'+escH(d.asset)+' Mainnet</b> Native Taproot address ('+d.min_confs+' conf to credit):</div>'
         +'<div class=x-row-gap style="margin-bottom:8px"><code class=x-ca-code style="flex:1;max-width:100%;font-size:12px">'+escH(d.address)+'</code>'
-        +'<button type=button class=x-pill-sm data-copy="'+escH(d.address)+'">Copy</button></div>';
+        +'<button type=button class=x-pill-sm data-copy="'+escH(d.address)+'">Copy</button></div>'
+        +'<div style="font-size:11px;color:var(--dim)">Want 100% unilateral escape-hatch custody? Switch to the <a href="#" data-w-tab=nc><b>🛡 Non-Custodial 2-of-2 + CSV</b></a> tab!</div>';
     }).catch(function(ex){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   }
   function renderMyKeys(){
@@ -3751,6 +3891,72 @@ function tryUnlockAll(secHex){
         }).catch(function(ex){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
         return;
       }
+      if(ev.target.closest('#x-nc-scan')){
+        var nca=(document.getElementById('x-nc-asset')||{}).value||'BTC';
+        var ncout=document.getElementById('x-nc-res');
+        if(ncout)ncout.innerHTML='<span class=dim>Scanning Non-Custodial '+escH(nca)+' Taproot Vault on L1…</span>';
+        signedFetch('POST','/api/v1/deposit/claim',{asset:nca}).then(function(d){
+          if(d.error){if(ncout)ncout.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+          var cr=(d.credited||[]).length,pm=(d.pending_mempool||[]).length;
+          if(ncout)ncout.innerHTML='<div style="color:'+(cr?'var(--ok)':'var(--dim)')+'">✓ Scanned tip #'+fInt(d.tip_height)+' · '+cr+' newly credited, '+pm+' pending mempool, '+(d.already_credited||[]).length+' already credited.</div>';
+          loadNcVault();loadState();
+        }).catch(function(ex){if(ncout)ncout.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+        return;
+      }
+      if(ev.target.closest('#x-nc-coop-btn')){
+        var v=T.ncVault,ncout2=document.getElementById('x-nc-res');
+        if(!v||!(v.utxos||[]).length){if(ncout2)ncout2.innerHTML='<div style="color:var(--bad)">No confirmed UTXOs in your Non-Custodial '+escH((v&&v.asset)||'BTC')+' Vault yet.</div>';return;}
+        var dest=((document.getElementById('x-nc-dest')||{}).value||'').trim();
+        var feeSats=Math.max(250,parseInt((document.getElementById('x-nc-fee')||{}).value||'600',10)||600);
+        try{
+          var confU=(v.utxos||[]).filter(function(u){return u.confirmed;});
+          if(!confU.length)throw new Error('Wait for >= 1 confirmation before cooperative Leaf 1 withdrawal');
+          var totIn=confU.reduce(function(s,u){return s+Number(u.value);},0);
+          var amtReq=parseFloat((document.getElementById('x-nc-amt')||{}).value||'0');
+          var sendSats=amtReq>0?Math.round(amtReq*1e8):(totIn-feeSats);
+          if(sendSats<=546||sendSats+feeSats>totIn)throw new Error('Invalid amount ('+sendSats+' sats vs '+totIn+' available - '+feeSats+' fee)');
+          var outs=[{addr:dest,sats:sendSats}];
+          var chg=totIn-sendSats-feeSats;
+          if(chg>546)outs.push({addr:v.address,sats:chg});
+          var signed=QWG_E2EE.signNcCoopLeaf1(v,confU,outs,getSec());
+          if(ncout2)ncout2.innerHTML='<span class=dim>Signed exact outputs locally in browser · queuing Leaf 1 2-of-2 for cold Mac co-sign…</span>';
+          signedFetch('POST','/api/v1/nc/withdraw',{
+            asset:v.asset,amount_sats:sendSats,dest_addr:dest,csv_blocks:v.csv_blocks,
+            utxos:confU.map(function(u){return {txid:u.txid,vout:u.vout,value:u.value};}),
+            outputs_spec:signed.outputs_spec,trader_sigs_hex:signed.trader_sigs_hex
+          }).then(function(d){
+            if(d.error){if(ncout2)ncout2.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+            if(ncout2)ncout2.innerHTML='<div style="color:var(--ok);font-weight:700">✓ Leaf 1 2-of-2 Co-Sign Queued ('+escH(d.withdrawal.withdraw_id)+')! Cold Mac verifies your sig and broadcasts to exact output '+escH(dest.slice(0,18))+'…</div>';
+            loadState();
+          }).catch(function(ex){if(ncout2)ncout2.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+        }catch(ex){if(ncout2)ncout2.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+        return;
+      }
+      if(ev.target.closest('#x-nc-escape-btn')){
+        var v2=T.ncVault,ncout3=document.getElementById('x-nc-res');
+        if(!v2||!(v2.utxos||[]).length){if(ncout3)ncout3.innerHTML='<div style="color:var(--bad)">No UTXOs found in your Non-Custodial '+escH((v2&&v2.asset)||'BTC')+' Vault to sweep.</div>';return;}
+        var dest2=((document.getElementById('x-nc-dest')||{}).value||'').trim();
+        var feeSats2=Math.max(200,parseInt((document.getElementById('x-nc-fee')||{}).value||'600',10)||600);
+        try{
+          var txObj=QWG_E2EE.buildNcEscapeTx(v2,v2.utxos,dest2,feeSats2,getSec());
+          var bcastBtn=v2.asset==='BTC'?'<button type=button id=x-nc-bcast-btc class="x-pill-sm blue" data-rawhex="'+escH(txObj.rawHex)+'">📡 Broadcast Direct to mempool.space</button>':'';
+          if(ncout3)ncout3.innerHTML='<div style="color:var(--ok);font-weight:700;margin-bottom:4px">✓ Built &amp; Signed 100% Unilateral Leaf 0 CSV('+txObj.csvBlocks+') Escape TX (ZERO operator sig!)</div>'
+            +'<div class=mono style="font-size:11px;margin-bottom:4px">TXID: '+escH(txObj.txid)+' · Sweeps '+(txObj.outSats/1e8).toFixed(6)+' '+escH(v2.asset)+' ('+txObj.bytes+'B)</div>'
+            +'<pre style="font-size:10.5px;max-height:90px;overflow:auto">'+escH(txObj.rawHex)+'</pre>'
+            +'<div class=x-row-gap><button type=button class=x-pill-sm data-copy="'+escH(txObj.rawHex)+'">Copy Raw TX Hex</button>'+bcastBtn+'</div>';
+        }catch(ex){if(ncout3)ncout3.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+        return;
+      }
+      if(ev.target.closest('#x-nc-bcast-btc')){
+        var rawH=ev.target.closest('#x-nc-bcast-btc').getAttribute('data-rawhex')||'';
+        var ncout4=document.getElementById('x-nc-res');
+        if(!rawH)return;
+        fetch('https://mempool.space/api/tx',{method:'POST',body:rawH}).then(function(r){return r.text().then(function(t){return {ok:r.ok,t:t};});}).then(function(res){
+          if(!res.ok)throw new Error(res.t);
+          if(ncout4)ncout4.innerHTML='<div style="color:var(--ok);font-weight:800">✓ Broadcast Unilateral Escape TX to Bitcoin Mainnet! <a href="https://mempool.space/tx/'+escH(res.t.trim())+'" target=_blank>'+escH(res.t.trim().slice(0,22))+'…</a></div>';
+        }).catch(function(ex){if(ncout4)ncout4.innerHTML+='<div style="color:var(--warn);margin-top:4px">Mempool response (if CSV not yet mature, broadcast after '+((T.ncVault&&T.ncVault.csv_blocks)||1008)+' blocks): '+escH(ex.message)+'</div>';});
+        return;
+      }
       if(ev.target.closest('#x-w-import')){
         var hx=prompt('Paste 64-hex BIP340 private key (stored locally in your browser only):','');
         if(!hx)return;
@@ -3765,6 +3971,7 @@ function tryUnlockAll(secHex){
       }
     });
     var ds=document.getElementById('x-dep-asset');if(ds)ds.addEventListener('change',loadDepositAddr);
+    var ncs=document.getElementById('x-nc-asset');if(ncs)ncs.addEventListener('change',loadNcVault);
     var wf=document.getElementById('x-wd-form');
     if(wf)wf.addEventListener('submit',function(ev){
       ev.preventDefault();
@@ -5222,6 +5429,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-row-gap style='margin-bottom:10px'>"
         "<a class='x-btn-fun sm' href='/api/v1/exchange/schemas' target=_blank>API Schemas</a>"
         "<a class=x-pill-sm href='/api/v1/exchange/custody' target=_blank>Custody &amp; Exit Spec</a>"
+        "<a class=x-pill-sm href='/api/v1/chain/anchors' target=_blank>⛓ L1 Anchors (QCSC/QWOR)</a>"
         "<a class=x-pill-sm href='/api/v1/instruments' target=_blank>Instruments</a>"
         "<a class=x-pill-sm href='/api/v1/oracle' target=_blank>Pyth Oracle JSON</a>"
         "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>55-Pair AMM Matrix</a>"
@@ -5237,9 +5445,10 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-modal-top><h2>⚡ Mainnet Wallet · Deposit &amp; Withdraw</h2><button type=button class=x-pill-sm data-close-wmodal aria-label='Close'>✕</button></div>"
         "<div>"
         "<div class=x-seg style='width:100%;margin-bottom:12px'>"
-        "<button type=button class=on data-w-tab=deposit style='flex:1'>⬇ Deposit L1</button>"
-        "<button type=button data-w-tab=withdraw style='flex:1'>⬆ Withdraw L1</button>"
-        "<button type=button data-w-tab=keys style='flex:1'>🔑 Keys &amp; Peg Addrs</button>"
+        "<button type=button class=on data-w-tab=deposit style='flex:1'>⬇ Deposit</button>"
+        "<button type=button data-w-tab=nc style='flex:1'>🛡 2-of-2 Escape</button>"
+        "<button type=button data-w-tab=withdraw style='flex:1'>⬆ Withdraw</button>"
+        "<button type=button data-w-tab=keys style='flex:1'>🔑 Keys</button>"
         "</div>"
         "<div id=x-wp-deposit class=x-w-pane>"
         "<div class=x-htlc-grid>"
@@ -5268,6 +5477,26 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-row-gap><input id=x-dep-txid class='x-inp mono' style='flex:1' placeholder='64-hex mainnet txid (optional)'>"
         "<button type=button id=x-dep-scan class='x-pill-sm blue'>🔍 Scan &amp; Credit</button></div></div>"
         "<div id=x-dep-res style='margin-top:8px;font-size:12.5px'></div>"
+        "</div>"
+        "<div id=x-wp-nc class=x-w-pane style='display:none'>"
+        "<div class=x-field><label>Non-Custodial Taproot Asset (2-of-2 MuSig2 + Unilateral CSV Escape)</label><select id=x-nc-asset class=x-sel>"
+        "<option value='BTC'>BTC (Bitcoin Mainnet · CSV 1008 blks ≈ 7d)</option>"
+        "<option value='QWEN'>QWEN (Qwencoin Mainnet · CSV 144 blks)</option>"
+        "<option value='XAU'>XAU (Gold Peg · CSV 144 blks)</option><option value='XAG'>XAG (Silver Peg)</option>"
+        "<option value='XPT'>XPT (Platinum Peg)</option><option value='XPD'>XPD (Palladium Peg)</option>"
+        "<option value='XCU'>XCU (Copper Peg)</option><option value='USD'>USD (Dollar Peg)</option>"
+        "<option value='JPY'>JPY (Yen Peg)</option><option value='CNY'>CNY (Yuan Peg)</option><option value='LANT'>LANT</option>"
+        "</select></div>"
+        "<div id=x-nc-box style='margin:6px 0'></div>"
+        "<div id=x-nc-utxos style='margin:6px 0'></div>"
+        "<div class=x-htlc-grid style='margin-top:8px'>"
+        "<div class=x-field><label>Exit / Sweep Destination (bc1p/bc1q)</label><input id=x-nc-dest class='x-inp mono' placeholder='bc1p... or bc1q...'></div>"
+        "<div class=x-htlc-grid><div class=x-field><label>Amount (blank=Max)</label><input id=x-nc-amt class='x-inp mono' type=number min=0 step=any placeholder='Max'></div>"
+        "<div class=x-field><label>Fee (sats)</label><input id=x-nc-fee class='x-inp mono' type=number min=200 value=600></div></div></div>"
+        "<div class=x-row-gap style='margin-top:4px'>"
+        "<button type=button id=x-nc-coop-btn class='x-btn-fun sm' style='flex:1'>🤝 1-Round 2-of-2 Co-Sign Withdraw</button>"
+        "<button type=button id=x-nc-escape-btn class=x-pill-sm style='flex:1;justify-content:center;border-color:var(--ok);color:var(--ok)'>🚨 Build Unilateral CSV Escape TX</button>"
+        "</div><div id=x-nc-res style='margin-top:8px;font-size:12px'></div>"
         "</div>"
         "<div id=x-wp-withdraw class=x-w-pane style='display:none'>"
         "<form id=x-wd-form>"
@@ -5936,6 +6165,25 @@ class Handler(BaseHTTPRequestHandler):
                 with open(qp, "a", encoding="utf-8") as fp:
                     fp.write(json.dumps({"withdraw_id": wid, "account": acct, "asset": asset, "amount_sats": amt, "txid": txid, "status": "BROADCAST_FINALIZED", "ts": int(time.time())}) + "\n")
                 return self.send(200, json.dumps({"ok": True, "withdraw_id": wid, "txid": txid, "balance": bal}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception as ex:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
+        if method == "POST" and u.path == "/api/v1/admin/chain_anchor":
+            cookie_p = net.RUN / "n1" / ".cookie"
+            adm_ok = False
+            if cookie_p.is_file():
+                import hashlib as _hl
+                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+            if not adm_ok:
+                return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 32768:
+                return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
+            try:
+                import exchange_vault as _ev
+                req_j = json.loads(self.rfile.read(n).decode("utf-8"))
+                saved = _ev.record_chain_anchor(req_j)
+                return self.send(201, json.dumps({"ok": True, "anchor": saved}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             except Exception as ex:  # noqa: BLE001
                 return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         n = int(self.headers.get("Content-Length") or 0)

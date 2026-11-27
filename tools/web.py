@@ -755,6 +755,46 @@ body.x-wide .x-right{display:none}
 .x-more-menu svg{width:18px;height:18px;opacity:.85}
 .x-svg-node{cursor:pointer;transition:filter .15s}
 .x-svg-node:hover{filter:brightness(1.16)}
+/* v8 Unified FUN Coin Terminal, Chains Meta, HTLC Flow & Dark Explorer (/ord) */
+.x-radar-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 20px 10px;font-size:12px;color:var(--dim)}
+.x-radar-meta .x-row-gap{gap:10px}
+.x-radar-meta b{color:var(--fg)}
+.x-htlc-flow{max-width:680px;margin:0 auto 14px;padding:12px 16px;border-radius:16px;border:1px solid var(--line);background:var(--card)}
+.x-htlc-flow-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.x-htlc-flow-steps div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 6px;text-align:center;font-size:11px;font-weight:700;color:var(--fg)}
+.x-htlc-flow-steps small{display:block;font-size:10px;font-weight:600;color:var(--dim);margin-top:2px}
+.x-htlc-refund{font-size:11.5px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-vbadge{display:inline-flex;align-items:center;gap:4px;font:700 10.5px/1.2 inherit;border-radius:999px;padding:2px 8px;border:1px solid var(--line);background:var(--bg);color:var(--dim);white-space:nowrap}
+.x-vbadge.ok{color:var(--ok);border-color:rgba(0,186,124,.45);background:var(--ok-tint)}
+.x-vbadge.warn{color:var(--warn);border-color:rgba(255,212,0,.45);background:rgba(255,212,0,.1)}
+.x-vbadge.bad{color:var(--bad);border-color:rgba(244,33,46,.45);background:rgba(244,33,46,.12)}
+.x-fun-shell{padding:16px 20px 28px}
+.x-fun-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.x-fun-stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.x-fun-stats small{display:block;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:700}
+.x-fun-stats b{display:block;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;margin-top:2px}
+.x-grad-bar{margin:12px 0 16px;padding:12px 14px;border-radius:14px;border:1px solid rgba(0,186,124,.35);background:linear-gradient(120deg,rgba(0,186,124,.08),var(--card))}
+.x-grad-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:700;margin-bottom:6px}
+.x-fun-panel{display:none}.x-fun-panel.on{display:block}
+/* Unified Dark Explorer (/ord, /block, /tx, /inscription, /address) */
+.x-ord-wrap{padding:16px 20px 32px;color:var(--fg);min-width:0}
+.x-ord-wrap h1{margin:0 0 14px;font-size:22px;font-weight:900;letter-spacing:-.02em;word-break:break-word}
+.x-ord-wrap h2{margin:20px 0 10px;font-size:16px;font-weight:800;color:var(--fg)}
+.x-ord-wrap dl{display:grid;grid-template-columns:160px minmax(0,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:0 0 18px}
+.x-ord-wrap dt{background:var(--card);padding:10px 14px;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--dim)}
+.x-ord-wrap dd{background:var(--bg);margin:0;padding:10px 14px;font-size:13.5px;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.x-ord-wrap .thumbnails{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.x-ord-wrap .thumbnails>a{display:block;aspect-ratio:1;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative;transition:border-color .15s}
+.x-ord-wrap .thumbnails>a:hover{border-color:var(--ok)}
+.x-ord-wrap .thumbnails iframe,.x-ord-wrap .thumbnails img{width:100%;height:100%;border:0;display:block;background:#fff;pointer-events:none}
+.x-ord-wrap .inscription{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.x-ord-wrap .inscription iframe,.x-ord-wrap .inscription img{width:min(420px,100%);height:360px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.x-ord-wrap .center{display:flex;align-items:center;justify-content:center;gap:12px;margin:16px 0}
+.x-ord-wrap a.prev,.x-ord-wrap a.next{display:inline-flex;align-items:center;justify-content:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:700;font-size:13px}
+.x-ord-wrap a.prev:hover,.x-ord-wrap a.next:hover{border-color:var(--acc);text-decoration:none}
+.x-ord-wrap ul{list-style:none;padding:0;margin:0 0 14px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.x-ord-wrap ul li{padding:9px 14px;border-bottom:1px solid var(--line);background:var(--card);font-family:ui-monospace,SFMono-Regular,monospace;font-size:12.5px;word-break:break-all}
+.x-ord-wrap ul li:last-child{border-bottom:0}
 /* Apple/Pump.fun Minimal Infographic Hero & Centered Swap Box */
 .x-info-hero{padding:22px 22px 18px;text-align:center;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.18),transparent 65%),linear-gradient(180deg,#060a0f,var(--bg))}
 html[data-theme="light"] .x-info-hero{background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.12),transparent 65%),#f5faf8}
@@ -1145,6 +1185,20 @@ aside.x-right{width:350px;flex:0 0 350px;padding:8px 0 40px 26px;align-self:flex
 @media (max-width:680px){
   .x-left{display:none}
   main.x-main{border-left:0;border-right:0;max-width:100%}
+  .x-hero-psa{padding:7px 10px;gap:6px}
+  .x-ca-code{max-width:165px;font-size:10.5px}
+  .x-info-hero{padding:16px 12px 14px}
+  .x-info-hero h2{font-size:23px}
+  .x-mkt-grid,.x-fun-shell,.x-ord-wrap{padding:12px}
+  .x-mkt-curves,.x-fun-stats{grid-template-columns:1fr}
+  .x-htlc-flow-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .x-pool-stats{grid-template-columns:1fr 1fr}
+  .x-wbar{padding:10px 12px}
+  .x-radar-filters,.x-radar-meta{padding-left:12px;padding-right:12px}
+  .x-radar-wrap{margin:0 12px 14px}
+  .x-pro-acc{margin:10px 12px}
+  .x-ord-wrap dl{grid-template-columns:1fr}
+  .x-ord-wrap .thumbnails{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nums.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .x-mob-bar{display:flex;position:fixed;bottom:0;left:0;right:0;height:56px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);z-index:50;justify-content:space-around;align-items:center}
@@ -1313,7 +1367,7 @@ setInterval(function(){
   fetch('/graph/status.json').then(function(r){return r.json();}).then(function(s){
     var now=[s.inscriptions,s.node&&s.node.catching_up?s.node.height:0].join(':');
     if(was!==null&&now!==was){
-      if(window.scrollY>240||location.pathname==='/graph/bookmarks'||location.pathname==='/graph/markets'||location.pathname==='/graph/messages'){
+      if(window.scrollY>240||location.pathname==='/graph/bookmarks'||location.pathname==='/graph/markets'||location.pathname==='/graph/messages'||document.getElementById('x-fun-app')||document.querySelector('.x-ord-wrap')){
         var pill=document.getElementById('x-new-pill');
         if(pill){pill.classList.add('show');document.title='(New) '+baseTitle;return;}
       }
@@ -1909,6 +1963,19 @@ function tryUnlockAll(secHex){
     var svgC=document.getElementById('x-svg-cnt');
     if(svgC&&S.radar)svgC.textContent=S.radar.live_count+' Live';
   }
+  function fmtCompact(n){
+    n=Number(n)||0;
+    if(n>=1e12)return (n/1e12).toFixed(2)+'T';
+    if(n>=1e9)return (n/1e9).toFixed(2)+'B';
+    if(n>=1e6)return (n/1e6).toFixed(2)+'M';
+    if(n>=1e3)return (n/1e3).toFixed(1)+'K';
+    return String(Math.round(n));
+  }
+  function fmtAgo(ts){
+    if(!ts)return '—';
+    var s=Math.max(0,Math.floor(Date.now()/1000-Number(ts)));
+    return s<60?(s+'s ago'):s<3600?(Math.floor(s/60)+'m ago'):(Math.floor(s/3600)+'h ago');
+  }
   function renderFunBoard(){
     var bEl=document.getElementById('x-mkt-board');
     var selMine=document.getElementById('x-mine-ticker');
@@ -1924,19 +1991,22 @@ function tryUnlockAll(secHex){
       var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
       var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
       var cUrl=fb?(fb+'/c/'+encodeURIComponent(c.ticker)):'#';
+      var capStr=c.curve_tokens?(fmtCompact(c.curve_tokens/1e6)+'M'):'100%';
       return '<div class=x-mkt-card>'
         +'<div class=x-mkt-top>'
-        +'<div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span> <span class="tag active" style="margin-left:6px">#'+fmtInt(c.height)+'</span></div>'
+        +'<div><a href="'+cUrl+'" style="color:inherit;text-decoration:none"><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span></a> '
+        +'<span class="tag active" style="margin-left:6px">#'+fmtInt(c.height)+'</span> '
+        +'<span class=x-vbadge title="Reaches 100% curve supply to graduate">'+(c.graduated?'✓ Graduated':fmtPct(c.progress)+' → 100% ('+capStr+')')+'</span></div>'
         +'<div class=x-row-gap>'
         +(fb?'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade</a>':'')
-        +'<button type=button class="x-pill-sm" data-mkt-mine="'+escH(c.ticker)+'">⛏</button>'
-        +'<button type=button class="x-pill-sm" data-swap-from="BTC" data-swap-to="'+escH(c.ticker)+'">⇄</button>'
+        +(fb?'<a class="x-pill-sm" href="'+cUrl+'#mine" title="Mine on pool">⛏</a>':'<button type=button class="x-pill-sm" data-mkt-mine="'+escH(c.ticker)+'">⛏</button>')
+        +'<button type=button class="x-pill-sm" data-swap-from="BTC" data-swap-to="'+escH(c.ticker)+'" title="Swap">⇄</button>'
         +'</div></div>'
         +'<div class=x-mkt-curves>'
-        +'<div class=x-curve-box><small>QWEN · '+fmtPct(qc.progress)+'</small><b>'+fmtNum(qc.price||0)+' sat</b>'
-        +'<div class=x-pbar><span style="width:'+Math.max(3,qpct)+'%"></span></div></div>'
-        +'<div class=x-curve-box><small>BTC · '+fmtPct(bc.progress)+'</small><b>'+fmtNum(bc.price||0)+' sat</b>'
-        +'<div class=x-pbar><span style="width:'+Math.max(3,bpct)+'%"></span></div></div>'
+        +'<div class=x-curve-box><small>BTC CURVE · '+fmtInt(bc.blocks||0)+' blks · '+fmtPct(bc.progress)+'</small><b>'+fmtNum(bc.price||0)+' <span class=dim style="font-size:11px;font-weight:700">BTC sat/'+escH(c.ticker)+'</span></b>'
+        +'<div class=x-pbar><span style="width:'+Math.max(2,bpct)+'%"></span></div></div>'
+        +'<div class=x-curve-box><small>QWEN CURVE · '+fmtInt(qc.blocks||0)+' blks · '+fmtPct(qc.progress)+'</small><b>'+fmtNum(qc.price||0)+' <span class=dim style="font-size:11px;font-weight:700">QWC sat/'+escH(c.ticker)+'</span></b>'
+        +'<div class=x-pbar><span style="width:'+Math.max(2,qpct)+'%"></span></div></div>'
         +'</div></div>';
     }).join('');
   }
@@ -1982,6 +2052,20 @@ function tryUnlockAll(secHex){
       if(foot)foot.innerHTML='';
       return;
     }
+    var metaBar=document.getElementById('x-radar-meta');
+    var quotedMap={};
+    (S.pools||[]).forEach(function(p){quotedMap[p.chain_a]='Pool';quotedMap[p.chain_b]='Pool';});
+    (S.otc||[]).forEach(function(o){if(!quotedMap[o.give_chain])quotedMap[o.give_chain]='OTC';if(!quotedMap[o.get_chain])quotedMap[o.get_chain]='OTC';});
+    (S.board||[]).forEach(function(c){quotedMap[c.ticker]='FUN';});
+    var htlcReadyN=chains.filter(function(c){return !!c.live&&(c.htlc_tier==='P2WSH'||c.htlc_tier==='P2SH-FORKID');}).length;
+    var quotedN=chains.filter(function(c){return !!quotedMap[c.ticker];}).length;
+    if(metaBar){
+      metaBar.innerHTML='<div class=x-row-gap>'
+        +'<span class="x-vbadge ok">● '+fmtInt(counts.live)+' Reachable</span>'
+        +'<span class=x-vbadge>🔐 '+fmtInt(htlcReadyN)+' HTLC-Ready</span>'
+        +'<span class="x-vbadge'+(quotedN?' ok':'')+'">💧 '+fmtInt(quotedN)+' Quoted</span>'
+        +'</div><span class=mono>Scanned '+fmtAgo(S.radar.updated)+' ('+escH(S.radar.scan_sec||'—')+'s)</span>';
+    }
     var lim=(S.showAll||q)?list.length:30;
     var shown=list.slice(0,lim);
     tbl.innerHTML=shown.map(function(c){
@@ -1994,6 +2078,8 @@ function tryUnlockAll(secHex){
       var hrStr=c.hashrate_str?(' · <b style="color:var(--ok)">'+escH(c.hashrate_str)+'</b>'):(c.rtt_ms!=null?(' · '+c.rtt_ms+'ms'):'');
       var isFun=c.category==='hashfun';
       var exp=isFun&&fb?(fb+'/c/'+encodeURIComponent(c.ticker)):(c.explorer||'');
+      var qKind=quotedMap[c.ticker]||'';
+      var qPill=qKind?('<span class="x-vbadge ok" style="margin-top:3px">💧 '+escH(qKind)+'</span>'):'<span class=x-vbadge style="margin-top:3px">No quote</span>';
       var actHtml=isFun&&fb
         ?('<a class="x-btn-fun sm" href="'+exp+'">⚡ Trade</a> <button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>')
         :('<button type=button class="x-btn-fun sm" data-swap-from="'+escH(c.ticker)+'" data-swap-to="'+(c.ticker==='QWEN'?(S.board[0]?S.board[0].ticker:'BTC'):'QWEN')+'">⇄ Swap</button> '
@@ -2004,9 +2090,9 @@ function tryUnlockAll(secHex){
         +(c.auxpow?'<span class="x-aux-pill hot" style="margin:0;font-size:10px">AuxPoW</span>':'')
         +(c.is_sha256&&c.category!=='canonical'&&c.category!=='hashfun'?'<span class="x-aux-pill" style="margin:0;font-size:10px">SHA-256</span>':'')
         +'</div><div class=dim style="font-size:11.5px">'+escH(c.algo||'')+'</div></div></div></td>'
-        +'<td class=n><b class=mono>'+(c.height?('#'+fmtInt(c.height)):(c.live?'LIVE':'OFFLINE'))+'</b><div class=dim style="font-size:11px">'+srcs+hrStr+'</div></td>'
+        +'<td class=n><b class=mono>'+(c.height?('#'+fmtInt(c.height)):(c.live?'REACHABLE':'OFFLINE'))+'</b><div class=dim style="font-size:11px">'+srcs+hrStr+'</div></td>'
         +'<td><span class="x-tier-pill '+tcls+'">'+escH(c.htlc_tier)+'</span><div class=dim style="font-size:11px;margin-top:2px">'+escH(c.safe_confs||6)+' conf · <span class=mono>'+escH(c.hrp||'legacy')+'</span></div></td>'
-        +'<td><div class=mono style="font-size:11px;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escH((c.subver||'—').slice(0,26))+'</div><div class="mono dim" style="font-size:10.5px">'+(c.magic?escH(c.magic):'HTLC')+(c.port?(' · :'+c.port):'')+'</div></td>'
+        +'<td><div>'+qPill+'</div><div class="mono dim" style="font-size:10.5px;margin-top:2px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escH((c.subver||'—').slice(0,22))+'</div></td>'
         +'<td style="white-space:nowrap">'+actHtml+'</td>'
         +'</tr>';
     }).join('');
@@ -2092,7 +2178,10 @@ function tryUnlockAll(secHex){
     updateSwapPreview();
     if(pEl){
       if(!S.pools.length){
-        pEl.innerHTML='<div style="text-align:center;padding:8px 0"><button type=button class=x-pill-sm data-sw-mode=pool>+ Create First Pool</button></div>';
+        pEl.innerHTML='<div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;padding:6px 0">'
+          +'<button type=button class="x-btn-fun sm" data-sw-mode=pool>+ Add First Pool</button>'
+          +'<button type=button class=x-pill-sm data-open-otc=1>⇄ Post OTC Order</button>'
+          +'</div>';
       }else{
         var myPub=QWG_E2EE.pubHex(getLocalSec());
         pEl.innerHTML=S.pools.map(function(p){
@@ -2138,32 +2227,57 @@ function tryUnlockAll(secHex){
             }
           }catch(e){}
           var mySec=loadSwapSecret(sw.hashlock);
+          var nowS=Math.floor(Date.now()/1000);
+          var remA=Math.max(0,(Number(sw.timelock_a)||0)-nowS),remB=Math.max(0,(Number(sw.timelock_b)||0)-nowS);
+          function fmtRem(s){return s<=0?'Refundable now':(s>=3600?(Math.floor(s/3600)+'h '+Math.floor((s%3600)/60)+'m'):(Math.ceil(s/60)+'m'));}
+          function vBadge(v,lbl){
+            if(!v)return '<span class=x-vbadge>'+lbl+': Pending</span>';
+            if(v.verified)return '<span class="x-vbadge ok">✓ '+lbl+': '+v.confs+'/'+v.min_confs+' confs</span>';
+            if(v.checked)return '<span class="x-vbadge bad">✗ '+lbl+': '+escH(v.error||'Unverified')+'</span>';
+            return '<span class="x-vbadge warn">⚠ '+lbl+': Manual verify ('+escH(v.chain||'')+')</span>';
+          }
+          var vIn=sw.lock_in_verify,vOut=sw.lock_out_verify;
+          var vRow='<div class=x-row-gap style="margin:6px 0;font-size:11.5px">'
+            +vBadge(vIn,'Lock A ('+escH(sw.in_chain)+')')
+            +vBadge(vOut,'Lock B ('+escH(sw.out_chain)+')')
+            +'<span class=x-vbadge>Refund A: '+fmtRem(remA)+'</span>'
+            +'<span class=x-vbadge>Expiry B: '+fmtRem(remB)+'</span>'
+            +'</div>';
           var actBox='';
           if(sw.state==='QUOTED'){
-            actBox='<button type=button class="x-btn-fun sm" data-sw-act=commit data-sw-id="'+escH(sw.id)+'">🤝 Commit Quote as Bonded LP (BIP340)</button>';
+            actBox='<button type=button class="x-btn-fun sm" data-sw-act=commit data-sw-id="'+escH(sw.id)+'">🤝 Commit Quote (BIP340)</button>';
           }else if(sw.state==='MAKER_QUOTED'&&htlcIn){
-            actBox='<div style="font-size:12px;margin:6px 0"><b>Taker Lock Address ('+escH(sw.in_chain)+' · '+escH(htlcIn.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcIn.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcIn.address)+'">Copy</button></div>'
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Taker Lock ('+escH(sw.in_chain)+' · '+escH(htlcIn.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcIn.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcIn.address)+'">Copy</button></div>'
               +'<div class=x-row-gap>'
-              +'<button type=button class="x-btn-fun sm" data-sw-fund="'+escH(sw.id)+'" data-ch="'+escH(sw.in_chain)+'" data-addr="'+escH(htlcIn.address)+'" data-amt="'+escH(sw.amount_in)+'" data-sc="'+escH(htlcIn.scriptHex)+'">⚡ Fund '+escH(sw.amount_in)+' '+escH(sw.in_chain)+' via Browser Wallet</button>'
-              +'<button type=button class=x-pill-sm data-sw-act=lock_in data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcIn.address)+'" data-sc="'+escH(htlcIn.scriptHex)+'">Record Lock TXID</button></div>';
+              +'<button type=button class="x-btn-fun sm" data-sw-fund="'+escH(sw.id)+'" data-ch="'+escH(sw.in_chain)+'" data-addr="'+escH(htlcIn.address)+'" data-amt="'+escH(sw.amount_in)+'" data-sc="'+escH(htlcIn.scriptHex)+'">⚡ Fund '+escH(sw.amount_in)+' '+escH(sw.in_chain)+'</button>'
+              +'<button type=button class=x-pill-sm data-sw-act=lock_in data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcIn.address)+'" data-sc="'+escH(htlcIn.scriptHex)+'">Record TXID</button></div>';
           }else if(sw.state==='TAKER_LOCKED'&&htlcOut){
-            actBox='<div style="font-size:12px;margin:6px 0"><b>Taker TXID:</b> <code class=inline>'+escH(sw.txid_in.slice(0,24))+'…</code><br>'
-              +'<b>Maker Counter-HTLC ('+escH(sw.out_chain)+' · '+escH(htlcOut.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcOut.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcOut.address)+'">Copy</button></div>'
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Lock A TX:</b> <code class=inline>'+escH(sw.txid_in.slice(0,22))+'…</code><br>'
+              +'<b>Counter-Lock B ('+escH(sw.out_chain)+' · '+escH(htlcOut.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcOut.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcOut.address)+'">Copy</button></div>'
               +'<div class=x-row-gap>'
-              +'<button type=button class="x-btn-fun sm" data-sw-act=lock_out data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcOut.address)+'" data-sc="'+escH(htlcOut.scriptHex)+'">🔒 Maker: Lock '+fmtNum(sw.amount_out)+' '+escH(sw.out_chain)+' TXID</button>'
-              +'<button type=button class=x-pill-sm style="color:var(--bad);border-color:rgba(244,33,46,.45)" data-sw-act=slash data-sw-id="'+escH(sw.id)+'">⚔ Ghosting Slash Proof</button></div>';
+              +'<button type=button class="x-btn-fun sm" data-sw-act=lock_out data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcOut.address)+'" data-sc="'+escH(htlcOut.scriptHex)+'">🔒 Maker: Lock '+fmtNum(sw.amount_out)+' '+escH(sw.out_chain)+'</button>'
+              +'<button type=button class=x-pill-sm data-sw-act=verify data-sw-id="'+escH(sw.id)+'">↻ Re-verify</button>'
+              +(remA<=0?'<button type=button class="x-pill-sm blue" data-sw-act=refund data-sw-id="'+escH(sw.id)+'">↺ Refund (CLTV Ready)</button>':'')
+              +'<button type=button class=x-pill-sm style="color:var(--bad);border-color:rgba(244,33,46,.45)" data-sw-act=slash data-sw-id="'+escH(sw.id)+'">⚔ Slash Ghost</button></div>';
           }else if(sw.state==='MAKER_LOCKED'){
-            actBox='<div style="font-size:12px;margin:6px 0"><b>Maker Counter-HTLC TXID:</b> <code class=inline>'+escH(sw.txid_out.slice(0,24))+'…</code>'+(mySec?' · <b style="color:var(--ok)">32B Preimage ready in browser vault!</b>':'')+'</div>'
-              +'<div class=x-row-gap><button type=button class="x-btn-fun sm" data-sw-act=settle data-sw-id="'+escH(sw.id)+'" data-sw-h="'+escH(sw.hashlock)+'">🔓 Reveal Preimage &amp; Settle Swap Atomically ⚡</button></div>';
+            var blocked=(vIn&&vIn.checked&&!vIn.verified)||(vOut&&vOut.checked&&!vOut.verified);
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Lock B TX:</b> <code class=inline>'+escH(sw.txid_out.slice(0,22))+'…</code>'+(mySec?' · <b style="color:var(--ok)">Preimage in browser vault</b>':'')+'</div>'
+              +'<div class=x-row-gap>'
+              +'<button type=button class=x-pill-sm data-sw-act=verify data-sw-id="'+escH(sw.id)+'">↻ Verify Both Locks</button>'
+              +'<button type=button class="'+(blocked?'x-pill-sm':'x-btn-fun sm')+'" '+(blocked?'disabled title="Both locks must pass on-chain verification before reveal"':'')+' data-sw-act=settle data-sw-id="'+escH(sw.id)+'" data-sw-h="'+escH(sw.hashlock)+'">'+(blocked?'⏳ Waiting Lock Verification':'🔓 Reveal &amp; Settle ⚡')+'</button>'
+              +(remA<=0?'<button type=button class=x-pill-sm data-sw-act=refund data-sw-id="'+escH(sw.id)+'">↺ Refund (CLTV)</button>':'')
+              +'</div>';
           }else if(sw.state==='SETTLED'){
-            actBox='<div style="font-size:12px;color:var(--ok);font-weight:700">✓ ATOMICALLY SETTLED · SHA256(secret) == H VERIFIED · Pool x·y=k reserves updated · Preimage <code class=inline>'+escH((sw.secret||'').slice(0,18))+'…</code></div>';
+            actBox='<div style="font-size:12px;color:var(--ok);font-weight:700">✓ SETTLED · SHA256(secret)==H verified · Preimage <code class=inline>'+escH((sw.secret||'').slice(0,18))+'…</code></div>';
+          }else if(sw.state==='REFUNDED'){
+            actBox='<div style="font-size:12px;color:var(--acc);font-weight:700">↺ REFUNDED via CLTV after timelock expiry</div>';
           }else if(sw.state==='SLASH_PROOF'){
-            actBox='<div style="font-size:12px;color:var(--bad);font-weight:700">⚔ ANTI-GHOSTING SLASH PROOF RECORDED for maker '+escH((sw.maker||'').slice(0,14))+'…</div>';
+            actBox='<div style="font-size:12px;color:var(--bad);font-weight:700">⚔ GHOSTING SLASH PROOF RECORDED · CLTV refund: '+fmtRem(remA)+'</div>';
           }
           return '<div class=x-otc-item>'
             +'<div class=x-otc-pair><span><b>'+fmtNum(sw.amount_in)+' '+escH(sw.in_chain)+'</b> → <b style="color:var(--ok)">'+fmtNum(sw.amount_out)+' '+escH(sw.out_chain)+'</b> <span class=dim style="font-size:12px">via $'+escH(sw.lp_ticker)+'</span></span>'
-            +'<span class=mono style="font-size:11px;color:var(--dim)">H: '+escH(sw.hashlock.slice(0,14))+'… · ID '+escH(sw.id)+'</span></div>'
-            +'<div class=x-stepper>'+stpHtml+'</div>'+actBox+'</div>';
+            +'<span class=mono style="font-size:11px;color:var(--dim)">H: '+escH(sw.hashlock.slice(0,14))+'… · '+escH(sw.id)+'</span></div>'
+            +'<div class=x-stepper>'+stpHtml+'</div>'+vRow+actBox+'</div>';
         }).join('');
       }
     }
@@ -2331,8 +2445,10 @@ function tryUnlockAll(secHex){
     if(sa){
       var act=sa.getAttribute('data-sw-act'),sid2=sa.getAttribute('data-sw-id'),addr2=sa.getAttribute('data-addr')||'',sc2=sa.getAttribute('data-sc')||'',txid2='',sec2='';
       if(act==='lock_in'||act==='lock_out'){
-        txid2=prompt('Paste funded L1 HTLC TXID for '+act+' (or demo hex for testnet/dry-run):','');
+        txid2=prompt('Paste funded 64-hex L1 HTLC TXID for '+act+':','');
         if(!txid2||!txid2.trim())return;
+      }else if(act==='refund'){
+        txid2=prompt('Optional CLTV refund TXID:','')||'';
       }else if(act==='settle'){
         var saved=loadSwapSecret(sa.getAttribute('data-sw-h')||'');
         sec2=saved||prompt('Paste 64-hex HTLC preimage secret (SHA256(secret)==H):','');
@@ -2347,6 +2463,7 @@ function tryUnlockAll(secHex){
         }).catch(function(ex){toast(ex.message);});
       return;
     }
+    if(ev.target.closest('[data-open-otc]')){showTab('pro');var oa=document.getElementById('x-acc-otc');if(oa){oa.open=true;oa.scrollIntoView({behavior:'smooth'});}return;}
   });
   // Pool Creator Form (Browser-Wallet PoR + BIP340 Genesis)
   ['x-pc-a','x-pc-b'].forEach(function(id){
@@ -2503,6 +2620,189 @@ function tryUnlockAll(secHex){
       .then(function(r){return r.json();}).then(function(d){
         out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
         if(!d.error)loadAll();
+      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  });
+})();
+
+/* ---- Unified Native FUN Exchange & Coin Trade Terminal ---- */
+(function initFunApp(){
+  var app=document.getElementById('x-fun-app');
+  if(!app)return;
+  var fb=app.getAttribute('data-fun-base')||'';
+  var tk=(app.getAttribute('data-fun-ticker')||'').toUpperCase();
+  if(!fb)return;
+  function fPct(x){return (Math.min(100,Math.max(0,(Number(x)||0)*100))).toFixed(2)+'%';}
+  function fNum(x){var n=Number(x)||0;return n>=1000?n.toLocaleString(undefined,{maximumFractionDigits:2}):(n===0?'0':n.toPrecision(4));}
+  function fInt(x){return (Number(x)||0).toLocaleString();}
+  function fCmp(n){n=Number(n)||0;return n>=1e12?(n/1e12).toFixed(2)+'T':n>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(2)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.round(n));}
+  function fAgo(ts){if(!ts)return '—';var s=Math.max(0,Math.floor(Date.now()/1000-Number(ts)));return s<60?(s+'s'):s<3600?(Math.floor(s/60)+'m'):s<86400?(Math.floor(s/3600)+'h'):(Math.floor(s/86400)+'d');}
+
+  if(!tk){
+    if(location.hash==='#/swap'){location.replace('/graph/markets#swap');return;}
+    if(location.hash==='#/launch'){var ld=app.querySelector('details.x-pro-acc');if(ld)ld.open=true;}
+    // Unified FUN Board
+    function loadBoard(){
+      Promise.all([
+        fetch(fb+'/api/board').then(function(r){return r.json();}).catch(function(){return [];}),
+        fetch(fb+'/api/qwen').then(function(r){return r.json();}).catch(function(){return null;})
+      ]).then(function(res){
+        var board=Array.isArray(res[0])?res[0]:[],qv=res[1];
+        var anchor=document.getElementById('x-fun-anchor');
+        if(anchor&&qv)anchor.textContent='QWC #'+fInt(qv.height||0)+' · '+(board.length)+' Live';
+        var el=document.getElementById('x-fun-board-list');
+        if(!el)return;
+        if(!board.length){el.innerHTML='<div class="x-mkt-card dim">No coins launched yet.</div>';return;}
+        el.innerHTML=board.map(function(c){
+          var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+          var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
+          var cap=c.curve_tokens?(fCmp(c.curve_tokens/1e6)+'M'):'100%';
+          var cUrl=fb+'/c/'+encodeURIComponent(c.ticker);
+          return '<div class=x-mkt-card>'
+            +'<div class=x-mkt-top>'
+            +'<div><a href="'+cUrl+'" style="color:inherit;text-decoration:none"><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span></a> '
+            +'<span class="tag active" style="margin-left:6px">#'+fInt(c.height)+'</span> '
+            +'<span class=x-vbadge>'+(c.graduated?'✓ Graduated':fPct(c.progress)+' → 100% ('+cap+')')+'</span></div>'
+            +'<div class=x-row-gap>'
+            +'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade</a>'
+            +'<a class="x-pill-sm" href="'+cUrl+'#mine">⛏ Mine</a>'
+            +'<a class="x-pill-sm" href="/graph/markets#swap">⇄ Swap</a>'
+            +'</div></div>'
+            +'<div class=x-mkt-curves>'
+            +'<div class=x-curve-box><small>BTC CURVE · '+fInt(bc.blocks||0)+' blks · '+fPct(bc.progress)+'</small>'
+            +'<b>'+fNum(bc.price||0)+' <span class=dim style="font-size:11px;font-weight:700">BTC sat/'+escH(c.ticker)+'</span></b>'
+            +'<div class=x-pbar><span style="width:'+Math.max(2,bpct)+'%"></span></div></div>'
+            +'<div class=x-curve-box><small>QWEN CURVE · '+fInt(qc.blocks||0)+' blks · '+fPct(qc.progress)+'</small>'
+            +'<b>'+fNum(qc.price||0)+' <span class=dim style="font-size:11px;font-weight:700">QWC sat/'+escH(c.ticker)+'</span></b>'
+            +'<div class=x-pbar><span style="width:'+Math.max(2,qpct)+'%"></span></div></div>'
+            +'</div></div>';
+        }).join('');
+      });
+    }
+    loadBoard();setInterval(loadBoard,15000);
+    var lf=document.getElementById('x-fun-launch-form');
+    if(lf)lf.addEventListener('submit',function(ev){
+      ev.preventDefault();
+      var out=document.getElementById('x-fun-launch-res');
+      var payload={
+        name:document.getElementById('x-fl-name').value.trim(),
+        ticker:document.getElementById('x-fl-ticker').value.trim().toUpperCase(),
+        description:document.getElementById('x-fl-desc').value.trim(),
+        creator_address:document.getElementById('x-fl-addr').value.trim()
+      };
+      out.innerHTML='<span class=dim>Launching…</span>';
+      fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+        .then(function(r){return r.json();}).then(function(d){
+          out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+          if(!d.error)loadBoard();
+        }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    });
+    return;
+  }
+
+  // Unified Coin Trade / Mine / Explorer Terminal
+  function showFunTab(t){
+    app.querySelectorAll('[data-fun-tab]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-fun-tab')===t);});
+    app.querySelectorAll('.x-fun-panel').forEach(function(p){p.classList.toggle('on',p.id==='x-fp-'+t);});
+  }
+  app.addEventListener('click',function(ev){
+    var tb=ev.target.closest('[data-fun-tab]');
+    if(tb){ev.preventDefault();showFunTab(tb.getAttribute('data-fun-tab'));}
+  });
+  if(location.hash){
+    var fh=location.hash.slice(1);
+    if(['mine','book','blocks','bags'].indexOf(fh)!==-1)showFunTab(fh);
+  }
+  function loadCoin(){
+    Promise.all([
+      fetch(fb+'/api/coin/'+encodeURIComponent(tk)).then(function(r){return r.json();}),
+      fetch(fb+'/api/book').then(function(r){return r.json();}).catch(function(){return {orders:[]};})
+    ]).then(function(res){
+      var c=res[0],bk=res[1]||{orders:[]};
+      if(!c||c.error){
+        var ov=document.getElementById('x-fc-overview');
+        if(ov)ov.innerHTML='<div class="x-pad" style="color:var(--bad)">✗ '+escH((c&&c.error)||'Coin not found')+'</div>';
+        return;
+      }
+      var ttl=document.getElementById('x-fc-title');
+      if(ttl)ttl.innerHTML='$'+escH(c.ticker)+' <span class=dim style="font-weight:500;font-size:15px">'+escH(c.name||'')+'</span> <span class="tag active" style="font-size:11px;margin-left:6px">#'+fInt(c.height)+'</span>';
+      var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+      var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
+      var totPct=Math.min(100,(Number(c.progress)||0)*100);
+      var imp=(c.implied&&c.implied.sats_per_qwen)?(Math.round(c.implied.sats_per_qwen).toLocaleString()+' sat/QWC'):'—';
+      var ov=document.getElementById('x-fc-overview');
+      if(ov){
+        ov.innerHTML=''
+          +'<div class=x-mkt-curves style="margin-top:0">'
+          +'<div class=x-curve-box><small>BTC CURVE · '+fInt(bc.blocks||0)+' blocks · '+fInt(bc.confs||1)+' conf</small>'
+          +'<b style="font-size:19px">'+fNum(bc.price||0)+' <span class=dim style="font-size:11.5px;font-weight:700">BTC sat/'+escH(c.ticker)+'</span></b>'
+          +'<small>'+fPct(bc.progress)+' · '+fNum(bc.price_at_start||0)+' → '+fNum(bc.price_at_graduation||0)+' grad · next owes '+fInt((bc.next&&bc.next.owed)||0)+' sat</small>'
+          +'<div class=x-pbar><span style="width:'+Math.max(2,bpct)+'%"></span></div></div>'
+          +'<div class=x-curve-box><small>QWEN CURVE · '+fInt(qc.blocks||0)+' blocks · '+fInt(qc.confs||6)+' confs</small>'
+          +'<b style="font-size:19px">'+fNum(qc.price||0)+' <span class=dim style="font-size:11.5px;font-weight:700">QWC sat/'+escH(c.ticker)+'</span></b>'
+          +'<small>'+fPct(qc.progress)+' · '+fNum(qc.price_at_start||0)+' → '+fNum(qc.price_at_graduation||0)+' grad · next owes '+fInt((qc.next&&qc.next.owed)||0)+' sat</small>'
+          +'<div class=x-pbar><span style="width:'+Math.max(2,qpct)+'%"></span></div></div>'
+          +'</div>'
+          +'<div class=x-grad-bar>'
+          +'<div class=x-grad-head><span>Graduation · '+(c.graduated?'✓ Graduated':(fPct(c.progress)+' / 100%'))+'</span>'
+          +'<span class=mono style="color:var(--ok)">'+fCmp((c.curve_supply||0)/1e6)+'M / '+fCmp((c.curve_tokens||0)/1e6)+'M cap</span></div>'
+          +'<div class=x-pbar><span style="width:'+Math.max(2,totPct)+'%"></span></div></div>'
+          +'<div class=x-fun-stats>'
+          +'<div><small>Height</small><b>#'+fInt(c.height)+'</b></div>'
+          +'<div><small>Holders</small><b>'+fInt(c.holders||0)+'</b></div>'
+          +'<div><small>Hashrate</small><b>'+fNum(c.hashrate||0)+' H/s</b></div>'
+          +'<div><small>Implied Ceiling</small><b>'+escH(imp)+'</b></div>'
+          +'</div>';
+      }
+      var mAddr=document.getElementById('x-fc-addr');
+      if(mAddr&&c.hrp&&!mAddr.placeholder)mAddr.placeholder=c.hrp+'1q...';
+      var bAddr=document.getElementById('x-fc-bag-addr');
+      if(bAddr&&c.hrp&&!bAddr.placeholder)bAddr.placeholder=c.hrp+'1q...';
+      // Book tab
+      var bkEl=document.getElementById('x-fc-book');
+      if(bkEl){
+        var ords=(bk.orders||[]);
+        bkEl.innerHTML=ords.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Order</th><th>Side</th><th>Price</th><th>Amount</th></tr></thead><tbody>'
+          +ords.map(function(o){return '<tr><td class=mono>'+escH((o.id||'').slice(0,12))+'</td><td>'+escH(o.side||o.have||'')+'</td><td class=n>'+escH(o.price||o.want||'')+'</td><td class=n>'+escH(o.amount||o.sats||'')+'</td></tr>';}).join('')
+          +'</tbody></table></div>')
+          :'<div class=x-pad style="text-align:center"><div class=dim style="margin-bottom:10px">No open book orders.</div><div class=x-row-gap style="justify-content:center"><a class="x-btn-fun sm" href="/graph/markets#swap">⇄ Open Atomic Swap</a><a class=x-pill-sm href="/graph/markets#pro">Post OTC Order</a></div></div>';
+      }
+      // Blocks explorer tab
+      var blEl=document.getElementById('x-fc-blocks');
+      if(blEl){
+        var blks=c.blocks||[];
+        blEl.innerHTML=blks.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Height</th><th>Curve</th><th>Minted</th><th>Owed</th><th>Miner</th><th>Age</th></tr></thead><tbody>'
+          +blks.slice(0,30).map(function(b){
+            return '<tr><td class=mono><b>#'+fInt(b.height)+'</b></td>'
+              +'<td><span class="x-tier-pill '+(b.on==='btc'?'fk':'wsh')+'">'+escH((b.on||'qwen').toUpperCase())+'</span></td>'
+              +'<td class=n>'+fCmp((b.minted||0)/1e6)+'M</td>'
+              +'<td class=n>'+fInt(b.owed||0)+' sat</td>'
+              +'<td class="mono dim">'+escH((b.miner||'').slice(0,18))+'…</td>'
+              +'<td class=dim>'+fAgo(b.time)+'</td></tr>';
+          }).join('')+'</tbody></table></div>'):'<div class="x-pad dim">No blocks yet.</div>';
+      }
+    }).catch(function(){});
+  }
+  loadCoin();setInterval(loadCoin,15000);
+  var mf=document.getElementById('x-fc-mine-form');
+  if(mf)mf.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var addr=document.getElementById('x-fc-addr').value.trim(),cv=document.getElementById('x-fc-curve').value,blks=parseInt(document.getElementById('x-fc-blks').value,10)||1;
+    var out=document.getElementById('x-fc-mine-res');
+    out.innerHTML='<span class=dim>Queueing blocks…</span>';
+    fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:addr,blocks:blks,curve:cv})})
+      .then(function(r){return r.json();}).then(function(d){
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  });
+  var bf=document.getElementById('x-fc-bag-form');
+  if(bf)bf.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var addr=document.getElementById('x-fc-bag-addr').value.trim(),out=document.getElementById('x-fc-bag-res');
+    if(!addr)return;
+    out.innerHTML='<span class=dim>Checking…</span>';
+    fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/address/'+encodeURIComponent(addr))
+      .then(function(r){return r.json();}).then(function(d){
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
 })();
@@ -3306,14 +3606,14 @@ def markets_page(g: Graph) -> bytes:
         # Arrow 2 -> 3
         "<path d='M434 56 H488' stroke='url(#g1)' stroke-width='2.5' stroke-dasharray='5 4'/>"
         "<path d='M483 50 L491 56 L483 62' stroke='#00ba7c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"
-        "<text x='462' y='44' text-anchor='middle' fill='#00ba7c' font-size='10.5' font-weight='800' font-family='system-ui,sans-serif'>80% Yield</text>"
+        "<text x='462' y='44' text-anchor='middle' fill='#00ba7c' font-size='10.5' font-weight='800' font-family='system-ui,sans-serif'>PoW Curves</text>"
         # Node 3: FUN (clickable -> /fun/)
         f"{fun_node_open}"
         "<rect x='496' y='12' width='176' height='88' rx='18' fill='url(#gFun)' stroke='#00ba7c' stroke-width='2'/>"
         "<circle cx='532' cy='56' r='20' fill='rgba(0,186,124,.22)' stroke='#00ba7c' stroke-width='1.5'/>"
         "<text x='532' y='63' text-anchor='middle' fill='#00e599' font-size='20' font-weight='900' font-family='system-ui,sans-serif'>⚡</text>"
         "<text x='564' y='50' fill='#ffffff' font-size='16' font-weight='900' font-family='system-ui,sans-serif'>FUN</text>"
-        "<text x='564' y='69' fill='#00e599' font-size='12' font-weight='700' font-family='system-ui,sans-serif'>Mine · Launch</text>"
+        "<text x='564' y='69' fill='#00e599' font-size='12' font-weight='700' font-family='system-ui,sans-serif'>Trade · Mine</text>"
         f"{fun_node_close}"
         "</svg>"
     )
@@ -3414,6 +3714,16 @@ def markets_page(g: Graph) -> bytes:
         "<button type=submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Mint LP</button>"
         "</form><div id=x-pool-res style='margin-top:8px'></div></div>"
         "</div></div>"
+        "<div class=x-htlc-flow>"
+        "<div class=x-htlc-flow-steps>"
+        "<div>1. Quote<small>BIP340</small></div>"
+        "<div>2. Lock A<small>T_A = 4h</small></div>"
+        "<div>3. Lock B<small>T_B = 1h</small></div>"
+        "<div>4. Verify<small>Addr·Amt·Confs</small></div>"
+        "<div>5. Reveal<small>or CLTV Refund</small></div>"
+        "</div>"
+        "<div class=x-htlc-refund><span>Counterparty stalls? CLTV auto-refunds after <b>T_A</b> · maker bond slashable.</span><span class=x-vbadge>Verified before reveal</span></div>"
+        "</div>"
         "<div style='padding:0 20px 10px'><div id=x-amm-pools></div></div>"
         "<div style='padding:0 20px 24px'><div id=x-amm-swaps></div></div>"
         "</div>"
@@ -3429,8 +3739,9 @@ def markets_page(g: Graph) -> bytes:
         "<button type=button class=x-flt data-radar-flt=forkid>FORKID</button>"
         "<button type=button class=x-flt data-radar-flt=offline>Offline</button>"
         "</div>"
+        "<div id=x-radar-meta class=x-radar-meta></div>"
         "<div class=x-radar-wrap><table class=x-radar-tbl>"
-        "<thead><tr><th>Chain</th><th style='text-align:right'>Tip · Hashrate</th><th>Tier</th><th>Source</th><th>Action</th></tr></thead>"
+        "<thead><tr><th>Chain</th><th style='text-align:right'>Reachable · Tip</th><th>HTLC Lock</th><th>Quote · Client</th><th>Action</th></tr></thead>"
         "<tbody id=x-radar-body><tr><td colspan=5 class=dim>Scanning…</td></tr></tbody>"
         "</table><div id=x-radar-foot></div></div>"
         "</div>"
@@ -3455,7 +3766,7 @@ def markets_page(g: Graph) -> bytes:
         "<div class=x-htlc-grid><input id=x-pr-port class='x-inp mono' type=number placeholder='8333'><input id=x-pr-magic class='x-inp mono' placeholder='e3e1f3e8'></div>"
         "</div><button type=submit class='x-btn-fun sm' style='margin-top:10px'>⚡ Probe P2P</button></form>"
         "<div id=x-probe-res style='margin-top:8px'></div></div></details>"
-        "<details class=x-pro-acc><summary>⇄ BIP340 OTC Book</summary><div class=x-pro-acc-body>"
+        "<details class=x-pro-acc id=x-acc-otc><summary>⇄ BIP340 OTC Book</summary><div class=x-pro-acc-body>"
         "<div class=x-otc-grid style='padding:0'>"
         "<div><div id=x-otc-list></div><div id=x-mkt-book style='margin-top:10px'></div></div>"
         "<form id=x-otc-form>"
@@ -3483,6 +3794,114 @@ def markets_page(g: Graph) -> bytes:
     )
     body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"
     return page(f"{brand()}: FUN", body, active="markets", wide=True)
+
+
+def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+    """Unified Net-New aichat.fyi Shell for /fun/ (Board) and /fun/c/<TICKER> (Coin Trade / Mine / Explorer)."""
+    e = html.escape
+    tk = (ticker or "").strip().upper()
+    if not tk:
+        top = (
+            "<div class=x-top><div class=x-top-row>"
+            f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
+            "<h1 style='flex:1'>FUN <span id=x-fun-anchor class=x-vbadge style='margin-left:6px'>Live</span></h1>"
+            "<div class=x-row-gap style='flex:0 0 auto'>"
+            "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
+            "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
+            "</div></div></div>"
+        )
+        body = (
+            top
+            + "<div id=x-fun-app data-fun-base='/fun' data-fun-ticker=''>"
+            "<div id=x-fun-board-list class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
+            "<details class=x-pro-acc><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
+            "<form id=x-fun-launch-form>"
+            "<div class=x-htlc-grid>"
+            "<div class=x-field><label>Name</label><input id=x-fl-name class=x-inp required placeholder='Copper Kettle'></div>"
+            "<div class=x-field><label>Ticker</label><input id=x-fl-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
+            "</div>"
+            "<div class=x-htlc-grid>"
+            "<div class=x-field><label>Payout Address</label><input id=x-fl-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+            "<div class=x-field><label>Tagline</label><input id=x-fl-desc class=x-inp placeholder='Optional'></div>"
+            "</div>"
+            "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
+            "</form><div id=x-fun-launch-res style='margin-top:8px'></div></div></details>"
+            "</div>"
+        )
+        return page(f"{brand()}: FUN", body, active="markets", wide=True)
+
+    top = (
+        "<div class=x-top><div class=x-top-row>"
+        f"<a class=x-back href='/fun/' aria-label='Back'>{ICO['back']}</a>"
+        f"<h1 id=x-fc-title style='flex:1'>${e(tk)}</h1>"
+        "<div class=x-row-gap style='flex:0 0 auto'>"
+        "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
+        "<a class=x-pill-sm href='/ord'>Explorer</a>"
+        "</div></div></div>"
+    )
+    tabs = (
+        "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
+        "<a href='#mine' class=on data-fun-tab=mine>⛏ Mine</a>"
+        "<a href='#book' data-fun-tab=book>⇄ Book</a>"
+        "<a href='#blocks' data-fun-tab=blocks>🔍 Blocks</a>"
+        "<a href='#bags' data-fun-tab=bags>👛 Bags</a>"
+        "</div>"
+    )
+    panel_mine = (
+        "<div id=x-fp-mine class='x-fun-panel on' style='padding-top:14px'>"
+        "<div class=x-studio-card>"
+        "<form id=x-fc-mine-form><div class=x-htlc-grid>"
+        "<div class=x-field><label>Curve</label><select id=x-fc-curve class=x-sel><option value='qwen'>QWEN</option><option value='btc'>BTC</option></select></div>"
+        "<div class=x-field><label>Blocks</label><input id=x-fc-blks class=x-inp type=number min=1 max=50 value=1></div>"
+        "</div>"
+        "<div class=x-field><label>Payout Address</label><input id=x-fc-addr class='x-inp mono' required placeholder='Address'></div>"
+        "<button type=submit class=x-btn-fun style='width:100%'>⛏ Queue Blocks</button>"
+        "</form><div id=x-fc-mine-res style='margin-top:8px'></div></div></div>"
+    )
+    panel_book = "<div id=x-fp-book class=x-fun-panel style='padding-top:14px'><div id=x-fc-book></div></div>"
+    panel_blocks = "<div id=x-fp-blocks class=x-fun-panel style='padding-top:14px'><div id=x-fc-blocks></div></div>"
+    panel_bags = (
+        "<div id=x-fp-bags class=x-fun-panel style='padding-top:14px'>"
+        "<div class=x-studio-card><form id=x-fc-bag-form>"
+        "<div class=x-row-gap><input id=x-fc-bag-addr class='x-inp mono' style='flex:1' required placeholder='Address'>"
+        "<button type=submit class='x-btn-fun sm'>Check</button></div>"
+        "</form><div id=x-fc-bag-res style='margin-top:10px'></div></div></div>"
+    )
+    body = (
+        top
+        + f"<div id=x-fun-app data-fun-base='/fun' data-fun-ticker='{e(tk, True)}'>"
+        "<div class=x-fun-shell><div id=x-fc-overview><div class=dim>Loading…</div></div></div>"
+        f"{tabs}<div class=x-fun-shell style='padding-top:0'>{panel_mine}{panel_book}{panel_blocks}{panel_bags}</div>"
+        "</div>"
+    )
+    return page(f"{brand()}: ${tk}", body, active="markets", wide=True)
+
+
+def wrap_ord_html(raw: bytes, req_path: str = "") -> bytes | None:
+    """Wrap raw ord HTML pages (/ord, /block/*, /tx/*, /inscription/*, /address/*) in unified aichat.fyi shell."""
+    try:
+        txt = raw.decode("utf-8", "replace")
+    except Exception:
+        return None
+    m_main = re.search(r"<main[^>]*>(.*?)</main>", txt, re.S | re.I)
+    if not m_main:
+        return None
+    m_title = re.search(r"<title[^>]*>(.*?)</title>", txt, re.S | re.I)
+    t = html.unescape(m_title.group(1).strip()) if m_title else "Explorer"
+    top = (
+        "<div class=x-top><div class=x-top-row>"
+        f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
+        f"<h1 style='flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>{html.escape(t)}</h1>"
+        "<form class=x-search-form action='/search' method=get style='flex:1;max-width:300px;height:36px;margin-left:auto'>"
+        f"{ICO['search']}<input name=query placeholder='Block / Tx / Inscription' aria-label='Explorer search'>"
+        "</form>"
+        "<div class=x-row-gap style='flex:0 0 auto'>"
+        "<a class=x-pill-sm href='/ord'>Inscriptions</a>"
+        "<a class=x-pill-sm href='/blocks'>Blocks</a>"
+        "<a class=x-pill-sm href='/clock'>Clock</a>"
+        "</div></div></div>"
+    )
+    return page(f"{brand()}: {t}", top + f"<div class=x-ord-wrap>{m_main.group(1)}</div>", active="ord", wide=True)
 
 
 def ids_table(snap: dict) -> str:
@@ -3979,6 +4398,12 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, http.client.HTTPException) as e:
             return self.send(502, f"the hashfun site of this node does not answer ({type(e).__name__}); it may be starting\n", "text/plain; charset=utf-8",
                              {"Retry-After": "10"})
+        if self.command == "GET" and got[0] == 200:
+            ct = next((v for k, v in got[1] if k.lower() == "content-type"), "")
+            if ct.lower().startswith("text/html") and b'<main id="view"' in got[2]:
+                mc = re.fullmatch(r"/fun/c/([A-Za-z0-9]{2,10})/?", u.path)
+                if u.path in ("/fun/", "/fun") or mc:
+                    return self.send(200, fun_exchange_page(self.graph, mc.group(1).upper() if mc else ""), "text/html; charset=utf-8")
         self.answer(*got, size=size if self.command == "HEAD" else None)
 
     def source(self) -> str:
@@ -4192,6 +4617,12 @@ class Handler(BaseHTTPRequestHandler):
                 KEPT[path] = got
                 while len(KEPT) > 512:
                     KEPT.popitem(last=False)
+        if self.command == "GET" and got[0] == 200 and not path.startswith(("/content/", "/preview/", "/r/", "/static/")):
+            ct = next((v for k, v in got[1] if k.lower() == "content-type"), "")
+            if ct.lower().startswith("text/html"):
+                wrapped = wrap_ord_html(got[2], path)
+                if wrapped is not None:
+                    return self.send(200, wrapped, "text/html; charset=utf-8")
         self.answer(*got, size=size if self.command == "HEAD" else None)
 
     def answer(self, status: int, heads: list, body: bytes, size=None) -> None:

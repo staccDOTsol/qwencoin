@@ -61,6 +61,7 @@ from exchange_vault import (  # noqa: E402
 )
 
 UA = "qwencoin-vault-signer/1"
+_SPENT_OUTPOINTS: set = set()  # {(asset, txid, vout)} already spent in-flight by this signer or mempool
 
 
 def log(*args) -> None:
@@ -423,6 +424,8 @@ def collect_btc_vault_utxos(master_sec: bytes, derived_records: List[dict]) -> L
                 if isinstance(rows, list):
                     for u in rows:
                         if (u.get("status") or {}).get("confirmed") and int(u.get("value") or 0) > 546:
+                            if ("BTC", u["txid"], int(u["vout"])) in _SPENT_OUTPOINTS:
+                                continue
                             utxos.append({
                                 "txid": u["txid"],
                                 "vout": int(u["vout"]),
@@ -437,13 +440,39 @@ def collect_btc_vault_utxos(master_sec: bytes, derived_records: List[dict]) -> L
     return utxos
 
 
+def _mempool_spent_outpoints(asset: str) -> set:
+    """Return {(txid, vout)} currently spent by unconfirmed mempool txs on local qwencoind/hashfund."""
+    spent = set()
+    try:
+        if asset == "QWEN":
+            mp = net.cli(1, "getrawmempool", "false", timeout=5) or []
+            for tid in mp[:100]:
+                tx = net.cli(1, "getrawtransaction", tid, "true", timeout=5) or {}
+                for vi in tx.get("vin") or []:
+                    if vi.get("txid") is not None and vi.get("vout") is not None:
+                        spent.add((str(vi["txid"]), int(vi["vout"])))
+        elif asset in HASHFUN_ASSETS:
+            import fun
+            mp = fun.rpc(asset, "getrawmempool", False, timeout=5) or []
+            for tid in mp[:100]:
+                tx = fun.rpc(asset, "getrawtransaction", tid, True, timeout=5) or {}
+                for vi in tx.get("vin") or []:
+                    if vi.get("txid") is not None and vi.get("vout") is not None:
+                        spent.add((str(vi["txid"]), int(vi["vout"])))
+    except Exception:
+        pass
+    return spent
+
+
 def collect_local_vault_utxos(asset: str, master_sec: bytes, derived_records: List[dict]) -> List[dict]:
-    """Scan local qwencoind (QWEN) or local hashfund (XAU..LANT) confirmed UTXOs across Taproot + P2WPKH vault addresses."""
+    """Scan local qwencoind (QWEN) or local hashfund (XAU..LANT) confirmed UTXOs across Taproot + P2WPKH vault addresses,
+    excluding any outpoints already spent by unconfirmed mempool transactions."""
     a = asset.upper()
     targets = _vault_targets_for_asset(master_sec, a, derived_records)
     descs = [f"addr({addr})" for addr in targets]
     if not descs:
         return []
+    mp_spent = _mempool_spent_outpoints(a)
     if a == "QWEN":
         res = net.cli(1, "scantxoutset", "start", json.dumps(descs), timeout=25)
     elif a in HASHFUN_ASSETS:
@@ -453,11 +482,14 @@ def collect_local_vault_utxos(asset: str, master_sec: bytes, derived_records: Li
         return []
     utxos: List[dict] = []
     for u in (res or {}).get("unspents") or []:
+        tid = str(u["txid"])
+        vn = int(u["vout"])
+        if (tid, vn) in mp_spent or (a, tid, vn) in _SPENT_OUTPOINTS:
+            continue
         spk_hex = str(u.get("scriptPubKey") or "").lower()
         sats = int(round(float(u.get("amount") or 0) * 1e8))
         if sats <= 546:
             continue
-        # Match output back to target by scriptPubKey
         matched = None
         for addr, (priv32, stype) in targets.items():
             if address_to_script_pubkey(addr).hex() == spk_hex:
@@ -466,8 +498,8 @@ def collect_local_vault_utxos(asset: str, master_sec: bytes, derived_records: Li
         if matched:
             addr, priv32, stype = matched
             utxos.append({
-                "txid": str(u["txid"]),
-                "vout": int(u["vout"]),
+                "txid": tid,
+                "vout": vn,
                 "value": sats,
                 "priv32": priv32,
                 "script_type": stype,
@@ -477,7 +509,7 @@ def collect_local_vault_utxos(asset: str, master_sec: bytes, derived_records: Li
     return utxos
 
 
-def _spend_vault_utxos(utxos: List[dict], dest: str, amt: int, change_spk: bytes, sat_vb: int) -> Tuple[str, str]:
+def _spend_vault_utxos(utxos: List[dict], dest: str, amt: int, change_spk: bytes, sat_vb: int) -> Tuple[str, str, List[dict]]:
     sel, total_in = [], 0
     for u in sorted(utxos, key=lambda x: -x["value"]):
         sel.append(u)
@@ -492,7 +524,8 @@ def _spend_vault_utxos(utxos: List[dict], dest: str, amt: int, change_spk: bytes
     change = total_in - amt - fee
     if change > 546:
         outs.append((change_spk, change))
-    return build_signed_segwit_tx(sel, outs)
+    txid, raw_hex = build_signed_segwit_tx(sel, outs)
+    return txid, raw_hex, sel
 
 
 def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes) -> dict:
@@ -510,24 +543,27 @@ def process_withdrawals_once(base_url: str, admin_token: str, master_sec: bytes)
         dest = str(w["dest_addr"]).strip()
         try:
             change_spk, _ = master_taproot_spk_and_addr(master_sec, asset_hrp(asset))
+            sel_used: List[dict] = []
             if asset == "BTC":
                 utxos = collect_btc_vault_utxos(master_sec, derived)
                 fee_info = _http_json("https://mempool.space/api/v1/fees/recommended", timeout=6.0)
                 sat_vb = max(2, min(80, int((fee_info or {}).get("halfHourFee") or 5)))
-                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb)
+                _, raw_hex, sel_used = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb)
                 live_txid = broadcast_btc_raw_tx(raw_hex)
             elif asset == "QWEN":
                 utxos = collect_local_vault_utxos("QWEN", master_sec, derived)
-                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
+                _, raw_hex, sel_used = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
                 live_txid = str(net.cli(1, "sendrawtransaction", raw_hex, timeout=15)).strip()
             elif asset in HASHFUN_ASSETS:
                 import fun
                 utxos = collect_local_vault_utxos(asset, master_sec, derived)
-                _, raw_hex = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
+                _, raw_hex, sel_used = _spend_vault_utxos(utxos, dest, amt, change_spk, sat_vb=2)
                 live_txid = str(fun.rpc(asset, "sendrawtransaction", raw_hex, timeout=15)).strip()
             else:
                 log(f"skip unsupported withdrawal asset {asset} ({wid})")
                 continue
+            for u in sel_used:
+                _SPENT_OUTPOINTS.add((asset, u["txid"], int(u["vout"])))
             conf_body = json.dumps({
                 "withdraw_id": wid, "account": w["account"], "asset": asset,
                 "amount_sats": amt, "txid": live_txid,

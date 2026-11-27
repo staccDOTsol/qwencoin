@@ -1,0 +1,54 @@
+{
+  "format": "btc-oracle/1",
+  "versions": [
+    {
+      "activation_height": 0,
+      "adapter": "pyth-pro-ed25519-v1",
+      "assets": {
+        "XAU/g": [
+          {
+            "from": "XAU/ozt",
+            "legs": [
+              [
+                98,
+                1
+              ],
+              [
+                1,
+                -1
+              ]
+            ],
+            "scale": [
+              10000000,
+              311034768
+            ]
+          }
+        ]
+      },
+      "channel": 1,
+      "feeds": {
+        "1": {
+          "base": "BTC",
+          "quote": "USD"
+        },
+        "98": {
+          "base": "XAU/ozt",
+          "quote": "USD"
+        },
+        "99": {
+          "base": "XAU/g",
+          "quote": "BTC"
+        }
+      },
+      "max_age_us": 5000000,
+      "max_conf_bps": 100,
+      "max_divergence_bps": 50,
+      "max_skew_us": 1000000,
+      "quorum": 1,
+      "required_providers": 1,
+      "signers": [
+        "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ]
+    }
+  ]
+}

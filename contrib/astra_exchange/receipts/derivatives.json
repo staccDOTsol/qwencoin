@@ -1,0 +1,63 @@
+{
+  "dated": {
+    "alice_final_sats": 5200,
+    "bob_final_sats": 4800,
+    "expiry": {
+      "id": "cmd-6",
+      "op": "expire",
+      "realized": {
+        "alice": 200,
+        "bob": -200
+      },
+      "seq": 6,
+      "settlement_index": 1100,
+      "waterfall": {}
+    },
+    "state_hash": "507ace58a8b125a178a5530e9b530ed47caed7fbb0093b6db31e23c2d55096ce"
+  },
+  "liquidation": {
+    "estate": -20,
+    "fill": {
+      "fills": [
+        {
+          "lots": 1,
+          "maker": "maker",
+          "order": "liq-bid",
+          "price": 800
+        }
+      ],
+      "id": "cmd-9",
+      "insurance_paid": 30,
+      "op": "liquidate",
+      "remaining_lots": 0,
+      "seq": 9,
+      "status": "flat",
+      "transferred_lots": 1,
+      "uncovered": 20
+    },
+    "maker_position": 1,
+    "state_hash": "50b6d74cac5677f59309eb159c1d33a24e6e8ddf0c95f8a594c0f97ad57f5a85"
+  },
+  "perpetual": {
+    "alice_final_sats": 5388,
+    "bob_final_sats": 4612,
+    "funding": {
+      "boundary": 100,
+      "id": "cmd-8",
+      "op": "funding",
+      "sats_per_long_lot": 6,
+      "seq": 8,
+      "transfers": {
+        "alice": -12,
+        "bob": 12
+      }
+    },
+    "index_mark_last_before_funding": [
+      1200,
+      1212,
+      1000
+    ],
+    "state_hash": "76af12cd2861bb5ff8a32118a24c2c5003101431bb3dd0b69c7bce44555ec6dd"
+  },
+  "synthetic_only": true
+}

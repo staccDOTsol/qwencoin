@@ -1,0 +1,88 @@
+{
+  "network": "two independent regtest histories, application verifier; not an activated native consensus rule",
+  "node": "/Satoshi:28.1.0/",
+  "rows": [
+    {
+      "block": "3c57cf671c0046e669689eb00d094461d39911910c3110e30973306c60c5b23c",
+      "chain": "regtest-oracle-0",
+      "height": 102,
+      "proof_hashes": [
+        "3fa839e071c8063d269c1614890dbab273c55c8dd10f33d5c33c56e4f3277a2a",
+        "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+      ],
+      "reorg_replay": true,
+      "result": {
+        "asset": "XAU/g",
+        "checked_paths": [
+          {
+            "priority": 0,
+            "proof_hashes": [
+              "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+            ]
+          }
+        ],
+        "denominator": 1000,
+        "height": 102,
+        "high_sats": 100014,
+        "low_sats": 99986,
+        "newest_us": 1795745082000000,
+        "numerator": 1,
+        "oldest_us": 1795745082000000,
+        "path": [
+          {
+            "base": "XAU/ozt",
+            "confidence": 10000,
+            "direction": 1,
+            "exponent": -5,
+            "feed": 98,
+            "feed_update_us": 1795745082000000,
+            "price": 311034768,
+            "proof_hashes": [
+              "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+            ],
+            "provider": "pyth-pro",
+            "publish_us": 1795745082000000,
+            "quote": "USD"
+          },
+          {
+            "base": "USD",
+            "confidence": 1000,
+            "direction": -1,
+            "exponent": -2,
+            "feed": 1,
+            "feed_update_us": 1795745082000000,
+            "price": 10000000,
+            "proof_hashes": [
+              "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+            ],
+            "provider": "pyth-pro",
+            "publish_us": 1795745082000000,
+            "quote": "BTC"
+          }
+        ],
+        "priority": 0,
+        "proof_hashes": [
+          "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+        ],
+        "quote": "BTC",
+        "registry_hash": "775d697490a72d984d7e0937abf436377221dcc057c622cd5f91922c632557c0",
+        "round_us": 1795745082000000,
+        "sats": 100000
+      }
+    },
+    {
+      "block": "75b41ff1558601fab0c739c53a4f1b1e1687587a78a166679a2f6f8ebdec9c20",
+      "chain": "regtest-oracle-1",
+      "height": 102,
+      "proof_hashes": [
+        "3fa839e071c8063d269c1614890dbab273c55c8dd10f33d5c33c56e4f3277a2a",
+        "59ac2afb6b4138fe281aeb5901428b2a4dd656fd35e3374a778dbc24db67ed94"
+      ],
+      "reorg_replay": true,
+      "result": {
+        "reason": "no fresh eligible route",
+        "status": "paused"
+      }
+    }
+  ]
+}

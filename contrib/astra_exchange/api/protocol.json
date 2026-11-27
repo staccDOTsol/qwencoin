@@ -1,0 +1,161 @@
+{
+  "authentication": {
+    "commands": "trade",
+    "headers": [
+      "X-Astra-Key",
+      "X-Astra-Time",
+      "X-Astra-Nonce",
+      "X-Astra-Signature"
+    ],
+    "private_reads": "read",
+    "scheme": "HMAC-SHA256",
+    "time_window_ms": 30000
+  },
+  "base_path": "/api/v1",
+  "derivatives": {
+    "accounting": "isolated BTC satoshi collateral",
+    "base_path": "/api/v1/derivatives",
+    "enabled_by_default": false,
+    "query": "symbol=the-contract-symbol",
+    "read_private": [
+      "account",
+      "private/events"
+    ],
+    "read_public": [
+      "instruments",
+      "book",
+      "events"
+    ],
+    "signed_command": [
+      "place",
+      "amend",
+      "cancel",
+      "cancel_all",
+      "deadman"
+    ],
+    "websockets": [
+      "/api/v1/ws/derivatives/public",
+      "/api/v1/ws/derivatives/private",
+      "/api/v1/ws/private/rejects"
+    ]
+  },
+  "durable_streams": {
+    "cursor": "monotonically contiguous per stream",
+    "l2": [
+      "symbol",
+      "side",
+      "price",
+      "qty"
+    ],
+    "page": [
+      "events",
+      "from_cursor",
+      "next_cursor",
+      "head_cursor",
+      "more"
+    ],
+    "private": [
+      "order",
+      "fill",
+      "balance",
+      "settlement",
+      "deadman",
+      "deadman_expired"
+    ],
+    "private_rejects": [
+      "reject"
+    ],
+    "public": [
+      "instrument",
+      "trade",
+      "level"
+    ]
+  },
+  "errors": {
+    "400": "invalid request",
+    "401": "authentication failed",
+    "403": "not permitted",
+    "404": "unknown route or symbol",
+    "409": "nonce replay or invalid cursor",
+    "413": "body too large",
+    "415": "content type",
+    "422": "engine rejection",
+    "429": "rate limit"
+  },
+  "mode": "local-regtest",
+  "spot_commands": {
+    "amend": {
+      "optional": [
+        "account",
+        "price",
+        "qty",
+        "post_only"
+      ],
+      "required": [
+        "op",
+        "id",
+        "symbol",
+        "client_order_id"
+      ]
+    },
+    "batch_cancel": {
+      "optional": [
+        "account"
+      ],
+      "required": [
+        "op",
+        "id",
+        "symbol",
+        "client_order_ids"
+      ]
+    },
+    "cancel": {
+      "optional": [
+        "account"
+      ],
+      "required": [
+        "op",
+        "id",
+        "symbol",
+        "client_order_id"
+      ]
+    },
+    "cancel_all": {
+      "optional": [
+        "account",
+        "symbol"
+      ],
+      "required": [
+        "op",
+        "id"
+      ]
+    },
+    "deadman": {
+      "optional": [
+        "account"
+      ],
+      "required": [
+        "op",
+        "id",
+        "deadline_ms"
+      ]
+    },
+    "place": {
+      "optional": [
+        "account",
+        "tif",
+        "post_only"
+      ],
+      "required": [
+        "op",
+        "id",
+        "symbol",
+        "client_order_id",
+        "side",
+        "price",
+        "qty"
+      ]
+    }
+  },
+  "version": 1
+}

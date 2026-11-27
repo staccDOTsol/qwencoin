@@ -1,0 +1,38 @@
+{
+  "mode": "loopback-synthetic",
+  "n_per_phase": 80,
+  "concurrent_burst_accounts": 4,
+  "instruments": 1,
+  "hardware": {
+    "cpu_reported": "AMD EPYC 9V74 80-Core Processor",
+    "logical_cpu_visible": 9,
+    "os": "Linux",
+    "arch": "x86_64",
+    "python": "3.12.14"
+  },
+  "resting_order_ack_ms": {
+    "p50": 0.819,
+    "p95": 1.034,
+    "p99": 2.0
+  },
+  "steady_ioc_fill_reply_ms": {
+    "p50": 0.914,
+    "p95": 1.296,
+    "p99": 2.025
+  },
+  "burst_ioc_fill_reply_ms": {
+    "p50": 4.15,
+    "p95": 7.492,
+    "p99": 9.85
+  },
+  "submit_to_public_ws_trade_ms": {
+    "p50": 2.079,
+    "p95": 7.366,
+    "p99": 10.046
+  },
+  "steady_fills_per_s": 1019.04,
+  "burst_fills_per_s": 873.29,
+  "process_start_through_book_ms": 180.65,
+  "full_replay_and_invariants_ms": 91.65,
+  "settlement": "pending; burst and steady identical 1-lot takers non-netted; WAL FULL, single local engine, aiohttp keepalive, WS post-commit notification plus 100 ms external-writer fallback"
+}

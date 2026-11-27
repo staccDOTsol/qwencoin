@@ -1,0 +1,166 @@
+diff --git a/tools/web.py b/tools/web.py
+index 63bbabd..732a2cc 100644
+--- a/tools/web.py
++++ b/tools/web.py
+@@ -2808,6 +2808,7 @@ function tryUnlockAll(secHex){
+ })();
+ 
+ })();"""
++LIVE_JS += "\n(() => {\n  'use strict';\n  const root = document.getElementById('x-exchange');\n  if (!root) return;\n  const get = id => document.getElementById('x-ex-' + id);\n  const menu = get('market'), status = get('status'), book = get('book');\n  const derivatives = root.dataset.view === 'derivatives';\n  let req = 0, historyCursor = null;\n  async function read(path) {\n    if (derivatives) path += (path ? '&' : '?') + 'view=derivatives';\n    const response = await fetch('/graph/exchange.json' + path, {cache:'no-store'});\n    if (!response.ok) throw Error('Exchange unavailable');\n    return response.json();\n  }\n  const empty = (el) => { el.textContent=''; };\n  function rows(side, values) {\n    const box = get(side); empty(box);\n    for (const item of (Array.isArray(values) ? values : []).slice(0, 15)) {\n      const [price, quantity] = Array.isArray(item) ? item : [item.price, item.qty ?? item.quantity];\n      if (price == null || quantity == null) continue;\n      const row = document.createElement('p');\n      row.textContent = String(price) + ' · ' + String(quantity);\n      box.append(row);\n    }\n    if (!box.children.length) box.textContent = '—';\n  }\n  async function refresh() {\n    const mine = ++req, priceView = get('prices'), symbol = menu.value;\n    if (!symbol) { book.hidden = priceView.hidden = true; return; }\n    try {\n      const [r, all] = await Promise.all([\n        read('?symbol=' + encodeURIComponent(symbol)),\n        derivatives ? read('') : Promise.resolve(null),\n      ]);\n      if (mine !== req) return;\n      const metadata = all && all.instruments.find(x => x.symbol === symbol);\n      priceView.hidden = !metadata;\n      if (metadata) {\n        priceView.textContent = 'Index ' + (metadata.index ?? '—') + ' · Mark ' +\n            (metadata.mark ?? '—') + ' · Last ' + (metadata.last ?? '—');\n      }\n      const b = r.book || r.data || r;\n      rows('bids', b.bids); rows('asks', b.asks);\n      book.hidden = false;\n      historyCursor = b.cursor ?? r.cursor ?? b.seq;\n      status.textContent = historyCursor == null ? 'Order book' : 'Book #' + historyCursor;\n    } catch (err) {\n      if (mine === req) { book.hidden = priceView.hidden = true; status.textContent = err.message; }\n    }\n  }\n  menu.addEventListener('change', refresh);\n  read('').then(r => {\n    const markets = Array.isArray(r) ? r : r.instruments || r.markets || r.data || [];\n    const symbols = Array.isArray(markets) ? markets : Object.keys(markets);\n    let matched = false;\n    for (const item of symbols) {\n      const symbol = typeof item === 'string' ? item : item.symbol;\n      if (typeof symbol !== 'string') continue;\n      const opt = document.createElement('option');\n      opt.value = symbol;\n      opt.textContent = symbol;\n      menu.append(opt);\n      if (!matched && root.dataset.asset && (symbol === root.dataset.asset || symbol.startsWith(root.dataset.asset+'-') || symbol.startsWith(root.dataset.asset+'/'))) {\n        menu.value = symbol; matched = true;\n      }\n    }\n    if (!menu.options.length) { menu.disabled = true; status.textContent = 'No markets listed'; }\n    else {\n      if (root.dataset.asset && !matched) {\n        menu.selectedIndex = -1;\n        status.textContent = 'Select another market';\n      }\n      refresh(); setInterval(refresh, 2000);\n    }\n  }).catch(err => { menu.disabled = true; status.textContent = err.message; });\n})();\n"
+ LIVE = f"<script>{LIVE_JS}</script>"
+ _policy = []
+ 
+@@ -3562,6 +3563,112 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
+     return page(f"{brand()}: Leaderboard", top + ("".join(rows) or "<p class='x-pad dim'>No bonded models yet.</p>"), active="leaderboard")
+ 
+ 
++# Optional local exchange UI. Only allowlisted public GETs reach the loopback
++# gateway. The web UI never forwards auth headers nor signs or places orders.
++EXCHANGE_ASSET = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,47}\Z")
++EXCHANGE_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,47}(?:/[A-Z0-9][A-Z0-9._-]{0,46})?\Z")
++
++
++def exchange_port() -> int:
++    p = os.environ.get("QWEN_EXCHANGE_LOCAL_PORT", "")
++    return int(p) if re.fullmatch(r"[0-9]{1,5}", p) and 0 < int(p) < 65536 else 0
++
++
++def exchange_link(symbol: str = "") -> str:
++    if not exchange_port():
++        return ""
++    query = "?asset=" + quote(symbol, safe="") if EXCHANGE_ASSET.fullmatch(symbol) else ""
++    return "<a class=x-pill-sm href='/graph/exchange" + query + "'>Exchange</a>"
++
++
++def exchange_public(query: str) -> tuple[int, str]:
++    query = parse_qs(query, keep_blank_values=True)
++    derivative = query.pop("view", None)
++    if derivative not in (None, ["derivatives"]):
++        return 400, '{"error":"Invalid market"}'
++    prefix = "/api/v1/derivatives" if derivative else "/api/v1"
++    if not query:
++        route = prefix + "/instruments"
++    elif set(query) == {"symbol"} and len(query["symbol"]) == 1 and EXCHANGE_SYMBOL.fullmatch(query["symbol"][0]):
++        route = prefix + "/book?symbol=" + quote(query["symbol"][0], safe="")
++    else:
++        return 400, '{"error":"Invalid market"}'
++    conn = http.client.HTTPConnection("127.0.0.1", exchange_port(), timeout=2)
++    try:
++        conn.request("GET", route, headers={"Accept": "application/json"})
++        res = conn.getresponse()
++        raw = res.read(262145)
++        if res.status == 404:
++            return 404, '{"error":"Market not listed"}'
++        if res.status != 200 or len(raw) > 262144:
++            return 503, '{"error":"Exchange unavailable"}'
++        obj = json.loads(raw)
++        if not isinstance(obj, (dict, list)):
++            return 503, '{"error":"Exchange unavailable"}'
++        if "symbol" in query:
++            if type(obj) is not dict:
++                return 503, '{"error":"Exchange unavailable"}'
++            # JSON numbers wider than 53 bits cannot be read exactly by the web runtime.
++            projected = {"symbol":query["symbol"][0],"cursor":str(obj.get("cursor",""))}
++            for side in ("bids","asks"):
++                if type(obj.get(side)) is not list:
++                    return 503, '{"error":"Exchange unavailable"}'
++                projected[side] = [[str(row[0]),str(row[1])] for row in obj[side][:15]
++                                   if type(row) is list and len(row)==2 and
++                                   all(type(v) is int and v>0 for v in row)]
++            obj = projected
++        elif type(obj) is dict:
++            rows = obj.get("instruments", [])
++            if type(rows) is not list:
++                return 503, '{"error":"Exchange unavailable"}'
++            instruments = []
++            for row in rows[:1000]:
++                if type(row) is not dict:
++                    continue
++                symbol = row.get("symbol")
++                if derivative and type(row.get("contract")) is dict:
++                    symbol = row["contract"].get("symbol")
++                if type(symbol) is not str or not EXCHANGE_SYMBOL.fullmatch(symbol):
++                    continue
++                public = {"symbol":symbol}
++                for name in ("index","mark","last"):
++                    if type(row.get(name)) is int:
++                        public[name] = str(row[name])
++                instruments.append(public)
++            obj = {"instruments":instruments}
++        return 200, json.dumps(obj, allow_nan=False, separators=(",", ":"))
++    except (OSError, ValueError, http.client.HTTPException):
++        return 503, '{"error":"Exchange unavailable"}'
++    finally:
++        conn.close()
++
++
++def exchange_page(query: str) -> bytes:
++    query = parse_qs(query)
++    view = "derivatives" if query.get("view") == ["derivatives"] else "spot"
++    asset = query.get("asset", [""])[0]
++    asset = asset if EXCHANGE_ASSET.fullmatch(asset) else ""
++    body = (
++        "<div class=x-top><div class=x-top-row>"
++        f"<a class=x-back href='/graph/markets' aria-label='Back'>{ICO['back']}</a>"
++        "<h1 style='flex:1'>Exchange</h1>"
++        "<a class=x-pill-sm href='/graph/markets#swap'>Pools</a>"
++        "<a class=x-pill-sm href='/graph/markets#pro'>OTC</a></div></div>"
++        f"<section id=x-exchange class=x-fun-shell data-asset='{asset}' data-view='{view}'>"
++        "<nav class=x-row-gap aria-label='Venue'>"
++        "<a href='/graph/exchange' class=x-pill-sm>Spot</a>"
++        "<a href='/graph/exchange?view=derivatives' class=x-pill-sm>Perps / Futures</a></nav>"
++        "<p id=x-ex-prices hidden class=dim></p>"
++        "<label for=x-ex-market>Market </label><select id=x-ex-market class=x-inp></select>"
++        "<p id=x-ex-status role=status>Loading markets…</p>"
++        "<div id=x-ex-book hidden class=x-fun-stats style='grid-template-columns:repeat(2,minmax(0,1fr))'>"
++        "<div><b>Bids</b><div id=x-ex-bids></div></div>"
++        "<div><b>Asks</b><div id=x-ex-asks></div></div></div>"
++        "<p class=dim>Local preview · read only</p></section>"
++    )
++    return page(f"{brand()}: Exchange", body, active="markets", wide=True)
++
++
+ def markets_page(g: Graph) -> bytes:
+     """Apple/Pump.fun Minimal Infographic Superchain → FUN Terminal (3-10 words max per view)."""
+     has_fun = fun_here()
+@@ -3572,6 +3679,7 @@ def markets_page(g: Graph) -> bytes:
+         "<h1 style='flex:1'>FUN</h1>"
+         "<div class=x-row-gap style='flex:0 0 auto'>"
+         + ("<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>" )
++        + exchange_link()
+         + ("<a class='x-btn-fun sm' href='/fun/'>⚡ Open FUN ↗</a>" if has_fun else "")
+         + "</div></div></div>"
+     )
+@@ -3808,7 +3916,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+             "<div class=x-row-gap style='flex:0 0 auto'>"
+             "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
+             "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
+-            "</div></div></div>"
++            + exchange_link()
++            + "</div></div></div>"
+         )
+         body = (
+             top
+@@ -3837,7 +3946,8 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+         "<div class=x-row-gap style='flex:0 0 auto'>"
+         "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
+         "<a class=x-pill-sm href='/ord'>Explorer</a>"
+-        "</div></div></div>"
++        + exchange_link(tk)
++        + "</div></div></div>"
+     )
+     tabs = (
+         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
+@@ -4463,6 +4573,12 @@ class Handler(BaseHTTPRequestHandler):
+         u = urlsplit(self.path)
+         if u.path == "/fun" or u.path.startswith("/fun/"):
+             return self.fun(u)
++        if exchange_port():
++            if u.path in ("/graph/exchange", "/graph/exchange/"):
++                return self.send(200, exchange_page(u.query), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
++            if u.path == "/graph/exchange.json":
++                code, payload = exchange_public(u.query)
++                return self.send(code, payload, "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+         path, q, g = u.path.rstrip("/") or "/", parse_qs(u.query), self.graph
+         if self.status_dir and path in ("/log", "/address", "/node", "/model.log"):
+             f = Path(self.status_dir) / path[1:]

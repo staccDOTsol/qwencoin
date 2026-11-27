@@ -1,0 +1,220 @@
+{
+  "assets": [
+    "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+    "fun1:fc891ee106b561c3b699cc4e48d2cc9d04b4c91ba5d04157a9ae24f94f727214"
+  ],
+  "basket_quote": {
+    "asset_id": "fun1:fc891ee106b561c3b699cc4e48d2cc9d04b4c91ba5d04157a9ae24f94f727214",
+    "denominator": 1,
+    "height": 102,
+    "high_sats": 150,
+    "legs": [
+      {
+        "asset": "ENERGY/barrel",
+        "newest_us": 3000000,
+        "oldest_us": 3000000,
+        "path": [
+          "synthetic"
+        ],
+        "proof_hashes": [
+          "59bd1eb8a74d0bcee446f150ce5d599ada54077b99d3ef9cefcd5574aae55242"
+        ]
+      },
+      {
+        "asset": "XAU/g",
+        "newest_us": 3000000,
+        "oldest_us": 3000000,
+        "path": [
+          "synthetic"
+        ],
+        "proof_hashes": [
+          "a57ee55c1bbacfc879b26262e8019b4a8542b145cc87bf429361f4e6fac58680"
+        ]
+      }
+    ],
+    "low_sats": 150,
+    "numerator": 150,
+    "quote": "sat/whole_unit",
+    "registry_hash": "76c57e8bae40353884ea222d71a865b22b7188d0d783a547754a8a18a71de609",
+    "round_us": 3000000,
+    "sats": 150
+  },
+  "mode": "isolated-regtest-simulation",
+  "real_prices_or_funds": false,
+  "receipts": [
+    {
+      "action": "mint_and_sell",
+      "asset_id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+      "event_hash": "6a71e781cbc1a978c262a9efa1e3dc795a4a263bcbeec8e817393ebd7d1e9c40",
+      "fill_sats": 1050,
+      "fill_units": 10,
+      "height": 100,
+      "mode": "regtest",
+      "previous": null,
+      "reference": {
+        "asset_id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+        "denominator": 1,
+        "height": 100,
+        "high_sats": 100,
+        "legs": [
+          {
+            "asset": "XAU/g",
+            "newest_us": 1000000,
+            "oldest_us": 1000000,
+            "path": [
+              "synthetic"
+            ],
+            "proof_hashes": [
+              "e29b7bdcc1efc6bcd12abc5129e766ba2bdac8b411f1b5ace0123a78f27d88a4"
+            ]
+          }
+        ],
+        "low_sats": 100,
+        "numerator": 100,
+        "quote": "sat/whole_unit",
+        "registry_hash": "76c57e8bae40353884ea222d71a865b22b7188d0d783a547754a8a18a71de609",
+        "round_us": 1000000,
+        "sats": 100
+      },
+      "request": "d03962102ea188482547ee968377926ec036ac58f5fc2f615707757e3900e96e",
+      "reserve_after_sats": 1050,
+      "round_us": 1000000,
+      "supply_after": 1010,
+      "venue": "otc:regtest"
+    },
+    {
+      "action": "buy_and_burn",
+      "asset_id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+      "event_hash": "0e02c38c5832e052d4392e046090e19351233bbe2ed17f10af71b7d0d5f360aa",
+      "fill_sats": 456,
+      "fill_units": 5,
+      "height": 102,
+      "mode": "regtest",
+      "previous": "6a71e781cbc1a978c262a9efa1e3dc795a4a263bcbeec8e817393ebd7d1e9c40",
+      "reference": {
+        "asset_id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+        "denominator": 1,
+        "height": 102,
+        "high_sats": 100,
+        "legs": [
+          {
+            "asset": "XAU/g",
+            "newest_us": 3000000,
+            "oldest_us": 3000000,
+            "path": [
+              "synthetic"
+            ],
+            "proof_hashes": [
+              "a57ee55c1bbacfc879b26262e8019b4a8542b145cc87bf429361f4e6fac58680"
+            ]
+          }
+        ],
+        "low_sats": 100,
+        "numerator": 100,
+        "quote": "sat/whole_unit",
+        "registry_hash": "76c57e8bae40353884ea222d71a865b22b7188d0d783a547754a8a18a71de609",
+        "round_us": 3000000,
+        "sats": 100
+      },
+      "request": "13599c247d04a829f2dc099ba3cbaf072c949b2cff7dc4312d12eddaf8e70019",
+      "reserve_after_sats": 594,
+      "round_us": 3000000,
+      "supply_after": 1005,
+      "venue": "amm:regtest"
+    }
+  ],
+  "state": {
+    "activation": {
+      "commitment": "723fd9b7eb7ad9d88783c0ffaca2cefe83d7b614fbd6679a881c6deb0d6faff7",
+      "reference": {
+        "asset_id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+        "denominator": 1,
+        "height": 99,
+        "high_sats": 100,
+        "legs": [
+          {
+            "asset": "XAU/g",
+            "newest_us": 500000,
+            "oldest_us": 500000,
+            "path": [
+              "synthetic"
+            ],
+            "proof_hashes": [
+              "2ab177d946902a08d5a6d6ee51cde270fef6a40eecd535cf8a1cb412e1f3b02b"
+            ]
+          }
+        ],
+        "low_sats": 100,
+        "numerator": 100,
+        "quote": "sat/whole_unit",
+        "registry_hash": "76c57e8bae40353884ea222d71a865b22b7188d0d783a547754a8a18a71de609",
+        "round_us": 500000,
+        "sats": 100
+      }
+    },
+    "claim_description": "No right to redeem at target. Sales build a BTC reserve; buybacks stop when it is exhausted.",
+    "id": "fun1:a022aa29372a9124c57902ab1986c909def624d4c7fc7e1cfbec6940dcbda122",
+    "independent_chain_running": false,
+    "issuance_state": "reference_activated_locally",
+    "issuer": 450,
+    "last_height": 102,
+    "last_round": 3000000,
+    "manifest": {
+      "authority": "regtest-fixture-issuer",
+      "claim": {
+        "provider": "self",
+        "terms_digest": "2222222222222222222222222222222222222222222222222222222222222222",
+        "type": "elastic_treasury"
+      },
+      "decimals": 0,
+      "governance": "immutable-v1",
+      "kind": "utxo_asset",
+      "mining": {
+        "algorithm": "host",
+        "fee_asset": "host",
+        "subsidy_units": 0
+      },
+      "network": "regtest",
+      "origin": {
+        "chain_id": "qwencoin-regtest",
+        "commitment": "1111111111111111111111111111111111111111111111111111111111111111",
+        "genesis": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "policy": {
+        "allowed_venues": [
+          "amm:regtest",
+          "otc:regtest"
+        ],
+        "band_bps": 100,
+        "cooldown_blocks": 2,
+        "max_sats_per_action": 500000,
+        "max_slippage_bps": 200,
+        "max_units_per_action": 50
+      },
+      "reference": {
+        "formula": "single",
+        "max_age_us": 60000000,
+        "max_skew_us": 5000000,
+        "max_width_bps": 200,
+        "ratio_anchor_sats": 0,
+        "registry_hash": "76c57e8bae40353884ea222d71a865b22b7188d0d783a547754a8a18a71de609",
+        "terms": [
+          {
+            "asset": "XAU/g",
+            "denominator": 1,
+            "numerator": 1
+          }
+        ]
+      },
+      "supply": {
+        "cap_units": 2000,
+        "genesis_units": 1000
+      },
+      "symbol": "GOLDR",
+      "version": 1
+    },
+    "network": "regtest",
+    "reserve": 594,
+    "supply": 1005
+  }
+}

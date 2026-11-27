@@ -1,0 +1,17 @@
+{
+  "v8_http": [
+    "POST /graph/otc",
+    "GET /graph/otc.json",
+    "POST /graph/pools",
+    "GET /graph/pools.json",
+    "POST /graph/swaps",
+    "GET /graph/swaps.json"
+  ],
+  "amm_hedge_intent": "QUOTED",
+  "amm_output_atoms": 2641112,
+  "otc_signature": "verified locally",
+  "otc_output_atoms": 2000000,
+  "tampered_and_stale_otc_rejected": true,
+  "v8_script_bytes_match": true,
+  "funded_hedge": false
+}

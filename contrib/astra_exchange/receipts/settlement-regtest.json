@@ -1,0 +1,23 @@
+{
+  "checks": {
+    "claim_locks": true,
+    "claim_terminal": {
+      "base_spend": "e2d3bb3bf0f103cf7506e7703754eaf3c3f5a661553d2858d9760d63d52c9813",
+      "quote_spend": "a4fdc5dcbf878a468595e767357343c23f58a88c15463b073ad28402dbc52de6",
+      "state": "settled",
+      "trade": "5:1"
+    },
+    "ledger_audit": true,
+    "ledger_replay": true,
+    "refund_locks": true,
+    "refund_terminal": {
+      "base_spend": "dfce89705f9f274a5ba73855d7df04ad31f4e6a87eab552e9d3ff16b83f52a05",
+      "quote_spend": "3a884f8e61af0ea3ab2bf8f77aae28b13616cbad12297a02c724fac65ec508e4",
+      "state": "refunded",
+      "trade": "8:1"
+    },
+    "reorg_held_ledger": true
+  },
+  "environment": "two isolated Bitcoin Core regtest instances; separate height-one anchors; native test coins only",
+  "version": "/Satoshi:28.1.0/"
+}

@@ -1,0 +1,104 @@
++ python3 -m unittest discover -v
+test_auth (api.test_gateway.GatewayTests.test_auth) ... ok
+test_deadman_and_retry (api.test_gateway.GatewayTests.test_deadman_and_retry) ... ok
+test_empty (api.test_gateway.GatewayTests.test_empty) ... ok
+test_keys_rate (api.test_gateway.GatewayTests.test_keys_rate) ... ok
+test_privacy_and_resume (api.test_gateway.GatewayTests.test_privacy_and_resume) ... ok
+test_private_rejection_journal (api.test_gateway.GatewayTests.test_private_rejection_journal) ... ok
+test_strict_limits (api.test_gateway.GatewayTests.test_strict_limits) ... ok
+test_isolated_book_over_cli (api.test_risk_transport.RiskTransportTest.test_isolated_book_over_cli) ... ok
+test_normal_entrypoints (api.test_transport.TransportTest.test_normal_entrypoints) ... Executing <Task pending name='Task-17' coro=<TransportTest.test_normal_entrypoints() running at /workspace/scratch/a30a7524e3df/exchange-astra/api/test_transport.py:44> wait_for=<Future pending cb=[BaseSelectorEventLoop._sock_write_done(6, handle=<Handle BaseS...events.py:317>)(), Task.task_wakeup()] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:448> cb=[_run_until_complete_cb() at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/base_events.py:181] created at /opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/asyncio/runners.py:100> took 0.200 seconds
+ok
+test_amend_reduce_preserves_increase_loses (clob.test_engine.EngineTest.test_amend_reduce_preserves_increase_loses) ... ok
+test_deadman_batches_atomic (clob.test_engine.EngineTest.test_deadman_batches_atomic) ... ok
+test_multiconnection_cancel_fill_race (clob.test_engine.EngineTest.test_multiconnection_cancel_fill_race) ... ok
+test_price_change_amend_executes_and_rejection_rolls_back (clob.test_engine.EngineTest.test_price_change_amend_executes_and_rejection_rolls_back) ... ok
+test_priority_and_lot_fee_reservation_settlement (clob.test_engine.EngineTest.test_priority_and_lot_fee_reservation_settlement) ... ok
+test_process_kill_before_commit_then_after_ack (clob.test_engine.EngineTest.test_process_kill_before_commit_then_after_ack) ... ok
+test_public_private_cursors_and_gap_recovery (clob.test_engine.EngineTest.test_public_private_cursors_and_gap_recovery) ... ok
+test_refund_price_improvement_and_buy_maker (clob.test_engine.EngineTest.test_refund_price_improvement_and_buy_maker) ... ok
+test_request_and_client_idempotency (clob.test_engine.EngineTest.test_request_and_client_idempotency) ... ok
+test_seeded_independent_book (clob.test_engine.EngineTest.test_seeded_independent_book) ... ok
+test_tif_and_stp (clob.test_engine.EngineTest.test_tif_and_stp) ... ok
+test_two_writers_cannot_oversell (clob.test_engine.EngineTest.test_two_writers_cannot_oversell) ... ok
+test_validation_rollback (clob.test_engine.EngineTest.test_validation_rollback) ... ok
+test_atomic_two_sided_fill_and_retry (derivatives.test_risk.RiskTests.test_atomic_two_sided_fill_and_retry) ... ok
+test_dated_expiry_and_late_attested_observation (derivatives.test_risk.RiskTests.test_dated_expiry_and_late_attested_observation) ... ok
+test_durable_journal_competing_writers_restart_and_conflict (derivatives.test_risk.RiskTests.test_durable_journal_competing_writers_restart_and_conflict) ... ok
+test_funding_straddle_and_skip (derivatives.test_risk.RiskTests.test_funding_straddle_and_skip) ... ok
+test_liquidation_only_takes_lots_needed_and_uses_voluntary_bid (derivatives.test_risk.RiskTests.test_liquidation_only_takes_lots_needed_and_uses_voluntary_bid) ... ok
+test_liquidation_shortfall_recap_and_conservation (derivatives.test_risk.RiskTests.test_liquidation_shortfall_recap_and_conservation) ... ok
+test_mark_collar_and_reference_staleness (derivatives.test_risk.RiskTests.test_mark_collar_and_reference_staleness) ... ok
+test_partial_reservation_reject_wrong_price_account (derivatives.test_risk.RiskTests.test_partial_reservation_reject_wrong_price_account) ... ok
+test_post_boundary_price_cannot_overwrite_funding_fix (derivatives.test_risk.RiskTests.test_post_boundary_price_cannot_overwrite_funding_fix) ... ok
+test_price_time_matched_perp_partial_and_amend (derivatives.test_risk.RiskTests.test_price_time_matched_perp_partial_and_amend) ... ok
+test_realized_fifo_partial_and_direction_reversal (derivatives.test_risk.RiskTests.test_realized_fifo_partial_and_direction_reversal) ... ok
+test_reduce_only_never_flips_and_orphans_canceled (derivatives.test_risk.RiskTests.test_reduce_only_never_flips_and_orphans_canceled) ... ok
+test_reject_invalid_schema_boolean_time_configuration (derivatives.test_risk.RiskTests.test_reject_invalid_schema_boolean_time_configuration) ... ok
+test_replay_fixed_point_fuzz (derivatives.test_risk.RiskTests.test_replay_fixed_point_fuzz) ... ok
+test_reserves_and_cancel (derivatives.test_risk.RiskTests.test_reserves_and_cancel) ... ok
+test_venue_fok_post_only_ioc_stp_atomic (derivatives.test_risk.RiskTests.test_venue_fok_post_only_ioc_stp_atomic) ... ok
+test_verified_btc_oracle_projection_and_expiry (derivatives.test_risk.RiskTests.test_verified_btc_oracle_projection_and_expiry) ... ok
+test_worked_examples (derivatives.test_risk.RiskTests.test_worked_examples) ... ok
+test_collateral_haircut (fun.test_backing.BackingTest.test_collateral_haircut) ... ok
+test_failed_activation_rolls_back (fun.test_backing.BackingTest.test_failed_activation_rolls_back) ... ok
+test_native_commitment_only (fun.test_backing.BackingTest.test_native_commitment_only) ... ok
+test_physical_fixture (fun.test_backing.BackingTest.test_physical_fixture) ... ok
+test_rejected_atomic (fun.test_backing.BackingTest.test_rejected_atomic) ... ok
+test_amm_expansion_respects_market_band (fun.test_launch.FunTests.test_amm_expansion_respects_market_band) ... ok
+test_both_sides_and_conservation (fun.test_launch.FunTests.test_both_sides_and_conservation) ... ok
+test_concurrency_exactly_once (fun.test_launch.FunTests.test_concurrency_exactly_once) ... ok
+test_cross_leg_staleness_disagreement (fun.test_launch.FunTests.test_cross_leg_staleness_disagreement) ... ok
+test_demo (fun.test_launch.FunTests.test_demo) ... ok
+test_expiry_and_fractional_assets (fun.test_launch.FunTests.test_expiry_and_fractional_assets) ... ok
+test_formula (fun.test_launch.FunTests.test_formula) ... ok
+test_funds_exhausted_unchanged (fun.test_launch.FunTests.test_funds_exhausted_unchanged) ... ok
+test_nonelastic_restricted (fun.test_launch.FunTests.test_nonelastic_restricted) ... ok
+test_price_oracle_missing_or_wrong (fun.test_launch.FunTests.test_price_oracle_missing_or_wrong) ... ok
+test_refuse_live_and_noncanonical (fun.test_launch.FunTests.test_refuse_live_and_noncanonical) ... ok
+test_replay_restart (fun.test_launch.FunTests.test_replay_restart) ... ok
+test_small_partial_to_escrow_inventory (fun.test_launch.FunTests.test_small_partial_to_escrow_inventory) ... ok
+test_activation_and_reorg (oracle.test_oracle.Verification.test_activation_and_reorg) ... ok
+test_cli (oracle.test_oracle.Verification.test_cli) ... ok
+test_confidence_and_exponent (oracle.test_oracle.Verification.test_confidence_and_exponent) ... ok
+test_conflicting_same_tick (oracle.test_oracle.Verification.test_conflicting_same_tick) ... ok
+test_different_ticks_pick_latest (oracle.test_oracle.Verification.test_different_ticks_pick_latest) ... ok
+test_empty_stale_and_future (oracle.test_oracle.Verification.test_empty_stale_and_future) ... ok
+test_exact_gold_and_rounding (oracle.test_oracle.Verification.test_exact_gold_and_rounding) ... ok
+test_fallback_and_divergence (oracle.test_oracle.Verification.test_fallback_and_divergence) ... ok
+test_feed_timestamp_not_router_tick (oracle.test_oracle.Verification.test_feed_timestamp_not_router_tick) ... ok
+test_governance_append_bound_to_domain_snapshot_and_height (oracle.test_oracle.Verification.test_governance_append_bound_to_domain_snapshot_and_height) ... ok
+test_local_equivocation_offense (oracle.test_oracle.Verification.test_local_equivocation_offense) ... ok
+test_malformed_and_resource_caps (oracle.test_oracle.Verification.test_malformed_and_resource_caps) ... ok
+test_provider_diversity_failclosed (oracle.test_oracle.Verification.test_provider_diversity_failclosed) ... ok
+test_quorum_is_not_relayer_count (oracle.test_oracle.Verification.test_quorum_is_not_relayer_count) ... ok
+test_reject_unknown_key_bad_channel_or_cycle (oracle.test_oracle.Verification.test_reject_unknown_key_bad_channel_or_cycle) ... ok
+test_relayer_request_has_required_properties (oracle.test_oracle.Verification.test_relayer_request_has_required_properties) ... ok
+test_replay_old_but_fresh_update_pauses (oracle.test_oracle.Verification.test_replay_old_but_fresh_update_pauses) ... ok
+test_skew (oracle.test_oracle.Verification.test_skew) ... ok
+test_upstream_not_trade_eligible (oracle.test_oracle.Verification.test_upstream_not_trade_eligible) ... ok
+test_upstream_signed_vector (oracle.test_oracle.Verification.test_upstream_signed_vector) ... ok
+test_agreement (settlement.test_gate.GateTests.test_agreement) ... ok
+test_checked_v8_hint_not_proof (settlement.test_gate.GateTests.test_checked_v8_hint_not_proof) ... ok
+test_timelock_and_owner (settlement.test_gate.GateTests.test_timelock_and_owner) ... ok
+test_quote_guards (settlement.test_venues.VenuesTest.test_quote_guards) ... ok
+test_v8 (settlement.test_venues.VenuesTest.test_v8) ... ok
+
+----------------------------------------------------------------------
+Ran 83 tests in 6.192s
+
+OK
++ python3 integration/check_web.py
+.
+----------------------------------------------------------------------
+Ran 1 test in 1.016s
+
+OK
++ python3 integration/check_live_gateway.py
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.955s
+
+OK
++ node --check integration/web_exchange.js
++ git -C .inputs/v8 diff --check

@@ -1,0 +1,2 @@
+# Optional local transport only; api.gateway has no third-party dependencies.
+aiohttp==3.14.5

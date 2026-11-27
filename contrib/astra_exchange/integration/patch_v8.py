@@ -1,0 +1,42 @@
+"""Apply the optional v8 exchange screen, only against the pinned v8 web source."""
+import hashlib
+import pathlib
+import sys
+
+BASE = "63bbabdc866ba0f75250de93dd3cd9701f49867b"
+ROOT = pathlib.Path(__file__).parent
+dst = pathlib.Path(sys.argv[1]) / "tools/web.py"
+data = dst.read_bytes()
+sha = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+if sha != BASE:
+    raise SystemExit(f"Refusing to patch non-baseline tools/web.py ({sha})")
+text = data.decode()
+def substitute(before, after, count=1):
+    global text
+    if text.count(before) != count:
+        raise SystemExit(f"Unexpected v8 source anchor count for {before!r}")
+    text = text.replace(before, after)
+substitute('LIVE = f"<script>{LIVE_JS}</script>"', 'LIVE_JS += ' + repr("\n" + (ROOT / "web_exchange.js").read_text()) + '\nLIVE = f"<script>{LIVE_JS}</script>"')
+substitute('def markets_page(g: Graph) -> bytes:\n', (ROOT / 'web_exchange.py.inc').read_text() + '\n\ndef markets_page(g: Graph) -> bytes:\n')
+substitute('        path, q, g = u.path.rstrip("/") or "/", parse_qs(u.query), self.graph\n',
+'''        if exchange_port():
+            if u.path in ("/graph/exchange", "/graph/exchange/"):
+                return self.send(200, exchange_page(u.query), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+            if u.path == "/graph/exchange.json":
+                code, payload = exchange_public(u.query)
+                return self.send(code, payload, "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        path, q, g = u.path.rstrip("/") or "/", parse_qs(u.query), self.graph
+''')
+substitute('        + ("<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>" )\n',
+'''        + ("<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>" )
+        + exchange_link()
+''')
+substitute('            "<a class=x-pill-sm href=\'/graph/markets#chains\'>🌐 Chains</a>"\n            "</div></div></div>"',
+'''            "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
+            + exchange_link()
+            + "</div></div></div>"''')
+substitute('        "<a class=x-pill-sm href=\'/ord\'>Explorer</a>"\n        "</div></div></div>"',
+'''        "<a class=x-pill-sm href='/ord'>Explorer</a>"
+        + exchange_link(tk)
+        + "</div></div></div>"''')
+dst.write_text(text)

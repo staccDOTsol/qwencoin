@@ -1,0 +1,98 @@
+{
+  "asset_id": "fun1:3edf84147518a88f0a84c342ff5c716f58b13ecf002ee873377ce2b1b25733a2",
+  "funded_settlement_test": false,
+  "isolated_perp_ledger": "8b3054cf8da018e0f5206b77661a297ce4023f6cbc39e8d43165ee5fba4db8ec",
+  "proof_commitment": "f0696098712967186b824a2c74c42a2e72da1334988cc6bb39b3903f267da8e5",
+  "reference_path": [
+    100,
+    101
+  ],
+  "reference_sats": 100000,
+  "remaining_asks": [
+    [
+      100000,
+      3
+    ]
+  ],
+  "spot_trade": {
+    "cursor": 3,
+    "price": 100000,
+    "qty": 2,
+    "seq": 5,
+    "stream": "@public",
+    "symbol": "GOLDR-BTC",
+    "taker_side": "buy",
+    "trade_id": "5:1",
+    "type": "trade"
+  },
+  "test_keys_and_balances_only": true,
+  "treasury_receipt": {
+    "action": "mint_and_sell",
+    "asset_id": "fun1:3edf84147518a88f0a84c342ff5c716f58b13ecf002ee873377ce2b1b25733a2",
+    "event_hash": "14f453236afc6e7be5e27b07267b56f2beee91165bfe1432a7a8dd22270f500f",
+    "fill_sats": 408000,
+    "fill_units": 4,
+    "height": 100,
+    "mode": "regtest",
+    "previous": null,
+    "reference": {
+      "asset_id": "fun1:3edf84147518a88f0a84c342ff5c716f58b13ecf002ee873377ce2b1b25733a2",
+      "denominator": 19439673,
+      "height": 100,
+      "high_sats": 100003,
+      "legs": [
+        {
+          "asset": "XAU/g",
+          "newest_us": 3000000,
+          "oldest_us": 3000000,
+          "path": [
+            {
+              "base": "XAU/ozt",
+              "confidence": 500,
+              "direction": 1,
+              "exponent": -4,
+              "feed": 100,
+              "feed_update_us": 3000000,
+              "price": 31103477,
+              "proof_hashes": [
+                "ac3b189cfca9ed694d419cdb8d646e31078351a61e910d0bc5ac1970a1d7ab3b"
+              ],
+              "provider": "pyth-pro",
+              "publish_us": 3000000,
+              "quote": "USD"
+            },
+            {
+              "base": "USD",
+              "confidence": 10000,
+              "direction": -1,
+              "exponent": -4,
+              "feed": 101,
+              "feed_update_us": 3000000,
+              "price": 1000000000,
+              "proof_hashes": [
+                "ac3b189cfca9ed694d419cdb8d646e31078351a61e910d0bc5ac1970a1d7ab3b"
+              ],
+              "provider": "pyth-pro",
+              "publish_us": 3000000,
+              "quote": "BTC"
+            }
+          ],
+          "proof_hashes": [
+            "ac3b189cfca9ed694d419cdb8d646e31078351a61e910d0bc5ac1970a1d7ab3b"
+          ]
+        }
+      ],
+      "low_sats": 99997,
+      "numerator": 1943967312500,
+      "quote": "sat/whole_unit",
+      "registry_hash": "e80524c2996cc0c26e45359d67240de097e7a378224cdd7ac89cb982f7af1a7d",
+      "round_us": 3000000,
+      "sats": 100000
+    },
+    "request": "95afbae0295027e35368716514daef0f9030118e177b59b11e9adaa58d6743c2",
+    "reserve_after_sats": 408000,
+    "round_us": 3000000,
+    "supply_after": 1004,
+    "venue": "otc:regtest"
+  }
+}

@@ -1,0 +1,72 @@
+[
+  {
+    "mode": "serial maker–taker",
+    "markets": 1,
+    "commands": 500,
+    "fills": 250,
+    "seconds": 0.3633,
+    "commands_per_sec": 1376.3,
+    "ack": {
+      "p50_ms": 0.5533,
+      "p95_ms": 1.2652,
+      "p99_ms": 2.857
+    },
+    "fill_ack": {
+      "p50_ms": 0.6097,
+      "p95_ms": 1.3552,
+      "p99_ms": 2.9343
+    },
+    "public_feed_read_after_ack": {
+      "p50_ms": 0.0385,
+      "p95_ms": 0.0638,
+      "p99_ms": 0.0877
+    },
+    "reopen_first_snapshot_ms": 0.586,
+    "full_independent_replay_ms": 145.97,
+    "state_hash": "f2a37ced1132881b69a466821dcd1b94233027ff2ae6db3647f2e3c93c4034a5",
+    "python": "3.12.14",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logical_cpus": 9,
+    "affinity_cpus": 9,
+    "filesystem": "ext2/ext3",
+    "durability": "SQLite WAL synchronous=FULL at OS interface; storage power-loss guarantee untested",
+    "limitations": "In-process command+FULL commit latency; receipts include fill, not network delivery; one resting order/market; no HTTP, WS, node, or funded settlement."
+  },
+  {
+    "mode": "contending writers (one market each)",
+    "markets": 4,
+    "commands": 2000,
+    "fills": 1000,
+    "seconds": 1.4863,
+    "commands_per_sec": 1345.7,
+    "ack": {
+      "p50_ms": 0.5566,
+      "p95_ms": 1.27,
+      "p99_ms": 3.2097
+    },
+    "fill_ack": {
+      "p50_ms": 0.6289,
+      "p95_ms": 1.4298,
+      "p99_ms": 3.1975
+    },
+    "public_feed_read_after_ack": {
+      "p50_ms": 0.0406,
+      "p95_ms": 0.0653,
+      "p99_ms": 0.11
+    },
+    "reopen_first_snapshot_ms": 0.466,
+    "full_independent_replay_ms": 525.176,
+    "state_hash": "20431c2b6ec3c4c5c6c22c788232bbead1c797a89a34a5a416d9f4ce25c9b5c2",
+    "python": "3.12.14",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "logical_cpus": 9,
+    "affinity_cpus": 9,
+    "filesystem": "ext2/ext3",
+    "durability": "SQLite WAL synchronous=FULL at OS interface; storage power-loss guarantee untested",
+    "limitations": "In-process command+FULL commit latency; receipts include fill, not network delivery; one resting order/market; no HTTP, WS, node, or funded settlement."
+  }
+]

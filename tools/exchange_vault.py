@@ -305,53 +305,61 @@ def asset_hrp(asset: str) -> str:
 
 
 def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
-    """Derive a unique, deterministic, spendable Native Taproot (BIP86 P2TR bc1p.../xau1p...) deposit address
-    for (account, asset) using watch-only public key tweaking:
-      P_int = P_master + tweak * G
-      Q     = even_y(P_int) + tagged_hash("TapTweak", P_int.x) * G
-    Also exposes the legacy P2WPKH (bc1q.../xau1q...) address for backward-compatible dual scanning & spending."""
+    """Derive the trader's PRIMARY deposit address:
+      - DEFAULT = Non-Custodial 2-of-2 MuSig2 + CSV Unilateral Escape Taproot (`bc1p...` / `xau1p...`)!
+        Operator CANNOT steal or freeze; trader unilaterally sweeps on L1 after `csv_blocks`.
+      - Also exposes backward-compatible `legacy_bip86_p2tr_address` & `legacy_p2wpkh_address`
+        for seamless dual-scanning of pre-existing reserves (zero loss, zero migration break)."""
     a = asset.strip().upper()
     if a not in SUPPORTED_DEPOSIT_ASSETS:
         raise ValueError(f"unsupported deposit asset {a}")
     acct = account_pub_hex.strip().lower()
     if len(acct) != 64:
         raise ValueError("account must be 64-hex BIP340 x-only pubkey")
-    master_pub_bytes, custody_mode = load_vault_master_pub()
+    master_pub_bytes, pod_custody_mode = load_vault_master_pub()
     p_master = _decompress_pubkey(master_pub_bytes)
     tweak = derive_child_tweak(acct, a)
     p_child = _padd(p_master, _pmul(tweak, _SECP_G))
     if p_child is None:
         raise ValueError("degenerate tweak point")
     hrp = asset_hrp(a)
-    # Primary: Native Taproot (BIP86 key-path-only P2TR, Bech32m witness v1 -> bc1p... / xau1p...)
+    # Primary DEFAULT: Non-Custodial 2-of-2 MuSig2 + CSV Unilateral Escape Taproot!
+    nc_desc = derive_nc_deposit_address(acct, a)
+    # Backward-compatible legacy BIP86 P2TR & SegWit v0 P2WPKH addresses (scanned & spendable by cold Mac)
     q_tr = taproot_output_point(p_child)
     tr_xonly = q_tr[0].to_bytes(32, "big")
-    tr_addr = segwit_v1_encode(hrp, tr_xonly)
-    tr_spk = "5120" + tr_xonly.hex()
-    # Legacy v0 P2WPKH (for backward-compatible scanning/spending of pre-Taproot deposits)
+    bip86_addr = segwit_v1_encode(hrp, tr_xonly)
+    bip86_spk = "5120" + tr_xonly.hex()
     comp_pub = _compress_point(p_child)
     h160 = hash160(comp_pub)
     v0_addr = segwit_v0_encode(hrp, h160)
     v0_spk = "0014" + h160.hex()
     min_confs = 1 if a == "BTC" else 2
-    _record_derived_addr(acct, a, tr_addr, script_type="p2tr")
+    _record_derived_addr(acct, a, bip86_addr, script_type="p2tr")
     _record_derived_addr(acct, a, v0_addr, script_type="p2wpkh")
     return {
         "account": acct,
         "asset": a,
         "network": "mainnet",
-        "address": tr_addr,
-        "script_pubkey": tr_spk,
-        "taproot_output_xonly": tr_xonly.hex(),
-        "internal_pubkey_compressed": comp_pub.hex(),
-        "pubkey_compressed": comp_pub.hex(),
+        "address": nc_desc["address"],
+        "script_pubkey": nc_desc["script_pubkey"],
+        "taproot_output_xonly": nc_desc["output_xonly"],
+        "internal_xonly": nc_desc["internal_xonly"],
+        "csv_blocks": nc_desc["csv_blocks"],
+        "leaf0_escape": nc_desc["leaf0_escape"],
+        "leaf1_coop": nc_desc["leaf1_coop"],
+        "legacy_bip86_p2tr_address": bip86_addr,
+        "legacy_bip86_script_pubkey": bip86_spk,
         "legacy_p2wpkh_address": v0_addr,
         "legacy_script_pubkey": v0_spk,
+        "internal_pubkey_compressed": comp_pub.hex(),
+        "pubkey_compressed": comp_pub.hex(),
         "vault_master_pubkey": master_pub_bytes.hex(),
-        "custody_mode": custody_mode,
+        "custody_mode": "non-custodial-2of2-musig2-plus-csv-escape",
+        "pod_custody_mode": pod_custody_mode,
         "bip21_scheme": "bitcoin" if a == "BTC" else a.lower(),
         "min_confs": min_confs,
-        "vault_scheme": "bip86-taproot-watch-only-tweaked-p2tr-v1",
+        "vault_scheme": "bip341-bip342-non-custodial-2of2-musig2-plus-csv-v1",
     }
 
 
@@ -567,27 +575,22 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
     Crediting confirmed UTXOs idempotently."""
     info = derive_deposit_address(account_pub_hex, asset)
     a = info["asset"]
-    addr = info["address"]
+    addr = info["address"]           # Primary = Non-Custodial 2-of-2 + CSV Taproot!
     spk = info["script_pubkey"]
+    b86_addr = info.get("legacy_bip86_p2tr_address") or ""
+    b86_spk = info.get("legacy_bip86_script_pubkey") or ""
     v0_addr = info.get("legacy_p2wpkh_address") or ""
     v0_spk = info.get("legacy_script_pubkey") or ""
-    nc_info = None
-    try:
-        nc_info = derive_nc_deposit_address(account_pub_hex, a)
-    except Exception:
-        nc_info = None
-    nc_addr = (nc_info or {}).get("address") or ""
-    nc_spk = (nc_info or {}).get("script_pubkey") or ""
     min_confs = int(info["min_confs"])
     txh = (txid_hint or "").strip().lower()
 
     scan_fn = (lambda ad, sp: _scan_btc_mainnet(ad, sp, txid_hint=txh)) if a == "BTC" else (lambda ad, sp: _scan_local_rpc(a, ad, sp, txid_hint=txh))
     tip, outs, src = scan_fn(addr, spk)
     for o in outs:
-        o.setdefault("vault_mode", "p2tr")
+        o.setdefault("vault_mode", "p2tr_nc")
     seen = {(o["txid"], o["vout"]) for o in outs}
-    for extra_addr, extra_spk, vmode in ((v0_addr, v0_spk, "p2wpkh"), (nc_addr, nc_spk, "p2tr_nc")):
-        if not extra_addr or extra_addr in (addr,):
+    for extra_addr, extra_spk, vmode in ((b86_addr, b86_spk, "p2tr"), (v0_addr, v0_spk, "p2wpkh")):
+        if not extra_addr or extra_addr == addr:
             continue
         try:
             tip2, outs2, _ = scan_fn(extra_addr, extra_spk)
@@ -619,9 +622,11 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
         "network": "mainnet",
         "asset": a,
         "address": addr,
+        "custody_mode": info.get("custody_mode"),
+        "nc_address": addr,
+        "nc_csv_blocks": info.get("csv_blocks"),
+        "legacy_bip86_p2tr_address": b86_addr,
         "legacy_p2wpkh_address": v0_addr,
-        "nc_address": nc_addr,
-        "nc_csv_blocks": (nc_info or {}).get("csv_blocks"),
         "source": src,
         "tip_height": tip,
         "min_confs": min_confs,
@@ -630,6 +635,102 @@ def scan_and_credit_deposits(engine, account_pub_hex: str, asset: str = "BTC", t
         "pending_mempool": pending_mempool,
         "balance": engine.get_balance(info["account"], a),
     }
+
+
+def _l1_orders_path() -> Path:
+    return net.RUN / "exchange-l1-orders.jsonl"
+
+
+def record_l1_order(rec: dict) -> dict:
+    p = _l1_orders_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tid = str(rec.get("txid") or "")
+    vout = int(rec.get("vout") or 0)
+    key = f"{tid}:{vout}"
+    if p.is_file() and tid and key in p.read_text(errors="ignore"):
+        return rec
+    clean = {**rec, "key": key, "indexed_ts": int(time.time())}
+    with open(p, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(clean, separators=(",", ":")) + "\n")
+    return clean
+
+
+def list_l1_orders(limit: int = 50) -> List[dict]:
+    p = _l1_orders_path()
+    if not p.is_file():
+        return []
+    out, seen = [], set()
+    for ln in p.read_text(errors="replace").splitlines()[-max(1, int(limit) * 3):]:
+        try:
+            r = json.loads(ln)
+            k = r.get("key") or f"{r.get('txid')}:{r.get('vout', 0)}"
+            if k not in seen:
+                seen.add(k)
+                out.append(r)
+        except Exception:
+            pass
+    return out[-max(1, int(limit)):][::-1]
+
+
+def _covenant_perps_path() -> Path:
+    return net.RUN / "exchange-covenant-perps.jsonl"
+
+
+def record_covenant_perp(contract: dict) -> dict:
+    p = _covenant_perps_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    clean = {**contract, "recorded_ts": int(time.time())}
+    with open(p, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(clean, separators=(",", ":")) + "\n")
+    return clean
+
+
+def list_covenant_perps(limit: int = 30) -> List[dict]:
+    p = _covenant_perps_path()
+    if not p.is_file():
+        return []
+    by_id: Dict[str, dict] = {}
+    for ln in p.read_text(errors="replace").splitlines():
+        try:
+            r = json.loads(ln)
+            cid = str(r.get("contract_id") or "")
+            if cid:
+                by_id[cid] = r
+        except Exception:
+            pass
+    rows = list(by_id.values())
+    return rows[-max(1, int(limit)):][::-1]
+
+
+def get_covenant_perp(contract_id: str) -> Optional[dict]:
+    cid = contract_id.strip()
+    for r in list_covenant_perps(limit=200):
+        if r.get("contract_id") == cid:
+            return r
+    return None
+
+
+def load_oracle_attestation_key() -> Tuple[bytes, str]:
+    """Deterministic BIP340 oracle attestation key (signs live Pyth price buckets for OP_CSFS settlement)."""
+    kp = net.RUN / "exchange-oracle-csfs.key"
+    kp.parent.mkdir(parents=True, exist_ok=True)
+    if kp.is_file():
+        raw = kp.read_text().strip()
+        if len(raw) == 64:
+            sec = bytes.fromhex(raw)
+        else:
+            sec = secrets.token_bytes(32)
+            kp.write_text(sec.hex() + "\n")
+    else:
+        sec = secrets.token_bytes(32)
+        kp.write_text(sec.hex() + "\n")
+        try:
+            os.chmod(kp, 0o600)
+        except OSError:
+            pass
+    from exchange_engine import _PureBIP340
+    pub_x, _ = _PureBIP340.compute_xonly_pubkey(sec)
+    return sec, pub_x.hex()
 
 
 def _chain_anchors_path() -> Path:

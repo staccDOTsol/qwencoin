@@ -186,6 +186,22 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
         "operator_unbacked_credit_sats": sum(int(v.get("operator_quote_credit_sats") or 0) for v in (reserves.get("assets") or {}).values()),
     }
 
+    # Also scan recent Qwencoin Mainnet blocks + mempool for permissionless QCSO\x01 direct L1 orders!
+    if admin_token:
+        try:
+            import l1_orders
+            last_scan_h = int(st.get("last_qcso_scan_height") or max(1, tip_h - 10))
+            l1_ords = l1_orders.scan_qcso_blocks(last_scan_h, tip_h)
+            hdrs = {"X-Qwen-Admin": admin_token, "Content-Type": "application/json"}
+            for lo in l1_ords:
+                try:
+                    _http_json(f"{base}/api/v1/admin/l1_order", method="POST", body=json.dumps(lo).encode("utf-8"), headers=hdrs)
+                    log(f"INDEXED ON-CHAIN QCSO\\x01 ORDER: {lo['symbol']} {lo['side']} txid={lo['txid'][:14]}.. h={lo.get('block_height')}")
+                except Exception:
+                    pass
+        except Exception as ex:
+            log(f"qcso scan warn: {str(ex)[:120]}")
+
     # Persist locally & push receipt to pod /api/v1/admin/chain_anchor
     state_file.parent.mkdir(parents=True, exist_ok=True)
     state_file.write_text(json.dumps({
@@ -193,6 +209,7 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
         "last_state_hash": state_hash,
         "last_qcsc_txid": qcsc_txid,
         "last_qwor_txid": qwor_txid,
+        "last_qcso_scan_height": tip_h,
         "last_ts": rec["ts"],
     }, indent=2) + "\n")
 

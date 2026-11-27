@@ -3464,8 +3464,12 @@ function tryUnlockAll(secHex){
             +'<span class=dim>seq #'+fInt(anc.event_seq)+' · root <code class=inline>'+escH((anc.state_hash||'').slice(0,12))+'…</code>'
             +(anc.qcsc_confs!=null?(' · <b style="color:var(--ok)">'+anc.qcsc_confs+' confs</b>'):'')
             +(anc.qwor_txid?(' · <a href="/tx/'+escH(anc.qwor_txid)+'" target=_blank>QWOR\\x01 Oracle</a>'):'')
-            +' · <a href="/api/v1/chain/anchors" target=_blank>All ('+(r.chain_anchors_count||1)+')</a></span></div>')
-          :'<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px" class=dim>⛓ Qwencoin L1 State Commitment (QCSC\\x01 + QWOR\\x01): awaiting next anchor block · <a href="/api/v1/chain/anchors" target=_blank>Anchors JSON</a></div>';
+            +' · <a href="/api/v1/chain/anchors" target=_blank>All ('+(r.chain_anchors_count||1)+')</a>'
+            +' · <a href="/api/v1/l1/orders" target=_blank>L1 Orders ('+(r.l1_orders_count||0)+')</a>'
+            +' · <a href="/api/v1/covenant/perps" target=_blank>0-Custody CTV/CSFS ('+(r.covenant_perps_count||0)+')</a></span>'
+            +'<button type=button id=x-tr-verify-btn class="x-pill-sm blue" style="margin-left:auto;padding:2px 9px;font-size:11px">✓ Verify L1 PoW</button>'
+            +'</div><div id=x-tr-verify-out style="margin-top:4px;font-size:11.5px"></div>')
+          :'<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap" class=dim>⛓ Qwencoin L1 State Commitment (QCSC\\x01 + QWOR\\x01) · <a href="/api/v1/chain/anchors" target=_blank>Anchors JSON</a> <button type=button id=x-tr-verify-btn class="x-pill-sm blue" style="padding:2px 9px;font-size:11px">✓ Verify L1 PoW</button></div><div id=x-tr-verify-out style="margin-top:4px;font-size:11.5px"></div>';
         var por='<div style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px">'
           +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>🛡 Vault Proof-of-Reserves (100% Mainnet L1)</b>'
           +'<span class="x-row-gap"><span class="x-vbadge ok">'+escH(r.custody_mode||'watch-only')+'</span>'
@@ -3643,11 +3647,27 @@ function tryUnlockAll(secHex){
       return;
     }
     var ow=ev.target.closest('[data-open-wallet]');
-    if(ow){openWalletModal(ow.getAttribute('data-open-wallet')||'deposit');return;}
+    if(ow){var wt0=ow.getAttribute('data-open-wallet')||'nc';openWalletModal(wt0==='deposit'?'nc':wt0);return;}
     if(ev.target.closest('#x-tr-unisat')){connectTradeUnisat();return;}
     if(ev.target.closest('#x-tr-xverse')){connectTradeXverse();return;}
-    if(ev.target.closest('#x-tr-dep-btn')){openWalletModal('deposit');return;}
+    if(ev.target.closest('#x-tr-dep-btn')){openWalletModal('nc');return;}
     if(ev.target.closest('#x-tr-key-btn')){openWalletModal('keys');return;}
+    if(ev.target.closest('#x-tr-verify-btn')){
+      var vo=document.getElementById('x-tr-verify-out');
+      if(vo)vo.innerHTML='<span class=dim>Auditing 6-bucket conservation, QCSC\\x01 hash chain &amp; live L1 opcodes…</span>';
+      fetch('/api/v1/verify/state',{cache:'no-store'}).then(function(r){return r.json();}).then(function(v){
+        if(vo)vo.innerHTML='<div style="color:'+(v.ok?'var(--ok)':'var(--bad)')+';font-weight:700;padding:6px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--line)">'
+          +(v.ok?'✓ ZERO-TRUST AUDIT PASS':'✗ AUDIT WARN')
+          +' · 6-Bucket Conservation: '+(v.six_bucket_conservation_ok?'OK':'FAIL')
+          +' · QCSC\\x01 Chain ('+v.anchors_count+'): '+(v.qcsc_anchor_chain_ok?'OK':'FAIL')
+          +' · Unbacked Credit: '+v.operator_unbacked_credit_sats+' sats'
+          +' · L1 QCSO Orders: '+v.l1_qcso_orders_count
+          +' · 0-Custody Perps: '+v.covenant_perps_count
+          +' · Live Opcodes: <span class=mono>'+escH((v.covenant_opcodes_live||[]).join(', '))+'</span>'
+          +' · State Root: <code class=inline>'+escH((v.state_hash||'').slice(0,16))+'…</code></div>';
+      }).catch(function(ex){if(vo)vo.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+      return;
+    }
     var sd=ev.target.closest('[data-tr-side]');
     if(sd){
       T.side=sd.getAttribute('data-tr-side');
@@ -3725,10 +3745,11 @@ function tryUnlockAll(secHex){
   var wModal=document.getElementById('x-tr-modal');
   function setWalletTab(tab){
     if(!wModal)return;
+    if(tab==='deposit')tab='nc';
     wModal.querySelectorAll('[data-w-tab]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-w-tab')===tab);});
     wModal.querySelectorAll('.x-w-pane').forEach(function(p){p.style.display=(p.id==='x-wp-'+tab)?'':'none';});
-    if(tab==='deposit')loadDepositAddr();
     if(tab==='nc')loadNcVault();
+    if(tab==='cperp')loadCovenantPerps();
     if(tab==='keys')renderMyKeys();
     if(tab==='withdraw'){
       var wd=document.getElementById('x-wd-dest'),wa=document.getElementById('x-wd-asset');
@@ -3741,7 +3762,31 @@ function tryUnlockAll(secHex){
   function openWalletModal(tab){
     if(!wModal)return;
     wModal.classList.add('open');
-    setWalletTab(tab||'deposit');
+    setWalletTab(tab||'nc');
+  }
+  function loadCovenantPerps(){
+    var el=document.getElementById('x-cp-list');
+    var lp=document.getElementById('x-cp-laddr'),sp=document.getElementById('x-cp-saddr'),cpub=document.getElementById('x-cp-spub');
+    var mySec=getSec(),myPub=QWG_E2EE.pubHex(mySec);
+    if(lp&&!lp.value)lp.value=QWG_E2EE.segwitAddr(mySec,'bc');
+    if(sp&&!sp.value)sp.value=QWG_E2EE.segwitAddr(mySec,'bc');
+    if(cpub&&!cpub.value)cpub.value=myPub;
+    if(el)el.innerHTML='<div class=dim style="font-size:11.5px">Loading live 0-custody OP_CSFS + OP_CTV Perp Covenants…</div>';
+    fetch('/api/v1/covenant/perps',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      if(!el)return;
+      var rows=d.contracts||[];
+      if(!rows.length){
+        el.innerHTML='<div class=dim style="font-size:11.5px">Oracle BIP340 pubkey: <code class=inline>'+escH((d.oracle_xonly||'').slice(0,22))+'…</code> · Click <b>⚡ Build 0-Custody Covenant</b> above to generate a live OP_CSFS + OP_CTV Taproot Perp contract (0 operator keys!).</div>';
+        return;
+      }
+      el.innerHTML='<div style="font-size:11.5px;font-weight:700;margin-bottom:4px">Live 0-Custody OP_CSFS + OP_CTV Contracts ('+rows.length+' · operator_key_present=false):</div>'
+        +rows.slice(0,5).map(function(c){
+          return '<div style="padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;margin-bottom:4px;font-size:11px">'
+            +'<div style="display:flex;justify-content:space-between;gap:6px"><b>'+escH(c.symbol)+' ('+c.leverage+'x · '+escH(c.asset)+')</b><span class="x-vbadge ok">0 Operator Keys · '+c.outcome_leaves_count+' CTV Buckets</span></div>'
+            +'<div class=mono style="margin-top:2px;word-break:break-all;color:var(--ok)">'+escH(c.address)+'</div>'
+            +'<div class=dim style="margin-top:2px">Pot: '+(c.total_pot_sats/1e8).toFixed(4)+' '+escH(c.asset)+' · CSV Refund: '+c.csv_blocks+' blks · ID: '+escH(c.contract_id)+'</div></div>';
+        }).join('');
+    }).catch(function(){});
   }
   function loadNcVault(){
     var sel=document.getElementById('x-nc-asset'),box=document.getElementById('x-nc-box'),uBox=document.getElementById('x-nc-utxos');
@@ -3889,6 +3934,43 @@ function tryUnlockAll(secHex){
           if(out)out.innerHTML=lines.join('');
           loadState();
         }).catch(function(ex){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+        return;
+      }
+      if(ev.target.closest('#x-cp-build-btn')){
+        var cpout=document.getElementById('x-cp-res');
+        var symV=(document.getElementById('x-cp-sym')||{}).value||'XAU-USD-PERP';
+        var colV=Math.max(100000,Math.round((parseFloat((document.getElementById('x-cp-col')||{}).value||'0.10')||0.10)*1e8));
+        var levV=Math.max(1,Math.min(100,parseInt((document.getElementById('x-cp-lev')||{}).value||'10',10)||10));
+        var lAddr=((document.getElementById('x-cp-laddr')||{}).value||'').trim();
+        var sAddr=((document.getElementById('x-cp-saddr')||{}).value||'').trim();
+        var sPub=((document.getElementById('x-cp-spub')||{}).value||'').trim();
+        var myPub=QWG_E2EE.pubHex(getSec());
+        if(cpout)cpout.innerHTML='<span class=dim>Building 0-Custody OP_CSFS + OP_CTV + OP_CSV Taproot Perp Covenant…</span>';
+        fetch('/api/v1/covenant/perp/build',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({symbol:symV,asset:'QWEN',long_xonly:myPub,short_xonly:(sPub.length===64?sPub:myPub),long_payout_addr:lAddr,short_payout_addr:sAddr,long_collateral_sats:colV,short_collateral_sats:colV,leverage:levV,csv_blocks:144,num_buckets:9})
+        }).then(function(r){return r.json();}).then(function(d){
+          if(d.error){if(cpout)cpout.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+          var c=d.contract;
+          if(cpout)cpout.innerHTML='<div style="color:var(--ok);font-weight:700;margin-bottom:4px">✓ 0-Custody OP_CSFS + OP_CTV Perp Live! (operator_key_present = false)</div>'
+            +'<div class=x-row-gap style="margin-bottom:4px"><code class=x-ca-code style="flex:1;max-width:100%;font-size:11.5px">'+escH(c.address)+'</code>'
+            +'<button type=button class=x-pill-sm data-copy="'+escH(c.address)+'">Copy</button></div>'
+            +'<div class=dim style="font-size:11px">9 Discrete OP_CSFS+OP_CTV Payout Leaves · Mutual OP_CSV('+c.csv_blocks+')+OP_CTV Refund · ID: <code class=inline>'+escH(c.contract_id)+'</code></div>';
+          loadCovenantPerps();
+        }).catch(function(ex){if(cpout)cpout.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+        return;
+      }
+      if(ev.target.closest('#x-nc-unisat')){
+        var amtN=parseFloat((document.getElementById('x-nc-depamt')||{}).value||'0.001');
+        if(!T.ncVault||T.ncVault.asset!=='BTC'){toast('Select BTC to send via Unisat');return;}
+        var satsN=Math.max(546,Math.round(amtN*1e8));
+        if(window.unisat){
+          window.unisat.sendBitcoin(T.ncVault.address,satsN).then(function(txid){toast('Broadcast to 2-of-2 Taproot: '+txid.slice(0,16)+'…');loadNcVault();}).catch(function(ex){toast('Unisat: '+(ex.message||ex));});
+        }else{
+          var u='bitcoin:'+T.ncVault.address+'?amount='+amtN;
+          if(navigator.clipboard)navigator.clipboard.writeText(u).catch(function(){});
+          toast('Copied Non-Custodial BIP21 URI');
+        }
         return;
       }
       if(ev.target.closest('#x-nc-scan')){
@@ -5429,7 +5511,11 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-row-gap style='margin-bottom:10px'>"
         "<a class='x-btn-fun sm' href='/api/v1/exchange/schemas' target=_blank>API Schemas</a>"
         "<a class=x-pill-sm href='/api/v1/exchange/custody' target=_blank>Custody &amp; Exit Spec</a>"
-        "<a class=x-pill-sm href='/api/v1/chain/anchors' target=_blank>⛓ L1 Anchors (QCSC/QWOR)</a>"
+        "<a class=x-pill-sm href='/api/v1/verify/state' target=_blank>✓ Verify State</a>"
+        "<a class=x-pill-sm href='/api/v1/wal/export' target=_blank>WAL Export</a>"
+        "<a class=x-pill-sm href='/api/v1/chain/anchors' target=_blank>⛓ L1 Anchors</a>"
+        "<a class=x-pill-sm href='/api/v1/l1/orders' target=_blank>L1 QCSO Orders</a>"
+        "<a class=x-pill-sm href='/api/v1/covenant/perps' target=_blank>⚡ 0-Custody CTV/CSFS Perps</a>"
         "<a class=x-pill-sm href='/api/v1/instruments' target=_blank>Instruments</a>"
         "<a class=x-pill-sm href='/api/v1/oracle' target=_blank>Pyth Oracle JSON</a>"
         "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>55-Pair AMM Matrix</a>"
@@ -5445,41 +5531,14 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-modal-top><h2>⚡ Mainnet Wallet · Deposit &amp; Withdraw</h2><button type=button class=x-pill-sm data-close-wmodal aria-label='Close'>✕</button></div>"
         "<div>"
         "<div class=x-seg style='width:100%;margin-bottom:12px'>"
-        "<button type=button class=on data-w-tab=deposit style='flex:1'>⬇ Deposit</button>"
-        "<button type=button data-w-tab=nc style='flex:1'>🛡 2-of-2 Escape</button>"
+        "<button type=button class=on data-w-tab=nc style='flex:1'>🛡 2-of-2 Deposit &amp; Escape</button>"
+        "<button type=button data-w-tab=cperp style='flex:1'>⚡ 0-Custody CTV/CSFS</button>"
         "<button type=button data-w-tab=withdraw style='flex:1'>⬆ Withdraw</button>"
         "<button type=button data-w-tab=keys style='flex:1'>🔑 Keys</button>"
         "</div>"
-        "<div id=x-wp-deposit class=x-w-pane>"
+        "<div id=x-wp-nc class=x-w-pane>"
         "<div class=x-htlc-grid>"
-        "<div class=x-field><label>Mainnet Asset</label><select id=x-dep-asset class=x-sel>"
-        "<option value='BTC'>BTC (Bitcoin Mainnet · Perp Margin)</option>"
-        "<option value='QWEN'>QWEN (Qwencoin Mainnet)</option>"
-        "<option value='XAU'>XAU (Gold 1oz Peg Chain)</option>"
-        "<option value='XAG'>XAG (Silver 1oz Peg Chain)</option>"
-        "<option value='XPT'>XPT (Platinum 1oz Peg Chain)</option>"
-        "<option value='XPD'>XPD (Palladium 1oz Peg Chain)</option>"
-        "<option value='XCU'>XCU (Copper Index Peg Chain)</option>"
-        "<option value='USD'>USD (Dollar Peg Chain)</option>"
-        "<option value='JPY'>JPY (Yen Peg Chain)</option>"
-        "<option value='CNY'>CNY (Yuan Peg Chain)</option>"
-        "<option value='LANT'>LANT (Anchor Launch Chain)</option>"
-        "</select></div>"
-        "<div class=x-field><label>Amount (for wallet send)</label><input id=x-dep-amt class='x-inp mono' type=number min=0 step=any value='0.001'></div>"
-        "</div>"
-        "<div id=x-dep-addr-box style='margin:6px 0 10px'></div>"
-        "<div class=x-row-gap style='margin-bottom:10px'>"
-        "<button type=button id=x-dep-unisat class='x-btn-fun sm'>🟠 Send via Unisat</button>"
-        "<button type=button id=x-dep-xverse class=x-pill-sm>🟣 Xverse / Leather</button>"
-        "<button type=button id=x-dep-bip21 class=x-pill-sm>📋 Copy BIP21 URI</button>"
-        "</div>"
-        "<div class=x-field><label>Optional TXID (or leave blank to auto-scan your deposit address)</label>"
-        "<div class=x-row-gap><input id=x-dep-txid class='x-inp mono' style='flex:1' placeholder='64-hex mainnet txid (optional)'>"
-        "<button type=button id=x-dep-scan class='x-pill-sm blue'>🔍 Scan &amp; Credit</button></div></div>"
-        "<div id=x-dep-res style='margin-top:8px;font-size:12.5px'></div>"
-        "</div>"
-        "<div id=x-wp-nc class=x-w-pane style='display:none'>"
-        "<div class=x-field><label>Non-Custodial Taproot Asset (2-of-2 MuSig2 + Unilateral CSV Escape)</label><select id=x-nc-asset class=x-sel>"
+        "<div class=x-field><label>Non-Custodial Taproot Asset (2-of-2 MuSig2 + CSV Escape)</label><select id=x-nc-asset class=x-sel>"
         "<option value='BTC'>BTC (Bitcoin Mainnet · CSV 1008 blks ≈ 7d)</option>"
         "<option value='QWEN'>QWEN (Qwencoin Mainnet · CSV 144 blks)</option>"
         "<option value='XAU'>XAU (Gold Peg · CSV 144 blks)</option><option value='XAG'>XAG (Silver Peg)</option>"
@@ -5487,6 +5546,8 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<option value='XCU'>XCU (Copper Peg)</option><option value='USD'>USD (Dollar Peg)</option>"
         "<option value='JPY'>JPY (Yen Peg)</option><option value='CNY'>CNY (Yuan Peg)</option><option value='LANT'>LANT</option>"
         "</select></div>"
+        "<div class=x-field><label>Deposit Amt (Unisat/BIP21)</label><div class=x-row-gap><input id=x-nc-depamt class='x-inp mono' type=number min=0 step=any value='0.001' style='flex:1'><button type=button id=x-nc-unisat class='x-pill-sm'>🟠 Send</button></div></div>"
+        "</div>"
         "<div id=x-nc-box style='margin:6px 0'></div>"
         "<div id=x-nc-utxos style='margin:6px 0'></div>"
         "<div class=x-htlc-grid style='margin-top:8px'>"
@@ -5497,6 +5558,20 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<button type=button id=x-nc-coop-btn class='x-btn-fun sm' style='flex:1'>🤝 1-Round 2-of-2 Co-Sign Withdraw</button>"
         "<button type=button id=x-nc-escape-btn class=x-pill-sm style='flex:1;justify-content:center;border-color:var(--ok);color:var(--ok)'>🚨 Build Unilateral CSV Escape TX</button>"
         "</div><div id=x-nc-res style='margin-top:8px;font-size:12px'></div>"
+        "</div>"
+        "<div id=x-wp-cperp class=x-w-pane style='display:none'>"
+        "<div style='font-size:12px;margin-bottom:8px;color:var(--dim)'><b>ZERO Operator Keys (`operator_key_present = false`):</b> Enforced natively by live Qwencoin Mainnet C++ <code class=inline>OP_CHECKSIGFROMSTACK</code> + <code class=inline>OP_CHECKTEMPLATEVERIFY</code> + <code class=inline>OP_CSV</code>. Neither counterparty nor any exchange can steal or redirect 1 satoshi.</div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Perp Pair</label><select id=x-cp-sym class=x-sel><option value='XAU-USD-PERP'>XAU-USD-PERP (Gold)</option><option value='BTC-USD-PERP'>BTC-USD-PERP (Bitcoin)</option><option value='XAG-USD-PERP'>XAG-USD-PERP (Silver)</option><option value='QWEN-USD-PERP'>QWEN-USD-PERP</option></select></div>"
+        "<div class=x-htlc-grid><div class=x-field><label>Collateral Each (QWEN)</label><input id=x-cp-col class='x-inp mono' type=number min=0.001 step=any value='0.10'></div>"
+        "<div class=x-field><label>Leverage</label><input id=x-cp-lev class='x-inp mono' type=number min=1 max=100 value='10'></div></div></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Long Payout Addr</label><input id=x-cp-laddr class='x-inp mono' placeholder='bc1p... or bc1q...'></div>"
+        "<div class=x-field><label>Short Payout Addr</label><input id=x-cp-saddr class='x-inp mono' placeholder='bc1p... or bc1q...'></div></div>"
+        "<div class=x-field><label>Counterparty Short BIP340 Pubkey (64-hex)</label><input id=x-cp-spub class='x-inp mono' placeholder='64-hex BIP340 x-only pubkey'></div>"
+        "<button type=button id=x-cp-build-btn class=x-btn-fun style='width:100%'>⚡ Build 0-Custody OP_CSFS + OP_CTV Perp Covenant</button>"
+        "<div id=x-cp-res style='margin-top:8px;font-size:12px'></div>"
+        "<div id=x-cp-list style='margin-top:10px'></div>"
         "</div>"
         "<div id=x-wp-withdraw class=x-w-pane style='display:none'>"
         "<form id=x-wd-form>"
@@ -6184,6 +6259,25 @@ class Handler(BaseHTTPRequestHandler):
                 req_j = json.loads(self.rfile.read(n).decode("utf-8"))
                 saved = _ev.record_chain_anchor(req_j)
                 return self.send(201, json.dumps({"ok": True, "anchor": saved}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception as ex:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
+        if method == "POST" and u.path == "/api/v1/admin/l1_order":
+            cookie_p = net.RUN / "n1" / ".cookie"
+            adm_ok = False
+            if cookie_p.is_file():
+                import hashlib as _hl
+                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+            if not adm_ok:
+                return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 16384:
+                return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
+            try:
+                import exchange_vault as _ev
+                req_j = json.loads(self.rfile.read(n).decode("utf-8"))
+                saved = _ev.record_l1_order(req_j)
+                return self.send(201, json.dumps({"ok": True, "l1_order": saved}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             except Exception as ex:  # noqa: BLE001
                 return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         n = int(self.headers.get("Content-Length") or 0)

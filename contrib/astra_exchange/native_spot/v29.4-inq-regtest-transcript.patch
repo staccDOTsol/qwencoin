@@ -1,0 +1,281 @@
+diff --git a/src/chainparams.cpp b/src/chainparams.cpp
+index 1eda117..be04ca3 100644
+--- a/src/chainparams.cpp
++++ b/src/chainparams.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <chainparamsbase.h>
+ #include <common/args.h>
++#include <consensus/astra_spot.h>
+ #include <consensus/params.h>
+ #include <deploymentinfo.h>
+ #include <logging.h>
+@@ -124,6 +125,19 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
+ {
+     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
+     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
++    if (args.IsArgSet("-astraspot")) {
++        const auto values{args.GetArgs("-astraspot")};
++        if (values.size() != 1) throw std::runtime_error("Expected one -astraspot=height:domain argument.");
++        const auto pieces{SplitString(values[0], ':')};
++        int32_t height{};
++        if (pieces.size() != 2 || !ParseInt32(pieces[0], &height) ||
++            height < 1 || height >= std::numeric_limits<int>::max() ||
++            !Consensus::AstraSpot::IsHex64(pieces[1])) {
++            throw std::runtime_error("Invalid -astraspot, expected positive height and 64 lowercase hex domain characters.");
++        }
++        options.astra_spot_height = height;
++        options.astra_spot_domain = pieces[1];
++    }
+ 
+     HandleDeploymentArgs(args, options.dep_opts);
+     HandleRenounceArgs(args, options.renounce);
+@@ -138,6 +152,9 @@ const CChainParams &Params() {
+ 
+ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, const ChainType chain)
+ {
++    if (chain != ChainType::REGTEST && args.IsArgSet("-astraspot")) {
++        throw std::runtime_error("-astraspot is available on isolated regtest only.");
++    }
+     switch (chain) {
+     case ChainType::MAIN: {
+         auto opts = CChainParams::MainNetOptions{};
+diff --git a/src/chainparamsbase.cpp b/src/chainparamsbase.cpp
+index 7ff623f..6ab1469 100644
+--- a/src/chainparamsbase.cpp
++++ b/src/chainparamsbase.cpp
+@@ -16,6 +16,7 @@ void SetupChainParamsBaseOptions(ArgsManager& argsman)
+     argsman.AddArg("-chain=<chain>", "Use the chain <chain> (default: main). Allowed values: " LIST_CHAIN_NAMES, ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+     argsman.AddArg("-regtest", "Enter regression test mode, which uses a special chain in which blocks can be solved instantly. "
+                  "This is intended for regression testing tools and app development. Equivalent to -chain=regtest.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
++    argsman.AddArg("-astraspot=height:domain", "Validate experimental ordered spot transcript commitments on isolated regtest only. (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+     argsman.AddArg("-testactivationheight=name@height.", "Set the activation height of 'name' (segwit, bip34, dersig, cltv, csv). (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+     argsman.AddArg("-testnet", "Use the testnet3 chain. Equivalent to -chain=test. Support for testnet3 is deprecated and will be removed in an upcoming release. Consider moving to testnet4 now by using -testnet4.", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+     argsman.AddArg("-testnet4", "Use the testnet4 chain. Equivalent to -chain=testnet4.", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+diff --git a/src/consensus/astra_spot.h b/src/consensus/astra_spot.h
+new file mode 100644
+index 0000000..27c285c
+--- /dev/null
++++ b/src/consensus/astra_spot.h
+@@ -0,0 +1,136 @@
++// Copyright (c) 2026 The Bitcoin Core developers
++// Distributed under the MIT software license; see COPYING.
++#ifndef BITCOIN_CONSENSUS_ASTRA_SPOT_H
++#define BITCOIN_CONSENSUS_ASTRA_SPOT_H
++
++#include <crypto/sha256.h>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++#include <string>
++#include <string_view>
++
++namespace Consensus {
++namespace AstraSpot {
++
++constexpr std::size_t MAX_ORDERS{128};
++constexpr std::size_t MAX_ORDER{4096};
++constexpr std::size_t MAX_LIST{131072};
++constexpr std::size_t MAX_MARKER{512};
++
++inline bool IsHex64(std::string_view text)
++{
++    return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
++        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
++    });
++}
++inline std::string Hex(const std::array<unsigned char, 32>& raw)
++{
++    constexpr std::string_view digits{"0123456789abcdef"};
++    std::string text;
++    text.reserve(64);
++    for (unsigned char b : raw) {
++        text.push_back(digits[b >> 4]);
++        text.push_back(digits[b & 15]);
++    }
++    return text;
++}
++
++// Optional native rule for the transcript commitment only. No keyring or
++// matching/settlement root is asserted by this class.
++class Transcript
++{
++    CSHA256 m_hash;
++    std::size_t m_count{0};
++    std::size_t m_bytes{2}; // enclosing [] of the canonical ordered JSON list
++    bool m_marker{false};
++
++    void Hash(std::string_view bytes)
++    {
++        m_hash.Write(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
++    }
++    bool Marker(std::string_view data, int height, std::string_view parent, std::string_view domain)
++    {
++        if (m_marker || data.size() > MAX_MARKER) return false;
++        // Exact sorted-key JSON wire from consensus_spot.carrier.pack. Fixed lexical
++        // grammar is deliberately narrower than accepting general JSON for markers.
++        const auto consume = [&data](std::string_view part) {
++            if (!data.starts_with(part)) return false;
++            data.remove_prefix(part.size());
++            return true;
++        };
++        const auto hex_field = [&data]() {
++            if (data.size() < 64 || !IsHex64(data.substr(0, 64))) return false;
++            data.remove_prefix(64);
++            return true;
++        };
++        if (!consume("{\"domain\":\"") || !consume(domain) ||
++            !consume("\",\"height\":") || !consume(std::to_string(height)) ||
++            !consume(",\"native_parent\":\"") || !consume(parent) ||
++            !consume("\",\"parent\":\"") || !hex_field() ||
++            !consume("\",\"state_root\":\"") || !hex_field() ||
++            !consume("\",\"tx_root\":\"")) return false;
++        Hash("]");
++        std::array<unsigned char, 32> digest{};
++        m_hash.Finalize(digest.data());
++        if (!consume(Hex(digest)) || !consume("\",\"v\":1}") || !data.empty()) return false;
++        m_marker = true;
++        return true;
++    }
++
++public:
++    Transcript()
++    {
++        constexpr char tag[]{"QWEN/SPOT/ORDER-LIST/V1"};
++        Hash({tag, sizeof(tag)}); // hash exactly one terminating 00 domain byte
++        Hash("[");
++    }
++
++    bool Push(std::span<const unsigned char> script, bool coinbase, bool zero_value,
++              int height, std::string_view parent, std::string_view domain)
++    {
++        if (script.size() < 2 || script[0] != 0x6a) return true;
++        const auto op{script[1]};
++        std::size_t p{2};
++        uint64_t n{0};
++        bool minimal{true};
++        if (op <= 75) {
++            n = op;
++        } else if (op <= 0x4e) {
++            const unsigned width{op == 0x4c ? 1U : op == 0x4d ? 2U : 4U};
++            if (script.size() < p + width) return true;
++            for (unsigned i = 0; i < width; ++i) n |= uint64_t{script[p + i]} << (8 * i);
++            p += width;
++            minimal = n > (width == 1 ? 75U : width == 2 ? 255U : 65535U);
++        } else {
++            return true;
++        }
++        if (script.size() < p + 4) return true;
++        const std::string_view data{reinterpret_cast<const char*>(script.data() + p), script.size() - p};
++        const bool order{data.starts_with("QCSO")};
++        const bool marker{data.starts_with("QCSC")};
++        if (!order && !marker) return true;
++        if (!minimal || n != data.size() || data.size() < 5 || data[4] != '\x01' || coinbase || !zero_value) return false;
++        const auto body{data.substr(5)};
++        if (marker) return Marker(body, height, parent, domain);
++        if (m_marker || body.size() < 2 || body.size() > MAX_ORDER ||
++            body.front() != '{' || body.back() != '}' || m_count >= MAX_ORDERS) return false;
++        // Native commitments bind exact envelope bytes. Signature verification and
++        // canonical JSON/type validation are a later independent ruleset.
++        if (!std::all_of(body.begin(), body.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7e; })) return false;
++        m_bytes += body.size() + (m_count != 0);
++        if (m_bytes > MAX_LIST) return false;
++        if (m_count++ != 0) Hash(",");
++        Hash(body);
++        return true;
++    }
++
++    bool Finish() const { return m_count == 0 || m_marker; }
++};
++} // namespace AstraSpot
++} // namespace Consensus
++
++#endif // BITCOIN_CONSENSUS_ASTRA_SPOT_H
+diff --git a/src/consensus/params.h b/src/consensus/params.h
+index edaf5d2..f16d8cf 100644
+--- a/src/consensus/params.h
++++ b/src/consensus/params.h
+@@ -14,6 +14,7 @@
+ #include <chrono>
+ #include <limits>
+ #include <map>
++#include <string>
+ #include <vector>
+ 
+ namespace Consensus {
+@@ -77,6 +78,9 @@ struct HereticalDeployment
+  */
+ struct Params {
+     uint256 hashGenesisBlock;
++    /** Experimental regtest-only ordered spot transcript; disabled at height zero. */
++    int astra_spot_height{0};
++    std::string astra_spot_domain;
+     int nSubsidyHalvingInterval;
+     /**
+      * Hashes of blocks that
+diff --git a/src/kernel/chainparams.cpp b/src/kernel/chainparams.cpp
+index 4748bd4..ce61757 100644
+--- a/src/kernel/chainparams.cpp
++++ b/src/kernel/chainparams.cpp
+@@ -597,6 +597,8 @@ public:
+         consensus.nPowTargetSpacing = 10 * 60;
+         consensus.fPowAllowMinDifficultyBlocks = true;
+         consensus.enforce_BIP94 = opts.enforce_bip94;
++        consensus.astra_spot_height = opts.astra_spot_height;
++        consensus.astra_spot_domain = opts.astra_spot_domain;
+         consensus.fPowNoRetargeting = true;
+ 
+         // 0x3000_0000 = bit 28 plus versionbits signalling; 0x5000_0000 = bit 38 plus VERSIONBITS_TOP_ABANDON
+diff --git a/src/kernel/chainparams.h b/src/kernel/chainparams.h
+index 6d22fc4..c4fa612 100644
+--- a/src/kernel/chainparams.h
++++ b/src/kernel/chainparams.h
+@@ -169,6 +169,8 @@ public:
+         RenounceParameters renounce{};
+         bool fastprune{false};
+         bool enforce_bip94{false};
++        int astra_spot_height{0};
++        std::string astra_spot_domain;
+     };
+ 
+     struct MainNetOptions {
+diff --git a/src/validation.cpp b/src/validation.cpp
+index d631eb0..24a38c9 100644
+--- a/src/validation.cpp
++++ b/src/validation.cpp
+@@ -13,6 +13,7 @@
+ #include <checkqueue.h>
+ #include <clientversion.h>
+ #include <consensus/amount.h>
++#include <consensus/astra_spot.h>
+ #include <consensus/consensus.h>
+ #include <consensus/merkle.h>
+ #include <consensus/tx_check.h>
+@@ -2452,6 +2453,24 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state,
+         return false;
+     }
+ 
++    // Validate against the current native predecessor on every connection.
++    // Unlike admission-only checks this also runs when the chainstate reconnects.
++    const auto& rules{params.GetConsensus()};
++    if (params.GetChainType() == ChainType::REGTEST && rules.astra_spot_height > 0 &&
++        pindex->nHeight >= rules.astra_spot_height) {
++        Consensus::AstraSpot::Transcript transcript;
++        const std::string parent{block.hashPrevBlock.GetHex()};
++        for (size_t i = 0; i < block.vtx.size(); ++i) {
++            for (const CTxOut& out : block.vtx[i]->vout) {
++                if (!transcript.Push({out.scriptPubKey.data(), out.scriptPubKey.size()},
++                                     i == 0, out.nValue == 0, pindex->nHeight, parent, rules.astra_spot_domain)) {
++                    return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-spot-transcript");
++                }
++            }
++        }
++        if (!transcript.Finish()) return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-spot-transcript");
++    }
++
+     // verify that the view's current state corresponds to the previous block
+     uint256 hashPrevBlock = pindex->pprev == nullptr ? uint256() : pindex->pprev->GetBlockHash();
+     assert(hashPrevBlock == view.GetBestBlock());

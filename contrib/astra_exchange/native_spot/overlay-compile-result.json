@@ -1,0 +1,12 @@
+{
+  "base_commit": "3db09a1b5821b049af295091055c39e0f80846c7",
+  "compiled_exact_native_integration_objects": {
+    "bitcoin_common.dir/chainparams.cpp.o": "c64f1a6424b567a4e1571dc26dbcb4d7b6334027d8a48bf69fbc1216b5b5fe5a",
+    "bitcoin_node.dir/validation.cpp.o": "28a455c991fdbbb9044c3efca531402ed574faab25c465b1a7c27c3160d4bb81"
+  },
+  "layered_patch_applies": true,
+  "native_patch_sha256": "0a538d331135427d161fbe859e80d90543dfd871db49fe72bc4ffc8c3eee7d97",
+  "qwencoin_overlay_revision": "33f3f426b4424e0b308ac7f605c5c143f91e4487",
+  "qwencoin_overlay_sha256": "4bb55dd43b7b8e3a6750a116f7bbe7a645fff6f66c731844760cb2dc20c86341",
+  "verify_boundary": "Object compilation and exact Qwencoin SHA transcript vectors; linked Qwencoin daemon runtime not tested."
+}

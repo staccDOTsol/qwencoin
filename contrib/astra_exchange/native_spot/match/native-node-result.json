@@ -1,0 +1,41 @@
+{
+  "activation": 142,
+  "base_anchor": "26ca66fc30cf4004a0ea66d195a4518db2c10e6e11cbac3bd47f76fe0081671c",
+  "binary_hashes": {
+    "bitcoin-cli": "dae1f2d1989d24c5f011b5a9475436322300b473be02752c152bab67b10f9f8a",
+    "bitcoind": "17393b311184d926590f74c359042e9cf8c930cb1f422d39cfa6930b8bbe1992"
+  },
+  "daemon": "/Satoshi:29.4.0(inquisition)/",
+  "level": "the patched daemon natively verified the bounded Ed25519 price-time fixture",
+  "linked_qwencoin_daemon_not_tested": true,
+  "match_patch_sha256": "f29829992ddedb5904eceed48b4d4df8cf7796172205f0e6e0696563f60e4cdc",
+  "native_base": "3db09a1b5821b049af295091055c39e0f80846c7",
+  "native_blocks": {
+    "ask": "763f19655b2f34d0e6bb4b3df8bb307b8c9b732bb3e9911d7fc281fdca99abe3",
+    "matched_bid_then_reorged": "39009cd166c8364793ba9a3a3cc841310cf0b8fc2d599ce3b5d68fd6635c0d06",
+    "replaced_bid": "625f505c55e8af3c24d65367c711f10bee27fcdadff284baa90c41b3c7f6ac56",
+    "signed_cancel": "3ead7b880d3f19db9bfbfddbea0bdde504e45226dcc016afe3f45584fec27ec2"
+  },
+  "native_rejected": {
+    "ancestral_nonce_replay": "6b1df731e2661d7ccf02836c4e96709731f8e70a8daf349a779fa8f1caf96442",
+    "bad_ed25519_with_correct_transcript": "42a2575a06529b4063f12165fdf556b1ac44657f1ed84457b0a5b0124d4c9721",
+    "not_legacy_state_marker": "57be496e6d8203e351b9ec41233f20511551195f2fb9ad9fd0ef830abfad0309",
+    "valid_order_with_wrong_matching_root": "0d37c1fae22267d49b10a9cc7ed753de64c2e74dc604d0ca812d3ce77ddbf1b7"
+  },
+  "native_wallet_disabled": true,
+  "no_public_network_or_value": true,
+  "nonregtest_refused": true,
+  "ordinary_chain_is_legacy_default": true,
+  "overlaid_qwencoin_patch_applies": true,
+  "predicted_fill_independently_confirmed_by_native_root": {
+    "price": 100,
+    "qty": 3,
+    "settlement": "synthetic pending only"
+  },
+  "verified_native_roots": {
+    "ask": "8d033bbc94840140244fdf7dc0ce43376f9a816a41115e57cf1ccac2f30a63e9",
+    "cancel": "27459509cf72684713f90d3fc06c521193faef5fd223cb666ea335c68dccb97c",
+    "filled": "0f9c4d59f74e4a953cf1e9485a7449870ad2e7419889589ed93561b3bbc4448c",
+    "replacement_no_fill": "57ae632e9df5be4735f1607d73a107f549d82d6a3cdaa4f4fa70ae9e46837575"
+  }
+}

@@ -281,6 +281,8 @@ async function startup(){
   form("compose",async()=>{
     const r=state().rooms[app.active];req(r,"Select a room");const text=$("draft").value;
     await sync(r);const s=current(r);req(s,"Synchronize the current group first");
+    const consent=await call("send_ready",{room:r.room,epoch:s.body.epoch,membership:r.hashes.at(-1)});
+    keys(consent,"ready");req(consent.ready===true,"Room is not ready to send");
     const envelope=await encrypt(app.id,s,text);
     const ack=await call("send",envelope);keys(ack,"seq","mid");
     req(ack.mid===envelope.body.mid,"Unverified send receipt");int(ack.seq,1);

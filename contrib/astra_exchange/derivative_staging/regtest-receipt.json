@@ -1,0 +1,191 @@
+{
+    "anchor_receipts": {
+        "expiry": {
+            "block": "4ced049a73ddb59bff579733592f88c7102d453f240d897efb27af5884fbe9b2",
+            "confirmations": 3,
+            "header_hex": "00000020d556e01d2f7d7fc2b13f72797655ab677e6bc1b78da96105430ac490e63e1265121c4e18839b0f92650eeb3c950b4cb695f7f5bf2c9141aea484f37afa48287fa3f8086bffff7f2000000000",
+            "height": 117,
+            "merkle_proof_hex": "00000020d556e01d2f7d7fc2b13f72797655ab677e6bc1b78da96105430ac490e63e1265121c4e18839b0f92650eeb3c950b4cb695f7f5bf2c9141aea484f37afa48287fa3f8086bffff7f20000000000200000002e144ce8f4b7c270980ffe4bdd97d76a4843177973cb217638fc74157e7b32a821bbb7b07a712a615ca10c70c3668dd14fb4b34d83597cc769d9882ff1fdd5cc50105",
+            "oracle_proof_hex": [
+                "b9011a8209ee1c60505fd9a9185f80fddb2340ed77463c71a46ae399b0eea8344e274cbc1b63b1f56e518c0a4cee16c43e60ff6b3662d7c84f1cabd237ff63f83790500a8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79380ecd5a3396106000102010000000400809698000000000004feff05e8030000000000000c0180ecd5a3396106006200000004005c79b9120000000004fbff0510270000000000000c0180ecd5a339610600"
+            ],
+            "price_sats": 101000,
+            "proof_hashes": [
+                "a02a8f62beb89e9dff1e74333c3675e0936289ad5cd259faa0aafc014a2505e1"
+            ],
+            "quote_digest": "44f5a7459cd9e9e59caab6ca9b184e1d60b98bc07a046f5321c5a70056cd6a5f",
+            "registry_hash": "dd98adf519162e6fad57c621f5c1fdcd46e3eb2b766bf7863505d4e8810d3dd0",
+            "round_us": 1795750050000000,
+            "transaction": "c55cdd1fff82989d76cc9735d8344bfb14dd68360cc710ca15a612a7077bbb1b",
+            "transaction_hex": "020000000001012a31496a0c03414faa28c5401fa40e84cb68fed51a1abe2c1c179b0072dd79fe0000000000fdffffff0260bf052a01000000225120bd3c83acade3ac1f4152d9b766799a648b8c694f8c8bf84300267b615c2a0e370000000000000000c66a4cc351574f520100bcb9011a8209ee1c60505fd9a9185f80fddb2340ed77463c71a46ae399b0eea8344e274cbc1b63b1f56e518c0a4cee16c43e60ff6b3662d7c84f1cabd237ff63f83790500a8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79380ecd5a3396106000102010000000400809698000000000004feff05e8030000000000000c0180ecd5a3396106006200000004005c79b9120000000004fbff0510270000000000000c0180ecd5a3396106000140771ba2e8a7f8f9c1d350b70cdab65aaf6b4cb5d459d8a4fd22e868a47aab150afecc7483ef2727b89aa3d6bffeac94d2dc55a870340039c0c4b945fea395151700000000"
+        },
+        "funding": {
+            "block": "6628b2866fa9998d095b66ace0c4694a025a5c3ca2e01f63467ba1fde3a968fa",
+            "confirmations": 3,
+            "header_hex": "0000002043e19c7fa108b08ac26cea1b60d5b4890c10131fb7a3256617e495b3866ed62b48c1285f6f7d3aa135a759208668e1dd26215214b5a063de25ecfecbd810a0e7c1f8086bffff7f2005000000",
+            "height": 126,
+            "merkle_proof_hex": "0000002043e19c7fa108b08ac26cea1b60d5b4890c10131fb7a3256617e495b3866ed62b48c1285f6f7d3aa135a759208668e1dd26215214b5a063de25ecfecbd810a0e7c1f8086bffff7f200500000002000000027c7592adc04eefc22d4b30e806be61f250c9712869b7feb1b2a5a7b53e414b4ce5494f252a988b43e5d673b794aa3d93fb4271af1f5bea8c07e3b8d051170b120105",
+            "oracle_proof_hex": [
+                "b9011a82663e4139d9acd852d3048a58eaf1dd0187648f79b9cff9c55d92ec3a002ec151f03a05dec71d1a7d43339c764254d8ed6b402ea04cb99593564704ffba947f008a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79300b09fa5396106000102010000000400809698000000000004feff05e8030000000000000c0100b09fa5396106006200000004005c79b9120000000004fbff0510270000000000000c0100b09fa539610600"
+            ],
+            "price_sats": 101000,
+            "proof_hashes": [
+                "38b2babf3494fcc121bdb1609bc6f53008c1c3b9a45fe6fce2b95cc2fdc730eb"
+            ],
+            "quote_digest": "2743dadaabf9a1cf100a9139c75ee9684349220aa16eab345a1478201b1f04de",
+            "registry_hash": "dd98adf519162e6fad57c621f5c1fdcd46e3eb2b766bf7863505d4e8810d3dd0",
+            "round_us": 1795750080000000,
+            "transaction": "120b1751d0b8e3078cea5b1faf7142fb933daa94b773d6e5438b982a254f49e5",
+            "transaction_hex": "020000000001011bbb7b07a712a615ca10c70c3668dd14fb4b34d83597cc769d9882ff1fdd5cc50000000000fdffffff020000000000000000c66a4cc351574f520100bcb9011a82663e4139d9acd852d3048a58eaf1dd0187648f79b9cff9c55d92ec3a002ec151f03a05dec71d1a7d43339c764254d8ed6b402ea04cb99593564704ffba947f008a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79300b09fa5396106000102010000000400809698000000000004feff05e8030000000000000c0100b09fa5396106006200000004005c79b9120000000004fbff0510270000000000000c0100b09fa53961060074a6052a01000000225120a2fca590993a2ad50917c7a7aead1a46ca30c5e01385d52e57922bbf0850c4e00140edf010cf61510a27c33a3fd3850f83790da27a717551f09c8f01dfc9cf14de88f97e6a6c03d24599531541cc03a45b2ffe26db06cfb2ee2bc84f0b080c24836400000000"
+        },
+        "opening": {
+            "block": "74e60c448e82695d9d2e1dd7ded232466046cb524c56f480fbb579f9a2ba2d1f",
+            "confirmations": 3,
+            "header_hex": "00000020bdc3ca3410904b59bc4ced904cf61d214e9c4b3f8f2b5bf217b848b3dc8f787a233ae29bdcb2272620ef6a0ce5be78073e26bcb6dd297a3230462662e6f3e17049f8086bffff7f2000000000",
+            "height": 108,
+            "merkle_proof_hex": "00000020bdc3ca3410904b59bc4ced904cf61d214e9c4b3f8f2b5bf217b848b3dc8f787a233ae29bdcb2272620ef6a0ce5be78073e26bcb6dd297a3230462662e6f3e17049f8086bffff7f20000000000200000002c33d94ae2ee3584f49b5757c9a9eb788ad53f9c35e5661d2dded6ba06841d5102a31496a0c03414faa28c5401fa40e84cb68fed51a1abe2c1c179b0072dd79fe0105",
+            "oracle_proof_hex": [
+                "b9011a8268c548b3bc8e485e2e0f5aa3f19b8a0737377bcff311c3c4103ff4fbd0a27da0e8d40590ac94ec8769bb25a23989d94e62a32b285339b197e352a17ea28e42038a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79300a2789e396106000102010000000400809698000000000004feff05e8030000000000000c0100a2789e3961060062000000040090038a120000000004fbff0510270000000000000c0100a2789e39610600"
+            ],
+            "price_sats": 100000,
+            "proof_hashes": [
+                "d88813319a02fb3f56d3c2dd0d4a87c4ffcbd29430ce3ed1b40a76310880b492"
+            ],
+            "quote_digest": "ec310baa9670b27910fa4c95448596c2ddcbf93b38623271866acdd7daa33d0b",
+            "registry_hash": "dd98adf519162e6fad57c621f5c1fdcd46e3eb2b766bf7863505d4e8810d3dd0",
+            "round_us": 1795749960000000,
+            "transaction": "fe79dd72009b171c2cbe1a1ad5fe68cb840ea41f40c528aa4f41030c6a49312a",
+            "transaction_hex": "02000000000101ddcf30203e475bcbf932026cc90b3545c83805c77b6eace95150071ab7cb7ac40000000000fdffffff024cd8052a0100000022512055a43708c811d1a727916492425b09387bcb33681354caf78ae22dc115102a8b0000000000000000c66a4cc351574f520100bcb9011a8268c548b3bc8e485e2e0f5aa3f19b8a0737377bcff311c3c4103ff4fbd0a27da0e8d40590ac94ec8769bb25a23989d94e62a32b285339b197e352a17ea28e42038a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c560075d3c79300a2789e396106000102010000000400809698000000000004feff05e8030000000000000c0100a2789e3961060062000000040090038a120000000004fbff0510270000000000000c0100a2789e396106000247304402205b2cca6b29c1053f0dc740998321f7c281a0419ece8f9191d493ada63e07cf0e022005d1557e9b99b78643c5e295d4410d4f52c9625c8e086fe9c2912f3c7426499a012102f63d8f0350c5bc7737a3f7a633d0d30b2d6d8bd701a19ba51563487e607fd57b00000000"
+        }
+    },
+    "chain": "bitcoin-regtest",
+    "collateral_per_account_sats": 200000,
+    "contract_start": 1795749960,
+    "dated_expiry": {
+        "id": "expire-42abd990a353a7e3eeae7b966386bab6fb33748d43f83bd66b3c30f5f14f43cf",
+        "op": "expire",
+        "realized": {
+            "maker": -1980,
+            "taker": 1980
+        },
+        "seq": 7,
+        "settlement_index": 101000,
+        "waterfall": {}
+    },
+    "final_balances": {
+        "GOLD-DATED": {
+            "maker": 198020,
+            "taker": 201980
+        },
+        "GOLD-PERP": {
+            "maker": 199010,
+            "taker": 200990
+        }
+    },
+    "guards": {
+        "disconnected_anchor_refused_before_transition": true,
+        "expiry_order": 422,
+        "perp_funding_pending": 422,
+        "stale_order": 422,
+        "trader_funding_and_expiry": 403
+    },
+    "mode": "loopback only; synthetic collateral and publisher",
+    "native_derivative_consensus": false,
+    "node": "/Satoshi:28.1.0/",
+    "opening": {
+        "GOLD-DATED": {
+            "fill": {
+                "canceled_qty": 0,
+                "filled_qty": 2,
+                "fills": [
+                    {
+                        "price": 100010,
+                        "qty": 2
+                    }
+                ],
+                "id": "opening-taker",
+                "op": "place",
+                "reason": null,
+                "remaining": 0,
+                "seq": 6
+            },
+            "reserved_margin_before_fill": 50000,
+            "resting_remainder": 3,
+            "signed_private_stream": [
+                {
+                    "cursor": 4,
+                    "type": "fill"
+                },
+                {
+                    "cursor": 5,
+                    "type": "position"
+                }
+            ],
+            "signed_unfunded_rejected": true
+        },
+        "GOLD-PERP": {
+            "fill": {
+                "canceled_qty": 0,
+                "filled_qty": 2,
+                "fills": [
+                    {
+                        "price": 100010,
+                        "qty": 2
+                    }
+                ],
+                "id": "opening-taker",
+                "op": "place",
+                "reason": null,
+                "remaining": 0,
+                "seq": 6
+            },
+            "reserved_margin_before_fill": 50000,
+            "resting_remainder": 3,
+            "signed_private_stream": [
+                {
+                    "cursor": 4,
+                    "type": "fill"
+                },
+                {
+                    "cursor": 5,
+                    "type": "position"
+                }
+            ],
+            "signed_unfunded_rejected": true
+        }
+    },
+    "perpetual_funding": {
+        "boundary": 1795750080,
+        "id": "scheduler-funding",
+        "op": "funding",
+        "sats_per_long_lot": 505,
+        "seq": 8,
+        "transfers": {
+            "maker": 1010,
+            "taker": -1010
+        }
+    },
+    "perpetual_reduce_only_close": {
+        "canceled_qty": 0,
+        "filled_qty": 2,
+        "fills": [
+            {
+                "price": 101010,
+                "qty": 2
+            }
+        ],
+        "id": "closing-taker",
+        "op": "place",
+        "reason": null,
+        "remaining": 0,
+        "seq": 11
+    },
+    "production": false,
+    "regtest_genesis": "0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206",
+    "signed_order_auth": "HMAC-SHA256 with nonce; not transaction signatures",
+    "state_hashes_after_restart": {
+        "GOLD-DATED": "9f6d24d6a149da163c95ad1723d005eba206cf55989294e11db9a19ad5db36e2",
+        "GOLD-PERP": "b3c9fe447d6e354ad2615655fbacb4eef957f16f9cea856e6dfcfb7fd10b4961"
+    },
+    "underfunded_test_seat_sats": 1
+}

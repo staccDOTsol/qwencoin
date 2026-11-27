@@ -1,0 +1,28 @@
+{
+  "base": "3db09a1b5821b049af295091055c39e0f80846c7",
+  "cases": {
+    "coinbase": "rejected",
+    "duplicate_marker": "rejected",
+    "empty_block": "accepted",
+    "empty_but_exact_marker": "accepted",
+    "individual_order_size_bound": "rejected",
+    "marker_before_order": "rejected",
+    "marker_digest_requires_final_list_length": "rejected",
+    "missing_marker": "rejected",
+    "noncanonical_push": "rejected",
+    "nonzero_value": "rejected",
+    "one_order_removed": "rejected",
+    "order_count_bound": "rejected",
+    "order_sequence_is_bound": "rejected",
+    "real_signed_order_vectors": "accepted",
+    "state_root_shape_not_state_enforcement": "accepted",
+    "unrelated_data": "accepted",
+    "wrong_domain": "rejected",
+    "wrong_native_height": "rejected",
+    "wrong_native_parent": "rejected"
+  },
+  "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+  "level": "compiled exact C++ rule against checkout SHA; not a daemon activation result",
+  "rule_sha256": "a203226ece7826a8e0ca21c5afb21e02de893bd2f9e4b952698afc73dad84ca5",
+  "sha_backend": "qwencoin-pinned-executor"
+}

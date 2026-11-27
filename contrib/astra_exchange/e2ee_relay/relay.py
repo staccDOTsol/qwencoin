@@ -8,8 +8,8 @@ import time
 from .wire import *
 
 class Mailbox:
-    def __init__(self, path, audience, clock=lambda:int(time.time())):
-        hx(audience,16);self.audience=audience;self.clock=clock
+    def __init__(self, path, audience, clock=lambda:int(time.time()), policy=None):
+        hx(audience,16);self.audience=audience;self.clock=clock;self.policy=policy
         self.db=sqlite3.connect(str(path),isolation_level=None)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=DELETE")
@@ -51,6 +51,8 @@ class Mailbox:
             now=max(floor,self.clock())
             t=request(r,self.audience,now)
             actor,nonce=r["actor"],r["nonce"]
+            allowed=self.policy() if self.policy else None
+            need(allowed is None or actor in allowed,"identity_not_enrolled")
             if now>floor:self.db.execute("UPDATE meta SET v=? WHERE k='timefloor'",(str(now),))
             self.db.execute("DELETE FROM request WHERE expires<?",(now,))
             need(not self.db.execute("SELECT 1 FROM request WHERE actor=? AND nonce=?",(actor,nonce)).fetchone(),"request_replay")
@@ -60,7 +62,7 @@ class Mailbox:
             # Commit authenticated nonce even when the operation fails. Changes to data roll back.
             self.db.execute("SAVEPOINT operation")
             try:
-                out=getattr(self,"_"+r["op"])(actor,r["body"])
+                out=getattr(self,"_"+r["op"])(actor,r["body"],allowed)
                 self.db.execute("RELEASE operation")
             except ProtocolError:
                 self.db.execute("ROLLBACK TO operation");self.db.execute("RELEASE operation");self.db.execute("COMMIT");raise
@@ -70,9 +72,10 @@ class Mailbox:
             if self.db.in_transaction:self.db.execute("ROLLBACK")
             raise
 
-    def _membership(self,actor,signed):
+    def _membership(self,actor,signed,allowed):
         m,ids=membership(signed);r,ep=m["room"],m["epoch"]
         need(actor==m["owner"],"membership_forbidden")
+        self._allowed_roster(m,allowed)
         old=self._active(r)
         if old is None:
             need(ep==1 and m["prev"] is None,"bad_genesis")
@@ -89,11 +92,26 @@ class Mailbox:
         self.db.executemany("INSERT INTO member VALUES(?,?)",((r,k) for k in ids))
         return {"room":r,"epoch":ep,"membership":h(signed)}
 
-    def _send(self,actor,signed):
+    @staticmethod
+    def _allowed_roster(statement,allowed):
+        if allowed is not None:
+            need(all(allowed.get(c["id"])==c["x"] for c in statement["members"]),"roster_not_enrolled")
+
+    def _send_ready(self,actor,b,allowed):
+        fields(b,"room","epoch","membership")
+        hx(b["room"],16); number(b["epoch"],1,MAX_EPOCH); hx(b["membership"],32)
+        need(self._member(b["room"],actor),"message_forbidden")
+        active=self._active(b["room"])
+        need(b["epoch"]==active["body"]["epoch"] and b["membership"]==h(active),"stale_membership")
+        self._allowed_roster(active["body"],allowed)
+        return {"ready":True}
+
+    def _send(self,actor,signed,allowed):
         m,ids=message(signed);r=m["room"]
         need(m["sender"]==actor and self._member(r,actor),"message_forbidden")
         active=self._active(r)
         a=active["body"]
+        self._allowed_roster(a,allowed)
         need(m["epoch"]==a["epoch"] and m["membership"]==h(active),"stale_membership")
         need(ids==[c["id"] for c in a["members"]],"wrong_wrap_members")
         raw=enc(signed).decode("ascii")
@@ -105,12 +123,12 @@ class Mailbox:
         self.db.executemany("INSERT INTO delivery VALUES(?,?,?)",((seq,k,r) for k in ids))
         return {"seq":seq,"mid":m["mid"]}
 
-    def _rooms(self,actor,body):
+    def _rooms(self,actor,body,allowed):
         fields(body)
         rows=self.db.execute("SELECT room.room,epoch FROM room JOIN member ON room.room=member.room WHERE id=? ORDER BY room.room",(actor,))
         return {"rooms":[{"room":r,"epoch":e} for r,e in rows]}
 
-    def _inbox(self,actor,b):
+    def _inbox(self,actor,b,allowed):
         fields(b,"room","after","limit","epoch_after")
         r=b["room"]; hx(r,16);after=number(b["after"],0,MAX_CURSOR);n=number(b["limit"],1,16)
         prior=number(b["epoch_after"],0,MAX_EPOCH)
@@ -131,6 +149,9 @@ def bind(box,host="127.0.0.1",port=0):
     need(host=="127.0.0.1","loopback_required")
     root=Path(__file__).with_name("browser")
     asset_types={"/chat":("index.html","text/html; charset=utf-8"),"/chat.js":("chat.js","text/javascript; charset=utf-8"),"/chat.css":("chat.css","text/css; charset=utf-8")}
+    frozen_assets={url:((root/file).read_bytes(),ct) for url,(file,ct) in asset_types.items()}
+    import hashlib
+    asset_hashes={url:hashlib.sha256(raw).hexdigest() for url,(raw,_) in frozen_assets.items()}
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -159,8 +180,16 @@ def bind(box,host="127.0.0.1",port=0):
                 self.origin()
                 if self.path=="/v1/relay-info":
                     self.reply(200,enc({"audience":box.audience,"protocol":PROTOCOL}));return
-                if self.path in asset_types:
-                    filename,kind=asset_types[self.path];self.reply(200,(root/filename).read_bytes(),kind);return
+                if self.path=="/v1/health":
+                    try:
+                        if box.policy is not None:box.policy()
+                        ok=box.db.execute("PRAGMA quick_check(1)").fetchone()[0]=="ok"
+                    except (ProtocolError,sqlite3.Error):ok=False
+                    self.reply(200 if ok else 503,enc({"status":"ready" if ok else "unavailable",
+                        "mode":"private-stage" if box.policy is not None else "local-dev",
+                        "protocol":PROTOCOL,"assets":asset_hashes}));return
+                if self.path in frozen_assets:
+                    raw,kind=frozen_assets[self.path];self.reply(200,raw,kind);return
             except (ProtocolError,OSError):
                 self.reply(400,enc({"error":"bad_request"}));return
             self.reply(404,enc({"error":"not_found"}))

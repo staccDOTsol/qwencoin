@@ -40,6 +40,83 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 import net  # noqa: E402
 import fun  # noqa: E402
+try:
+    import superchain  # noqa: E402
+except Exception:  # noqa: BLE001
+    superchain = None
+
+SC_LOCK = threading.Lock()
+SC_CACHE = [None]
+
+
+def _sc_cache_path() -> Path:
+    return net.RUN / "superchain-cache.json"
+
+
+def _sc_refresh_once(g) -> dict | None:
+    if superchain is None:
+        return None
+    h = 0
+    try:
+        if g and g.chain and g.chain.get("height"):
+            h = int(g.chain["height"])
+        elif g and g.snap:
+            h = int(g.snap["status"]["height"])
+    except Exception:
+        pass
+    hf_coins = []
+    if fun_here():
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", fun.web_port(), timeout=4)
+            c.request("GET", "/fun/api/board")
+            r = c.getresponse()
+            if r.status == 200:
+                hf_coins = json.loads(r.read())
+            c.close()
+        except Exception:
+            pass
+    data = superchain.full_radar_scan(local_qwen_height=h, hashfun_coins=hf_coins if isinstance(hf_coins, list) else [])
+    with SC_LOCK:
+        SC_CACHE[0] = data
+    try:
+        _sc_cache_path().write_text(json.dumps(data))
+    except OSError:
+        pass
+    return data
+
+
+def _sc_loop(g) -> None:
+    try:
+        p = _sc_cache_path()
+        if p.is_file():
+            with SC_LOCK:
+                SC_CACHE[0] = json.loads(p.read_text())
+    except Exception:
+        pass
+    while True:
+        try:
+            _sc_refresh_once(g)
+        except Exception:
+            pass
+        time.sleep(300)
+
+
+def superchain_snapshot(g) -> dict:
+    with SC_LOCK:
+        snap = SC_CACHE[0]
+    if snap is None:
+        snap = _sc_refresh_once(g) or {"updated": int(time.time()), "live_count": 0, "total_tracked": 0, "chains": [], "btc_auxpow": {"blocks": [], "detected_tags": {}}, "github_stealth": []}
+    # Keep live Qwencoin height fresh on every request
+    try:
+        h = (g.chain.get("height") if g and g.chain else 0) or (g.snap["status"]["height"] if g and g.snap else 0)
+        if h:
+            for c in snap.get("chains", []):
+                if c.get("ticker") == "QWEN" and h > int(c.get("height") or 0):
+                    c["height"] = h
+                    c["live"] = True
+    except Exception:
+        pass
+    return snap
 
 GENESIS = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
 ACCOUNT = ((ROOT / "ORIGIN").read_text().strip() if (ROOT / "ORIGIN").exists() else "") or "staccs"
@@ -669,9 +746,12 @@ body.x-wide .x-right{display:none}
 .x-hero-psa p{margin:0 0 7px;color:var(--fg)}
 .x-hero-psa p span.dim{color:var(--dim)}
 .x-hero-ca-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:4px 9px;word-break:break-all;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all}
+.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:4px 8px;word-break:break-all;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all}
 .x-defi-card{border:1px solid rgba(0,186,124,.45);background:linear-gradient(180deg,rgba(255,212,0,.07),rgba(0,186,124,.06))}
-.x-fun-strip{padding:7px 16px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(29,155,240,.08),rgba(0,186,124,.06));font-size:12px;line-height:1.35}
+.x-defi-card .x-ca-code{font-size:10.7px;letter-spacing:-.025em;padding:5px 7px;white-space:nowrap;overflow-x:auto;word-break:normal}
+.x-fun-rail{border:1px solid rgba(0,186,124,.45);background:linear-gradient(160deg,rgba(0,186,124,.12),rgba(29,155,240,.08) 55%,rgba(13,18,26,.92))}
+html[data-theme="light"] .x-fun-rail{background:linear-gradient(160deg,rgba(0,186,124,.10),rgba(29,155,240,.08) 55%,#f4faf7)}
+.x-fun-strip{padding:8px 16px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(0,186,124,.14),rgba(29,155,240,.11) 60%,rgba(255,212,0,.08));font-size:12.5px;line-height:1.38;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .x-fun-strip p{margin:0}
 .nums{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
 .nums::-webkit-scrollbar{display:none}
@@ -825,18 +905,86 @@ article.x-tweet.here{background:var(--acc-tint)}
 .x-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:115px;overflow-y:auto;padding:4px 0}
 .x-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:12px;cursor:pointer}
 .x-chip input{accent-color:var(--acc)}
-/* Amalgamated Hashfun Markets & Leaderboard */
-.x-mkt-grid{display:grid;grid-template-columns:1fr;gap:12px;padding:14px 16px}
-.x-mkt-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;transition:border-color .15s}
-.x-mkt-card:hover{border-color:var(--acc)}
+/* Amalgamated Hashfun Markets, Superchain Radar & FUN Funnel Terminal */
+@keyframes x-pulse{0%{box-shadow:0 0 0 0 rgba(0,186,124,.65)}70%{box-shadow:0 0 0 7px rgba(0,186,124,0)}100%{box-shadow:0 0 0 0 rgba(0,186,124,0)}}
+.x-pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:0 0 8px;animation:x-pulse 2s infinite}
+.x-pulse-dot.off{background:var(--dim);animation:none}
+.x-btn-fun{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 18px;border-radius:999px;font:800 13.5px/1.1 inherit;border:0;background:linear-gradient(135deg,#00ba7c,#00d68f 55%,#1d9bf0);color:#04120c;cursor:pointer;white-space:nowrap;box-shadow:0 6px 22px rgba(0,186,124,.28);transition:transform .12s,filter .15s}
+.x-btn-fun:hover{filter:brightness(1.08);transform:translateY(-1px);text-decoration:none}
+.x-btn-fun.sm{padding:6px 13px;font-size:12px;box-shadow:0 3px 12px rgba(0,186,124,.22)}
+.x-btn-cyan{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:999px;font:700 13.5px/1.1 inherit;border:1px solid rgba(29,155,240,.55);background:rgba(29,155,240,.14);color:#7fd0ff;cursor:pointer;white-space:nowrap;transition:background .15s}
+html[data-theme="light"] .x-btn-cyan{color:#0b6cb8}
+.x-btn-cyan:hover{background:rgba(29,155,240,.24);text-decoration:none}
+.x-sc-hero{position:relative;overflow:hidden;padding:22px 22px 18px;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 75% 85% at 15% 0%,rgba(0,186,124,.18),transparent 62%),radial-gradient(ellipse 65% 80% at 88% 10%,rgba(29,155,240,.16),transparent 60%),linear-gradient(180deg,#06090e,#090d14 70%,var(--bg))}
+html[data-theme="light"] .x-sc-hero{background:radial-gradient(ellipse 75% 85% at 15% 0%,rgba(0,186,124,.12),transparent 62%),radial-gradient(ellipse 65% 80% at 88% 10%,rgba(29,155,240,.12),transparent 60%),linear-gradient(180deg,#f2fbf7,#f5f9fc)}
+.x-sc-eyebrow{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#00e599;background:rgba(0,186,124,.14);border:1px solid rgba(0,186,124,.38);border-radius:999px;padding:4px 11px;margin-bottom:10px}
+html[data-theme="light"] .x-sc-eyebrow{color:#007a52}
+.x-sc-hero h2{margin:0 0 6px;font-size:26px;font-weight:900;letter-spacing:-.025em;line-height:1.15}
+.x-sc-hero .x-sc-sub{margin:0 0 16px;font-size:14px;color:var(--dim);max-width:740px;line-height:1.45}
+.x-funnel-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.x-funnel-step{background:rgba(22,24,28,.78);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:12px 14px;position:relative;transition:border-color .15s,transform .12s;cursor:pointer}
+html[data-theme="light"] .x-funnel-step{background:rgba(255,255,255,.85)}
+.x-funnel-step:hover{border-color:rgba(0,186,124,.6);transform:translateY(-1px)}
+.x-funnel-step.accent{border-color:rgba(0,186,124,.55);background:linear-gradient(145deg,rgba(0,186,124,.14),rgba(22,24,28,.85))}
+html[data-theme="light"] .x-funnel-step.accent{background:linear-gradient(145deg,rgba(0,186,124,.14),#ffffff)}
+.x-fs-num{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ok);margin-bottom:4px;display:flex;align-items:center;justify-content:space-between}
+.x-funnel-step b{display:block;font-size:14.5px;font-weight:800;margin-bottom:3px;color:var(--fg)}
+.x-funnel-step span{display:block;font-size:12px;color:var(--dim);line-height:1.38}
+.x-kpi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.x-kpi{background:rgba(12,16,22,.72);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+html[data-theme="light"] .x-kpi{background:rgba(255,255,255,.8)}
+.x-kpi small{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);margin-bottom:3px}
+.x-kpi b{display:block;font-size:17px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-kpi em{display:block;font-style:normal;font-size:11.5px;color:var(--ok);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-sec-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:16px 20px 10px}
+.x-sec-bar h3{margin:0;font-size:17px;font-weight:900;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.x-mkt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;padding:6px 20px 16px}
+.x-mkt-card{background:linear-gradient(160deg,rgba(0,186,124,.07),var(--card) 42%);border:1px solid rgba(0,186,124,.32);border-radius:16px;padding:16px 18px;transition:border-color .15s,box-shadow .15s}
+.x-mkt-card:hover{border-color:var(--ok);box-shadow:0 8px 28px rgba(0,186,124,.10)}
 .x-mkt-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.x-mkt-sym{font-size:18px;font-weight:900;letter-spacing:-.01em;color:var(--fg)}
-.x-mkt-curves{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
-.x-curve-box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.x-curve-box b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
-.x-curve-box small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px}
+.x-mkt-sym{font-size:21px;font-weight:900;letter-spacing:-.02em;color:var(--fg)}
+.x-mkt-curves{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.x-curve-box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.x-curve-box b{display:block;font-size:14.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-curve-box small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x-pbar{height:6px;background:var(--input);border-radius:999px;overflow:hidden;margin-top:6px}
-.x-pbar>span{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--ok));border-radius:999px}
+.x-pbar>span{display:block;height:100%;background:linear-gradient(90deg,#00ba7c,#1d9bf0);border-radius:999px}
+.x-radar-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 20px 10px}
+.x-radar-q{flex:1 1 220px;min-width:180px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 13px;color:var(--fg);font:13px/1.2 inherit;outline:none}
+.x-radar-q:focus{border-color:var(--ok)}
+.x-src-tag{display:inline-block;font:700 10px/1.2 ui-monospace,monospace;text-transform:uppercase;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.06);color:var(--dim);margin-right:3px;border:1px solid var(--line)}
+.x-src-tag.p2p,.x-src-tag.fun{color:var(--ok);border-color:rgba(0,186,124,.4);background:var(--ok-tint)}
+.x-src-tag.pool,.x-src-tag.electrum{color:#6bc6ff;border-color:rgba(29,155,240,.35);background:var(--acc-tint)}
+.x-fun-sublink{display:block;width:92%;text-align:center;font-size:11.5px;color:var(--dim);margin-top:6px;padding:3px 6px;border-radius:8px}
+.x-fun-sublink:hover{color:var(--ok);text-decoration:none}
+.x-flt{border:1px solid var(--line);background:var(--card);color:var(--dim);border-radius:999px;padding:5px 12px;font:700 12px/1 inherit;cursor:pointer;transition:all .12s}
+.x-flt:hover{color:var(--fg);border-color:var(--acc)}
+.x-flt.on{background:rgba(0,186,124,.16);border-color:rgba(0,186,124,.55);color:var(--ok)}
+.x-radar-wrap{margin:0 20px 16px;border:1px solid var(--line);border-radius:14px;overflow-x:auto;background:var(--card)}
+.x-radar-tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.x-radar-tbl th{background:rgba(255,255,255,.02);font-size:11px;padding:10px 12px;white-space:nowrap}
+.x-radar-tbl td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.x-radar-tbl tr:last-child td{border-bottom:0}
+.x-radar-tbl tbody tr:hover{background:rgba(255,255,255,.025)}
+.x-ch-cell{display:flex;align-items:center;gap:9px;min-width:170px}
+.x-ch-ico{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font:900 10.5px/1 ui-monospace,monospace;flex:0 0 30px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.x-ch-ico.fun{background:linear-gradient(135deg,rgba(0,186,124,.28),rgba(29,155,240,.22));border-color:rgba(0,186,124,.55);color:#00e599}
+.x-ch-ico.aux{background:rgba(255,212,0,.14);border-color:rgba(255,212,0,.45);color:#ffd400}
+.x-ch-ico.can{background:rgba(29,155,240,.16);border-color:rgba(29,155,240,.45);color:#60c5ff}
+.x-tier-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.x-tier-pill.wsh{background:var(--ok-tint);color:var(--ok);border:1px solid rgba(0,186,124,.35)}
+.x-tier-pill.fk{background:rgba(255,212,0,.12);color:#ffd400;border:1px solid rgba(255,212,0,.35)}
+html[data-theme="light"] .x-tier-pill.fk{color:#9a6b00}
+.x-aux-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin:2px 4px 2px 0;background:rgba(29,155,240,.14);color:#6bc6ff;border:1px solid rgba(29,155,240,.35);white-space:nowrap}
+.x-aux-pill.hot{background:rgba(0,186,124,.15);color:var(--ok);border-color:rgba(0,186,124,.4)}
+.x-aux-pill.stealth{background:rgba(249,24,128,.15);color:#ff5fa8;border-color:rgba(249,24,128,.45)}
+.x-otc-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;padding:16px 20px}
+.x-otc-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.x-otc-card h3{margin:0 0 10px;font-size:15.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-otc-item{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin-bottom:9px;transition:border-color .12s}
+.x-otc-item:hover{border-color:rgba(0,186,124,.55)}
+.x-otc-pair{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14.5px;font-weight:800}
+.x-htlc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .x-lb-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s}
 .x-lb-row:hover{background:var(--hover)}
 .x-rank{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 28px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
@@ -844,6 +992,10 @@ article.x-tweet.here{background:var(--acc-tint)}
 .x-rank.r2{background:rgba(210,220,230,.15);border-color:rgba(210,220,230,.5);color:#d7dbdc}
 .x-rank.r3{background:rgba(255,130,60,.16);border-color:rgba(255,130,60,.5);color:#ff944d}
 .x-mkt-panel{display:none}.x-mkt-panel.on{display:block}
+@media (max-width:860px){
+  .x-funnel-steps,.x-kpi-row,.x-otc-grid,.x-htlc-grid{grid-template-columns:1fr}
+  .x-mkt-grid{grid-template-columns:1fr}
+}
 .x-dm-msgs{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
 .x-bubble-row{display:flex;gap:10px;align-items:flex-end;max-width:88%}
 .x-bubble-row.r{align-self:flex-end;flex-direction:row-reverse}
@@ -1344,7 +1496,60 @@ var QWG_E2EE=(function(){
       return schnorrVerify(pid,sig,msg);
     }catch(ex){return false;}
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson};
+  /* BIP340 OTC Order Signing (matches superchain.otc_canonical_msg bit-for-bit) */
+  function signOtcOrder(secHex,o){
+    var sec=h2b(secHex),maker=b2h(pubkeyX(sec)),ts=o.ts||Math.floor(Date.now()/1000);
+    var rec={maker:maker,give_chain:String(o.give_chain||'').trim().toUpperCase(),give_amount:String(o.give_amount||'').trim(),get_chain:String(o.get_chain||'').trim().toUpperCase(),get_amount:String(o.get_amount||'').trim(),timelock_hrs:Number(o.timelock_hrs)||24,contact:String(o.contact||'').trim(),ts:ts};
+    var line='superchain-otc-v1\n'+rec.maker+'\n'+rec.give_chain+'\n'+rec.give_amount+'\n'+rec.get_chain+'\n'+rec.get_amount+'\n'+rec.timelock_hrs+'\n'+rec.contact+'\n'+rec.ts;
+    var msg=u8(line),sig=schnorrSign(sec,msg);
+    rec.sig=b2h(sig);rec.verified=schnorrVerify(h2b(maker),sig,msg);
+    return rec;
+  }
+  /* BIP173 Bech32 P2WSH + Universal SHA-256 HTLC Bitcoin Script Builder */
+  var B32='qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  function b32Poly(vals){
+    var gen=[0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3],chk=1;
+    for(var i=0;i<vals.length;i++){var top=chk>>>25;chk=((chk&0x1ffffff)<<5)^vals[i];for(var j=0;j<5;j++)if((top>>>j)&1)chk^=gen[j];}
+    return chk>>>0;
+  }
+  function b32EncodeSegwit0(hrp,prog32){
+    hrp=(hrp||'bc').toLowerCase();
+    var exp=[];for(var i=0;i<hrp.length;i++)exp.push(hrp.charCodeAt(i)>>5);exp.push(0);for(var i=0;i<hrp.length;i++)exp.push(hrp.charCodeAt(i)&31);
+    var data=[0],acc=0,bits=0;
+    for(var i=0;i<prog32.length;i++){acc=(acc<<8)|prog32[i];bits+=8;while(bits>=5){bits-=5;data.push((acc>>>bits)&31);}}
+    if(bits>0)data.push((acc<<(5-bits))&31);
+    var pm=b32Poly(exp.concat(data).concat([0,0,0,0,0,0]))^1;
+    for(var i=0;i<6;i++)data.push((pm>>>(5*(5-i)))&31);
+    return hrp+'1'+data.map(function(d){return B32.charAt(d);}).join('');
+  }
+  function scriptNum(n){
+    n=Math.max(1,Math.floor(Number(n)||0));
+    var out=[];while(n>0){out.push(n&0xff);n=Math.floor(n/256);}
+    if(out[out.length-1]&0x80)out.push(0);
+    return new Uint8Array(out);
+  }
+  function normPub33(hex){
+    hex=(hex||'').trim().toLowerCase();
+    if(hex.length===64)return h2b('02'+hex);
+    if(hex.length===66&&(hex.indexOf('02')===0||hex.indexOf('03')===0))return h2b(hex);
+    throw new Error('pubkey must be 64-hex (x-only) or 66-hex (compressed 02/03...)');
+  }
+  function buildHTLC(opts){
+    var secB=(opts.secretHex&&opts.secretHex.trim().length===64)?h2b(opts.secretHex):randBytes(32);
+    var hashB=(opts.hashHex&&opts.hashHex.trim().length===64)?h2b(opts.hashHex):sha256(secB);
+    var rPub=normPub33(opts.recipPub),fPub=normPub33(opts.refundPub);
+    var lt=Math.max(1,Math.floor(Number(opts.locktime)||Math.floor(Date.now()/1000)+86400));
+    var ltB=scriptNum(lt);
+    var script=cat(
+      new Uint8Array([0x63,0x82,0x01,0x20,0x88,0xa8,0x20]),hashB,new Uint8Array([0x88,0x21]),rPub,
+      new Uint8Array([0x67,ltB.length]),ltB,new Uint8Array([0xb1,0x75,0x21]),fPub,new Uint8Array([0x68,0xac])
+    );
+    var wshHash=sha256(script),hrp=(opts.hrp||'bc').toLowerCase(),tier=opts.tier||'P2WSH';
+    var addr=(tier==='P2WSH'&&hrp!=='legacy'&&hrp!=='bitcoincash'&&hrp!=='ecash')?b32EncodeSegwit0(hrp,wshHash):'(P2SH-FORKID redeemScript — fund via wallet P2SH)';
+    var asm='OP_IF\n  OP_SIZE 32 OP_EQUALVERIFY\n  OP_SHA256 '+b2h(hashB)+' OP_EQUALVERIFY\n  '+b2h(rPub)+'\nOP_ELSE\n  '+lt+' OP_CHECKLOCKTIMEVERIFY OP_DROP\n  '+b2h(fPub)+'\nOP_ENDIF\nOP_CHECKSIG';
+    return {secret:opts.hashHex&&!opts.secretHex?'(counterparty secret)':b2h(secB),hashlock:b2h(hashB),scriptHex:b2h(script),scriptSha256:b2h(wshHash),address:addr,locktime:lt,tier:tier,hrp:hrp,asm:asm};
+  }
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,buildHTLC:buildHTLC};
 })();
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
@@ -1447,104 +1652,441 @@ function tryUnlockAll(secHex){
     }catch(ex){decOut.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';}
   });
 })();
-/* ---- Amalgamated Hashfun Live Markets (Sidebar Card + /graph/markets Terminal) ---- */
+/* ---- Global SHA-256 Superchain Radar, BIP340 OTC Swap Desk & FUN Funnel Terminal ---- */
 (function initMarkets(){
   var rail=document.getElementById('x-rail-mkts');
   var term=document.getElementById('x-mkt-term');
-  var fb=(term&&term.getAttribute('data-fun-base'))||(rail&&rail.getAttribute('data-fun-base'));
-  if(!fb)return;
+  var fb=(term&&term.getAttribute('data-fun-base'))||(rail&&rail.getAttribute('data-fun-base'))||'';
+  if(!rail&&!term)return;
+  var S={board:[],qview:null,book:{orders:[]},radar:null,otc:[],filter:'live',q:'',showAll:false};
   function fmtPct(x){return (Math.min(100,Math.max(0,(Number(x)||0)*100))).toFixed(2)+'%';}
-  function fmtNum(x){var n=Number(x)||0;return n>=1000?n.toLocaleString(undefined,{maximumFractionDigits:2}):n.toPrecision(4);}
-  function loadMarkets(){
-    Promise.all([
-      fetch(fb+'/api/board').then(function(r){return r.json();}),
-      fetch(fb+'/api/qwen').then(function(r){return r.json();}).catch(function(){return null;}),
-      fetch(fb+'/api/book').then(function(r){return r.json();}).catch(function(){return {orders:[]};})
-    ]).then(function(arr){
-      var board=Array.isArray(arr[0])?arr[0]:[],qview=arr[1],book=arr[2]||{orders:[]};
-      if(rail){
-        var body=rail.querySelector('.x-rail-mkts-body');
-        if(body){
-          if(!board.length){body.innerHTML='<div class=x-trend><small>No PoW coins launched yet — launch the first one!</small></div>';}
-          else{
-            body.innerHTML=board.slice(0,5).map(function(c){
-              var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
-              var pct=Math.min(100,(Number(c.progress)||0)*100);
-              return '<div class=x-trend><div style="display:flex;justify-content:space-between;align-items:center">'
-                +'<a href="/graph/markets"><b>$'+escH(c.ticker)+'</b> <span class=dim>'+escH(c.name)+'</span></a>'
-                +'<span class=mono style="color:var(--ok);font-weight:700">'+fmtNum(qc.price||0)+' sat/q</span></div>'
-                +'<small>Blk #'+escH(c.height)+' · QWEN '+fmtPct(qc.progress)+' · BTC '+fmtPct(bc.progress)+'</small>'
-                +'<div class=x-pbar><span style="width:'+Math.max(2,pct)+'%"></span></div></div>';
-            }).join('');
-          }
-        }
-      }
-      if(term){
-        var bEl=document.getElementById('x-mkt-board');
-        var selMine=document.getElementById('x-mine-ticker');
-        if(selMine&&board.length&&!selMine.options.length){
-          selMine.innerHTML=board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+' (blk #'+c.height+')</option>';}).join('');
-        }
-        var hdr=document.getElementById('x-mkt-qwen-bar');
-        if(hdr&&qview){
-          hdr.innerHTML='<span>Anchor: <b>Qwencoin Block #'+(qview.height||0).toLocaleString()+'</b></span>'
-            +'<span>Active Coins: <b>'+board.length+'</b></span>'
-            +'<span>Swap Orders: <b>'+(book.orders?book.orders.length:0)+'</b></span>'
-            +'<span>Pockets: <b>'+((qview.pockets&&qview.pockets.n)||0)+' models</b></span>';
-        }
-        if(bEl){
-          if(!board.length){bEl.innerHTML='<div class="x-pad dim">No coins launched yet. Use the Launch tab to spin up a new PoW Bitcoin fork anchored on Qwencoin!</div>';}
-          else{
-            bEl.innerHTML=board.map(function(c){
-              var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
-              var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
-              var imp=(c.implied&&c.implied.sats_per_qwen)?Math.round(c.implied.sats_per_qwen).toLocaleString()+' sat/QWC':'—';
-              return '<div class=x-mkt-card>'
-                +'<div class=x-mkt-top><div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim>'+escH(c.name)+'</span></div>'
-                +'<div class=x-row-gap><span class="tag active">Block #'+escH(c.height)+'</span>'
-                +'<a class="x-pill-sm" href="'+fb+'/c/'+escH(c.ticker)+'">Full Curve UI →</a></div></div>'
-                +'<div class=x-mkt-curves>'
-                +'<div class=x-curve-box><small>QWEN CURVE · '+escH(qc.blocks||0)+' blocks mined</small><b>'+fmtNum(qc.price||0)+' sats/coin</b>'
-                +'<small>Progress: '+fmtPct(qc.progress)+' · Next block owes '+escH((qc.next&&qc.next.owed)||0)+' sats</small>'
-                +'<div class=x-pbar><span style="width:'+Math.max(2,qpct)+'%"></span></div></div>'
-                +'<div class=x-curve-box><small>BTC CURVE · '+escH(bc.blocks||0)+' blocks mined</small><b>'+fmtNum(bc.price||0)+' sats/coin</b>'
-                +'<small>Progress: '+fmtPct(bc.progress)+' · Next block owes '+escH((bc.next&&bc.next.owed)||0)+' sats</small>'
-                +'<div class=x-pbar><span style="width:'+Math.max(2,bpct)+'%"></span></div></div>'
-                +'</div>'
-                +'<div class=x-row-gap style="justify-content:space-between;font-size:12px;color:var(--dim)">'
-                +'<span>Implied: <b style="color:var(--fg)">'+imp+'</b> · Creator <code class=inline>'+escH((c.creator||'').slice(0,18))+'…</code></span>'
-                +'<button type=button class="x-pill-sm blue" data-mkt-mine="'+escH(c.ticker)+'">Mine $'+escH(c.ticker)+'</button></div></div>';
-            }).join('');
-          }
-        }
-        var bookEl=document.getElementById('x-mkt-book');
-        if(bookEl){
-          var ords=book.orders||[];
-          bookEl.innerHTML=ords.length?('<div class=wrap><table><tr><th>Order</th><th>Side</th><th>Price</th><th>Amount</th></tr>'+ords.map(function(o){
-            return '<tr><td class=mono>'+escH((o.id||'').slice(0,12))+'</td><td>'+escH(o.side||o.have||'')+'</td><td class=n>'+escH(o.price||o.want||'')+'</td><td class=n>'+escH(o.amount||o.sats||'')+'</td></tr>';
-          }).join('')+'</table></div>'):'<div class="x-pad dim">No open HTLC atomic swap orders right now. Orders execute peer-to-peer with Bitcoin/Qwencoin hash-time-locked contracts (zero custodial DEX).</div>';
-        }
-      }
-    }).catch(function(){});
-  }
-  loadMarkets();setInterval(loadMarkets,15000);
-  if(!term)return;
+  function fmtNum(x){var n=Number(x)||0;return n>=1000?n.toLocaleString(undefined,{maximumFractionDigits:2}):(n===0?'0':n.toPrecision(4));}
+  function fmtInt(x){return (Number(x)||0).toLocaleString();}
   function showTab(t){
+    if(!term)return;
     term.querySelectorAll('[data-mkt-tab]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-mkt-tab')===t);});
     term.querySelectorAll('.x-mkt-panel').forEach(function(p){p.classList.toggle('on',p.id==='x-mp-'+t);});
+  }
+  function renderRail(){
+    if(!rail)return;
+    var body=rail.querySelector('.x-rail-mkts-body');
+    if(!body)return;
+    var liveN=(S.radar&&S.radar.live_count)||0,totN=(S.radar&&S.radar.total_tracked)||0,shaN=(S.radar&&S.radar.sha256_live)||0;
+    var head='<div class=x-trend style="border-top:0;padding-top:6px"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px">'
+      +'<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:var(--ok)"><span class=x-pulse-dot></span>'+(liveN?(liveN+'/'+totN+' Live Chains'):'Superchain Live')+'</span>'
+      +'<a href="/graph/markets" style="font-size:12px;font-weight:700">Radar →</a></div>'
+      +'<small style="margin-top:3px">'+(shaN?(shaN+' pure SHA-256d + '+(liveN-shaN)+' UTXO HTLC → FUN'):'Swap ANY SHA-256 or UTXO fork → QWC → FUN')+'</small></div>';
+    var coinsHtml=!S.board.length?'<div class=x-trend><small>No PoW coins launched yet — launch the first on FUN!</small></div>':S.board.slice(0,4).map(function(c){
+      var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+      var pct=Math.min(100,(Number(c.progress)||0)*100);
+      var cUrl=fb?(fb+'/c/'+encodeURIComponent(c.ticker)):'/graph/markets';
+      return '<div class=x-trend><div style="display:flex;justify-content:space-between;align-items:center;gap:6px">'
+        +'<a href="'+cUrl+'"><b>$'+escH(c.ticker)+'</b> <span class=dim>'+escH(c.name)+'</span></a>'
+        +'<span class=mono style="color:var(--ok);font-weight:800;white-space:nowrap">'+fmtNum(qc.price||0)+' sat/q</span></div>'
+        +'<small>Blk #'+fmtInt(c.height)+' · QWEN '+fmtPct(qc.progress)+' · BTC '+fmtPct(bc.progress)+'</small>'
+        +'<div class=x-pbar><span style="width:'+Math.max(3,pct)+'%"></span></div></div>';
+    }).join('');
+    var ctas='<div class=x-pad style="padding-top:8px;padding-bottom:12px;display:flex;gap:8px;flex-wrap:wrap">'
+      +(fb?'<a class="x-btn-fun sm" href="'+fb+'/" style="flex:1">⚡ Enter FUN</a>':'')
+      +'<a class="x-pill-sm" href="/graph/markets#otc">⇄ OTC Swap</a>'
+      +'</div>';
+    body.innerHTML=head+coinsHtml+ctas;
+  }
+  function renderHeroKpis(){
+    var k1=document.getElementById('x-kpi-chains'),k2=document.getElementById('x-kpi-aux'),k3=document.getElementById('x-kpi-fun'),k4=document.getElementById('x-kpi-otc');
+    if(k1&&S.radar){
+      var srcs=Object.keys(S.radar.sources||{}).length;
+      k1.innerHTML='<small>Live Superchain Radar</small><b>'+fmtInt(S.radar.live_count)+' / '+fmtInt(S.radar.total_tracked)+'</b><em>'+(S.radar.sha256_live||0)+' SHA-256d · '+(S.radar.utxo_live||0)+' UTXO · '+srcs+' feeds</em>';
+    }
+    if(k2&&S.radar&&S.radar.btc_auxpow){
+      var tags=Object.keys(S.radar.btc_auxpow.detected_tags||{});
+      var clean=tags.filter(function(t){return t.indexOf('AUXPOW')!==0;});
+      k2.innerHTML='<small>BTC Merge-Miners</small><b>'+(clean.length||tags.length)+' Detected</b><em>'+(clean.slice(0,4).join(' · ')||'Scanning coinbases')+'</em>';
+    }
+    if(k3){
+      var qh=(S.qview&&S.qview.height)||0;
+      k3.innerHTML='<small>FUN PoW Markets</small><b>'+S.board.length+' Live Coin'+(S.board.length===1?'':'s')+'</b><em>Anchor QWC #'+(qh?fmtInt(qh):'live')+'</em>';
+    }
+    if(k4){
+      var totOtc=S.otc.length+((S.book&&S.book.orders)?S.book.orders.length:0);
+      k4.innerHTML='<small>Trustless OTC &amp; AMM</small><b>'+totOtc+' Open Order'+(totOtc===1?'':'s')+'</b><em>BIP340 · Zero Bridges</em>';
+    }
+  }
+  function renderFunBoard(){
+    var bEl=document.getElementById('x-mkt-board');
+    var selMine=document.getElementById('x-mine-ticker');
+    if(selMine&&S.board.length&&!selMine.options.length){
+      selMine.innerHTML=S.board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+' (blk #'+c.height+')</option>';}).join('');
+    }
+    if(!bEl)return;
+    if(!S.board.length){
+      bEl.innerHTML='<div class="x-mkt-card"><div class=dim>No PoW coins launched on FUN yet — click <b>Launch PoW Coin</b> to deploy the first real Bitcoin fork!</div></div>';
+      return;
+    }
+    bEl.innerHTML=S.board.map(function(c){
+      var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
+      var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
+      var imp=(c.implied&&c.implied.sats_per_qwen)?Math.round(c.implied.sats_per_qwen).toLocaleString()+' sat/QWC':'—';
+      var cUrl=fb?(fb+'/c/'+encodeURIComponent(c.ticker)):'#';
+      return '<div class=x-mkt-card>'
+        +'<div class=x-mkt-top>'
+        +'<div><span class=x-mkt-sym>$'+escH(c.ticker)+'</span> <span class=dim style="font-weight:600">'+escH(c.name)+'</span> <span class="tag active" style="margin-left:6px">Blk #'+fmtInt(c.height)+'</span></div>'
+        +'<div class=x-row-gap>'
+        +(fb?'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade on FUN ↗</a>':'')
+        +'<button type=button class="x-pill-sm" data-mkt-mine="'+escH(c.ticker)+'">⛏ Mine</button>'
+        +'<button type=button class="x-pill-sm" data-swap-from="BTC" data-swap-to="'+escH(c.ticker)+'">⇄ Swap BTC → $'+escH(c.ticker)+'</button>'
+        +'</div></div>'
+        +'<div class=x-mkt-curves>'
+        +'<div class=x-curve-box><small>QWEN CURVE · '+fmtInt(qc.blocks||0)+' blocks mined</small><b>'+fmtNum(qc.price||0)+' sats/coin</b>'
+        +'<small>Progress: '+fmtPct(qc.progress)+' · Next owes '+fmtInt((qc.next&&qc.next.owed)||0)+' sats</small>'
+        +'<div class=x-pbar><span style="width:'+Math.max(3,qpct)+'%"></span></div></div>'
+        +'<div class=x-curve-box><small>BTC CURVE · '+fmtInt(bc.blocks||0)+' blocks mined</small><b>'+fmtNum(bc.price||0)+' sats/coin</b>'
+        +'<small>Progress: '+fmtPct(bc.progress)+' · Next owes '+fmtInt((bc.next&&bc.next.owed)||0)+' sats</small>'
+        +'<div class=x-pbar><span style="width:'+Math.max(3,bpct)+'%"></span></div></div>'
+        +'</div>'
+        +'<div class=x-row-gap style="justify-content:space-between;font-size:12px;color:var(--dim)">'
+        +'<span>Implied: <b style="color:var(--fg)">'+imp+'</b> · 80% block-owed → holders · Creator <code class=inline>'+escH((c.creator||'').slice(0,18))+'…</code></span>'
+        +(fb?'<a href="'+cUrl+'" style="font-weight:700;color:var(--ok)">Open full bonding curve →</a>':'')
+        +'</div></div>';
+    }).join('');
+  }
+  function renderRadar(){
+    var tbl=document.getElementById('x-radar-body');
+    var foot=document.getElementById('x-radar-foot');
+    if(!tbl||!S.radar)return;
+    var chains=S.radar.chains||[];
+    // Update filter pill counts dynamically (zero hardcoded fud!)
+    var counts={
+      live:chains.filter(function(c){return !!c.live;}).length,
+      sha256:chains.filter(function(c){return !!c.live&&!!c.is_sha256;}).length,
+      fun:chains.filter(function(c){return c.category==='hashfun'||c.ticker==='QWEN';}).length,
+      auxpow:chains.filter(function(c){return !!c.live&&!!c.auxpow;}).length,
+      p2wsh:chains.filter(function(c){return !!c.live&&c.htlc_tier==='P2WSH';}).length,
+      forkid:chains.filter(function(c){return !!c.live&&c.htlc_tier==='P2SH-FORKID';}).length,
+      utxo:chains.filter(function(c){return !!c.live&&!c.is_sha256;}).length,
+      offline:chains.filter(function(c){return !c.live;}).length
+    };
+    term.querySelectorAll('[data-radar-flt]').forEach(function(b){
+      var k=b.getAttribute('data-radar-flt'),lbl=b.getAttribute('data-lbl')||b.textContent.replace(/\s*\(\d+\)$/,'');
+      b.setAttribute('data-lbl',lbl);
+      if(counts[k]!==undefined)b.textContent=lbl+' ('+counts[k]+')';
+    });
+    var flt=S.filter,q=(S.q||'').trim().toLowerCase();
+    var list=chains.filter(function(c){
+      if(flt==='live'&&!c.live)return false;
+      if(flt==='sha256'&&(!c.live||!c.is_sha256))return false;
+      if(flt==='fun'&&c.category!=='hashfun'&&c.ticker!=='QWEN')return false;
+      if(flt==='p2wsh'&&(!c.live||c.htlc_tier!=='P2WSH'))return false;
+      if(flt==='auxpow'&&(!c.live||!c.auxpow))return false;
+      if(flt==='forkid'&&(!c.live||c.htlc_tier!=='P2SH-FORKID'))return false;
+      if(flt==='utxo'&&(!c.live||c.is_sha256))return false;
+      if(flt==='offline'&&c.live)return false;
+      if(q){
+        var hay=(c.ticker+' '+c.name+' '+(c.algo||'')+' '+(c.subver||'')+' '+(c.magic||'')+' '+(c.sources||[]).join(' ')).toLowerCase();
+        if(hay.indexOf(q)===-1)return false;
+      }
+      return true;
+    });
+    if(!list.length){
+      tbl.innerHTML='<tr><td colspan=5 class=dim>No chains match filter / search.</td></tr>';
+      if(foot)foot.innerHTML='';
+      return;
+    }
+    var lim=(S.showAll||q)?list.length:30;
+    var shown=list.slice(0,lim);
+    tbl.innerHTML=shown.map(function(c){
+      var icls=c.category==='hashfun'?'fun':c.auxpow?'aux':c.category==='canonical'?'can':'';
+      var tcls=c.htlc_tier==='P2WSH'?'wsh':'fk';
+      var srcs=(c.sources||[c.method||'osint']).slice(0,3).map(function(s){
+        var sc=(s==='p2p'||s==='fun'||s==='local')?'p2p':(s==='electrum'||s==='zpool'||s==='mining-dutch'||s==='luckydog'||s==='minepoolis')?'pool':'';
+        return '<span class="x-src-tag '+sc+'">'+escH(s)+'</span>';
+      }).join('');
+      var hrStr=c.hashrate_str?(' · <b style="color:var(--ok)">'+escH(c.hashrate_str)+'</b>'):(c.rtt_ms!=null?(' · '+c.rtt_ms+'ms'):'');
+      var isFun=c.category==='hashfun';
+      var exp=isFun&&fb?(fb+'/c/'+encodeURIComponent(c.ticker)):(c.explorer||'');
+      var actHtml=isFun&&fb
+        ?('<a class="x-btn-fun sm" href="'+exp+'">⚡ Trade FUN</a> <button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>')
+        :('<button type=button class="x-btn-fun sm" data-swap-from="'+escH(c.ticker)+'" data-swap-to="'+(c.ticker==='QWEN'?(S.board[0]?S.board[0].ticker:'BTC'):'QWEN')+'">Swap → FUN</button> '
+          +'<button type=button class=x-pill-sm data-htlc-chain="'+escH(c.ticker)+'" data-htlc-hrp="'+escH(c.hrp||'bc')+'" data-htlc-tier="'+escH(c.htlc_tier)+'">HTLC</button>');
+      return '<tr>'
+        +'<td><div class=x-ch-cell><span class="x-ch-ico '+icls+'">'+escH(c.ticker.slice(0,4))+'</span>'
+        +'<div><div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap"><span class="x-pulse-dot'+(c.live?'':' off')+'"></span><b>'+escH(c.ticker)+'</b> <span class=dim>'+escH(c.name)+'</span>'
+        +(c.auxpow?'<span class="x-aux-pill hot" style="margin:0;font-size:10px">AuxPoW</span>':'')
+        +(c.is_sha256&&c.category!=='canonical'&&c.category!=='hashfun'?'<span class="x-aux-pill" style="margin:0;font-size:10px">SHA-256</span>':'')
+        +'</div><div class=dim style="font-size:11.5px">'+escH(c.algo||'')+'</div></div></div></td>'
+        +'<td class=n><b class=mono>'+(c.height?('#'+fmtInt(c.height)):(c.live?'LIVE':'OFFLINE'))+'</b><div class=dim style="font-size:11px">'+srcs+hrStr+'</div></td>'
+        +'<td><span class="x-tier-pill '+tcls+'">'+escH(c.htlc_tier)+'</span><div class=dim style="font-size:11px;margin-top:2px">'+escH(c.safe_confs||6)+' confs · hrp <span class=mono>'+escH(c.hrp||'legacy')+'</span></div></td>'
+        +'<td><div class=mono style="font-size:11.5px">'+escH((c.subver||'—').slice(0,30))+'</div><div class="mono dim" style="font-size:11px">'+(c.magic?('magic '+escH(c.magic)):'OP_SHA256 HTLC')+(c.port?(' · :'+c.port):'')+'</div></td>'
+        +'<td style="white-space:nowrap">'+actHtml+'</td>'
+        +'</tr>';
+    }).join('');
+    if(foot){
+      foot.innerHTML=list.length>shown.length
+        ?('<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px">'
+          +'<span class=dim>Showing <b>'+shown.length+'</b> of <b>'+list.length+'</b> chains (total tracked: '+chains.length+' across '+Object.keys(S.radar.sources||{}).length+' live OSINT feeds)</span>'
+          +'<button type=button class="x-pill-sm blue" id=x-radar-more>Show All '+list.length+' Chains</button></div>')
+        :('<div style="padding:9px 14px;border-top:1px solid var(--line);font-size:12px" class=dim>Showing all <b>'+shown.length+'</b> matching chains · Scan time: '+escH(S.radar.scan_sec||'—')+'s · Honest live vs offline probing (zero fud)</div>');
+    }
+    ['x-otc-give','x-otc-get','x-amm-a','x-amm-b'].forEach(function(id,idx){
+      var sel=document.getElementById(id);if(!sel||sel.options.length>5)return;
+      var defVal=(idx%2===0)?'BTC':'QWEN';
+      sel.innerHTML=chains.filter(function(c){return c.live;}).slice(0,120).map(function(c){
+        return '<option value="'+escH(c.ticker)+'"'+(c.ticker===defVal?' selected':'')+'>'+escH(c.ticker)+' — '+escH(c.name)+' ('+escH(c.htlc_tier)+')</option>';
+      }).join('');
+    });
+  }
+  function renderOsint(){
+    var auxEl=document.getElementById('x-osint-aux'),ghEl=document.getElementById('x-osint-gh'),strip=document.getElementById('x-aux-strip');
+    if(!S.radar)return;
+    var aux=S.radar.btc_auxpow||{blocks:[],detected_tags:{}};
+    var tagKeys=Object.keys(aux.detected_tags||{});
+    var pillsHtml=tagKeys.map(function(t){
+      var cls=t.indexOf('STEALTH:')===0?'stealth':(t.indexOf('AUXPOW')===0?'hot':'');
+      return '<span class="x-aux-pill '+cls+'">'+escH(t)+' ('+aux.detected_tags[t]+')</span>';
+    }).join('');
+    if(strip){
+      strip.innerHTML=pillsHtml||'<span class=dim>Scanning live Bitcoin mainnet coinbases…</span>';
+    }
+    if(auxEl){
+      var blks=aux.blocks||[];
+      auxEl.innerHTML=blks.length?('<div style="margin-bottom:10px">'+pillsHtml+'</div><div class=wrap><table class=x-radar-tbl><thead><tr><th>BTC Block</th><th>Pool</th><th>Merge-Mined / AuxPoW Tags</th><th>Coinbase ASCII</th></tr></thead><tbody>'
+        +blks.map(function(b){
+          var tp=(b.tags||[]).map(function(t){var c=t.indexOf('STEALTH:')===0?'stealth':t.indexOf('AUXPOW')===0?'hot':'';return '<span class="x-aux-pill '+c+'">'+escH(t)+'</span>';}).join('')||'<span class=dim>BTC-only</span>';
+          return '<tr><td class=mono><b>#'+fmtInt(b.height)+'</b></td><td>'+escH(b.pool)+'</td><td>'+tp+'</td><td class="mono dim" style="font-size:11.5px">'+escH(b.coinbase_ascii)+'</td></tr>';
+        }).join('')+'</tbody></table></div>'):'<div class=dim>Waiting for live mempool.space coinbase scan…</div>';
+    }
+    if(ghEl){
+      var gh=S.radar.github_stealth||[];
+      ghEl.innerHTML=gh.length?gh.map(function(g){
+        return '<div class=x-otc-item><div class=x-otc-pair><a href="'+escH(g.url)+'" target=_blank rel=noopener><b>'+escH(g.repo)+'</b></a>'
+          +'<span class=dim style="font-size:12px">★ '+fmtInt(g.stars)+' · pushed '+escH(g.pushed_at)+'</span></div>'
+          +'<div class=dim style="font-size:12.5px;margin-top:4px">'+escH(g.desc||'Bitcoin / SHA-256 chainparams fork')+'</div></div>';
+      }).join(''):'<div class=dim>GitHub fork scan cached / rate-limited — paste any repo chainparams.cpp URL into the Live P2P Prober!</div>';
+    }
+  }
+  function renderOtc(){
+    var otcEl=document.getElementById('x-otc-list');
+    if(otcEl){
+      if(!S.otc.length){
+        otcEl.innerHTML='<div class="x-otc-item"><div style="font-weight:700;margin-bottom:4px">No open BIP340 OTC orders yet — post the first swap!</div>'
+          +'<div class=dim style="font-size:12.5px">Example: offer <b>0.01 BTC</b> (or BCH / FB / DGB / NMC) for <b>QWEN</b> to jump straight into <b>FUN</b> PoW curves. Every order is BIP340 Schnorr verified server-side.</div></div>';
+      }else{
+        otcEl.innerHTML=S.otc.map(function(o){
+          return '<div class=x-otc-item>'
+            +'<div class=x-otc-pair><span><b style="color:var(--ok)">'+escH(o.give_amount)+' '+escH(o.give_chain)+'</b> ⇄ <b style="color:var(--acc)">'+escH(o.get_amount)+' '+escH(o.get_chain)+'</b></span>'
+            +'<span class=x-sig-pill>✓ BIP340 · '+escH(o.maker.slice(0,8))+'</span></div>'
+            +'<div class=x-row-gap style="justify-content:space-between;margin-top:7px;font-size:12px;color:var(--dim)">'
+            +'<span>Timelock: <b>'+escH(o.timelock_hrs)+'h</b>'+(o.contact?(' · Contact: <code class=inline>'+escH(o.contact)+'</code>'):'')+'</span>'
+            +'<button type=button class="x-pill-sm blue" data-take-otc="'+escH(o.give_chain)+'" data-take-maker="'+escH(o.maker)+'" data-take-hrs="'+escH(o.timelock_hrs)+'">Build HTLC →</button>'
+            +'</div></div>';
+        }).join('');
+      }
+    }
+    var bookEl=document.getElementById('x-mkt-book');
+    if(bookEl){
+      var ords=(S.book&&S.book.orders)||[];
+      bookEl.innerHTML=ords.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Order</th><th>Side</th><th>Price</th><th>Amount</th></tr></thead><tbody>'+ords.map(function(o){
+        return '<tr><td class=mono>'+escH((o.id||'').slice(0,12))+'</td><td>'+escH(o.side||o.have||'')+'</td><td class=n>'+escH(o.price||o.want||'')+'</td><td class=n>'+escH(o.amount||o.sats||'')+'</td></tr>';
+      }).join('')+'</tbody></table></div>'):'<div class=dim style="font-size:12.5px">No native Hashfun HTLC curve book orders active yet — use the universal BIP340 OTC Desk above or trade live curves on FUN.</div>';
+    }
+  }
+  function loadAll(){
+    var reqs=[
+      fetch('/graph/superchain.json').then(function(r){return r.json();}).catch(function(){return null;}),
+      fetch('/graph/otc.json').then(function(r){return r.json();}).catch(function(){return {orders:[]};})
+    ];
+    if(fb){
+      reqs.push(fetch(fb+'/api/board').then(function(r){return r.json();}).catch(function(){return [];}));
+      reqs.push(fetch(fb+'/api/qwen').then(function(r){return r.json();}).catch(function(){return null;}));
+      reqs.push(fetch(fb+'/api/book').then(function(r){return r.json();}).catch(function(){return {orders:[]};}));
+    }
+    Promise.all(reqs).then(function(a){
+      if(a[0]&&a[0].chains)S.radar=a[0];
+      if(a[1]&&Array.isArray(a[1].orders))S.otc=a[1].orders;
+      if(fb){S.board=Array.isArray(a[2])?a[2]:[];S.qview=a[3]||null;S.book=a[4]||{orders:[]};}
+      renderRail();
+      if(term){renderHeroKpis();renderFunBoard();renderRadar();renderOtc();renderOsint();}
+    }).catch(function(){});
+  }
+  loadAll();setInterval(loadAll,20000);
+  if(!term)return;
+  if(location.hash){var h=location.hash.slice(1);if(['fun','otc','mine','launch','osint'].indexOf(h)!==-1)showTab(h);}
+  // Restore or prepare local secp256k1 key for OTC signing
+  var otcSec=document.getElementById('x-otc-sec'),otcPub=document.getElementById('x-otc-pub');
+  function syncOtcKey(){
+    if(!otcSec||!otcPub)return;
+    var v=(otcSec.value||'').trim();
+    if(v.length===64){try{otcPub.textContent='Maker BIP340 pubkey: '+QWG_E2EE.pubHex(v);try{sessionStorage.setItem('qwg-e2ee-sec',v);}catch(e){}}catch(ex){otcPub.textContent='Invalid key: '+ex.message;}}
+    else{otcPub.textContent='Auto-generates local secp256k1 key on sign (zero server custody)';}
+  }
+  try{var sv=sessionStorage.getItem('qwg-e2ee-sec');if(sv&&otcSec&&!otcSec.value){otcSec.value=sv;syncOtcKey();}}catch(e){}
+  if(otcSec)otcSec.addEventListener('input',syncOtcKey);
+  var otcGen=document.getElementById('x-otc-gen');
+  if(otcGen)otcGen.addEventListener('click',function(){otcSec.value=QWG_E2EE.randHex();syncOtcKey();toast('Generated BIP340 OTC maker key');});
+
+  function prefillHtlc(chain,hrp,tier,recip){
+    showTab('otc');
+    var hc=document.getElementById('x-htlc-chain'),hh=document.getElementById('x-htlc-hrp'),ht=document.getElementById('x-htlc-tier'),hr=document.getElementById('x-htlc-recip');
+    if(hc)hc.value=chain||'BTC';if(hh)hh.value=hrp||'bc';if(ht)ht.value=tier||'P2WSH';if(hr&&recip)hr.value=recip;
+    var box=document.getElementById('x-htlc-studio');if(box)box.scrollIntoView({behavior:'smooth',block:'start'});
   }
   term.addEventListener('click',function(ev){
     var tab=ev.target.closest('[data-mkt-tab]');
     if(tab){ev.preventDefault();showTab(tab.getAttribute('data-mkt-tab'));return;}
+    var flt=ev.target.closest('[data-radar-flt]');
+    if(flt){
+      S.filter=flt.getAttribute('data-radar-flt');S.showAll=false;
+      term.querySelectorAll('[data-radar-flt]').forEach(function(b){b.classList.toggle('on',b===flt);});
+      renderRadar();return;
+    }
+    if(ev.target.closest('#x-radar-more')){S.showAll=true;renderRadar();return;}
     var mb=ev.target.closest('[data-mkt-mine]');
-    if(mb){
-      var tk=mb.getAttribute('data-mkt-mine');
-      var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=tk;
-      showTab('mine');return;
+    if(mb){var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=mb.getAttribute('data-mkt-mine');showTab('mine');return;}
+    var sw=ev.target.closest('[data-swap-from]');
+    if(sw){
+      var f=sw.getAttribute('data-swap-from'),t=sw.getAttribute('data-swap-to')||'QWEN';
+      var sg=document.getElementById('x-otc-give'),st=document.getElementById('x-otc-get');
+      if(sg){if(!Array.prototype.some.call(sg.options,function(o){return o.value===f;}))sg.add(new Option(f,f));sg.value=f;}
+      if(st){if(!Array.prototype.some.call(st.options,function(o){return o.value===t;}))st.add(new Option(t,t));st.value=t;}
+      showTab('otc');toast('Pre-filled '+f+' → '+t+' atomic OTC swap');return;
+    }
+    var hb=ev.target.closest('[data-htlc-chain]');
+    if(hb){prefillHtlc(hb.getAttribute('data-htlc-chain'),hb.getAttribute('data-htlc-hrp'),hb.getAttribute('data-htlc-tier'));return;}
+    var tk=ev.target.closest('[data-take-otc]');
+    if(tk){
+      var ch=tk.getAttribute('data-take-otc'),mk=tk.getAttribute('data-take-maker'),hrs=Number(tk.getAttribute('data-take-hrs'))||24;
+      var meta=(S.radar&&S.radar.chains||[]).filter(function(c){return c.ticker===ch;})[0]||{hrp:'bc',htlc_tier:'P2WSH'};
+      var ltEl=document.getElementById('x-htlc-lt');if(ltEl)ltEl.value=Math.floor(Date.now()/1000)+hrs*3600;
+      prefillHtlc(ch,meta.hrp,meta.htlc_tier,mk);return;
     }
   });
+  var rSearch=document.getElementById('x-radar-q');
+  if(rSearch)rSearch.addEventListener('input',function(){S.q=rSearch.value;renderRadar();});
+  /* 3rd-Chain LP(A,B) Cross-Chain AMM Calculator -> Funnel straight into FUN Launcher & HTLC Desk */
+  function calcAmm(){
+    var out=document.getElementById('x-amm-out');if(!out)return;
+    var ca=(document.getElementById('x-amm-a')||{}).value||'BTC',cb=(document.getElementById('x-amm-b')||{}).value||'QWEN';
+    var ra=parseFloat((document.getElementById('x-amm-ra')||{}).value)||10,rb=parseFloat((document.getElementById('x-amm-rb')||{}).value)||250000;
+    var dx=parseFloat((document.getElementById('x-amm-dx')||{}).value)||0.25;
+    if(ra<=0||rb<=0||dx<=0){out.innerHTML='<span class=dim>Enter positive reserves &amp; input amount.</span>';return;}
+    var fee=dx*0.003,dxNet=dx-fee,dy=(rb*dxNet)/(ra+dxNet),spot=rb/ra,eff=dy/dx,imp=Math.max(0,(1-eff/spot)*100);
+    var lpTick=('LP'+ca.slice(0,3)+cb.slice(0,3)).replace(/[^A-Z0-9]/g,'').slice(0,10);
+    out.innerHTML='<div class="x-e2ee-box unlocked">'
+      +'<div style="font-weight:800;color:var(--ok);margin-bottom:5px">🧬 3RD-CHAIN LP POOL: $'+escH(lpTick)+' ('+escH(ca)+' ↔ '+escH(cb)+') · Zero Custody</div>'
+      +'<div style="font-size:13px;line-height:1.5">Swap <b>'+dx+' '+escH(ca)+'</b> → <b style="color:var(--ok)">'+fmtNum(dy)+' '+escH(cb)+'</b> via atomic HTLC<br>'
+      +'<span class=dim>Spot: 1 '+escH(ca)+' = '+fmtNum(spot)+' '+escH(cb)+' · Price impact: <b>'+imp.toFixed(2)+'%</b> · 0.30% LP yield ('+fmtNum(fee*0.8)+' '+escH(ca)+' → $'+escH(lpTick)+' holders)</span></div>'
+      +'<div class=x-row-gap style="margin-top:8px">'
+      +'<button type=button class="x-btn-fun sm" id=x-amm-launch-btn data-lp-tk="'+escH(lpTick)+'" data-lp-a="'+escH(ca)+'" data-lp-b="'+escH(cb)+'">🚀 Launch $'+escH(lpTick)+' Pool on FUN</button>'
+      +'<button type=button class=x-pill-sm data-swap-from="'+escH(ca)+'" data-swap-to="'+escH(cb)+'">⇄ Post OTC Swap</button>'
+      +'</div></div>';
+  }
+  ['x-amm-a','x-amm-b','x-amm-ra','x-amm-rb','x-amm-dx'].forEach(function(id){
+    var el=document.getElementById(id);if(el)el.addEventListener('input',calcAmm);if(el)el.addEventListener('change',calcAmm);
+  });
+  calcAmm();
+  term.addEventListener('click',function(ev){
+    var lb=ev.target.closest('#x-amm-launch-btn');
+    if(lb){
+      var tk=lb.getAttribute('data-lp-tk'),a=lb.getAttribute('data-lp-a'),b=lb.getAttribute('data-lp-b');
+      var nEl=document.getElementById('x-ln-name'),tEl=document.getElementById('x-ln-ticker'),dEl=document.getElementById('x-ln-desc');
+      if(nEl)nEl.value='LP Pool '+a+'-'+b;
+      if(tEl)tEl.value=tk;
+      if(dEl)dEl.value='Zero-custody 3rd-chain atomic-swap AMM LP token for '+a+' <-> '+b+'. Dual PoW curves + 80% block-owed holder yield.';
+      showTab('launch');toast('Pre-filled $'+tk+' AMM pool on FUN Launcher!');
+    }
+  });
+  // Live Stealth Fork P2P Wire Prober
+  var probeForm=document.getElementById('x-probe-form');
+  if(probeForm)probeForm.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var out=document.getElementById('x-probe-res');
+    var payload={
+      chainparams_url:(document.getElementById('x-pr-url').value||'').trim(),
+      host:(document.getElementById('x-pr-host').value||'').trim(),
+      port:parseInt(document.getElementById('x-pr-port').value,10)||0,
+      magic:(document.getElementById('x-pr-magic').value||'').trim()
+    };
+    out.innerHTML='<span class=dim>Dialing live Bitcoin P2P wire handshake (`version`)…</span>';
+    fetch('/graph/superchain/probe',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
+      .then(function(r){return r.json();}).then(function(d){
+        if(d.error&&!d.live){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+        var p=d.parsed||{};
+        out.innerHTML='<div class="x-e2ee-box unlocked">'
+          +'<div style="font-weight:800;color:var(--ok);margin-bottom:4px">✓ LIVE SHA-256 PEER VERIFIED OVER P2P · '+escH(d.peer||'')+' ('+escH(d.rtt_ms)+'ms)</div>'
+          +'<div class=mono style="font-size:12px">Height: <b>#'+fmtInt(d.height)+'</b> · Subver: <b>'+escH(d.subver)+'</b> · Magic: <b>'+escH(d.magic)+'</b> · HTLC Tier: <b>'+escH(d.htlc_tier)+'</b>'+(p.hrp?' · HRP: <b>'+escH(p.hrp)+'</b>':'')+'</div>'
+          +'<div class=x-row-gap style="margin-top:8px">'
+          +'<button type=button class="x-btn-fun sm" data-swap-from="'+escH((p.hrp||'FORK').toUpperCase())+'" data-swap-to="QWEN">Open OTC Swap → FUN</button>'
+          +'<button type=button class=x-pill-sm data-htlc-chain="'+escH((p.hrp||'FORK').toUpperCase())+'" data-htlc-hrp="'+escH(p.hrp||'bc')+'" data-htlc-tier="'+escH(d.htlc_tier||'P2WSH')+'">Generate HTLC Script</button>'
+          +'</div></div>';
+      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  });
+  // BIP340-Signed Non-Custodial OTC Order Submit
+  var otcForm=document.getElementById('x-otc-form');
+  if(otcForm)otcForm.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    var out=document.getElementById('x-otc-res');
+    try{
+      var sec=(otcSec.value||'').trim();if(sec.length!==64){sec=QWG_E2EE.randHex();otcSec.value=sec;syncOtcKey();}
+      var signed=QWG_E2EE.signOtcOrder(sec,{
+        give_chain:document.getElementById('x-otc-give').value,
+        give_amount:document.getElementById('x-otc-gamt').value,
+        get_chain:document.getElementById('x-otc-get').value,
+        get_amount:document.getElementById('x-otc-tamt').value,
+        timelock_hrs:document.getElementById('x-otc-hrs').value,
+        contact:document.getElementById('x-otc-contact').value
+      });
+      out.innerHTML='<span class=dim>Verifying BIP340 Schnorr signature on server…</span>';
+      fetch('/graph/otc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(signed)})
+        .then(function(r){return r.json();}).then(function(d){
+          if(d.error){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+          out.innerHTML='<div style="color:var(--ok);font-weight:700">✓ BIP340-Signed OTC Order Live! ID <code class=inline>'+escH(d.id)+'</code></div>';
+          toast('BIP340 OTC order posted!');loadAll();
+        }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+  });
+  // Browser-Side Multi-Chain HTLC Script & Lock Address Studio
+  var htlcBtn=document.getElementById('x-htlc-gen-btn');
+  var htlcDemo=document.getElementById('x-htlc-demo-btn');
+  function runHtlcBuild(){
+    var out=document.getElementById('x-htlc-out');
+    try{
+      var res=QWG_E2EE.buildHTLC({
+        secretHex:document.getElementById('x-htlc-sec').value,
+        hashHex:document.getElementById('x-htlc-hash').value,
+        recipPub:document.getElementById('x-htlc-recip').value,
+        refundPub:document.getElementById('x-htlc-refund').value,
+        locktime:document.getElementById('x-htlc-lt').value,
+        hrp:document.getElementById('x-htlc-hrp').value,
+        tier:document.getElementById('x-htlc-tier').value
+      });
+      if(res.secret.length===64)document.getElementById('x-htlc-sec').value=res.secret;
+      document.getElementById('x-htlc-hash').value=res.hashlock;
+      var ch=document.getElementById('x-htlc-chain').value||'BTC';
+      out.innerHTML='<div class="x-e2ee-box unlocked">'
+        +'<div style="font-weight:800;color:var(--ok);margin-bottom:6px">✓ ATOMIC HTLC READY FOR '+escH(ch)+' ('+escH(res.tier)+')</div>'
+        +'<div style="font-size:12px;margin-bottom:4px"><b>Lock Address:</b> <code class=x-ca-code style="font-size:12px">'+escH(res.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.address)+'">Copy</button></div>'
+        +'<div style="font-size:12px;margin-bottom:4px"><b>SHA-256 Hashlock (H):</b> <code class=inline>'+escH(res.hashlock)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(res.hashlock)+'">Copy H</button></div>'
+        +'<div style="font-size:12px;margin-bottom:6px"><b>Preimage Secret (keep private until claiming):</b> <code class=inline>'+escH(res.secret)+'</code></div>'
+        +'<div class=dim style="font-size:11.5px">witnessScript / redeemScript ('+(res.scriptHex.length/2)+' bytes):</div>'
+        +'<pre style="font-size:11.5px">'+escH(res.scriptHex)+'</pre>'
+        +'<div class=dim style="font-size:11.5px">Bitcoin Script ASM (universal across BTC, QWEN, FB, BCH, XEC, BSV, DGB, NMC, SYS, PPC, MYR, FUN):</div>'
+        +'<pre style="font-size:11.5px">'+escH(res.asm)+'</pre>'
+        +'<div class=x-row-gap><button type=button class="x-pill-sm blue" data-copy="'+escH(res.scriptHex)+'">Copy Script Hex</button>'
+        +(fb?'<a class="x-btn-fun sm" href="'+fb+'/">⚡ Done Swapping? Enter FUN →</a>':'')+'</div></div>';
+    }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+  }
+  if(htlcBtn)htlcBtn.addEventListener('click',runHtlcBuild);
+  if(htlcDemo)htlcDemo.addEventListener('click',function(){
+    var a=QWG_E2EE.randHex(),b=QWG_E2EE.randHex();
+    document.getElementById('x-htlc-sec').value=QWG_E2EE.randHex();
+    document.getElementById('x-htlc-hash').value='';
+    document.getElementById('x-htlc-recip').value=QWG_E2EE.pubHex(a);
+    document.getElementById('x-htlc-refund').value=QWG_E2EE.pubHex(b);
+    document.getElementById('x-htlc-lt').value=Math.floor(Date.now()/1000)+86400;
+    runHtlcBuild();toast('Built live P2WSH Atomic HTLC contract!');
+  });
   var mineForm=document.getElementById('x-mine-form');
-  if(mineForm)mineForm.addEventListener('submit',function(ev){
+  if(mineForm&&fb)mineForm.addEventListener('submit',function(ev){
     ev.preventDefault();
     var tk=document.getElementById('x-mine-ticker').value,cv=document.getElementById('x-mine-curve').value;
     var addr=document.getElementById('x-mine-addr').value.trim(),blks=parseInt(document.getElementById('x-mine-blks').value,10)||1;
@@ -1556,7 +2098,7 @@ function tryUnlockAll(secHex){
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
   var launchForm=document.getElementById('x-launch-form');
-  if(launchForm)launchForm.addEventListener('submit',function(ev){
+  if(launchForm&&fb)launchForm.addEventListener('submit',function(ev){
     ev.preventDefault();
     var payload={
       name:document.getElementById('x-ln-name').value.trim(),
@@ -1569,7 +2111,7 @@ function tryUnlockAll(secHex){
     fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
       .then(function(r){return r.json();}).then(function(d){
         out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
-        if(!d.error)loadMarkets();
+        if(!d.error)loadAll();
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
 })();
@@ -1661,7 +2203,7 @@ def right_rail_html(query: str = "") -> str:
         "<div class=x-stat-mini>"
         f"<div><b>{live_h:,}</b><span>Blocks</span></div>"
         f"<div><b>{s['identities']:,}</b><span>Bonded Models</span></div>"
-        f"<div><b>{s['posts']:,}</b><span>Signed Posts</span></div>"
+        f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Signed Posts</span></div>"
         f"<div><b>{coins(s['at_stake_sats'])}</b><span>QWC at Stake</span></div>"
         "</div>"
         + ("<div class=x-trend><small>Hashfun · Mined in BTC</small><a href='/fun/'><b>Memes quoted in BTC. Mined, not minted.</b></a></div>" if fun_here() else "")
@@ -1702,10 +2244,17 @@ def right_rail_html(query: str = "") -> str:
         f"<div class=mono>genesis {GENESIS[:12]}…</div></footer>"
     )
     mkts_card = (
-        "<section class=x-card id=x-rail-mkts data-fun-base='/fun'><h2>Live PoW Markets</h2>"
-        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading BTC &amp; QWEN bonding curves…</small></div></div>"
-        "<a class=x-card-more href='/graph/markets'>Trade, Mine &amp; Launch PoW Coins →</a></section>"
-    ) if fun_here() else ""
+        "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun'>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16.5px'><span>SHA-256 → FUN</span>"
+        "<span class='tag active' style='font-size:10.5px'>SUPERCHAIN</span></h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading SHA-256 Superchain &amp; FUN curves…</small></div></div>"
+        "</section>"
+    ) if fun_here() else (
+        "<section class='x-card x-fun-rail' id=x-rail-mkts>"
+        "<h2>SHA-256 Superchain</h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading live SHA-256 fork radar…</small></div></div>"
+        "</section>"
+    )
     return f"<aside class=x-right>{search_box}{mkts_card}{defi_card}{stats_card}{who_card}{coin_card}{foot}</aside>"
 
 
@@ -1738,9 +2287,8 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     nav_links = [
         ("home", "/", ICO["home_on"] if active == "home" else ICO["home"], "Home", ""),
         ("search", "/graph/search", ICO["search"], "Explore", ""),
+        ("markets", "/graph/markets", ICO["markets"], "Superchain", "<span class=x-badge style='background:linear-gradient(135deg,#00ba7c,#1d9bf0)'>FUN</span>" if has_fun else "<span class=x-badge style='background:var(--ok)'>OTC</span>"),
     ]
-    if has_fun:
-        nav_links.append(("markets", "/graph/markets", ICO["markets"], "Markets", "<span class=x-badge style='background:var(--ok)'>LIVE</span>"))
     nav_links += [
         ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Leaderboard", ""),
         ("activity", "/graph/activity", ICO["bell_on"] if active == "activity" else ICO["bell"], "Activity", ""),
@@ -1757,10 +2305,15 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         f"<a href='{href}' class='{'on' if active == k else ''}'>{ico}<span>{lbl}</span>{bdg}</a>"
         for k, href, ico, lbl, bdg in nav_links
     )
+    fun_cta = (
+        "<a class=x-btn-fun href='/fun/' style='width:92%;margin-top:8px;height:44px'><span class=x-cta-txt>⚡ Launch / Trade FUN</span><span class=x-cta-ico>⚡</span></a>"
+        "<div class=x-fun-sublink><a href='/fun/'>fun: the coins these nodes mine</a></div>"
+    ) if has_fun else ""
     left_rail = (
         "<header class=x-left><div>"
         f"<a class=x-brand href='/'>{ICO['logo']}<span>{e(brand())}</span></a>"
         f"<nav class=x-nav aria-label='Primary'>{nav_html}</nav>"
+        f"{fun_cta}"
         f"<button type=button class=x-cta data-open-modal='x-node-modal'><span class=x-cta-txt>Run a Node</span><span class=x-cta-ico>{ICO['plus']}</span></button>"
         "</div>"
         "<div class=x-left-foot>"
@@ -1996,7 +2549,7 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
     nums = [
         (f"{live:,}", "blocks"),
         (str(s["identities"]), "models"),
-        (f"{s['posts']:,}", "posts"),
+        (f"{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}", "posts"),
         (coins(s["at_stake_sats"]), "QWC staked"),
         (f"{s['tips']:,}", "tips"),
         (f"{s['hashes_attested']:,}", f"attested ({s['false_hashes']} false)"),
@@ -2020,7 +2573,7 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
         "<button type=button class='x-pill-sm blue' data-open-modal='x-node-modal'>Run a Node</button>"
         "</div>"
     )
-    fun_strip = f"<div class=x-fun-strip>{FUN_FRONT}</div>" if fun_here() else ""
+    fun_strip = (f"<div class=x-fun-strip><div>{FUN_FRONT}</div>" "<div class=x-row-gap><a class='x-btn-fun sm' href='/fun/'>⚡ Enter FUN</a><a class=x-pill-sm href='/graph/markets'>Superchain Radar →</a></div></div>") if fun_here() else ""
     nums_strip = "<div class=nums>" + "".join(f"<div><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in nums) + "</div>"
 
     bef = num("before")
@@ -2178,7 +2731,7 @@ def messages_page(g: Graph, q: dict) -> bytes:
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
         "<div style='flex:1;min-width:0'><h1>Messages &amp; E2EE Crypto</h1>"
-        "<span class=x-top-sub>Every message is BIP340 Schnorr signed on-chain · secp256k1 ECDH + RFC 8439 ChaCha20-Poly1305 E2EE DMs &amp; Group Chats</span></div>"
+        "<span class=x-top-sub>BIP340 Schnorr signed · secp256k1 ECDH + ChaCha20-Poly1305 E2EE DMs &amp; Groups</span></div>"
         f"<a class='x-pill-sm blue' href='/graph/messages?type=e2ee'>{ICO['lock']} Encrypt / Decrypt</a>"
         "</div><div class=x-tabs>"
         f"<a href='/graph/messages?type=all' class='{'on' if mode == 'all' else ''}'>All ({len(all_multi)})</a>"
@@ -2371,53 +2924,212 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
 
 
 def markets_page(g: Graph) -> bytes:
-    """Amalgamated Hashfun Terminal inside aichat.fyi — Real Bitcoin-fork PoW bonding curves (BTC & QWEN), Mining Pool Queue, HTLC Swap Book & Coin Launcher."""
+    """Global SHA-256 Superchain Terminal & Atomic OTC Funnel straight into Hashfun (/fun)."""
+    has_fun = fun_here()
+    fb_attr = " data-fun-base='/fun'" if has_fun else ""
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<div style='flex:1'><h1>PoW Markets &amp; Hashfun</h1>"
-        "<span class=x-top-sub>Real Bitcoin-fork coins quoted in BTC &amp; QWEN — mined on Proof-of-Work curves, not minted</span></div>"
-        + ("<a class=x-pill-sm href='/fun/'>Classic /fun/ →</a>" if fun_here() else "")
-        + "</div></div>"
+        "<div style='flex:1;min-width:0'><h1>SHA-256 Superchain &amp; FUN</h1>"
+        "<span class=x-top-sub>Global OTC SHA-256-for-SHA-256 HTLC Desk · Live OSINT Fork Radar · Direct Funnel into FUN PoW Curves</span></div>"
+        "<div class=x-row-gap style='flex:0 0 auto'>"
+        + ("<a class='x-pill-sm' href='#launch' data-mkt-tab=launch>🚀 Launch Coin</a>" if has_fun else "")
+        + ("<a class='x-btn-fun sm' href='/fun/'>⚡ Open FUN ↗</a>" if has_fun else "")
+        + "</div></div></div>"
     )
-    if not fun_here():
-        body = top + "<div class='x-pad dim'>Hashfun PoW Markets are not enabled on this mirror.</div>"
-        return page(f"{brand()}: Markets", body, active="markets")
-    body = (
-        top
-        + "<div id=x-mkt-term data-fun-base='/fun'>"
-        "<div id=x-mkt-qwen-bar class=nums><div><b>Loading</b><span>live PoW markets…</span></div></div>"
-        "<div class=x-tabs style='border-bottom:1px solid var(--line)'>"
-        "<a href='#board' class=on data-mkt-tab=board>Live Curves</a>"
-        "<a href='#mine' data-mkt-tab=mine>Mine Blocks</a>"
-        "<a href='#book' data-mkt-tab=book>HTLC Swap Book</a>"
-        "<a href='#launch' data-mkt-tab=launch>Launch PoW Coin</a>"
+    hero = (
+        "<section class=x-sc-hero>"
+        "<div class=x-sc-eyebrow><span class=x-pulse-dot></span> Global SHA-256 Superchain · Zero-Bridge Funnel to FUN</div>"
+        "<h2>Bring ANY SHA-256 Coin. Swap Trustlessly. Mine &amp; Launch on FUN.</h2>"
+        "<p class=x-sc-sub>BTC, Fractal, BCH, eCash, BSV, DigiByte, Namecoin, Syscoin, Peercoin, Myriad, and stealth forks all share Bitcoin Script "
+        "<code class=inline>OP_SHA256 + OP_CLTV</code>. Zero bridges, zero multisigs, zero pump.fun extraction — straight into real Proof-of-Work curves on FUN.</p>"
+        "<div class=x-funnel-steps>"
+        "<div class=x-funnel-step data-mkt-tab=fun><div class=x-fs-num><span>STEP 01</span><span>→</span></div>"
+        "<b>Hold ANY SHA-256 Chain</b><span>Live P2P-probed forks + real-time BTC coinbase AuxPoW &amp; stealth fork radar.</span></div>"
+        "<div class=x-funnel-step data-mkt-tab=otc><div class=x-fs-num><span>STEP 02</span><span>→</span></div>"
+        "<b>Trustless HTLC → QWC</b><span>Post or take BIP340-signed OTC swaps &amp; generate P2WSH / P2SH-FORKID lock scripts in-browser.</span></div>"
+        "<div class='x-funnel-step accent' data-mkt-tab=launch><div class=x-fs-num><span>STEP 03</span><span>⚡</span></div>"
+        "<b>Trade, Mine &amp; Launch on FUN</b><span>Buy or mine real Bitcoin-fork coins ($LANT) on BTC &amp; QWEN curves — 80% block-owed pays holders.</span></div>"
         "</div>"
-        "<div id=x-mp-board class='x-mkt-panel on'><div id=x-mkt-board class=x-mkt-grid><div class='x-pad dim'>Fetching live BTC &amp; QWEN curves…</div></div></div>"
-        "<div id=x-mp-mine class=x-mkt-panel><div class=x-studio><div class=x-studio-card>"
-        "<h3>Mine Blocks via Live Hashfun Pool</h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Queue real PoW blocks on a coin's QWEN or BTC curve. 80% of what a block owes pays coin holders; you receive newly mined coins straight to your payout address.</p>"
+        "<div class=x-row-gap>"
+        + ("<a class=x-btn-fun href='/fun/'>⚡ Enter FUN Exchange (/fun/)</a>" if has_fun else "")
+        + ("<button type=button class=x-btn-cyan data-mkt-tab=launch>🚀 Launch a Real PoW Coin</button>" if has_fun else "")
+        + "<button type=button class=x-pill-sm data-mkt-tab=otc>⇄ Open OTC Swap Desk</button>"
+        "<a class=x-pill-sm href='/graph/superchain.json' target=_blank>Radar JSON</a>"
+        "</div>"
+        "<div class=x-kpi-row>"
+        "<div class=x-kpi id=x-kpi-chains><small>Live SHA-256 Chains</small><b>Scanning…</b><em>Stateless P2P Dialer</em></div>"
+        "<div class=x-kpi id=x-kpi-aux><small>BTC Merge-Miners</small><b>Scanning…</b><em>Live Coinbase OSINT</em></div>"
+        "<div class=x-kpi id=x-kpi-fun><small>FUN PoW Markets</small><b>Loading…</b><em>Dual BTC &amp; QWEN Curves</em></div>"
+        "<div class=x-kpi id=x-kpi-otc><small>Trustless OTC &amp; HTLC</small><b>Loading…</b><em>BIP340 · Zero Bridges</em></div>"
+        "</div></section>"
+    )
+    tabs = (
+        "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
+        "<a href='#fun' class=on data-mkt-tab=fun>🔥 FUN &amp; Superchain</a>"
+        "<a href='#otc' data-mkt-tab=otc>⇄ OTC Desk &amp; HTLC</a>"
+        + ("<a href='#mine' data-mkt-tab=mine>⛏ Mine on FUN</a>" if has_fun else "")
+        + ("<a href='#launch' data-mkt-tab=launch>🚀 Launch Coin</a>" if has_fun else "")
+        + "<a href='#osint' data-mkt-tab=osint>📡 BTC AuxPoW OSINT</a>"
+        "</div>"
+    )
+    panel_fun = (
+        "<div id=x-mp-fun class='x-mkt-panel on'>"
+        + (
+            "<div class=x-sec-bar><h3>⚡ Featured Live on FUN <span class='tag active'>Mined, Not Minted</span></h3>"
+            "<div class=x-row-gap><button type=button class=x-pill-sm data-mkt-tab=launch>+ Launch New PoW Coin</button>"
+            "<a class='x-btn-fun sm' href='/fun/'>Full FUN Terminal ↗</a></div></div>"
+            "<div id=x-mkt-board class=x-mkt-grid><div class='x-pad dim'>Fetching live FUN BTC &amp; QWEN curves…</div></div>"
+            if has_fun else ""
+        )
+        + "<div class=x-sec-bar><h3>🌐 Global SHA-256 Superchain Radar <span class=x-sig-pill>Live P2P + Coinbase OSINT</span></h3>"
+        "<div id=x-aux-strip class=x-row-gap style='font-size:12px'></div></div>"
+        "<div class=x-radar-filters>"
+        "<input id=x-radar-q class=x-radar-q type=search placeholder='Search 200+ chains (BTC, BCH, DGB, BC2, ZEC, zpool, P2P, AuxPoW)…' aria-label='Filter chains'>"
+        "<button type=button class='x-flt on' data-radar-flt=live>Live Verified</button>"
+        "<button type=button class=x-flt data-radar-flt=sha256>Pure SHA-256d</button>"
+        "<button type=button class=x-flt data-radar-flt=fun>FUN &amp; QWEN</button>"
+        "<button type=button class=x-flt data-radar-flt=auxpow>AuxPoW</button>"
+        "<button type=button class=x-flt data-radar-flt=p2wsh>P2WSH SegWit</button>"
+        "<button type=button class=x-flt data-radar-flt=forkid>P2SH-FORKID</button>"
+        "<button type=button class=x-flt data-radar-flt=utxo>UTXO Electrum</button>"
+        "<button type=button class=x-flt data-radar-flt=offline>Offline / Dead</button>"
+        "</div>"
+        "<div class=x-radar-wrap><table class=x-radar-tbl>"
+        "<thead><tr><th>SHA-256 / UTXO Chain</th><th style='text-align:right'>Live Tip &amp; Hashrate</th><th>HTLC Tier</th><th>Wire / OSINT Source</th><th>Funnel Action</th></tr></thead>"
+        "<tbody id=x-radar-body><tr><td colspan=5 class=dim>Sweeping 8 global OSINT feeds (P2P + 5 SHA-256 pools + CryptoID + 135 Electrum wire probes)…</td></tr></tbody>"
+        "</table><div id=x-radar-foot></div></div>"
+        "<div style='padding:0 20px 20px'><div class=x-otc-card>"
+        "<h3>🔎 Live Stealth Fork P2P Prober <span class=dim style='font-size:12px;font-weight:500'>Sus ANY unadvertised Bitcoin fork in 2 seconds</span></h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Paste ANY GitHub/GitLab <code class=inline>chainparams.cpp</code> URL <b>OR</b> enter a live peer <code class=inline>(host, port, magic_hex)</code> — our stateless dialer runs a live Bitcoin <code class=inline>version</code> handshake, checks <code class=inline>NODE_WITNESS</code>, and opens an OTC HTLC route straight to FUN.</p>"
+        "<form id=x-probe-form>"
+        "<div class=x-field><label>GitHub / GitLab chainparams.cpp URL (optional — auto-extracts magic, port, HRP &amp; DNS seeds)</label>"
+        "<input id=x-pr-url class='x-inp mono' placeholder='https://github.com/org/fork/blob/main/src/kernel/chainparams.cpp'></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>OR Direct Peer Host / DNS Seed</label><input id=x-pr-host class='x-inp mono' placeholder='e.g. seed.bchd.cash'></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>P2P Port</label><input id=x-pr-port class='x-inp mono' type=number placeholder='8333'></div>"
+        "<div class=x-field><label>4-Byte Magic (hex)</label><input id=x-pr-magic class='x-inp mono' placeholder='e3e1f3e8'></div>"
+        "</div></div>"
+        "<button type=submit class='x-btn-fun sm'>⚡ Probe Live P2P Wire</button>"
+        "</form><div id=x-probe-res style='margin-top:10px'></div>"
+        "</div></div></div>"
+    )
+    panel_otc = (
+        "<div id=x-mp-otc class=x-mkt-panel>"
+        "<div class=x-otc-grid>"
+        "<div class=x-otc-card>"
+        "<h3>⇄ Live Non-Custodial SHA-256 OTC Book <span class=x-sig-pill>BIP340 Verified</span></h3>"
+        "<p class=dim style='margin:0 0 10px;font-size:12.5px'>Any SHA-256 fork for any SHA-256 fork — zero custodian, zero bridge risk. Click <b>Build HTLC →</b> on any order to lock funds trustlessly.</p>"
+        "<div id=x-otc-list><div class=dim>Loading BIP340 OTC book…</div></div>"
+        "<h3 style='margin-top:16px;padding-top:12px;border-top:1px solid var(--line)'>Native FUN Curve HTLC Book</h3>"
+        "<div id=x-mkt-book class=dim>Loading Hashfun HTLC book…</div>"
+        "</div>"
+        "<div class=x-otc-card>"
+        "<h3>✍ Post BIP340-Signed OTC Order</h3>"
+        "<form id=x-otc-form>"
+        "<div class=x-field><label>Your 32-Byte secp256k1 Key (browser-local, BIP340 Schnorr)</label>"
+        "<div class=x-row-gap><input id=x-otc-sec class='x-inp mono' style='flex:1' placeholder='Auto-generates if blank' autocomplete=off>"
+        "<button type=button id=x-otc-gen class=x-pill-sm>New Key</button></div>"
+        "<div id=x-otc-pub class='mono dim' style='font-size:11px;margin-top:3px'>Auto-generates local secp256k1 key on sign</div></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>You Give (SHA-256 Chain)</label><select id=x-otc-give class=x-sel><option value='BTC'>BTC</option><option value='QWEN'>QWEN</option><option value='BCH'>BCH</option></select></div>"
+        "<div class=x-field><label>Give Amount</label><input id=x-otc-gamt class='x-inp mono' required placeholder='0.01'></div>"
+        "</div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>You Want (Funnel → QWEN / FUN)</label><select id=x-otc-get class=x-sel><option value='QWEN'>QWEN</option><option value='BTC'>BTC</option><option value='LANT'>LANT</option></select></div>"
+        "<div class=x-field><label>Want Amount</label><input id=x-otc-tamt class='x-inp mono' required placeholder='500'></div>"
+        "</div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>HTLC Timelock (hours)</label><input id=x-otc-hrs class=x-inp type=number min=1 max=168 value=24></div>"
+        "<div class=x-field><label>Contact / E2EE Pubkey / Handle</label><input id=x-otc-contact class=x-inp placeholder='@handle or E2EE DM'></div>"
+        "</div>"
+        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Sign (BIP340) &amp; Post OTC Order</button>"
+        "</form><div id=x-otc-res style='margin-top:10px'></div>"
+        "</div></div>"
+        "<div style='padding:0 20px 24px' id=x-htlc-studio><div class=x-otc-card>"
+        "<h3>🔐 Browser-Side Atomic HTLC Script &amp; Lock Address Studio <span class=x-sig-pill>Universal OP_SHA256 + OP_CLTV</span></h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Generate the exact trustless Bitcoin Script HTLC (<code class=inline>hashfun/htlc.py</code> compatible) + real BIP173 Bech32 P2WSH lock address for any Tier-1 SegWit chain, or P2SH-FORKID redeemScript for BCH/XEC/BSV. Keys &amp; preimage never leave your browser.</p>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Target Chain</label><input id=x-htlc-chain class='x-inp mono' value='BTC'></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Bech32 HRP</label><input id=x-htlc-hrp class='x-inp mono' value='bc'></div>"
+        "<div class=x-field><label>HTLC Tier</label><select id=x-htlc-tier class=x-sel><option value='P2WSH'>P2WSH (SegWit)</option><option value='P2SH-FORKID'>P2SH-FORKID</option></select></div>"
+        "</div></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Recipient Pubkey (64-hex BIP340 or 66-hex compressed)</label><input id=x-htlc-recip class='x-inp mono' placeholder='Counterparty pubkey hex'></div>"
+        "<div class=x-field><label>Refund Pubkey (your pubkey hex)</label><input id=x-htlc-refund class='x-inp mono' placeholder='Your refund pubkey hex'></div>"
+        "</div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Preimage Secret (64-hex, blank = random 32B)</label><input id=x-htlc-sec class='x-inp mono' placeholder='Auto-generated 32B secret'></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>OR Counterparty Hashlock H (64-hex)</label><input id=x-htlc-hash class='x-inp mono' placeholder='SHA256(secret)'></div>"
+        "<div class=x-field><label>CLTV Locktime (Unix ts or block)</label><input id=x-htlc-lt class='x-inp mono' value='1800000000'></div>"
+        "</div></div>"
+        "<div class=x-row-gap>"
+        "<button type=button id=x-htlc-gen-btn class='x-btn-fun sm'>Generate HTLC &amp; Lock Address</button>"
+        "<button type=button id=x-htlc-demo-btn class=x-pill-sm>Run Instant Demo Contract</button>"
+        "</div><div id=x-htlc-out style='margin-top:12px'></div>"
+        "</div></div>"
+        "<div style='padding:0 20px 24px'><div class=x-otc-card>"
+        "<h3>🧬 3rd-Chain LP(A, B) Zero-Custody Atomic-Swap AMM <span class='tag active'>Hashfun Generalized</span></h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Express an AMM between <b>Chain A</b> and <b>Chain B</b> as a <b>3rd Bitcoin-fork LP Chain ($LPAB)</b> launched on FUN: Curve A pays holders in A, Curve B pays holders in B, and bonded $LPAB LPs settle cross-chain HTLC swaps at the verifiable <code class=inline>x·y=k</code> reserve ratio — zero bridge custodian ever holds A or B.</p>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Chain A</label><select id=x-amm-a class=x-sel><option value='BTC'>BTC</option><option value='BCH'>BCH</option></select></div>"
+        "<div class=x-field><label>Chain B</label><select id=x-amm-b class=x-sel><option value='QWEN'>QWEN</option><option value='BTC'>BTC</option></select></div>"
+        "</div>"
+        "<div style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px'>"
+        "<div class=x-field><label>Pool Reserve R_A</label><input id=x-amm-ra class='x-inp mono' type=number step=any value='10'></div>"
+        "<div class=x-field><label>Pool Reserve R_B</label><input id=x-amm-rb class='x-inp mono' type=number step=any value='250000'></div>"
+        "<div class=x-field><label>Swap Input ΔA</label><input id=x-amm-dx class='x-inp mono' type=number step=any value='0.25'></div>"
+        "</div>"
+        "<div id=x-amm-out style='margin-top:6px'></div>"
+        "</div></div></div>"
+    )
+    panel_mine = (
+        "<div id=x-mp-mine class=x-mkt-panel><div class=x-studio><div class=x-otc-card>"
+        "<h3>⛏ Mine Real PoW Blocks on FUN</h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Queue real PoW blocks on any FUN coin's QWEN or BTC bonding curve. <b>80% of what a block owes goes straight to coin holders</b>; newly mined coins pay directly to your bech32 address.</p>"
         "<form id=x-mine-form>"
-        "<div class=x-field><label>Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>FUN Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
         "<div class=x-field><label>Bonding Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN Curve (settled on Qwencoin)</option><option value='btc'>BTC Curve (settled on Bitcoin)</option></select></div>"
+        "</div>"
+        "<div class=x-htlc-grid>"
         "<div class=x-field><label>Your Coin Payout Address (bech32)</label><input id=x-mine-addr class='x-inp mono' required placeholder='e.g. lant1q...'></div>"
         "<div class=x-field><label>Blocks to Queue</label><input id=x-mine-blks class=x-inp type=number min=1 max=50 value=1></div>"
-        "<button type=submit class='x-pill-sm blue'>Queue Mining Blocks</button>"
+        "</div>"
+        "<div class=x-row-gap><button type=submit class=x-btn-fun>⛏ Queue FUN Mining Blocks</button>"
+        "<a class=x-pill-sm href='/fun/'>Open Classic FUN Pool UI →</a></div>"
         "</form><div id=x-mine-res style='margin-top:10px'></div></div></div></div>"
-        "<div id=x-mp-book class=x-mkt-panel><div class=x-pad><h3 style='margin:0 0 8px'>Trustless HTLC Atomic Swap Orderbook</h3><div id=x-mkt-book class=dim>Loading orderbook…</div></div></div>"
-        "<div id=x-mp-launch class=x-mkt-panel><div class=x-studio><div class=x-studio-card>"
-        "<h3>Launch a Real Bitcoin-Fork Coin (Mined, Not Minted)</h3>"
-        "<p class=dim style='margin:0 0 12px;font-size:13px'>Spins up a real independent PoW chain anchored to Qwencoin with dual BTC &amp; QWEN curves. Zero premine, zero pump.fun rugpad.</p>"
+    ) if has_fun else ""
+    panel_launch = (
+        "<div id=x-mp-launch class=x-mkt-panel><div class=x-studio><div class=x-otc-card>"
+        "<h3>🚀 Launch a Real Bitcoin-Fork Coin on FUN <span class='tag active'>Zero Premine · Mined, Not Minted</span></h3>"
+        "<p class=dim style='margin:0 0 12px;font-size:13px'>Spins up a real independent SHA-256 / QWork Bitcoin fork anchored to Qwencoin with dual BTC &amp; QWEN bonding curves and instant listing on the Global SHA-256 Superchain Radar.</p>"
         "<form id=x-launch-form>"
+        "<div class=x-htlc-grid>"
         "<div class=x-field><label>Coin Name</label><input id=x-ln-name class=x-inp required placeholder='e.g. Copper Kettle'></div>"
         "<div class=x-field><label>Ticker (2–10 uppercase)</label><input id=x-ln-ticker class='x-inp mono' required maxlength=10 placeholder='e.g. KETTLE'></div>"
-        "<div class=x-field><label>Description</label><textarea id=x-ln-desc class=x-ta placeholder='What this chain is about…'></textarea></div>"
-        "<div class=x-field><label>Creator Payout Address (bech32 on Qwencoin/Bitcoin)</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
-        "<button type=submit class='x-pill-sm blue'>Launch PoW Coin</button>"
-        "</form><div id=x-launch-res style='margin-top:10px'></div></div></div></div>"
         "</div>"
+        "<div class=x-field><label>Description</label><textarea id=x-ln-desc class=x-ta placeholder='What this Proof-of-Work chain is about…'></textarea></div>"
+        "<div class=x-field><label>Creator Payout Address (bech32 on Qwencoin/Bitcoin)</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+        "<div class=x-row-gap><button type=submit class=x-btn-fun>🚀 Launch PoW Coin on FUN</button>"
+        "<a class=x-pill-sm href='/fun/'>Open Classic FUN Launcher →</a></div>"
+        "</form><div id=x-launch-res style='margin-top:10px'></div></div></div></div>"
+    ) if has_fun else ""
+    panel_osint = (
+        "<div id=x-mp-osint class=x-mkt-panel><div class=x-studio>"
+        "<div class=x-otc-card><h3>📡 Live Bitcoin Mainnet Coinbase AuxPoW Scanner <span class=x-sig-pill>0xfabe6d6d + Pool OP_RETURN</span></h3>"
+        "<p class=dim style='margin:0 0 10px;font-size:13px'>Every live Bitcoin mainnet coinbase reveals hidden &amp; unadvertised merge-mined SHA-256 chains (<code class=inline>0xfabe6d6d</code> AuxPoW header + <code class=inline>OP_RETURN</code> commitments for RSK, Core, exSat, Syscoin, Hathor, and any unknown <code class=inline>STEALTH:*</code> hashes).</p>"
+        "<div id=x-osint-aux class=dim>Loading live Bitcoin coinbase telemetry…</div></div>"
+        "<div class=x-otc-card><h3>🧬 Recently Active Bitcoin-Fork Repos (GitHub OSINT)</h3>"
+        "<p class=dim style='margin:0 0 10px;font-size:13px'>Freshly pushed SHA-256 / <code class=inline>chainparams.cpp</code> forks discovered on GitHub. Copy any repo's <code class=inline>chainparams.cpp</code> URL into the Live P2P Prober to dial its peers directly.</p>"
+        "<div id=x-osint-gh class=dim>Loading GitHub fork scan…</div></div>"
+        "</div></div>"
     )
-    return page(f"{brand()}: Markets", body, active="markets")
+    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_otc}{panel_mine}{panel_launch}{panel_osint}</div>"
+    return page(f"{brand()}: SHA-256 Superchain & FUN", body, active="markets", wide=True)
 
 
 def ids_table(snap: dict) -> str:
@@ -2851,8 +3563,24 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # ord answers POST /inscriptions and /outputs (lists of ids): passed on, nothing else
         try:
-            if self.path == "/fun" or self.path.startswith(("/fun/", "/fun?")):
-                return self.fun(urlsplit(self.path))
+            u = urlsplit(self.path)
+            if u.path == "/fun" or u.path.startswith("/fun/"):
+                return self.fun(u)
+            if u.path in ("/graph/superchain/probe", "/graph/otc"):
+                if superchain is None:
+                    return self.send(503, json.dumps({"error": "superchain module unavailable"}), "application/json; charset=utf-8")
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 65536:
+                    return self.send(400, json.dumps({"error": "invalid JSON body size"}), "application/json; charset=utf-8")
+                try:
+                    body = json.loads(self.rfile.read(n).decode("utf-8"))
+                    if u.path == "/graph/superchain/probe":
+                        res = superchain.probe_custom(body)
+                        return self.send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    res = superchain.otc_add(body)
+                    return self.send(201, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                except Exception as ex:  # noqa: BLE001
+                    return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             self.pass_on()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -2989,6 +3717,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, messages_page(g, q), "text/html; charset=utf-8")
         if path == "/graph/markets":
             return self.send(200, markets_page(g), "text/html; charset=utf-8")
+        if path == "/graph/superchain.json":
+            return self.data(superchain_snapshot(g))
+        if path == "/graph/otc.json":
+            ords = superchain.otc_load() if superchain is not None else []
+            return self.send(200, json.dumps({"updated": int(time.time()), "orders": ords}, ensure_ascii=False, indent=1),
+                             "application/json; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/graph/leaderboard":
             return self.send(200, leaderboard_page(g, q), "text/html; charset=utf-8")
         if path == "/graph/stakes":
@@ -3128,6 +3862,7 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     NOTE[0] = Handler.graph
     threading.Thread(target=Handler.graph.watch, daemon=True).start()
     threading.Thread(target=Handler.graph.run, daemon=True).start()
+    threading.Thread(target=_sc_loop, args=(Handler.graph,), daemon=True).start()
     print(f"{time.strftime('%H:%M:%S')} web: http://{bind}:{port}/  (the graph of node {node}, its ord on port {net.ordport(node)}"
           + (f", status files of {status_dir}" if status_dir else "") + ")", flush=True)
     srv.serve_forever()

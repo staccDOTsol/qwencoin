@@ -204,13 +204,11 @@ class MatrixMaker:
             if ref_px <= 0:
                 skipped += 1
                 continue
-            tick = max(1, int(inst.get("tick_size") or 1))
-            min_bid_lvls = 1 if ref_px <= tick * 3 else len(LADDER_BPS)
             prev = self.last_ref.get(sym, 0)
             have_b = int(cm.get("resting_bids") or 0)
             have_a = int(cm.get("resting_asks") or 0)
             drift_bps = (abs(ref_px - prev) * 10_000 // prev) if prev > 0 else 10_000
-            if force or prev <= 0 or drift_bps >= REQUOTE_DRIFT_BPS or have_b < min_bid_lvls or have_a < len(LADDER_BPS):
+            if force or prev <= 0 or drift_bps >= REQUOTE_DRIFT_BPS or have_b < 1 or have_a < 1:
                 b_ok, a_ok = self.quote_symbol(inst, ref_px)
                 quoted += 1
                 total_bids += b_ok

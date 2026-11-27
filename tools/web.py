@@ -3153,7 +3153,7 @@ function tryUnlockAll(secHex){
   if(!app)return;
   var sym=(app.getAttribute('data-sym')||'BTC-USD-PERP').toUpperCase();
   var initView=(app.getAttribute('data-view')||'ALL').toUpperCase();
-  var T={insts:{},list:[],indices:{},books:{},oracle:null,side:'BUY',mode:'LIMIT',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE',btcAddr:'',btcName:'',btcSats:0,depInfo:null};
+  var T={insts:{},list:[],indices:{},books:{},quoteFx:{},reserves:null,oracle:null,side:'BUY',mode:'LIMIT',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE',btcAddr:'',btcName:'',btcSats:0,depInfo:null};
   function getSec(){return QWG_E2EE.walletSec();}
   function pxDiv(inst){
     if(!inst)return 1;
@@ -3221,7 +3221,16 @@ function tryUnlockAll(secHex){
     var pxInt=T.mode==='MARKET'?(T.side==='BUY'?Math.ceil(bestAsk*1.02):Math.max(cur.tick_size,Math.floor(bestBid*0.98))):humanToPx(pxIn&&pxIn.value,cur);
     if(!pxInt)pxInt=ix.mark_price||ix.index_price||0;
     var qInt=humanToQty(qtyIn&&qtyIn.value,cur);
-    var notSats=(pxInt&&qInt)?Math.floor((qInt*pxInt*(cur.contract_multiplier||1))/1e8):0;
+    var fxE4=(cur.quote_asset!==cur.collateral_asset)?Number((T.quoteFx&&T.quoteFx[cur.quote_asset+':'+cur.collateral_asset])||0):0;
+    var pScale=Number(cur.price_scale||pxDiv(cur)||1);
+    var notSats=0;
+    if(pxInt&&qInt){
+      if(cur.quote_asset!==cur.collateral_asset&&fxE4>0){
+        notSats=Math.floor((qInt*pxInt*(cur.contract_multiplier||1)*fxE4)/(1e8*pScale*10000));
+      }else{
+        notSats=Math.floor((qInt*pxInt*(cur.contract_multiplier||1))/1e8);
+      }
+    }
     var reqSats=cur.kind==='PERP'?Math.ceil((notSats*(cur.im_bps||1000))/10000):(T.side==='BUY'?notSats:qInt);
     var lev=cur.kind==='PERP'?Math.round((cur.max_leverage_bps||100000)/10000):1;
     var liqPx=0;
@@ -3349,11 +3358,22 @@ function tryUnlockAll(secHex){
     }
     if(bEl){
       var ks=Object.keys(acct.balances||{});
-      bEl.innerHTML=ks.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Asset</th><th>Spendable</th><th>Orders</th><th>Margin</th><th>Pending Settle</th><th>Pending Exit</th><th>Total</th></tr></thead><tbody>'
-        +ks.map(function(a){
-          var b=acct.balances[a];
-          return '<tr><td><b>'+escH(a)+'</b></td><td class=n>'+fSats(b.spendable)+'</td><td class=n>'+fSats(b.reserved_orders)+'</td><td class=n>'+fSats(b.reserved_margin)+'</td><td class=n>'+fSats(b.pending_settlement)+'</td><td class=n>'+fSats(b.pending_withdrawal)+'</td><td class=n><b>'+fSats(b.credit_total)+'</b></td></tr>';
-        }).join('')+'</tbody></table></div>'):'<div class="x-pad dim">0 balances on this BIP340 key — <button type=button class="x-pill-sm blue" data-open-wallet=deposit>Deposit Mainnet BTC</button> to trade live.</div>';
+      bEl.innerHTML=(function(){
+        var r=T.reserves||{},btcR=(r.assets&&r.assets.BTC)||{};
+        var por='<div style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px">'
+          +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>🛡 Vault Proof-of-Reserves (Mainnet)</b>'
+          +'<span class="x-vbadge ok">'+escH(r.custody_mode||'watch-only')+'</span></div>'
+          +'<div style="margin-top:4px">Real L1 BTC Deposits: <b style="color:var(--ok)">'+((btcR.net_real_l1_vault_sats||0)/1e8).toFixed(6)+' BTC</b>'
+          +' · Operator Quote Credit (disclosed separately): <b class=dim>'+((btcR.operator_quote_credit_sats||0)/1e8).toFixed(2)+' BTC</b>'
+          +(r.vault_master_pubkey?(' · Watch-Only Master Pub: <code class=inline>'+escH(r.vault_master_pubkey.slice(0,18))+'…</code>'):'')
+          +'</div></div>';
+        if(!ks.length)return por+'<div class="x-pad dim">0 balances on this BIP340 key — <button type=button class="x-pill-sm blue" data-open-wallet=deposit>Deposit Mainnet BTC</button> to trade live.</div>';
+        return por+'<div class=wrap><table class=x-radar-tbl><thead><tr><th>Asset</th><th>Spendable</th><th>Orders</th><th>Margin</th><th>Pending Settle</th><th>Pending Exit</th><th>Total</th></tr></thead><tbody>'
+          +ks.map(function(a){
+            var b=acct.balances[a];
+            return '<tr><td><b>'+escH(a)+'</b></td><td class=n>'+fSats(b.spendable)+'</td><td class=n>'+fSats(b.reserved_orders)+'</td><td class=n>'+fSats(b.reserved_margin)+'</td><td class=n>'+fSats(b.pending_settlement)+'</td><td class=n>'+fSats(b.pending_withdrawal)+'</td><td class=n><b>'+fSats(b.credit_total)+'</b></td></tr>';
+          }).join('')+'</tbody></table></div>';
+      })();
     }
     updateTicketSummary();
     if(sEl){
@@ -3370,10 +3390,13 @@ function tryUnlockAll(secHex){
       fetch('/api/v1/trades?symbol='+encodeURIComponent(sym)+'&limit=20').then(function(r){return r.json();}),
       fetch('/api/v1/index').then(function(r){return r.json();}),
       fetch('/api/v1/oracle').then(function(r){return r.json();}).catch(function(){return null;}),
-      signedFetch('GET','/api/v1/account').catch(function(){return null;})
+      signedFetch('GET','/api/v1/account').catch(function(){return null;}),
+      fetch('/api/v1/vault/reserves').then(function(r){return r.json();}).catch(function(){return null;})
     ]).then(function(a){
       var list=(a[0]&&a[0].instruments)||[];
       T.list=list;
+      T.quoteFx=(a[0]&&a[0].quote_fx_e4)||{};
+      if(a[6])T.reserves=a[6];
       list.forEach(function(i){T.insts[i.symbol]=i;});
       if(!T.insts[sym]&&list.length)sym=list[0].symbol;
       var sel=document.getElementById('x-tr-sym');
@@ -3486,8 +3509,18 @@ function tryUnlockAll(secHex){
         if(!pxInt)pxInt=ix.mark_price||ix.index_price||0;
         if(bal>0&&pxInt>0){
           var avail=Math.floor(bal*pFrac);
-          var qtySats=cur.kind==='PERP'?Math.floor((avail*10000*1e8)/(Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1))))
-            :(T.side==='BUY'?Math.floor((avail*1e8)/Math.max(1,pxInt)):avail);
+          var fxE4=(cur.quote_asset!==cur.collateral_asset)?Number((T.quoteFx&&T.quoteFx[cur.quote_asset+':'+cur.collateral_asset])||0):0;
+          var pScale=Number(cur.price_scale||pxDiv(cur)||1);
+          var qtySats=0;
+          if(cur.kind==='PERP'){
+            if(cur.quote_asset!==cur.collateral_asset&&fxE4>0){
+              qtySats=Math.floor((avail*10000*1e8*pScale*10000)/Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1)*fxE4));
+            }else{
+              qtySats=Math.floor((avail*10000*1e8)/Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1)));
+            }
+          }else{
+            qtySats=T.side==='BUY'?Math.floor((avail*1e8)/Math.max(1,pxInt)):avail;
+          }
           qtySats=Math.max(cur.lot_size,Math.floor(qtySats/cur.lot_size)*cur.lot_size);
           qi.value=(qtySats/1e8).toFixed(4);
         }else{
@@ -5838,6 +5871,61 @@ class Handler(BaseHTTPRequestHandler):
         eng = EXCHANGE[0] or _init_exchange()
         if eng is None or handle_exchange_rest is None:
             return self.send(503, json.dumps({"error": "exchange engine unavailable"}), "application/json; charset=utf-8")
+        if method == "GET" and u.path == "/api/v1/admin/withdrawals":
+            cookie_p = net.RUN / "n1" / ".cookie"
+            adm_ok = False
+            if cookie_p.is_file():
+                import hashlib as _hl
+                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+            if not adm_ok:
+                return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
+            qp = net.RUN / "exchange-withdrawals.jsonl"
+            wds = []
+            if qp.is_file():
+                by_id = {}
+                for ln in qp.read_text(errors="replace").splitlines():
+                    try:
+                        r = json.loads(ln)
+                        if r.get("withdraw_id"):
+                            by_id[r["withdraw_id"]] = r
+                    except Exception:
+                        pass
+                wds = list(by_id.values())
+            d_addrs = []
+            try:
+                import exchange_vault as _ev
+                d_addrs = _ev.list_derived_addresses()
+            except Exception:
+                pass
+            return self.send(200, json.dumps({"ok": True, "withdrawals": wds, "derived_addresses": d_addrs}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if method == "POST" and u.path == "/api/v1/admin/withdraw_confirm":
+            cookie_p = net.RUN / "n1" / ".cookie"
+            adm_ok = False
+            if cookie_p.is_file():
+                import hashlib as _hl
+                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+            if not adm_ok:
+                return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 16384:
+                return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
+            try:
+                req_j = json.loads(self.rfile.read(n).decode("utf-8"))
+                wid = str(req_j.get("withdraw_id") or "")
+                acct = str(req_j.get("account") or "").lower()
+                asset = str(req_j.get("asset") or "").upper()
+                amt = int(req_j.get("amount_sats") or 0)
+                txid = str(req_j.get("txid") or "").strip()
+                bal = eng.withdraw_finalize(acct, asset, amt, txid)
+                qp = net.RUN / "exchange-withdrawals.jsonl"
+                qp.parent.mkdir(parents=True, exist_ok=True)
+                with open(qp, "a", encoding="utf-8") as fp:
+                    fp.write(json.dumps({"withdraw_id": wid, "account": acct, "asset": asset, "amount_sats": amt, "txid": txid, "status": "BROADCAST_FINALIZED", "ts": int(time.time())}) + "\n")
+                return self.send(200, json.dumps({"ok": True, "withdraw_id": wid, "txid": txid, "balance": bal}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception as ex:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         if method == "POST" and u.path == "/api/v1/admin/vault_credit":
             peer_ip = (self.client_address[0] if self.client_address else "")
             is_local = peer_ip in ("127.0.0.1", "::1") and not self.headers.get("CF-Connecting-IP")

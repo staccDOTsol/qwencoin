@@ -38,7 +38,7 @@ for _p in (str(ROOT), str(TOOLS_DIR)):
         sys.path.insert(0, _p)
 
 import net  # noqa: E402
-from exchange_engine import _SECP_G, _SECP_N, _pmul  # noqa: E402
+from exchange_engine import _SECP_G, _SECP_N, _SECP_P, _padd, _pmul  # noqa: E402
 from exchange_spec import CANONICAL_ASSETS, SCALE  # noqa: E402
 
 UA = "qwencoin-vault/1"
@@ -153,25 +153,110 @@ def segwit_v0_encode(hrp: str, prog: bytes) -> str:
     return hrp + "1" + "".join(_B32_CHARSET[d] for d in (data + chk))
 
 
-# ------------------------------------------------------------------ Vault Key Management & Derivation
+# ------------------------------------------------------------------ Vault Key Management & Watch-Only Public Derivation
+def _vault_pub_path() -> Path:
+    return net.RUN / "exchange-vault.pub"
+
+
 def _vault_key_path() -> Path:
     return net.RUN / "exchange-vault.key"
 
 
-def load_or_create_vault_master() -> bytes:
-    p = _vault_key_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    if p.is_file():
-        raw = p.read_text().strip()
+def _vault_addr_log() -> Path:
+    return net.RUN / "vault-addresses.jsonl"
+
+
+def _compress_point(pt: Tuple[int, int]) -> bytes:
+    px, py = pt
+    return bytes([0x02 if (py & 1) == 0 else 0x03]) + px.to_bytes(32, "big")
+
+
+def _decompress_pubkey(comp33: bytes) -> Tuple[int, int]:
+    if len(comp33) != 33 or comp33[0] not in (2, 3):
+        raise ValueError("compressed secp256k1 pubkey must be 33 bytes starting with 02/03")
+    x = int.from_bytes(comp33[1:], "big")
+    if x >= _SECP_P:
+        raise ValueError("x out of field")
+    ysq = (pow(x, 3, _SECP_P) + 7) % _SECP_P
+    y = pow(ysq, (_SECP_P + 1) // 4, _SECP_P)
+    if (y * y) % _SECP_P != ysq:
+        raise ValueError("point not on secp256k1")
+    if (y & 1) != (comp33[0] & 1):
+        y = _SECP_P - y
+    return (x, y)
+
+
+def load_vault_master_pub() -> Tuple[bytes, str]:
+    """Return (33-byte compressed master pubkey, custody_mode).
+    Prefers watch-only `run/exchange-vault.pub` (zero private key on rented pod!).
+    Falls back to `run/exchange-vault.key` only if no watch-only pubkey exists.
+    """
+    pub_p = _vault_pub_path()
+    if pub_p.is_file():
+        raw = pub_p.read_text().strip()
+        if len(raw) == 66 and raw[:2] in ("02", "03"):
+            return bytes.fromhex(raw), "watch-only-pod-cold-mac-signer"
+    kp = _vault_key_path()
+    kp.parent.mkdir(parents=True, exist_ok=True)
+    if kp.is_file():
+        raw = kp.read_text().strip()
         if len(raw) == 64:
-            return bytes.fromhex(raw)
+            d = int.from_bytes(bytes.fromhex(raw), "big")
+            return _compress_point(_pmul(d, _SECP_G)), "hot-pod-key"
     sec = secrets.token_bytes(32)
-    p.write_text(sec.hex() + "\n")
+    kp.write_text(sec.hex() + "\n")
     try:
-        os.chmod(p, 0o600)
+        os.chmod(kp, 0o600)
     except OSError:
         pass
-    return sec
+    d = int.from_bytes(sec, "big")
+    return _compress_point(_pmul(d, _SECP_G)), "hot-pod-key"
+
+
+def derive_child_tweak(account_pub_hex: str, asset: str) -> int:
+    a = asset.strip().upper()
+    acct = account_pub_hex.strip().lower()
+    return int.from_bytes(hashlib.sha256(f"qwencoin-vault-v1:{a}:{acct}".encode("utf-8")).digest(), "big") % _SECP_N
+
+
+def derive_child_privkey(master_sec: bytes, account_pub_hex: str, asset: str) -> bytes:
+    """Used ONLY on the cold/local Mac signer to spend UTXOs received at a derived deposit address."""
+    d_master = int.from_bytes(master_sec, "big")
+    tweak = derive_child_tweak(account_pub_hex, asset)
+    d_child = (d_master + tweak) % _SECP_N
+    if d_child == 0:
+        d_child = 1
+    return d_child.to_bytes(32, "big")
+
+
+def _record_derived_addr(account: str, asset: str, addr: str) -> None:
+    p = _vault_addr_log()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    key = f"{asset}:{account}:{addr}"
+    try:
+        if p.is_file() and key in p.read_text(errors="ignore"):
+            return
+        with open(p, "a", encoding="utf-8") as fp:
+            fp.write(json.dumps({"key": key, "account": account, "asset": asset, "address": addr, "ts": int(time.time())}, separators=(",", ":")) + "\n")
+    except OSError:
+        pass
+
+
+def list_derived_addresses() -> List[dict]:
+    p = _vault_addr_log()
+    if not p.is_file():
+        return []
+    out, seen = [], set()
+    for ln in p.read_text(errors="replace").splitlines():
+        try:
+            rec = json.loads(ln)
+            k = rec.get("address")
+            if k and k not in seen:
+                seen.add(k)
+                out.append(rec)
+        except Exception:
+            pass
+    return out
 
 
 def asset_hrp(asset: str) -> str:
@@ -183,25 +268,27 @@ def asset_hrp(asset: str) -> str:
 
 
 def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
-    """Derive a unique, deterministic, spendable P2WPKH deposit address for (account, asset)."""
+    """Derive a unique, deterministic, spendable P2WPKH deposit address for (account, asset)
+    using watch-only public key tweaking: P_child = P_master + tweak * G."""
     a = asset.strip().upper()
     if a not in SUPPORTED_DEPOSIT_ASSETS:
         raise ValueError(f"unsupported deposit asset {a}")
     acct = account_pub_hex.strip().lower()
     if len(acct) != 64:
         raise ValueError("account must be 64-hex BIP340 x-only pubkey")
-    d_master = int.from_bytes(load_or_create_vault_master(), "big")
-    tweak = int.from_bytes(hashlib.sha256(f"qwencoin-vault-v1:{a}:{acct}".encode("utf-8")).digest(), "big") % _SECP_N
-    d_child = (d_master + tweak) % _SECP_N
-    if d_child == 0:
-        d_child = 1
-    px, py = _pmul(d_child, _SECP_G)
-    comp_pub = bytes([0x02 if (py & 1) == 0 else 0x03]) + px.to_bytes(32, "big")
+    master_pub_bytes, custody_mode = load_vault_master_pub()
+    p_master = _decompress_pubkey(master_pub_bytes)
+    tweak = derive_child_tweak(acct, a)
+    p_child = _padd(p_master, _pmul(tweak, _SECP_G))
+    if p_child is None:
+        raise ValueError("degenerate tweak point")
+    comp_pub = _compress_point(p_child)
     h160 = hash160(comp_pub)
     hrp = asset_hrp(a)
     addr = segwit_v0_encode(hrp, h160)
     spk = "0014" + h160.hex()
     min_confs = 1 if a == "BTC" else 2
+    _record_derived_addr(acct, a, addr)
     return {
         "account": acct,
         "asset": a,
@@ -209,9 +296,11 @@ def derive_deposit_address(account_pub_hex: str, asset: str = "BTC") -> dict:
         "address": addr,
         "script_pubkey": spk,
         "pubkey_compressed": comp_pub.hex(),
+        "vault_master_pubkey": master_pub_bytes.hex(),
+        "custody_mode": custody_mode,
         "bip21_scheme": "bitcoin" if a == "BTC" else a.lower(),
         "min_confs": min_confs,
-        "vault_scheme": "secp256k1-tweaked-p2wpkh-v1",
+        "vault_scheme": "secp256k1-watch-only-tweaked-p2wpkh-v1",
     }
 
 

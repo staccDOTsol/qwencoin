@@ -355,8 +355,20 @@ def handle_exchange_rest(
             return 200, {
                 "fence_epoch": engine.fence_epoch,
                 "event_seq": engine.event_seq,
+                "quote_fx_e4": dict(getattr(engine, "quote_fx_e4", {})),
                 "instruments": [i.to_dict() for i in engine.instruments.values()],
             }
+        if method == "GET" and path == "/api/v1/vault/reserves":
+            res = engine.vault_reserves_summary()
+            if _vault is not None:
+                try:
+                    mpub, cmode = _vault.load_vault_master_pub()
+                    res["vault_master_pubkey"] = mpub.hex()
+                    res["custody_mode"] = cmode
+                    res["derived_deposit_addresses_count"] = len(_vault.list_derived_addresses())
+                except Exception:
+                    pass
+            return 200, res
         if method == "GET" and path == "/api/v1/oracle":
             if oracle_hub is not None:
                 return 200, oracle_hub.snapshot()

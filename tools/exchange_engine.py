@@ -140,7 +140,8 @@ _bip340 = _PureBIP340()
 from exchange_spec import (  # noqa: E402
     SCALE, BPS_DENOM, FUNDING_DENOM,
     CANONICAL_ASSETS, Instrument, default_instruments,
-    mul_div_floor, mul_div_ceil, calc_notional_sats, calc_fee_sats, calc_margin_sats,
+    mul_div_floor, mul_div_ceil, calc_notional_sats, calc_collateral_notional_sats, calc_collateral_pnl_sats,
+    calc_fee_sats, calc_margin_sats,
     ERR_AUTH_MISSING, ERR_AUTH_INVALID, ERR_AUTH_EXPIRED, ERR_NONCE_REPLAY,
     ERR_SCOPE_DENIED, ERR_RATE_LIMITED, ERR_STALE_FENCE, ERR_UNKNOWN_INSTRUMENT,
     ERR_INSTRUMENT_HALTED, ERR_INSTRUMENT_POST_ONLY, ERR_INSTRUMENT_SETTLE_ONLY,
@@ -275,20 +276,23 @@ class Position:
     funding_paid_sats: int = 0
     updated_ts: int = 0
 
-    def unrealized_pnl_sats(self, mark_price_sats: int, mult: int = 1) -> int:
+    def unrealized_pnl_sats(self, mark_price_sats: int, mult: int = 1, *, inst: Optional[Instrument] = None, quote_fx_e4: int = 0) -> int:
         if self.size_sats == 0 or mark_price_sats <= 0:
             return 0
         diff = mark_price_sats - self.entry_price_sats
-        # Exact integer truncation toward zero? No: floor for longs/shorts consistently:
+        if inst is not None:
+            return calc_collateral_pnl_sats(inst, self.size_sats, diff, quote_fx_e4)
         raw = self.size_sats * diff * mult
         if raw >= 0:
             return raw // SCALE
         return -((-raw) // SCALE)
 
-    def to_dict(self, mark_price_sats: int = 0, mult: int = 1) -> dict:
+    def to_dict(self, mark_price_sats: int = 0, mult: int = 1, *, inst: Optional[Instrument] = None, quote_fx_e4: int = 0) -> dict:
         d = asdict(self)
-        d["unrealized_pnl_sats"] = self.unrealized_pnl_sats(mark_price_sats, mult)
+        d["unrealized_pnl_sats"] = self.unrealized_pnl_sats(mark_price_sats, mult, inst=inst, quote_fx_e4=quote_fx_e4)
         d["mark_price_sats"] = mark_price_sats
+        if quote_fx_e4 > 0:
+            d["collateral_fx_e4"] = quote_fx_e4
         return d
 
 
@@ -503,6 +507,8 @@ class ExchangeEngine:
         self.balances: Dict[str, Dict[str, BalanceBucket]] = {}
         self.deposits_total: Dict[str, int] = {}
         self.withdrawals_total: Dict[str, int] = {}
+        self.deposit_provenance: Dict[str, Dict[str, int]] = {"l1": {}, "operator_credit": {}}
+        self.quote_fx_e4: Dict[str, int] = {}
         self.seen_deposits: set = set()
         self.orders_all: Dict[str, Order] = {}
         self.clord_index: Dict[Tuple[str, str], Tuple[str, str]] = {}  # (acct, clordid) -> (payload_hash, order_id)
@@ -670,6 +676,8 @@ class ExchangeEngine:
             self.create_settlement_batch(a["settlement_ids"], batch_id=a["batch_id"], ts=a["ts"])
         elif op == "register_subkey":
             self.register_subkey(a["account"], a["subkey_pub"], a["scopes"])
+        elif op == "update_quote_fx":
+            self.update_quote_fx(a["quote_asset"], a["collateral_asset"], int(a["sats_per_unit_e4"]), ts=a.get("ts"))
 
     # ------------------------------------------------------------------ Deterministic State Hash
     def state_hash(self) -> str:
@@ -772,7 +780,12 @@ class ExchangeEngine:
             bals = {asset: b.to_dict() for asset, b in sorted(self.balances.get(account, {}).items())}
             open_ords = [o.to_dict() for b in self.books.values() for o in b.orders.values() if o.account == account]
             poss = [
-                p.to_dict(self.indices[sym].mark_price, self.instruments[sym].contract_multiplier)
+                p.to_dict(
+                    self.indices[sym].mark_price,
+                    self.instruments[sym].contract_multiplier,
+                    inst=self.instruments[sym],
+                    quote_fx_e4=self._fx_e4(self.instruments[sym]),
+                )
                 for (a, sym), p in self.positions.items()
                 if a == account and (p.size_sats != 0 or p.realized_pnl_sats != 0)
             ]
@@ -799,9 +812,54 @@ class ExchangeEngine:
             b = self._bucket(account, asset)
             b.spendable += amount_sats
             self.deposits_total[asset] = self.deposits_total.get(asset, 0) + amount_sats
+            prov_key = "l1" if str(deposit_id).startswith("l1:") else "operator_credit"
+            self.deposit_provenance[prov_key][asset] = self.deposit_provenance[prov_key].get(asset, 0) + amount_sats
             self._wal_append("deposit", {"account": account, "asset": asset, "amount_sats": amount_sats, "deposit_id": deposit_id, "ts": ts})
             self._emit("BALANCE_UPDATE", {"asset": asset, "reason": "DEPOSIT", "deposit_id": deposit_id, "delta": amount_sats, "balance": b.to_dict()}, account=account, ts=ts)
             return b.to_dict()
+
+    def _fx_e4(self, inst: Instrument) -> int:
+        if inst.quote_asset == inst.collateral_asset:
+            return 0
+        return int(self.quote_fx_e4.get(f"{inst.quote_asset}:{inst.collateral_asset}", 0))
+
+    def update_quote_fx(self, quote_asset: str, collateral_asset: str, sats_per_unit_e4: int, *, ts: Optional[int] = None) -> dict:
+        """WAL-logged FX rate converting 1.0 quote unit into collateral satoshis * 10_000 (e.g. USD:BTC)."""
+        with self._lock:
+            ts = int(ts if ts is not None else time.time())
+            if sats_per_unit_e4 <= 0:
+                raise ExchangeError(ERR_INVALID_PRICE, "sats_per_unit_e4 must be positive")
+            qa = quote_asset.strip().upper()
+            ca = collateral_asset.strip().upper()
+            k = f"{qa}:{ca}"
+            self.quote_fx_e4[k] = int(sats_per_unit_e4)
+            self._wal_append("update_quote_fx", {"quote_asset": qa, "collateral_asset": ca, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts})
+            return {"pair": k, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts}
+
+    def vault_reserves_summary(self) -> dict:
+        """Honest Proof-of-Reserves separation: real verified L1 deposits vs operator maker quote credit."""
+        with self._lock:
+            assets = sorted(set(list(self.deposits_total.keys()) + list(self.withdrawals_total.keys())))
+            per_asset = {}
+            for a in assets:
+                real_in = int(self.deposit_provenance["l1"].get(a, 0))
+                op_in = int(self.deposit_provenance["operator_credit"].get(a, 0))
+                wd_out = int(self.withdrawals_total.get(a, 0))
+                pending_wd = sum(amap[a].pending_withdrawal for amap in self.balances.values() if a in amap)
+                per_asset[a] = {
+                    "real_l1_deposits_sats": real_in,
+                    "operator_quote_credit_sats": op_in,
+                    "finalized_withdrawals_sats": wd_out,
+                    "pending_withdrawals_sats": pending_wd,
+                    "net_real_l1_vault_sats": max(0, real_in - wd_out),
+                }
+            return {
+                "schema": "qwencoin-vault-reserves/1",
+                "as_of": int(time.time()),
+                "quote_fx_e4": dict(self.quote_fx_e4),
+                "assets": per_asset,
+                "disclosure": "Real L1 deposits (l1:*) are accounted strictly separately from operator house maker quote credit.",
+            }
 
     def withdraw_request(self, account: str, asset: str, amount_sats: int, dest_addr: str, *, withdraw_id: str, ts: Optional[int] = None) -> dict:
         """Atomically move spendable -> pending_withdrawal so concurrent orders cannot double-use collateral."""
@@ -979,7 +1037,7 @@ class ExchangeEngine:
                     continue
                 # payment > 0 => account pays; payment < 0 => account receives
                 # exact integer: size_sats * mark * rate_e8 / (SCALE * FUNDING_DENOM)
-                notional = calc_notional_sats(abs(pos.size_sats), mark, inst.contract_multiplier)
+                notional = calc_collateral_notional_sats(inst, abs(pos.size_sats), mark, self._fx_e4(inst))
                 mag = (notional * abs(rate_e8)) // FUNDING_DENOM
                 # Longs pay when rate > 0; shorts pay when rate < 0
                 pays = (pos.size_sats > 0 and rate_e8 > 0) or (pos.size_sats < 0 and rate_e8 < 0)
@@ -1038,8 +1096,9 @@ class ExchangeEngine:
         if pos and ((side == "BUY" and pos.size_sats < 0) or (side == "SELL" and pos.size_sats > 0)):
             opp_qty = abs(pos.size_sats)
         inc_qty = max(0, qty_sats - opp_qty)
-        notional_inc = calc_notional_sats(inc_qty, price_sats, inst.contract_multiplier)
-        notional_full = calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
+        fx_e4 = self._fx_e4(inst)
+        notional_inc = calc_collateral_notional_sats(inst, inc_qty, price_sats, fx_e4)
+        notional_full = calc_collateral_notional_sats(inst, qty_sats, price_sats, fx_e4)
         im = calc_margin_sats(notional_inc, inst.im_bps)
         max_fee = max(0, calc_fee_sats(notional_full, inst.taker_fee_bps))
         return inst.collateral_asset, im + max_fee
@@ -1260,7 +1319,11 @@ class ExchangeEngine:
                 # Execute fill at RESTING price
                 exec_price = resting.price_sats
                 fill_qty = min(incoming.leaves_qty, resting.leaves_qty)
-                notional = calc_notional_sats(fill_qty, exec_price, inst.contract_multiplier)
+                notional = (
+                    calc_notional_sats(fill_qty, exec_price, inst.contract_multiplier)
+                    if inst.kind == "SPOT"
+                    else calc_collateral_notional_sats(inst, fill_qty, exec_price, self._fx_e4(inst))
+                )
                 maker_fee = calc_fee_sats(notional, inst.maker_fee_bps)
                 taker_fee = calc_fee_sats(notional, inst.taker_fee_bps)
 
@@ -1400,7 +1463,8 @@ class ExchangeEngine:
             buck.spendable += rebate
             fee_buck.spendable -= rebate
 
-        # 2. Long/Short Netting & Realized P&L
+        # 2. Long/Short Netting & Realized P&L (in exact collateral_asset satoshis)
+        fx_e4 = self._fx_e4(inst)
         old_sz = pos.size_sats
         if old_sz == 0 or (old_sz > 0 and signed_delta > 0) or (old_sz < 0 and signed_delta < 0):
             # Adding to or opening position
@@ -1409,7 +1473,7 @@ class ExchangeEngine:
             # Weighted average entry price (exact integer)
             pos.entry_price_sats = (abs(old_sz) * pos.entry_price_sats + add_qty * exec_price) // new_abs
             pos.size_sats = old_sz + signed_delta
-            req_im = calc_margin_sats(calc_notional_sats(add_qty, exec_price, inst.contract_multiplier), inst.im_bps)
+            req_im = calc_margin_sats(calc_collateral_notional_sats(inst, add_qty, exec_price, fx_e4), inst.im_bps)
             take_m = min(buck.spendable, req_im)
             buck.spendable -= take_m
             buck.reserved_margin += take_m
@@ -1422,10 +1486,9 @@ class ExchangeEngine:
             pos.margin_sats -= rel_m
             buck.reserved_margin -= rel_m
             buck.spendable += rel_m
-            # Exact realized P&L (long closed at exec_price - entry; short closed at entry - exec_price)
-            sign = 1 if old_sz > 0 else -1
-            raw_pnl = sign * close_qty * (exec_price - pos.entry_price_sats) * inst.contract_multiplier
-            rpnl = (raw_pnl // SCALE) if raw_pnl >= 0 else -((-raw_pnl) // SCALE)
+            # Exact realized P&L in collateral_asset satoshis
+            signed_close = close_qty if old_sz > 0 else -close_qty
+            rpnl = calc_collateral_pnl_sats(inst, signed_close, exec_price - pos.entry_price_sats, fx_e4)
             pos.realized_pnl_sats += rpnl
             clr = self._bucket(PERP_CLEARING_ACCOUNT, inst.collateral_asset)
             if rpnl >= 0:
@@ -1450,14 +1513,14 @@ class ExchangeEngine:
             elif rem_delta != 0:
                 # Flipped to opposite side at exec_price
                 pos.entry_price_sats = exec_price
-                flip_im = calc_margin_sats(calc_notional_sats(abs(rem_delta), exec_price, inst.contract_multiplier), inst.im_bps)
+                flip_im = calc_margin_sats(calc_collateral_notional_sats(inst, abs(rem_delta), exec_price, fx_e4), inst.im_bps)
                 take_fm = min(buck.spendable, flip_im)
                 buck.spendable -= take_fm
                 buck.reserved_margin += take_fm
                 pos.margin_sats += take_fm
 
         pos.updated_ts = ts
-        self._emit("POSITION_UPDATE", pos.to_dict(self.indices[inst.symbol].mark_price, inst.contract_multiplier), symbol=inst.symbol, account=account, ts=ts)
+        self._emit("POSITION_UPDATE", pos.to_dict(self.indices[inst.symbol].mark_price, inst.contract_multiplier, inst=inst, quote_fx_e4=fx_e4), symbol=inst.symbol, account=account, ts=ts)
 
     def amend_order(
         self,
@@ -1651,13 +1714,14 @@ class ExchangeEngine:
             if idx.outage or idx.mark_price <= 0:
                 return []
             mark = idx.mark_price
+            fx_e4 = self._fx_e4(inst)
             liqs = []
             for (acct, sym), pos in list(self.positions.items()):
                 if sym != symbol or pos.size_sats == 0:
                     continue
-                notional = calc_notional_sats(abs(pos.size_sats), mark, inst.contract_multiplier)
+                notional = calc_collateral_notional_sats(inst, abs(pos.size_sats), mark, fx_e4)
                 mm = calc_margin_sats(notional, inst.mm_bps)
-                upnl = pos.unrealized_pnl_sats(mark, inst.contract_multiplier)
+                upnl = pos.unrealized_pnl_sats(mark, inst.contract_multiplier, inst=inst, quote_fx_e4=fx_e4)
                 equity = pos.margin_sats + upnl
                 if equity >= mm:
                     continue
@@ -1715,9 +1779,7 @@ class ExchangeEngine:
 
                 # Settle liquidated account's remaining margin vs loss through Insurance Fund
                 avg_close = (close_notional * SCALE) // (close_qty * inst.contract_multiplier) if close_qty > 0 and close_notional > 0 else mark
-                sign = 1 if pos.size_sats > 0 else -1
-                raw_pnl = sign * close_qty * (avg_close - pos.entry_price_sats) * inst.contract_multiplier
-                rpnl = (raw_pnl // SCALE) if raw_pnl >= 0 else -((-raw_pnl) // SCALE)
+                rpnl = calc_collateral_pnl_sats(inst, pos.size_sats, avg_close - pos.entry_price_sats, fx_e4)
                 buck = self._bucket(acct, inst.collateral_asset)
                 ins = self._bucket(INSURANCE_ACCOUNT, inst.collateral_asset)
                 clr = self._bucket(PERP_CLEARING_ACCOUNT, inst.collateral_asset)

@@ -495,6 +495,20 @@ class LiveOracleHub:
         feeds = snap.get("feeds") or {}
         if not feeds:
             return
+        # Push live quote->BTC collateral FX rates (BTC sats * 10_000 per 1.0 quote unit) for USD/JPY/CNY/CHF perps
+        btc_usd = float((feeds.get("BTC") or {}).get("usd_price") or 0)
+        if btc_usd > 0 and hasattr(engine, "update_quote_fx"):
+            for qa in ("USD", "JPY", "CNY", "CHF"):
+                q_usd = 1.0 if qa == "USD" else float((feeds.get(qa) or {}).get("usd_price") or 0)
+                if q_usd > 0:
+                    fx_e4 = max(1, int(round((q_usd / btc_usd) * SCALE * 10_000)))
+                    cur_fx = int(getattr(engine, "quote_fx_e4", {}).get(f"{qa}:BTC") or 0)
+                    # Only append WAL FX tick on initial seed or >= 5 bps move
+                    if cur_fx <= 0 or abs(fx_e4 - cur_fx) * 10_000 >= cur_fx * 5:
+                        try:
+                            engine.update_quote_fx(qa, "BTC", fx_e4)
+                        except Exception:
+                            pass
         for sym, inst in list(engine.instruments.items()):
             px = 0
             # Direct USD-quoted instruments (BTC-USD-PERP, XAU-USD-PERP, XAG-USD-PERP, XPT-USD-PERP, XPD-USD-PERP, XCU-USD-PERP, EUR-USD-PERP, GBP-USD-PERP)

@@ -70,10 +70,58 @@ def mul_div_ceil(a: int, b: int, d: int) -> int:
 
 
 def calc_notional_sats(qty_sats: int, price_sats: int, contract_multiplier: int = 1) -> int:
-    """Exact quote notional in quote-asset sats: floor(qty_sats * price_sats * mult / SCALE).
-    For linear perps and spot: qty is in base sats (1e-8 base), price is quote sats per 1.0 base.
+    """Exact quote notional in quote-asset ticks: floor(qty_sats * price_sats * mult / SCALE).
+    For linear perps and spot: qty is in base sats (1e-8 base), price is quote ticks per 1.0 base.
     """
     return (qty_sats * price_sats * contract_multiplier) // SCALE
+
+
+def quote_price_scale(inst: "Instrument") -> int:
+    """Price tick divisor converting fixed-point `price_sats` ticks into 1.0 whole quote unit.
+    - USD-quoted metals/BTC (`$3648.20` = 364820 cents): 100
+    - USD-quoted 4dp FX & copper (`$1.0934` = 10934): 10_000
+    - USD-JPY (`159.56` = 15956): 100; USD-CNY/USD-CHF (`6.6540` = 66540): 10_000
+    - BTC/QWEN satoshi-quoted pairs: 1
+    """
+    if inst.quote_asset == "USD":
+        return 10_000 if inst.base_asset in ("EUR", "GBP", "XCU") else 100
+    if inst.base_asset == "USD" and inst.quote_asset in ("JPY", "CNY", "CHF"):
+        return 100 if inst.quote_asset == "JPY" else 10_000
+    return 1
+
+
+def calc_collateral_notional_sats(
+    inst: "Instrument",
+    qty_sats: int,
+    price_sats: int,
+    quote_fx_e4: int = 0,
+) -> int:
+    """Exact notional converted into `inst.collateral_asset` satoshis.
+    - When quote_asset == collateral_asset (all *-BTC and *-QWEN pairs): exact calc_notional_sats().
+    - When quote_asset != collateral_asset (e.g. XAU-USD-PERP margined in BTC):
+      converts quote ticks into real collateral satoshis via `quote_fx_e4`
+      (collateral satoshis * 10_000 per 1.0 whole quote unit, e.g. 16_736_400 when 1 USD = 1673.64 BTC sats).
+    """
+    if inst.quote_asset == inst.collateral_asset or int(quote_fx_e4 or 0) <= 0:
+        return calc_notional_sats(qty_sats, price_sats, inst.contract_multiplier)
+    ps = quote_price_scale(inst)
+    return (qty_sats * price_sats * inst.contract_multiplier * int(quote_fx_e4)) // (SCALE * ps * 10_000)
+
+
+def calc_collateral_pnl_sats(
+    inst: "Instrument",
+    signed_qty_sats: int,
+    price_diff_sats: int,
+    quote_fx_e4: int = 0,
+) -> int:
+    """Exact signed P&L in `inst.collateral_asset` satoshis, truncating symmetrically toward zero."""
+    raw = signed_qty_sats * price_diff_sats * inst.contract_multiplier
+    if inst.quote_asset == inst.collateral_asset or int(quote_fx_e4 or 0) <= 0:
+        return (raw // SCALE) if raw >= 0 else -((-raw) // SCALE)
+    ps = quote_price_scale(inst)
+    denom = SCALE * ps * 10_000
+    num = raw * int(quote_fx_e4)
+    return (num // denom) if num >= 0 else -((-num) // denom)
 
 
 def calc_fee_sats(notional_sats: int, fee_bps: int) -> int:
@@ -386,6 +434,7 @@ class Instrument:
         d["tifs"] = ["GTC", "IOC", "FOK"]
         d["flags"] = ["post_only", "stp"] + (["reduce_only"] if self.kind == "PERP" else [])
         d["scale"] = SCALE
+        d["price_scale"] = quote_price_scale(self)
         return d
 
 

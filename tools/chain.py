@@ -386,6 +386,7 @@ def tooling(web: bool = True) -> str:
         ROOT / "tools" / "exchange_ws.py",
         ROOT / "tools" / "exchange_pyth.py",
         ROOT / "tools" / "exchange_vault.py",
+        ROOT / "tools" / "vault_signer.py",
         ROOT / "tools" / "blob_transport.py",
         ROOT / "tools" / "matrix_maker.py",
         ROOT / "tools" / "swap_keeper.py",

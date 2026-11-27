@@ -177,6 +177,54 @@ def process_once(sec_bytes: bytes, pub_hex: str) -> dict:
     return {"committed": committed, "locked": locked, "waiting": waiting}
 
 
+def process_spot_clob_settlements(exchange_url: str = "http://127.0.0.1:8080") -> int:
+    """Counterparty keeper for matched Spot CLOB trades (e.g. XAU-BTC) where matrix_maker is seller:
+    when buyer's Lock A is verified on-chain (LOCK_A_CONFIRMED), auto-broadcasts real Lock B on the
+    base Hashfun peg chain once mature coins exist and advances settlement via POST /api/v1/settlement/update."""
+    mk_path = net.RUN / "exchange-maker.key"
+    if not mk_path.is_file():
+        return 0
+    sec_hex = mk_path.read_text().strip()
+    if len(sec_hex) != 64:
+        return 0
+    from sample_maker import ExchangeRESTClient
+    cli = ExchangeRESTClient(exchange_url, sec_hex)
+    st, data = cli.request("GET", "/api/v1/settlements")
+    if st != 200:
+        return 0
+    done = 0
+    for stl in data.get("settlements") or []:
+        if stl.get("seller") != cli.pub_hex:
+            continue
+        if stl.get("state") != "LOCK_A_CONFIRMED" or not stl.get("verified_a"):
+            continue
+        base_asset = str(stl.get("base_asset") or "").upper()
+        if base_asset not in (HASHFUN_ASSETS | {"QWEN"}):
+            continue
+        hl = str(stl.get("hashlock") or "")
+        tb = int(stl.get("timelock_b") or 0)
+        if len(hl) != 64 or tb <= 0:
+            continue
+        try:
+            hrp = asset_hrp(base_asset)
+            addr_b, _ = build_p2wsh_htlc(hl, stl["buyer"], cli.pub_hex, tb, hrp)
+            txid_b = broadcast_counter_lock(base_asset, addr_b, float(stl["base_qty_sats"]) / COIN)
+            st2, res2 = cli.request("POST", "/api/v1/settlement/update", {
+                "settlement_id": stl["settlement_id"],
+                "action": "lock_b",
+                "txid": txid_b,
+                "addr": addr_b,
+                "confs": 1,
+                "note": f"pod-keeper auto-locked {base_asset}",
+            })
+            if st2 == 200:
+                done += 1
+                log(f"spot CLOB Lock B broadcast {stl['settlement_id']} ({base_asset}): txid={txid_b[:16]}..")
+        except Exception as ex:
+            log(f"spot CLOB Lock B pending {stl.get('settlement_id')} ({base_asset}): {str(ex)[:140]}")
+    return done
+
+
 def main() -> None:
     from graph import covenant as C
 
@@ -190,11 +238,13 @@ def main() -> None:
 
     sec = load_desk_key()
     pub = C.key.compute_xonly_pubkey(sec)[0].hex()
-    log(f"started desk_pub={pub[:16]}.. watching mainnet AMM HTLC swaps")
+    ex_url = f"http://127.0.0.1:{os.environ.get('QWEN_WEB_PORT') or 8080}"
+    log(f"started desk_pub={pub[:16]}.. watching mainnet AMM HTLC + Spot CLOB settlements")
 
     while not stop[0]:
         try:
             process_once(sec, pub)
+            process_spot_clob_settlements(ex_url)
         except Exception as ex:
             log(f"loop err: {type(ex).__name__}: {str(ex)[:160]}")
         for _ in range(10):

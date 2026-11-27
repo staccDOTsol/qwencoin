@@ -357,6 +357,8 @@ def tor_create_onion_service(
     local_port: int,
     virtual_port: int = 80,
     *,
+    bt_local_port: int = 0,
+    bt_virtual_port: int = 6881,
     key_spec: str = "NEW:ED25519-V3",
     detach: bool = True,
     ctrl_host: str = DEFAULT_TOR_CTRL[0],
@@ -364,9 +366,12 @@ def tor_create_onion_service(
     cookie_path: Optional[str] = None,
     hint_dir: Optional[Path] = None,
 ) -> dict:
-    """Register a live detached v3 .onion service via Tor ControlPort ADD_ONION."""
+    """Register a live detached v3 .onion service via Tor ControlPort ADD_ONION (HTTP + optional BitTorrent BEP-3 :6881)."""
     flags = " Flags=Detach" if detach else ""
-    cmd = f"ADD_ONION {key_spec}{flags} Port={virtual_port},127.0.0.1:{local_port}"
+    ports = f"Port={virtual_port},127.0.0.1:{local_port}"
+    if bt_local_port and int(bt_local_port) > 0:
+        ports += f" Port={bt_virtual_port},127.0.0.1:{int(bt_local_port)}"
+    cmd = f"ADD_ONION {key_spec}{flags} {ports}"
     resp = _tor_ctrl_cmd([cmd], ctrl_host=ctrl_host, ctrl_port=ctrl_port, cookie_path=cookie_path, hint_dir=hint_dir)[0]
     if "250 OK" not in resp:
         raise ConnectionError(f"Tor ADD_ONION failed: {resp.strip()}")
@@ -382,6 +387,7 @@ def tor_create_onion_service(
         "service_id": svc_id,
         "virtual_port": virtual_port,
         "local_port": local_port,
+        "bt_port": bt_virtual_port if bt_local_port else 0,
         "detached": detach,
         "private_key": priv_key,
     }
@@ -440,20 +446,20 @@ class NodeOnionManager:
             hint_dir=self.state_dir,
         )
 
-    def ensure(self, local_port: int = 8080, virtual_port: int = 80, reason: str = "bootstrap") -> dict:
+    def ensure(self, local_port: int = 8080, virtual_port: int = 80, bt_local_port: int = 6881, reason: str = "bootstrap") -> dict:
         """Ensure an active detached .onion service exists in Tor; create one if missing."""
         cur = self.current()
         live = set(self.list_live())
-        if cur.get("onion") and (cur["onion"] in live or not live):
-            if cur["onion"] in live:
-                cur["live_in_tor"] = True
-                return cur
-        return self.rotate(local_port=local_port, virtual_port=virtual_port, drop_previous=False, reason=reason)
+        if cur.get("onion") and cur["onion"] in live:
+            cur["live_in_tor"] = True
+            return cur
+        return self.rotate(local_port=local_port, virtual_port=virtual_port, bt_local_port=bt_local_port, drop_previous=False, reason=reason)
 
     def rotate(
         self,
         local_port: int = 8080,
         virtual_port: int = 80,
+        bt_local_port: int = 6881,
         drop_previous: bool = True,
         reason: str = "",
         announce_sec: Optional[bytes] = None,
@@ -465,6 +471,7 @@ class NodeOnionManager:
         res = tor_create_onion_service(
             local_port=local_port,
             virtual_port=virtual_port,
+            bt_local_port=bt_local_port,
             detach=True,
             ctrl_host=self.ctrl_host,
             ctrl_port=self.ctrl_port,
@@ -1088,13 +1095,165 @@ def serve_blob_range(blobs_dir: Path, key: str, range_header: str = "") -> Tuple
     return 200, base_h, bp.read_bytes()
 
 
+def _bt_seeder_probe(port: int = 6881) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+class BitTorrentPeerSeeder:
+    """Pure-Python BEP-3 BitTorrent TCP Peer Wire Seeder (handshake + bitfield + unchoke + piece serving).
+
+    Runs on 127.0.0.1:6881 and is exposed on port 6881 of the node's Tor v3 .onion so real BitTorrent
+    clients and Tor peers can swarm-download hosted blobs directly over Tor without clearnet IP leaks!
+    """
+
+    def __init__(self, blobs_dir: Path, host: str = "127.0.0.1", port: int = 6881):
+        self.blobs_dir = Path(blobs_dir)
+        self.host = host
+        self.port = port
+        self.peer_id = b"-QW0100-" + hashlib.sha256(str(self.blobs_dir).encode()).digest()[:12]
+        self._srv: Optional[socketserver.ThreadingTCPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> int:
+        bd = self.blobs_dir
+        peer_id = self.peer_id
+
+        class BTConn(socketserver.BaseRequestHandler):
+            def _recv_exact(self, n: int) -> bytes:
+                buf = bytearray()
+                while len(buf) < n:
+                    chunk = self.request.recv(n - len(buf))
+                    if not chunk:
+                        return b""
+                    buf.extend(chunk)
+                return bytes(buf)
+
+            def handle(self):
+                self.request.settimeout(20.0)
+                hs = self._recv_exact(68)
+                if len(hs) != 68 or hs[0] != 19 or hs[1:20] != b"BitTorrent protocol":
+                    return
+                ih_hex = hs[28:48].hex()
+                hit = lookup_hosted_blob(bd, ih_hex)
+                if not hit:
+                    return
+                bp, tp, meta = hit
+                if not bp.is_file():
+                    return
+                blob_len = bp.stat().st_size
+                piece_len = DEFAULT_PIECE_LENGTH
+                if tp.is_file():
+                    try:
+                        t_obj = bdecode(tp.read_bytes())
+                        piece_len = int(t_obj[b"info"][b"piece length"])
+                    except Exception:
+                        piece_len = DEFAULT_PIECE_LENGTH
+                num_pieces = max(1, (blob_len + piece_len - 1) // piece_len)
+                # Send BEP-3 handshake + full bitfield + unchoke
+                self.request.sendall(b"\x13BitTorrent protocol" + bytes(8) + bytes.fromhex(ih_hex) + peer_id)
+                bf = bytearray((num_pieces + 7) // 8)
+                for p_i in range(num_pieces):
+                    bf[p_i // 8] |= 1 << (7 - (p_i % 8))
+                self.request.sendall(struct.pack("!IB", 1 + len(bf), 5) + bytes(bf))
+                self.request.sendall(struct.pack("!IB", 1, 1))  # unchoke
+                with bp.open("rb") as f:
+                    while True:
+                        len_b = self._recv_exact(4)
+                        if not len_b:
+                            break
+                        mlen = struct.unpack("!I", len_b)[0]
+                        if mlen == 0:
+                            continue
+                        if mlen > 65536:
+                            break
+                        msg = self._recv_exact(mlen)
+                        if len(msg) != mlen:
+                            break
+                        mid = msg[0]
+                        if mid == 2:  # interested
+                            self.request.sendall(struct.pack("!IB", 1, 1))
+                        elif mid == 6 and len(msg) == 13:  # request(index, begin, length)
+                            idx, begin, req_len = struct.unpack("!III", msg[1:13])
+                            if req_len <= 0 or req_len > 131072:
+                                break
+                            off = idx * piece_len + begin
+                            if off < 0 or off >= blob_len:
+                                break
+                            f.seek(off)
+                            blk = f.read(req_len)
+                            self.request.sendall(struct.pack("!IBII", 9 + len(blk), 7, idx, begin) + blk)
+
+        class _BTTCP(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+
+        self._srv = _BTTCP((self.host, self.port), BTConn)
+        self.port = self._srv.server_address[1]
+        self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
+        self._thread.start()
+        return self.port
+
+    def stop(self):
+        if self._srv:
+            self._srv.shutdown()
+            self._srv.server_close()
+
+
+def bt_peer_fetch_piece(
+    host: str,
+    port: int,
+    infohash_v1: str,
+    piece_index: int = 0,
+    begin: int = 0,
+    length: int = 16384,
+    *,
+    use_tor: bool = False,
+) -> bytes:
+    """Real BEP-3 BitTorrent peer wire client handshake + piece fetch (direct TCP or over Tor SOCKS5h!)."""
+    ih = bytes.fromhex(infohash_v1)
+    pid = b"-QWCLI1-" + os.urandom(12)
+    sock = tor_socks5_connect(host, port) if (use_tor or ".onion" in host) else socket.create_connection((host, port), timeout=15.0)
+    try:
+        sock.settimeout(25.0)
+        sock.sendall(b"\x13BitTorrent protocol" + bytes(8) + ih + pid)
+        def _rx(n: int) -> bytes:
+            b = bytearray()
+            while len(b) < n:
+                c = sock.recv(n - len(b))
+                if not c:
+                    raise ConnectionError("peer closed during BEP-3 read")
+                b.extend(c)
+            return bytes(b)
+        hs = _rx(68)
+        if hs[0] != 19 or hs[1:20] != b"BitTorrent protocol" or hs[28:48] != ih:
+            raise ConnectionError("invalid BEP-3 peer handshake")
+        sock.sendall(struct.pack("!IB", 1, 2))  # interested
+        sock.sendall(struct.pack("!IBIII", 13, 6, piece_index, begin, length))  # request
+        for _ in range(16):
+            mlen = struct.unpack("!I", _rx(4))[0]
+            if mlen == 0:
+                continue
+            msg = _rx(mlen)
+            if msg[0] == 7:  # piece
+                idx, beg = struct.unpack("!II", msg[1:9])
+                if idx == piece_index and beg == begin:
+                    return msg[9:]
+        raise ConnectionError("no BEP-3 piece received")
+    finally:
+        sock.close()
+
+
 def transport_status(blobs_dir: Optional[Path] = None) -> dict:
-    """Report live Tor + ControlPort + detached .onions + BitTorrent + hosted blobs on this node."""
+    """Report live Tor + ControlPort + detached .onions + BEP-3 BitTorrent seeder + hosted blobs on this node."""
     tor_ok = tor_socks_probe()
     ctrl_ok = tor_ctrl_probe(hint_dir=blobs_dir)
     live_onions = tor_list_onions(hint_dir=blobs_dir) if ctrl_ok else []
+    bt_wire_ok = _bt_seeder_probe(6881)
     bt_cli = ""
-    for cand in ("transmission-cli", "transmission-remote", "aria2c", "rqbit"):
+    for cand in ("aria2c", "transmission-cli", "transmission-remote", "rqbit"):
         r = subprocess.run(["which", cand], capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             bt_cli = r.stdout.strip()
@@ -1127,6 +1286,8 @@ def transport_status(blobs_dir: Optional[Path] = None) -> dict:
         "tor_control_addr": f"{DEFAULT_TOR_CTRL[0]}:{DEFAULT_TOR_CTRL[1]}",
         "live_onions": live_onions,
         "active_onion": mgr_state,
+        "bep3_bt_peer_seeder_ready": bt_wire_ok,
+        "bep3_bt_peer_port": 6881,
         "bittorrent_seeder_bin": bt_cli or None,
         "bep19_hf_webseed_ready": True,
         "e2ee_blob_cipher": "chacha20-poly1305 (RFC 8439, graph/e2ee.py)",
@@ -1203,13 +1364,26 @@ class NodeTransportDaemon:
         self.port = self._srv.server_address[1]
         self._thread = threading.Thread(target=self._srv.serve_forever, daemon=True)
         self._thread.start()
-        info = {"host": self.host, "port": self.port, "blobs_dir": str(self.blobs_dir)}
+        self._bt_seeder: Optional[BitTorrentPeerSeeder] = None
+        bt_port = 0
+        try:
+            self._bt_seeder = BitTorrentPeerSeeder(self.blobs_dir, host="127.0.0.1", port=6881)
+            bt_port = self._bt_seeder.start()
+        except OSError:
+            self._bt_seeder = None
+            bt_port = 6881 if _bt_seeder_probe(6881) else 0
+        info = {"host": self.host, "port": self.port, "bep3_bt_port": bt_port, "blobs_dir": str(self.blobs_dir)}
         if publish_onion:
             mgr = NodeOnionManager(self.blobs_dir)
-            info["onion"] = mgr.ensure(local_port=self.port, virtual_port=80, reason="node-transport-daemon")
+            info["onion"] = mgr.ensure(local_port=self.port, virtual_port=80, bt_local_port=bt_port or 6881, reason="node-transport-daemon")
         return info
 
     def stop(self):
+        if getattr(self, "_bt_seeder", None):
+            try:
+                self._bt_seeder.stop()
+            except Exception:
+                pass
         if self._srv:
             self._srv.shutdown()
             self._srv.server_close()

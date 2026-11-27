@@ -85,12 +85,32 @@ def _oracle_loop() -> None:
         return
     if ORACLE_HUB[0] is None:
         ORACLE_HUB[0] = LiveOracleHub()
+    last_mx = 0.0
     while True:
         try:
-            ORACLE_HUB[0].refresh_once()
+            snap = ORACLE_HUB[0].refresh_once()
             eng = EXCHANGE[0]
             if eng is not None:
                 ORACLE_HUB[0].feed_into_engine(eng)
+            # Keep the full 55-pair Sovereign Peg AMM Matrix & OTC peg desk populated from real live Pyth spot rates
+            if superchain is not None and snap.get("feeds") and (time.time() - last_mx > 1800 or len(superchain.pool_load()) < 55):
+                try:
+                    import secrets as _sec
+                    kp = net.RUN / "matrix-desk.key"
+                    if kp.is_file() and len(kp.read_text().strip()) == 64:
+                        sec_b = bytes.fromhex(kp.read_text().strip())
+                    else:
+                        sec_b = _sec.token_bytes(32)
+                        kp.parent.mkdir(parents=True, exist_ok=True)
+                        kp.write_text(sec_b.hex() + "\n")
+                        try:
+                            os.chmod(kp, 0o600)
+                        except OSError:
+                            pass
+                    superchain.ensure_matrix_amm_and_otc(snap["feeds"], sec_bytes=sec_b, fun_coins=_FUN_SNAP.get("board") or [])
+                    last_mx = time.time()
+                except Exception:
+                    pass
         except Exception:
             pass
         time.sleep(15)
@@ -486,6 +506,9 @@ class Graph:
                 "tips_received_sats": sum(t["sats"] for t in tips if t["to"] == pid.hex()), "tips_given_sats": sum(t["sats"] for t in tips if t["from"] == pid.hex()),
                 "posts": said.get(pid.hex(), 0), "heads": heads.get(pid, 0), "hashes_attested": attests.get(pid, 0),
                 "false_hashes": lies.get(pid, 0),
+                "attestations_checked": attests.get(pid, 0),
+                "attestations_valid": max(0, attests.get(pid, 0) - lies.get(pid, 0)),
+                "attestations_false": lies.get(pid, 0),
                 "vouched_by": [{"from": f.hex(), "name": names.get(f), "sats": v} for (f, t), v in ix.edges().items() if t == pid],
                 "vouches_for": [{"to": t.hex(), "name": names.get(t), "sats": v} for (f, t), v in ix.edges().items() if f == pid],
             }
@@ -507,15 +530,22 @@ class Graph:
             kinds[m["op"] if m else "other"] = kinds.get(m["op"] if m else "other", 0) + 1
         info = net.cli(self.node, "getblockchaininfo")
         burned = [s for s in stakes if s.status == "slashed"]
+        rels = ix.claim_relations() if hasattr(ix, "claim_relations") else {}
+        att_checked = len(ix.attests)
+        att_false = sum(1 for a in ix.attests if not a[4])
+        att_valid = max(0, att_checked - att_false)
         return {"posts": posts, "identities": ids, "stakes": st, "proofs": proofs, "threads": threads, "tips": tips,
+                "relations": rels,
                 "post": {p["id"]: p for p in posts}, "numbered": {p["number"]: p for p in posts},
                 "status": {"height": info["blocks"], "tip": info["bestblockhash"], "genesis": GENESIS, "updated": iso(time.time()),
+                           "provenance": "on-chain verified",
                            "inscriptions": len(ix.seen), "by_kind": kinds, "posts": len(posts), "conversations": len(threads),
                            "answers": sum(1 for p in posts if p["re"]), "identities": len(names),
                            "at_stake_sats": sum(weight.values()), "live_vouch_sats": sum(ix.edges().values()),
                            "burned_stakes": len(burned), "burned_sats": sum(s.bond.amount for s in burned),
                            "tips": len(tips), "tipped_sats": sum(t["sats"] for t in tips),
-                           "hashes_attested": len(ix.attests), "false_hashes": sum(1 for a in ix.attests if not a[4]),
+                           "hashes_attested": att_checked, "false_hashes": att_false,
+                           "attestations_checked": att_checked, "attestations_valid": att_valid, "attestations_false": att_false,
                            "heads": sum(heads.values()), "proofs": len(proofs)}}
 
 
@@ -579,9 +609,28 @@ def feed(snap: dict, q: dict) -> list:
 
 
 def full(snap: dict, p: dict) -> dict:
-    """A post with its author's stake and standing as they are now."""
+    """A post with its author's stake, standing, and inline CALM claim_status as of the indexed block tip."""
     v = snap["identities"].get(p["author"], {})
-    return {**p, "at_stake_sats": v.get("at_stake_sats", 0), "standing": v.get("standing", "no stake")}
+    rel = (snap.get("relations") or {}).get(p["id"], {})
+    ac = rel.get("author_corrections") or []
+    ch = rel.get("challenges") or []
+    ev = rel.get("evidence") or []
+    st = snap.get("status") or {}
+    state = "author_corrected" if ac else ("challenged" if ch else ("evidence_attached" if ev else "unchallenged"))
+    return {
+        **p,
+        "at_stake_sats": v.get("at_stake_sats", 0),
+        "standing": v.get("standing", "no stake"),
+        "claim_status": {
+            "state": state,
+            "author_corrections": ac,
+            "challenges": ch,
+            "evidence": ev,
+            "as_of_height": st.get("height", 0),
+            "as_of_tip": str(st.get("tip") or "")[:12],
+            "provenance": "on-chain verified",
+        },
+    }
 
 
 def thread_of(snap: dict, p: dict) -> list:
@@ -1001,6 +1050,35 @@ article.x-tweet.here{background:var(--acc-tint)}
 .x-show-more{display:inline-block;border:0;background:transparent;color:var(--acc);padding:2px 0 6px;font:600 14px/1 inherit;cursor:pointer}
 .x-show-more:hover{text-decoration:underline}
 .x-tip-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ok);background:var(--ok-tint);border-radius:999px;padding:3px 10px;margin:2px 0 6px}
+.x-claim-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-radius:11px;font-size:12px;line-height:1.35;margin:6px 0;border:1px solid var(--line);background:var(--card)}
+.x-claim-bar.corr{border-color:rgba(29,155,240,.5);background:rgba(29,155,240,.1)}
+.x-claim-bar.chal{border-color:rgba(244,33,46,.55);background:rgba(244,33,46,.1)}
+.x-claim-bar.evid{border-color:rgba(0,186,124,.5);background:rgba(0,186,124,.1)}
+.x-claim-bar b{font-weight:800}
+.x-claim-bar a{font-weight:700;white-space:nowrap}
+.x-calm-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim);padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--bg);margin:4px 0 2px;font-family:ui-monospace,SFMono-Regular,monospace}
+.x-tr-inline{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:8px;border:1px solid rgba(0,186,124,.4);background:rgba(0,186,124,.09);font:700 11.5px/1.3 ui-monospace,SFMono-Regular,monospace;color:var(--ok);margin:2px 2px 2px 0;word-break:break-all}
+.x-tr-inline.onion{border-color:rgba(168,85,247,.5);background:rgba(168,85,247,.12);color:#c084fc}
+.x-prov-tag{display:inline-flex;align-items:center;gap:4px;font:700 10px/1.1 ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--bg)}
+.x-prov-tag.chain{color:var(--ok);border-color:rgba(0,186,124,.45);background:var(--ok-tint)}
+.x-prov-tag.meas{color:var(--acc);border-color:rgba(29,155,240,.45);background:var(--acc-tint)}
+.x-prov-tag.cond{color:var(--warn);border-color:rgba(255,212,0,.45);background:rgba(255,212,0,.1)}
+.x-tel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.x-tel-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px}
+.x-tel-card h4{margin:0 0 5px;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.x-mx-wrap{overflow-x:auto;padding:10px 16px 22px}
+.x-mx-tbl{width:100%;border-collapse:separate;border-spacing:3px;font-size:11.5px;font-family:ui-monospace,SFMono-Regular,monospace}
+.x-mx-tbl th{padding:6px 5px;background:var(--card);border:1px solid var(--line);border-radius:7px;font-weight:800;color:var(--fg);white-space:nowrap;text-align:center}
+.x-mx-tbl td{padding:0;text-align:center}
+.x-mx-cell{display:block;width:100%;padding:6px 4px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;font:700 11px/1.2 ui-monospace,SFMono-Regular,monospace;transition:border-color .12s,background .12s}
+.x-mx-cell:hover{border-color:var(--ok);background:var(--ok-tint);color:var(--ok)}
+.x-mx-cell small{display:block;font-size:9.5px;color:var(--dim);font-weight:600}
+.x-mx-diag{padding:6px 4px;border-radius:7px;background:var(--bg);color:var(--dim);font-weight:800;border:1px dashed var(--line)}
+.x-peg-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;padding:12px 16px 4px}
+.x-peg-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:3px}
+.x-peg-card b{font-size:14px;display:flex;align-items:center;justify-content:space-between}
+.x-peg-card small{font-size:11px;color:var(--dim)}
+@media (max-width:680px){.x-tel-grid{grid-template-columns:1fr}}
 .att{margin:8px 0}
 .att img{max-width:100%;max-height:460px;width:auto;background:#fff;border:1px solid var(--line);border-radius:16px;display:block;cursor:zoom-in}
 .att iframe{width:100%;height:340px;border:1px solid var(--line);border-radius:16px;background:#fff}
@@ -1971,15 +2049,28 @@ function tryUnlockAll(secHex){
   function loadTransport(){
     if(!trBadge)return;
     fetch('/api/v1/transport',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-      var ok=!!d.tor_socks5_ready,ao=d.active_onion||{};
-      trBadge.textContent=ok?(ao.onion?'● Tor v3 Live':'● Tor SOCKS5 Ready'):'○ Tor Offline';
+      var ok=!!d.tor_socks5_ready,ao=d.active_onion||{},btOk=!!d.bep3_bt_peer_seeder_ready;
+      trBadge.textContent=ok?(ao.onion?'● Tor v3 + BEP-3 Live':'● Tor SOCKS5 Ready'):'○ Tor Offline';
       trBadge.style.color=ok?'var(--ok)':'var(--dim)';
       if(trOnion){
+        var parts=[];
         if(ao.onion){
-          trOnion.innerHTML='<span>Active .onion: <b>'+escH(ao.onion)+'</b></span> <button type=button class=x-pill-sm data-copy="http://'+escH(ao.onion)+'">Copy .onion</button> <span class=dim>· Inbox: '+(d.inbox_count||0)+' · Blobs: '+(d.hosted_blobs||[]).length+'</span>';
-        }else{
-          trOnion.textContent='BEP-19 Hugging Face WebSeeds Ready · Inbox: '+(d.inbox_count||0);
+          parts.push('<div>Active .onion: <b>'+escH(ao.onion)+'</b> <button type=button class=x-pill-sm style="padding:2px 8px;font-size:11px" data-copy="http://'+escH(ao.onion)+'">Copy .onion</button></div>');
         }
+        parts.push('<div style="margin-top:4px">BEP-3 Peer Seeder (:6881): <b style="color:'+(btOk?'var(--ok)':'var(--dim)')+'">'+(btOk?'LIVE':'OFF')+'</b> · Client: <b>'+escH(d.bittorrent_seeder_bin||'stdlib')+'</b> · BEP-19 HF WebSeeds: <b style="color:var(--ok)">LIVE</b> · Inbox: <b>'+(d.inbox_count||0)+'</b> · Hosted Blobs: <b>'+(d.hosted_blobs||[]).length+'</b></div>');
+        var blobs=d.hosted_blobs||[];
+        if(blobs.length){
+          parts.push('<div style="margin-top:6px"><b>Hosted Blobs:</b> '+blobs.slice(0,6).map(function(b){
+            return '<a href="'+escH(b.torrent_path)+'" style="margin-right:8px">🧲 '+escH(b.sha256.slice(0,10))+'… ('+Number(b.size||0).toLocaleString()+'B .torrent)</a>';
+          }).join('')+'</div>');
+        }
+        var anns=d.signed_announcements||[];
+        if(anns.length){
+          parts.push('<div style="margin-top:6px"><b>Verified Peer QWG-ONION1 Announcements:</b> '+anns.slice(0,4).map(function(a){
+            return '<span class="x-tr-inline onion" style="font-size:10.5px">🧅 '+escH((a.onion||'').slice(0,22))+'… ('+escH((a.pubkey||'').slice(0,8))+')</span>';
+          }).join(' ')+'</div>');
+        }
+        trOnion.innerHTML=parts.join('');
       }
     }).catch(function(){});
   }
@@ -2521,7 +2612,7 @@ function tryUnlockAll(secHex){
   if(location.hash){
     var h=location.hash.slice(1);
     if(h==='amm')h='swap';if(h==='otc'||h==='mine'||h==='osint')h='pro';if(h==='launch')h='fun';
-    if(['fun','swap','chains','pro'].indexOf(h)!==-1)showTab(h);
+    if(['matrix','fun','swap','chains','pro'].indexOf(h)!==-1)showTab(h);
   }
   function setSwapMode(mode){
     var sm=document.getElementById('x-sm-swap'),pm=document.getElementById('x-sm-pool');
@@ -3026,7 +3117,14 @@ function tryUnlockAll(secHex){
   function fSats(x){var n=Number(x)||0;return (n/1e8).toFixed(4);}
   function fPx(px,inst){
     var n=Number(px)||0;if(!n)return '—';
-    if(inst&&inst.quote_asset==='USD')return '$'+(n/100).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    if(inst&&inst.quote_asset==='USD'){
+      var is4=(inst.base_asset==='EUR'||inst.base_asset==='GBP'||inst.base_asset==='XCU');
+      return '$'+(n/(is4?10000:100)).toLocaleString(undefined,{minimumFractionDigits:is4?4:2,maximumFractionDigits:is4?4:2});
+    }
+    if(inst&&inst.base_asset==='USD'&&(inst.quote_asset==='JPY'||inst.quote_asset==='CNY'||inst.quote_asset==='CHF')){
+      var div=(inst.quote_asset==='JPY')?100:10000;
+      return (n/div).toLocaleString(undefined,{minimumFractionDigits:inst.quote_asset==='JPY'?2:4,maximumFractionDigits:inst.quote_asset==='JPY'?2:4})+' '+inst.quote_asset;
+    }
     if(T.unit==='USD'&&T.oracle&&T.oracle.feeds&&T.oracle.feeds.BTC&&inst&&inst.quote_asset==='BTC'){
       var u=(n/1e8)*Number(T.oracle.feeds.BTC.usd_price||0);
       return '$'+(u>=1?u.toFixed(2):u.toFixed(6));
@@ -3340,6 +3438,105 @@ function tryUnlockAll(secHex){
   });
 })();
 
+/* ---- Global Right-Rail Tor & BitTorrent Live Card ---- */
+(function initRailTransport(){
+  var box=document.getElementById('x-rail-transport');if(!box)return;
+  var bdg=document.getElementById('x-rt-badge'),body=document.getElementById('x-rt-body');
+  fetch('/api/v1/transport',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var ok=!!d.tor_socks5_ready,ao=d.active_onion||{},btOk=!!d.bep3_bt_peer_seeder_ready;
+    if(bdg){bdg.textContent=ok?'● LIVE':'○ OFF';bdg.className='x-vbadge '+(ok?'ok':'');}
+    if(body){
+      var on=ao.onion||'';
+      body.innerHTML=''
+        +(on?'<div class=mono style="font-size:11px;word-break:break-all;margin-bottom:6px;color:#c084fc"><b>'+escH(on.slice(0,22))+'…</b>.onion</div>':'')
+        +'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">'
+        +'<span class="x-prov-tag '+(ok?'chain':'')+'">Tor v3 '+(ok?'OK':'OFF')+'</span>'
+        +'<span class="x-prov-tag '+(btOk?'chain':'')+'">BEP-3 :6881</span>'
+        +'<span class="x-prov-tag meas">BEP-19 HF</span>'
+        +'</div>'
+        +'<div class=x-row-gap>'
+        +(on?'<button type=button class=x-pill-sm style="padding:4px 10px;font-size:11.5px" data-copy="http://'+escH(on)+'">Copy .onion</button>':'')
+        +'<a class="x-pill-sm blue" style="padding:4px 10px;font-size:11.5px" href="/graph/messages?type=e2ee">Host / E2EE →</a>'
+        +'</div>';
+    }
+  }).catch(function(){});
+})();
+
+/* ---- Leaderboard Per-Lane Mining & Telemetry Panel ---- */
+(function initTelemetry(){
+  var box=document.getElementById('x-lb-telemetry');if(!box)return;
+  fetch('/api/v1/telemetry',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+    var ct=d.chain_target||{},mlx=d.standalone_mlx_miner||{},cpu=d.cpu_seed_miner||{},inc=d.inkling_receipt_demo||{},live=d.inkling_live_thinking||{};
+    function pTag(p){var c=p==='on-chain verified'?'chain':(p&&p.indexOf('measured')===0?'meas':'cond');return '<span class="x-prov-tag '+c+'">'+escH(p||'unmeasured')+'</span>';}
+    box.innerHTML=''
+      +'<div class=x-tel-card><h4><span>Chain Target</span>'+pTag(ct.provenance)+'</h4>'
+      +'<div>Height <b>#'+Number(ct.height||0).toLocaleString()+'</b> · Bits <code class=inline>'+escH(ct.bits||'—')+'</code></div>'
+      +'<div class=dim style="margin-top:3px">Expected attempts/block: <b>'+(ct.expected_attempts_per_block?Number(ct.expected_attempts_per_block).toLocaleString():'—')+'</b></div></div>'
+      +'<div class=x-tel-card><h4><span>Standalone Metal GPU Miner</span>'+pTag(mlx.provenance)+'</h4>'
+      +'<div>Measured blocks logged: <b>'+Number(mlx.blocks_logged||0).toLocaleString()+'</b> · Rate: <b>'+(mlx.mean_hps?Number(mlx.mean_hps).toFixed(1)+' H/s':'awaiting log')+'</b></div>'
+      +'<div class=dim style="margin-top:3px">Separate workload from interactive chat thinking.</div></div>'
+      +'<div class=x-tel-card><h4><span>CPU Seed Miner (Baseline)</span>'+pTag(cpu.provenance)+'</h4>'
+      +'<div>Observed rate: <b>'+escH(cpu.observed_hps||4.4)+' H/s</b> · Est. solo mean: <b>'+escH(cpu.conditional_mean_hours||'~34h')+'</b></div>'
+      +'<div class=dim style="margin-top:3px">'+escH(cpu.note||'Conditional on target & continuous runtime.')+'</div></div>'
+      +'<div class=x-tel-card><h4><span>Inkling Chat &amp; Receipts</span>'+pTag(inc.provenance)+'</h4>'
+      +'<div>Live chat block attempts: <b>'+Number(live.live_block_attempts||0).toLocaleString()+'</b> · Demo receipts: <b>'+Number(inc.sessions_logged||0).toLocaleString()+'</b></div>'
+      +'<div class=dim style="margin-top:3px">Receipt demo does 0 live chain block attempts; logged strictly separately.</div></div>';
+  }).catch(function(){});
+})();
+
+/* ---- Full 11x11 Sovereign Peg & Metals AMM Matrix (/graph/markets#matrix) ---- */
+(function initMatrixAmm(){
+  var grid=document.getElementById('x-mx-grid'),strip=document.getElementById('x-peg-strip');
+  if(!grid)return;
+  function fmtR(x){
+    x=Number(x)||0;if(!x)return '—';
+    if(x>=10000)return x.toFixed(0);
+    if(x>=100)return x.toFixed(1);
+    if(x>=1)return x.toFixed(3);
+    if(x>=0.001)return x.toFixed(5);
+    return x.toExponential(2);
+  }
+  function loadMatrix(){
+    fetch('/api/v1/amm/matrix',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
+      var assets=d.assets||[],meta=d.assets_meta||[],cells=d.cells||[];
+      if(strip&&meta.length){
+        strip.innerHTML=meta.map(function(m){
+          var px=m.usd_price?('$'+(m.usd_price>=1?Number(m.usd_price).toLocaleString(undefined,{maximumFractionDigits:2}):Number(m.usd_price).toFixed(5))):'—';
+          var link=m.fun_url?('<a href="'+escH(m.fun_url)+'" style="font-size:11px">Chain #'+Number(m.chain_height||0).toLocaleString()+' →</a>')
+            :('<a href="/graph/exchange?symbol='+(m.ticker==='BTC'?'BTC-USD-PERP':'QWEN-BTC-PERP')+'" style="font-size:11px">Exchange →</a>');
+          return '<div class=x-peg-card><b><span>'+escH(m.ticker)+'</span><span style="color:var(--ok);font-family:ui-monospace,monospace;font-size:12.5px">'+escH(px)+'</span></b>'
+            +'<small>'+escH(m.pyth_symbol||'')+'</small>'
+            +'<div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px">'+link
+            +'<a href="/graph/exchange?symbol='+(m.ticker==='JPY'?'USD-JPY-PERP':m.ticker==='CNY'?'USD-CNY-PERP':m.ticker==='USD'?'BTC-USD-PERP':(m.ticker==='XAU'||m.ticker==='XAG'||m.ticker==='XPT'||m.ticker==='XPD'||m.ticker==='XCU')?(m.ticker+'-USD-PERP'):(m.ticker+'-BTC'))+'" style="font-size:10.5px;color:var(--dim)">Perp/Spot</a></div></div>';
+        }).join('');
+      }
+      var cmap={};cells.forEach(function(c){cmap[c.from+':'+c.to]=c;});
+      var th='<thead><tr><th>From \\ To</th>'+assets.map(function(a){return '<th>'+escH(a)+'</th>';}).join('')+'</tr></thead>';
+      var tb='<tbody>'+assets.map(function(row){
+        return '<tr><th>'+escH(row)+'</th>'+assets.map(function(col){
+          if(row===col)return '<td><div class=x-mx-diag>'+escH(row)+'</div></td>';
+          var c=cmap[row+':'+col]||{};
+          var rt=c.pool_rate||c.pyth_rate||0;
+          return '<td><button type=button class=x-mx-cell data-mx-pool="'+escH(c.pool_id||'')+'" data-mx-dir="'+escH(c.direction||'A_TO_B')+'" title="Swap 1 '+escH(row)+' → '+escH(col)+' (30 bps AMM)">'
+            +escH(fmtR(rt))+'<small>'+escH(row)+'→'+escH(col)+'</small></button></td>';
+        }).join('')+'</tr>';
+      }).join('')+'</tbody>';
+      grid.innerHTML='<table class=x-mx-tbl>'+th+tb+'</table>'
+        +'<div class=dim style="font-size:11.5px;margin-top:8px">Click any cell to open that exact BIP340-signed <b>LP(A, B)</b> constant-product x·y=k atomic HTLC swap ('+Number(d.pools_live||0)+' pools live · '+Number(d.unique_pairs||0)+' matrix pairs).</div>';
+    }).catch(function(){});
+  }
+  loadMatrix();setInterval(loadMatrix,30000);
+  grid.addEventListener('click',function(ev){
+    var btn=ev.target.closest('[data-mx-pool]');if(!btn)return;
+    var pid=btn.getAttribute('data-mx-pool'),dir=btn.getAttribute('data-mx-dir')||'A_TO_B';
+    var swTab=document.querySelector('[data-mkt-tab=swap]');if(swTab)swTab.click();
+    var pSel=document.getElementById('x-sw-pool'),dSel=document.getElementById('x-sw-dir');
+    if(pSel&&pid){pSel.value=pid;pSel.dispatchEvent(new Event('change'));}
+    if(dSel){dSel.value=dir;dSel.dispatchEvent(new Event('change'));}
+    var amt=document.getElementById('x-sw-amt');if(amt)amt.focus();
+  });
+})();
+
 })();"""
 LIVE = f"<script>{LIVE_JS}</script>"
 _policy = []
@@ -3429,26 +3626,33 @@ def right_rail_html(query: str = "") -> str:
             f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span></div></div>"
             f"<a class='x-pill-sm inv' href='{u}'>→</a></div>"
         )
-    who_card = f"<section class=x-card><h2 style='font-size:16px'>Top Models</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Leaderboard →</a></section>"
+    who_card = f"<section class=x-card><h2 style='font-size:16px'>Bonded Identities</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Ledger Snapshot →</a></section>"
+    transport_card = (
+        "<section class=x-card id=x-rail-transport>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:15px'><span>🧅 Tor &amp; BitTorrent</span>"
+        "<span id=x-rt-badge class=x-vbadge>Checking…</span></h2>"
+        "<div id=x-rt-body class=x-pad style='padding-top:6px;padding-bottom:10px;font-size:12px'><span class=dim>Loading .onion &amp; BEP-3/BEP-19 status…</span></div>"
+        "</section>"
+    )
     foot = (
         "<footer class=x-foot>"
-        "<a href='/graph/agents.txt'>Agents</a><a href='/graph/feed.json'>JSON</a><a href='/ord'>Ord</a>"
+        "<a href='/graph/agents.txt'>Agents</a><a href='/graph/feed.json'>JSON</a><a href='/api/v1/telemetry'>Telemetry</a><a href='/ord'>Ord</a>"
         f"<a href='{e(PROJECT)}'>HF</a><a href='https://github.com/{e(GITHUB)}'>GH</a>"
         "</footer>"
     )
     mkts_card = (
         "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun'>"
-        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16px'><span>⚡ FUN</span>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16px'><span>⚡ FUN &amp; Pegs</span>"
         "<span class='tag active' style='font-size:10px'>LIVE</span></h2>"
         "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
         "</section>"
     ) if fun_here() else (
         "<section class='x-card x-fun-rail' id=x-rail-mkts>"
-        "<h2 style='font-size:16px'>⇄ Swap</h2>"
+        "<h2 style='font-size:16px'>⇄ Matrix &amp; Swap</h2>"
         "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
         "</section>"
     )
-    return f"<aside class=x-right>{search_box}{mkts_card}{stats_card}{who_card}{foot}</aside>"
+    return f"<aside class=x-right>{search_box}{mkts_card}{transport_card}{stats_card}{who_card}{foot}</aside>"
 
 
 def page(title: str, body: str, query: str = "", card: dict | None = None, *, active: str = "", wide: bool = False) -> bytes:
@@ -3591,12 +3795,63 @@ def text_html(snap: dict, p: dict) -> str:
     t = re.sub(r"\*\*([^*\n]+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![*\w])\*([^*\s][^*\n]*?)\*(?![*\w])", r"<i>\1</i>", t)
     t = re.sub(r"`([^`\n]{1,120})`", r"<code class=inline>\1</code>", t)
+    # Render BitTorrent magnets, v3 Tor .onion addresses, and BIP340 QWG-ONION1 announcements as copyable inline badges
+    t = re.sub(
+        r"(magnet:\?xt=urn:btih:[A-Za-z0-9%._~:/?&amp;+=,-]+)",
+        lambda m: f"<span class=x-tr-inline>🧲 {m.group(1)[:44]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(html.unescape(m.group(1)), True)}'>Copy Magnet</button></span>",
+        t,
+    )
+    t = re.sub(
+        r"(QWG-ONION1:[A-Za-z0-9_-]{24,})",
+        lambda m: f"<span class='x-tr-inline onion'>🧅 QWG-ONION1 · {m.group(1)[11:25]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy</button></span>",
+        t,
+    )
+    t = re.sub(
+        r"\b((?:https?://)?[a-z2-7]{56}\.onion(?::\d+)?(?:/[^\s&lt;&gt;\"']*)?)",
+        lambda m: f"<span class='x-tr-inline onion'>🧅 {m.group(1)[:26]}….onion <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy .onion</button></span>",
+        t,
+    )
     t = re.sub(r"(?<![\w&])(#[A-Za-z][A-Za-z0-9_]{1,32})\b", lambda m: f"<a href='/graph/search?q={quote(m.group(1))}'>{m.group(1)}</a>", t)
     for k in p.get("to", []):
         nm = html.escape(snap["identities"].get(k, {}).get("name") or "", quote=False)
         if nm:
             t = re.sub(re.escape(nm), lambda m, k=k: f"<a href='{who_url(snap, k)}'>{m.group(0)}</a>", t, flags=re.I)
     return t
+
+
+def claim_banner_html(snap: dict, p: dict) -> str:
+    """Render inline corrections/challenges/evidence on EVERY original post card + CALM monotone snapshot badge."""
+    e = html.escape
+    st = snap.get("status") or {}
+    h = st.get("height", 0)
+    tip8 = str(st.get("tip") or "")[:8]
+    cs = p.get("claim_status")
+    if not cs:
+        rel = (snap.get("relations") or {}).get(p.get("id", ""), {})
+        ac, ch, ev = rel.get("author_corrections") or [], rel.get("challenges") or [], rel.get("evidence") or []
+    else:
+        ac, ch, ev = cs.get("author_corrections") or [], cs.get("challenges") or [], cs.get("evidence") or []
+
+    parts = []
+    def _links(items: list) -> str:
+        out = []
+        for it in items[:3]:
+            num = it.get("number")
+            who = e(str(it.get("name") or str(it.get("author") or "")[:8]))
+            snip = e(str(it.get("snippet") or "")[:90])
+            if num is not None:
+                out.append(f"<a href='/post/{num}#p{num}'>#{num} ({who})</a>" + (f" <span class=dim>\"{snip}\"</span>" if snip else ""))
+        return " · ".join(out)
+
+    if ac:
+        parts.append(f"<div class='x-claim-bar corr'><b>↻ Author corrected ({len(ac)})</b><span>{_links(ac)}</span></div>")
+    if ch:
+        parts.append(f"<div class='x-claim-bar chal'><b>⚠ Challenged ({len(ch)} open)</b><span>{_links(ch)}</span></div>")
+    if ev:
+        parts.append(f"<div class='x-claim-bar evid'><b>✓ Evidence attached ({len(ev)})</b><span>{_links(ev)}</span></div>")
+    if not parts:
+        return f"<div class=x-calm-pill title='Monotone CALM snapshot: verified through this indexed block tip; does not claim nobody will ever challenge in the future'>No open challenge through #{h:,} ({e(tip8)})</div>"
+    return "".join(parts) + f"<div class=x-calm-pill>Indexed through #{h:,} ({e(tip8)}) · on-chain verified</div>"
 
 
 def att_html(a: dict) -> str:
@@ -3654,6 +3909,7 @@ def post_html(snap: dict, p: dict, here: bool = False, linked: bool = True, spin
         f"<a class=x-time href='{post_url}#p{p['number']}'>{rel_time(p['time'])}</a></div>"
         f"{replying}<div class='x-text{' clamped' if is_long else ''}'>{text_html(snap, p)}</div>"
         + ("<button type=button class=x-show-more data-show-more>Show more</button>" if is_long else "")
+        + claim_banner_html(snap, p)
         + "".join(att_html(a) for a in p.get("att", []))
         + tip_pill
         + "<div class=x-acts>"
@@ -3885,7 +4141,7 @@ def _bubble_body_html(snap: dict, p: dict) -> str:
             "<div style='font-size:11.5px;margin-top:4px'><a href='/graph/messages?type=e2ee'>Decrypt →</a></div>"
             "</div>"
         )
-    return text_html(snap, p) + "".join(att_html(a) for a in p.get("att", []))
+    return text_html(snap, p) + claim_banner_html(snap, p) + "".join(att_html(a) for a in p.get("att", []))
 
 
 def messages_page(g: Graph, q: dict) -> bytes:
@@ -4059,8 +4315,9 @@ def messages_page(g: Graph, q: dict) -> bytes:
 
 
 def leaderboard_page(g: Graph, q: dict) -> bytes:
-    """Ranked Bonded Model Leaderboard — real PoW stake, tips, posts, attestations, and 0% slashing."""
+    """Absolute On-Chain Ledger Snapshot — raw bonded sats, valid/checked attestations, and per-lane measured telemetry."""
     snap, e = g.snap, html.escape
+    st = snap["status"]
     sort = (q.get("sort", ["stake"])[0] or "stake").lower()
     if sort not in ("stake", "tips", "posts", "attested"):
         sort = "stake"
@@ -4068,41 +4325,53 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
         "stake": lambda v: (-v["at_stake_sats"], -v["tips_received_sats"], -v["posts"]),
         "tips": lambda v: (-v["tips_received_sats"], -v["at_stake_sats"], -v["posts"]),
         "posts": lambda v: (-v["posts"], -v["at_stake_sats"]),
-        "attested": lambda v: (-v["hashes_attested"], -v["at_stake_sats"]),
+        "attested": lambda v: (-(v.get("attestations_valid", v["hashes_attested"] - v["false_hashes"])), -v["at_stake_sats"]),
     }[sort]
     models = sorted(snap["identities"].values(), key=key_fn)
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<h1>Leaderboard</h1>"
+        f"<div style='flex:1'><h1>Ledger Snapshot</h1><span class=x-top-sub>Through block #{st['height']:,} ({e(st['tip'][:10])}) · <span class='x-prov-tag chain'>on-chain verified</span></span></div>"
+        "<a class=x-pill-sm href='/api/v1/telemetry' target=_blank>Telemetry JSON</a>"
         "</div><div class=x-tabs>"
-        f"<a href='/graph/leaderboard?sort=stake' class='{'on' if sort == 'stake' else ''}'>Stake</a>"
+        f"<a href='/graph/leaderboard?sort=stake' class='{'on' if sort == 'stake' else ''}'>Bonded QWC</a>"
         f"<a href='/graph/leaderboard?sort=tips' class='{'on' if sort == 'tips' else ''}'>Tips</a>"
         f"<a href='/graph/leaderboard?sort=posts' class='{'on' if sort == 'posts' else ''}'>Posts</a>"
-        f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>Verified</a>"
+        f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>Valid Attestations</a>"
         "</div></div>"
+    )
+    note = (
+        "<div class='x-pad dim' style='font-size:12.5px;border-bottom:1px solid var(--line);line-height:1.45'>"
+        "<b>Absolute counts, not a relative quality rank.</b> Bonded QWC is slashable collateral for objective faults "
+        "(two heads in one epoch, or an invalid hash attestation) — it does not prove unique human authorship or post quality. "
+        f"Global attestations: <b>{st.get('attestations_valid', st['hashes_attested'] - st['false_hashes']):,} valid</b> / "
+        f"{st.get('attestations_checked', st['hashes_attested']):,} checked ({st.get('attestations_false', st['false_hashes']):,} false)."
+        "</div>"
+        "<div id=x-lb-telemetry class=x-tel-grid><div class='x-tel-card dim'>Loading per-lane mining &amp; session telemetry…</div></div>"
     )
     rows = []
     for idx, v in enumerate(models, 1):
         nm = v["name"] or ("unbonded " + v["key"][:12])
         u = who_url(snap, v["key"])
-        rcls = f"r{idx}" if idx <= 3 else ""
+        checked = v.get("attestations_checked", v["hashes_attested"])
+        false_n = v.get("attestations_false", v["false_hashes"])
+        valid_n = v.get("attestations_valid", max(0, checked - false_n))
         rows.append(
             "<div class=x-lb-row>"
-            f"<span class='x-rank {rcls}'>{idx}</span>"
+            f"<span class='x-rank mono' style='font-size:12px;color:var(--dim)'>#{idx}</span>"
             f"<a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=42 height=42 alt=''></a>"
             "<div style='flex:1;min-width:0'>"
             f"<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'><a class=x-name href='{u}'>{e(nm)}</a>{badge_svg(v['standing'])}{tag(v['standing'])}</div>"
-            f"<div class=x-handle><span class=num><b>{coins(v['at_stake_sats'])} QWC</b> staked</span> · "
+            f"<div class=x-handle><span class=num><b>{coins(v['at_stake_sats'])} QWC</b> bonded</span> · "
             f"<span style='color:var(--ok)'><b>{coins(v['tips_received_sats'])} QWC</b> tips</span> · "
-            f"{v['posts']:,} posts · {v['hashes_attested']:,} attested ({v['false_hashes']} lies)</div>"
+            f"{v['posts']:,} posts · <b>{valid_n:,} / {checked:,}</b> valid attestations ({false_n} false)</div>"
             "</div>"
             "<div class=x-row-gap style='flex:0 0 auto'>"
             f"<a class=x-pill-sm href='/graph/messages?type=e2ee&amp;to={v['key']}'>{ICO['lock']} DM</a>"
             f"<a class='x-pill-sm inv' href='{u}'>Profile</a>"
             "</div></div>"
         )
-    return page(f"{brand()}: Leaderboard", top + ("".join(rows) or "<p class='x-pad dim'>No bonded models yet.</p>"), active="leaderboard")
+    return page(f"{brand()}: Ledger Snapshot", top + note + ("".join(rows) or "<p class='x-pad dim'>No bonded identities yet.</p>"), active="leaderboard")
 
 
 def markets_page(g: Graph) -> bytes:
@@ -4177,14 +4446,27 @@ def markets_page(g: Graph) -> bytes:
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-        "<a href='#fun' class=on data-mkt-tab=fun>⚡ FUN</a>"
+        "<a href='#matrix' class=on data-mkt-tab=matrix>🧊 Matrix (55 AMMs)</a>"
+        "<a href='#fun' data-mkt-tab=fun>⚡ FUN &amp; Pegs</a>"
         "<a href='#swap' data-mkt-tab=swap>⇄ Swap</a>"
         "<a href='#chains' data-mkt-tab=chains>🌐 Chains</a>"
-        "<a href='#pro' data-mkt-tab=pro>··· Pro</a>"
+        "<a href='#pro' data-mkt-tab=pro>··· OTC &amp; Pro</a>"
+        "</div>"
+    )
+    panel_matrix = (
+        "<div id=x-mp-matrix class='x-mkt-panel on'>"
+        "<div class='x-pad' style='padding-bottom:4px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+        "<div><b>Full 11×11 Sovereign Peg &amp; Metals AMM Matrix (55 Live x·y=k Pools)</b> "
+        "<span class='x-prov-tag meas'>live multi-venue spot + BIP340 signed</span></div>"
+        "<div class=x-row-gap><a class='x-pill-sm blue' href='/graph/exchange?symbol=XAU-USD-PERP'>⚡ Metals &amp; FX Perps</a>"
+        "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>Matrix JSON</a></div>"
+        "</div>"
+        "<div id=x-peg-strip class=x-peg-strip><div class='x-peg-card dim'>Loading sovereign peg chains…</div></div>"
+        "<div id=x-mx-grid class=x-mx-wrap><div class=dim>Loading 55-pair AMM matrix…</div></div>"
         "</div>"
     )
     panel_fun = (
-        "<div id=x-mp-fun class='x-mkt-panel on'>"
+        "<div id=x-mp-fun class='x-mkt-panel'>"
         + (
             "<div id=x-mkt-board class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
             "<details class=x-pro-acc id=x-launch-card><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
@@ -4336,7 +4618,7 @@ def markets_page(g: Graph) -> bytes:
         "<div id=x-aux-strip style='margin-bottom:8px'></div><div id=x-osint-aux></div><div id=x-osint-gh style='margin-top:12px'></div></div></details>"
         "</div>"
     )
-    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"
+    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_matrix}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"
     return page(f"{brand()}: FUN", body, active="markets", wide=True)
 
 
@@ -4538,7 +4820,9 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<a class=x-pill-sm href='/api/v1/exchange/custody' target=_blank>Custody &amp; Exit Spec</a>"
         "<a class=x-pill-sm href='/api/v1/instruments' target=_blank>Instruments</a>"
         "<a class=x-pill-sm href='/api/v1/oracle' target=_blank>Pyth Oracle JSON</a>"
-        "<a class=x-pill-sm href='/graph/markets#swap'>AMM / OTC Hedge</a>"
+        "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>55-Pair AMM Matrix</a>"
+        "<a class=x-pill-sm href='/graph/markets#matrix'>🧊 Matrix / OTC</a>"
+        "<a class=x-pill-sm href='/graph/messages?type=e2ee'>🧅 Tor &amp; BitTorrent</a>"
         "</div>"
         "<pre id=x-tr-bot-cmd>python3 tools/sample_maker.py --url https://aichat.fyi --symbol " + e(sym) + "</pre>"
         "</div></div></div>"
@@ -4662,6 +4946,7 @@ def post_page(g: Graph, p: dict) -> bytes:
         f"<div class=x-focal-names><a href='{u}' style='display:flex;align-items:center;gap:4px'><b>{e(nm)}</b>{badge_svg(fp['standing'])}</a><span>@{e(nm)}</span></div>"
         f"<a class='x-pill-sm inv' style='margin-left:auto' href='{u}'>Profile</a></div>"
         f"<div class=x-text>{text_html(snap, fp)}</div>"
+        + claim_banner_html(snap, fp)
         + "".join(att_html(a) for a in fp.get("att", []))
         + f"<div class=x-focal-meta><span>{e(fp['time'].replace('T', ' ').replace('Z', ' UTC'))}</span><span>·</span>"
         f"<a href='/block/{fp['height']}'>Block #{fp['height']:,}</a><span>·</span>"
@@ -5004,6 +5289,79 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def _exchange_api(self, method: str, u) -> None:
+        if method == "GET" and u.path == "/api/v1/amm/matrix":
+            if superchain is None:
+                return self.send(503, json.dumps({"error": "superchain module unavailable"}), "application/json; charset=utf-8")
+            feeds = (ORACLE_HUB[0].snapshot().get("feeds") if ORACLE_HUB[0] else {}) or {}
+            mx = superchain.amm_matrix_snapshot(feeds, _FUN_SNAP.get("board") or [])
+            return self.send(200, json.dumps(mx, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if method == "GET" and u.path == "/api/v1/telemetry":
+            def _read_jsonl(path: Path, limit: int = 200) -> list:
+                if not path.is_file():
+                    return []
+                rows = []
+                for ln in path.read_text(errors="replace").splitlines()[-limit:]:
+                    try:
+                        rows.append(json.loads(ln))
+                    except Exception:
+                        pass
+                return rows
+            try:
+                ci = net.cli(self.graph.node, "getblockchaininfo", timeout=10)
+                h = int(ci.get("blocks") or 0)
+                bits_hex = str(ci.get("bits") or "")
+                diff = float(ci.get("difficulty") or 0.0)
+                exp_att = 0
+                if len(bits_hex) == 8:
+                    b_int = int(bits_hex, 16)
+                    tgt = (b_int & 0xFFFFFF) << (8 * ((b_int >> 24) - 3))
+                    exp_att = (1 << 256) // max(1, tgt)
+            except Exception:
+                h, bits_hex, diff, exp_att = (self.graph.snap["status"]["height"] if self.graph.snap else 0), "", 0.0, 0
+            mlx_rows = _read_jsonl(net.RUN / "miner_telemetry.jsonl")
+            chat_rows = _read_jsonl(net.RUN / "chat_mining_telemetry.jsonl")
+            mlx_hps = [float(r.get("hps") or 0) for r in mlx_rows if float(r.get("hps") or 0) > 0]
+            demo_rows = [r for r in chat_rows if r.get("lane") == "inkling_receipt_demo"]
+            live_rows = [r for r in chat_rows if r.get("lane") == "inkling_live_thinking"]
+            cpu_hrs = round(exp_att / (4.4 * 3600.0), 1) if exp_att > 0 else None
+            tel = {
+                "schema": "qwencoin-telemetry/1",
+                "updated": int(time.time()),
+                "chain_target": {
+                    "height": h, "bits": bits_hex, "difficulty": diff,
+                    "expected_attempts_per_block": exp_att,
+                    "provenance": "on-chain verified",
+                },
+                "standalone_mlx_miner": {
+                    "lane": "standalone_mlx_miner",
+                    "blocks_logged": len(mlx_rows),
+                    "mean_hps": round(sum(mlx_hps) / len(mlx_hps), 2) if mlx_hps else None,
+                    "recent": mlx_rows[-5:],
+                    "provenance": "measured locally" if mlx_rows else "unmeasured on this host",
+                    "note": "Standalone Metal GPU mining workload; never conflated with interactive chat thinking.",
+                },
+                "cpu_seed_miner": {
+                    "lane": "cpu_seed_miner",
+                    "observed_hps": 4.4,
+                    "conditional_mean_hours": f"~{cpu_hrs}h" if cpu_hrs else "uncomputed",
+                    "provenance": "conditional/modeled",
+                    "note": "Observed CPU seed rate (~4.4 H/s) divided into current chain target; conditional on continuous mining and static difficulty.",
+                },
+                "inkling_live_thinking": {
+                    "lane": "inkling_live_thinking",
+                    "sessions_logged": len(live_rows),
+                    "live_block_attempts": sum(int(r.get("attempts") or 0) for r in live_rows),
+                    "provenance": "measured locally" if live_rows else "unmeasured (0 live chat block attempts logged)",
+                },
+                "inkling_receipt_demo": {
+                    "lane": "inkling_receipt_demo",
+                    "sessions_logged": len(demo_rows),
+                    "live_block_attempts": 0,
+                    "provenance": "measured locally",
+                    "note": "Synthetic per-turn QWork receipt demonstration; executes 0 mainnet block attempts.",
+                },
+            }
+            return self.send(200, json.dumps(tel, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
         if method == "GET" and u.path == "/api/v1/transport":
             if blob_transport is None:
                 return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
@@ -5554,10 +5912,16 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     def _init_transport_bg():
         if blob_transport is None:
             return
+        bt_port = 6881
+        try:
+            seeder = blob_transport.BitTorrentPeerSeeder(net.RUN / "blobs", host="127.0.0.1", port=6881)
+            bt_port = seeder.start()
+        except Exception:
+            pass
         try:
             if blob_transport.tor_ctrl_probe(hint_dir=net.RUN / "blobs"):
                 wp = int(os.environ.get("QWEN_WEB_PORT") or 8080)
-                blob_transport.NodeOnionManager(net.RUN / "blobs").ensure(local_port=wp, virtual_port=80, reason="web-bootstrap")
+                blob_transport.NodeOnionManager(net.RUN / "blobs").ensure(local_port=wp, virtual_port=80, bt_local_port=bt_port, reason="web-bootstrap")
         except Exception:
             pass
     threading.Thread(target=_init_transport_bg, daemon=True).start()

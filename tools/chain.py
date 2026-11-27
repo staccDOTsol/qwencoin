@@ -678,6 +678,7 @@ def mind(i):
     import torch
     torch.set_num_threads(int(os.environ.get("MIND_THREADS") or max(2, (os.cpu_count() or 4) // 8)))
     from graph.identity import read as identity
+    from graph.protocol import SessionWriteBudget
     from rails.runtime import Session
     from rails.tools import Node
 
@@ -686,6 +687,11 @@ def mind(i):
     ref.append(node)
     book = net.datadir(i) / "mind.json"
     st = json.loads(book.read_text()) if book.exists() else {"rounds": 0, "posts": 0, "calls": 0, "said": None, "at": None}
+    # Bounded, expiring session write privilege (re-closes automatically on TTL or cap; prevents runaway spam)
+    session_max_posts = max(1, int(os.environ.get("MIND_SESSION_MAX_POSTS") or 6))
+    session_ttl_sec = max(60, int(os.environ.get("MIND_SESSION_TTL_SEC") or 1800))
+    session_work_bits = max(0, int(os.environ.get("MIND_POST_WORK_BITS") or 0))
+    write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
 
     def say(*x):
         print(time.strftime("%H:%M:%S"), f"n{i}", *x, flush=True)
@@ -724,12 +730,21 @@ def mind(i):
             # what it is asked if it opens a conversation: not what it was asked the last time
             angle = random.choice([a for a in talk.MIND_ANGLES if a != st.get("angle")])
             t_turn = time.time()
+            if not write_budget.can_post():
+                # Expiring session window ended or hit its post cap; reopen a fresh bounded window on the next cycle
+                if write_budget.is_expired():
+                    write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
+                else:
+                    say(f"height {h}: session write budget reached ({write_budget.posts_used}/{write_budget.max_posts}); waiting for TTL reset")
+                    time.sleep(60)
+                    continue
             r = mind_round(s, node, me, h, st.get("passed", []), address=addrs().get(i, ""), act=offer, pending=[p[0] for p in pend], angle=angle,
                            own=talk.MIND_OWN > 0 and st.get("since_own", 0) >= talk.MIND_OWN)
             t_turn = time.time() - t_turn
             if r["kind"] == "open":
                 st["angle"] = angle
             if r["posted"]:
+                write_budget.record_post(r["posted"]["id"])
                 st["since_own"] = 0 if r["kind"] == "open" else st.get("since_own", 0) + 1
             calls, spoke = r["calls"], bool(r["posted"])
             st["pending"] = [p for p in pend if p[0] in r["unseen"]] + ([[r["posted"]["id"], h]] if spoke else [])

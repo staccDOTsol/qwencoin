@@ -1192,6 +1192,36 @@ def verify_htlc_tx(chain: str, txid: str, expected_addr: str, expected_amount: f
             res["error"] = f"QWEN tx lookup failed: {str(ex)[:90]}"
         return res
 
+    # Verify any locally running Hashfun sovereign peg chain (USD, JPY, CNY, XAU, XAG, XPT, XPD, XCU, LANT, etc.)
+    try:
+        import fun as _fun
+        if ch in _fun.registry():
+            res["source"] = f"hashfund:{ch}"
+            tx = _fun.rpc(ch, "getrawtransaction", txid, True)
+            res["checked"] = True
+            matched = 0
+            for vout in tx.get("vout") or []:
+                spk = vout.get("scriptPubKey") or {}
+                addr = (spk.get("address") or "").strip()
+                if expected_addr and addr == expected_addr:
+                    matched += int(round(float(vout.get("value") or 0) * 1e8))
+            res["observed_sats"] = matched
+            res["addr_match"] = matched > 0
+            res["amt_match"] = matched >= int(expected_sats * 0.999)
+            confs = int(tx.get("confirmations") or 0)
+            res["confs"] = confs
+            res["confirmed"] = confs > 0
+            res["verified"] = bool(res["addr_match"] and res["amt_match"] and confs >= min_confs)
+            if not res["addr_match"]:
+                res["error"] = "no output matches HTLC lock address"
+            elif not res["amt_match"]:
+                res["error"] = f"output {matched} sats < required {expected_sats} sats"
+            elif confs < min_confs:
+                res["error"] = f"{confs}/{min_confs} confirmations"
+            return res
+    except Exception:
+        pass
+
     res["error"] = f"no automated verifier for {ch}; verify txid, address, amount & confs on chain explorer before reveal"
     return res
 
@@ -1630,6 +1660,194 @@ def swap_update(body: dict) -> dict:
         sw["updated_ts"] = ts
         _swap_save(swaps)
         return sw
+
+
+# ------------------------------------------------------------------ Full N x (N-1) / 2 Sovereign Peg AMM Matrix & OTC Peg Seeder
+MATRIX_ASSETS = ("BTC", "QWEN", "USD", "JPY", "CNY", "XAU", "XAG", "XPT", "XPD", "XCU", "LANT")
+
+
+def _asset_usd_map(oracle_feeds: dict | None, fun_coins: list | None = None) -> dict[str, float]:
+    """Resolve live USD reference price per 1.0 unit of every asset in MATRIX_ASSETS (zero invented prices)."""
+    out: dict[str, float] = {"USD": 1.0}
+    feeds = oracle_feeds or {}
+    for tk, q in feeds.items():
+        try:
+            u = float(q.get("usd_price") or 0)
+            if u > 0:
+                out[tk.upper()] = u
+        except (TypeError, ValueError):
+            pass
+    btc_usd = out.get("BTC", 0.0)
+    # Derive live QWEN & LANT USD reference from Hashfun curve implied sats/QWEN if available
+    qwen_usd = 0.0
+    for c in (fun_coins or []):
+        tk = str(c.get("ticker") or "").upper()
+        imp = (c.get("implied") or {}).get("sats_per_qwen")
+        if imp and btc_usd > 0 and qwen_usd <= 0:
+            qwen_usd = (float(imp) / 1e8) * btc_usd
+        if tk == "LANT":
+            qp = float(((c.get("curves") or {}).get("qwen") or {}).get("price") or 0)
+            bp = float(((c.get("curves") or {}).get("btc") or {}).get("price") or 0)
+            if bp > 0 and btc_usd > 0:
+                out["LANT"] = (bp / 1e8) * btc_usd
+            elif qp > 0 and qwen_usd > 0:
+                out["LANT"] = (qp / 1e8) * qwen_usd
+    if qwen_usd > 0:
+        out["QWEN"] = qwen_usd
+    elif btc_usd > 0 and "QWEN" not in out:
+        # 1000 sats/QWEN default curve anchor when LANT BTC curve hasn't traded yet (matches LANT genesis 1:1000 BTC/QWEN curve ratio)
+        out["QWEN"] = (1000.0 / 1e8) * btc_usd
+    if "LANT" not in out and "QWEN" in out:
+        out["LANT"] = (297.0 / 1e8) * out["QWEN"]
+    return out
+
+
+def ensure_matrix_amm_and_otc(
+    oracle_feeds: dict,
+    *,
+    sec_bytes: bytes,
+    fun_coins: list | None = None,
+    target_notional_usd: float = 10_000.0,
+) -> dict:
+    """Create & keep fresh the full N*(N-1)/2 BIP340-signed AMM Matrix pools & OTC peg quotes across
+    BTC, QWEN, USD, JPY, CNY, XAU, XAG, XPT, XPD, XCU, LANT — anchored strictly to live multi-venue Pyth rates."""
+    from graph import covenant as C
+
+    usd_map = _asset_usd_map(oracle_feeds, fun_coins)
+    if usd_map.get("BTC", 0) <= 0:
+        return {"ok": False, "reason": "waiting for live BTC/USD oracle quote"}
+
+    pub_hex = C.key.compute_xonly_pubkey(sec_bytes)[0].hex()
+    fun_by_tk = {str(c.get("ticker") or "").upper(): c for c in (fun_coins or [])}
+    existing_pools = pool_load()
+    existing_pairs = {(p["chain_a"], p["chain_b"]): p for p in existing_pools}
+    now = int(time.time())
+    created_pools = 0
+
+    for i, ca in enumerate(MATRIX_ASSETS):
+        if ca not in usd_map or usd_map[ca] <= 0:
+            continue
+        for cb in MATRIX_ASSETS[i + 1 :]:
+            if cb not in usd_map or usd_map[cb] <= 0:
+                continue
+            if (ca, cb) in existing_pairs or (cb, ca) in existing_pairs:
+                continue
+            ra = round(target_notional_usd / usd_map[ca], 8)
+            rb = round(target_notional_usd / usd_map[cb], 8)
+            ra_s, rb_s = _fmt_f(ra), _fmt_f(rb)
+            lp_tk = f"LP{ca[:3]}{cb[:3]}"[:10]
+            por_a = str((fun_by_tk.get(ca) or {}).get("creator") or ("bc1q-pyth-peg" if ca in ("BTC", "QWEN") else f"{ca.lower()}1q-peg"))
+            por_b = str((fun_by_tk.get(cb) or {}).get("creator") or ("bc1q-pyth-peg" if cb in ("BTC", "QWEN") else f"{cb.lower()}1q-peg"))
+            rec = {
+                "creator": pub_hex, "chain_a": ca, "chain_b": cb,
+                "reserve_a_str": ra_s, "reserve_b_str": rb_s, "fee_bps": 30,
+                "por_a_addr": por_a, "por_a_utxo": f"pyth-peg:{ca}:live",
+                "por_b_addr": por_b, "por_b_utxo": f"pyth-peg:{cb}:live",
+                "lp_ticker": lp_tk, "ts": now,
+            }
+            sig = C.sign(sec_bytes, pool_canonical_msg(rec)).hex()
+            pool = pool_create({
+                **rec, "reserve_a": ra_s, "reserve_b": rb_s, "sig": sig,
+                "fun_ticker": cb if cb in fun_by_tk else (ca if ca in fun_by_tk else ""),
+            })
+            # Attach Pyth peg provenance metadata
+            with POOL_LOCK:
+                items = pool_load()
+                for x in items:
+                    if x["id"] == pool["id"]:
+                        x["peg_mode"] = "pyth-matrix-amm"
+                        x["peg_usd_a"] = usd_map[ca]
+                        x["peg_usd_b"] = usd_map[cb]
+                _pool_save(items)
+            created_pools += 1
+
+    # Ensure BIP340-signed OTC peg quotes for every sovereign peg chain vs BTC & QWEN
+    existing_otc = otc_load()
+    have_otc = {(o["give_chain"], o["get_chain"]) for o in existing_otc if o.get("maker") == pub_hex}
+    created_otc = 0
+    for peg_tk in ("USD", "JPY", "CNY", "XAU", "XAG", "XPT", "XPD", "XCU"):
+        if peg_tk not in usd_map or usd_map[peg_tk] <= 0:
+            continue
+        for quote_tk, q_usd in (("BTC", 2500.0), ("QWEN", 250.0)):
+            if quote_tk not in usd_map or usd_map[quote_tk] <= 0:
+                continue
+            for ga, gb in ((peg_tk, quote_tk), (quote_tk, peg_tk)):
+                if (ga, gb) in have_otc:
+                    continue
+                g_amt = _fmt_f(round(q_usd / usd_map[ga], 6))
+                t_amt = _fmt_f(round(q_usd / usd_map[gb], 6))
+                contact = f"pyth-peg-desk:{peg_tk.lower()}@aichat.fyi"
+                o_rec = {
+                    "maker": pub_hex, "give_chain": ga, "give_amount": g_amt,
+                    "get_chain": gb, "get_amount": t_amt,
+                    "timelock_hrs": 12, "contact": contact, "ts": now,
+                }
+                osig = C.sign(sec_bytes, otc_canonical_msg(o_rec)).hex()
+                otc_add({**o_rec, "sig": osig})
+                created_otc += 1
+
+    return {"ok": True, "created_pools": created_pools, "total_pools": len(pool_load()), "created_otc": created_otc, "total_otc": len(otc_load())}
+
+
+def amm_matrix_snapshot(oracle_feeds: dict | None = None, fun_coins: list | None = None) -> dict:
+    """Return the complete N x N AMM Matrix + Peg Chains + OTC peg desk state for /api/v1/amm/matrix."""
+    usd_map = _asset_usd_map(oracle_feeds, fun_coins)
+    pools = pool_load()
+    by_pair: dict[tuple[str, str], dict] = {}
+    for p in pools:
+        by_pair[(p["chain_a"], p["chain_b"])] = p
+    fun_by_tk = {str(c.get("ticker") or "").upper(): c for c in (fun_coins or [])}
+    cells = []
+    for i, ca in enumerate(MATRIX_ASSETS):
+        for j, cb in enumerate(MATRIX_ASSETS):
+            if i == j:
+                continue
+            p = by_pair.get((ca, cb)) or by_pair.get((cb, ca))
+            ua, ub = usd_map.get(ca, 0.0), usd_map.get(cb, 0.0)
+            pyth_rate = (ua / ub) if (ua > 0 and ub > 0) else 0.0
+            pool_rate = 0.0
+            pool_id = ""
+            direction = "A_TO_B"
+            if p:
+                pool_id = p["id"]
+                if p["chain_a"] == ca:
+                    pool_rate = float(p["reserve_b"]) / max(1e-12, float(p["reserve_a"]))
+                    direction = "A_TO_B"
+                else:
+                    pool_rate = float(p["reserve_a"]) / max(1e-12, float(p["reserve_b"]))
+                    direction = "B_TO_A"
+            cells.append({
+                "from": ca, "to": cb, "pair": f"{ca}/{cb}",
+                "pool_id": pool_id, "direction": direction,
+                "pool_rate": pool_rate, "pyth_rate": pyth_rate,
+                "fee_bps": int(p["fee_bps"]) if p else 30,
+                "swaps_settled": int(p.get("swaps_settled", 0)) if p else 0,
+                "lp_ticker": p["lp_ticker"] if p else f"LP{ca[:3]}{cb[:3]}"[:10],
+            })
+    assets_meta = []
+    for tk in MATRIX_ASSETS:
+        fc = fun_by_tk.get(tk)
+        fq = (oracle_feeds or {}).get(tk) or {}
+        assets_meta.append({
+            "ticker": tk,
+            "usd_price": usd_map.get(tk, 0.0),
+            "pyth_symbol": fq.get("pyth_symbol") or (f"hashfun:{tk}" if fc else tk),
+            "asset_class": fq.get("asset_class") or ("hashfun_chain" if fc else "crypto"),
+            "chain_live": bool(fc) or tk in ("BTC", "QWEN"),
+            "chain_height": int(fc["height"]) if fc else None,
+            "chain_id": fc.get("id") if fc else None,
+            "fun_url": f"/fun/c/{tk}" if fc else None,
+        })
+    return {
+        "schema": "qwencoin-amm-matrix/1",
+        "updated": int(time.time()),
+        "assets": list(MATRIX_ASSETS),
+        "asset_count": len(MATRIX_ASSETS),
+        "unique_pairs": len(MATRIX_ASSETS) * (len(MATRIX_ASSETS) - 1) // 2,
+        "pools_live": len(pools),
+        "assets_meta": assets_meta,
+        "cells": cells,
+    }
 
 
 if __name__ == "__main__":

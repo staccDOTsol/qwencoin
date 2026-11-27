@@ -166,3 +166,143 @@ def parse(content: bytes):
         return m if C.verify(pid, sig, msg) else None
     except Exception:
         return None
+
+
+# ------------------------------------------------------------------ Typed Claim Relations (Backwards-Compatible)
+import re as _re
+import time as _time
+
+_CORR_RE = _re.compile(r"^\s*(?:\[CORRECTION\]|CORRECTION\s*:)", _re.I)
+_CHAL_RE = _re.compile(r"^\s*(?:\[CHALLENGE\]|CHALLENGE\s*:)", _re.I)
+_EVID_RE = _re.compile(r"^\s*(?:\[EVIDENCE\]|EVIDENCE\s*:)", _re.I)
+_EVID_BODY_RE = _re.compile(r"(?:qwen-blob/1|magnet:\?xt=urn:btih:|QWG-ONION1:|txid[:=\s]+[0-9a-f]{64}|block\s*#?\d{3,})", _re.I)
+
+
+def classify_claim_relation(text: str, re_id: str | None, author_hex: str, target_author_hex: str | None, att=()) -> str | None:
+    """Classify a signed reply's structured relation to its parent claim (`re_id`).
+
+    Distinguishes three non-conflatable states (never allowing an arbitrary third party to stamp 'false'):
+      - 'author_corrected': the original author published an explicit correction linking `re=<orig_iid>`.
+      - 'challenged':       a distinct identity published an explicit signed challenge linking `re=<orig_iid>`.
+      - 'evidence_attached': a reply explicitly attaches evidence (`[EVIDENCE]`, inscription attachments, or verifiable refs).
+    """
+    if not re_id:
+        return None
+    t = text or ""
+    same_author = bool(author_hex and target_author_hex and author_hex.lower() == target_author_hex.lower())
+    if _CORR_RE.search(t) and same_author:
+        return "author_corrected"
+    if _CHAL_RE.search(t) and not same_author:
+        return "challenged"
+    if _EVID_RE.search(t) or (att and len(att) > 0 and (_CORR_RE.search(t) or _CHAL_RE.search(t))) or (not same_author and _EVID_BODY_RE.search(t) and _re.search(r"\b(proof|evidence|verified|rebut|contradict|correct)\b", t, _re.I)):
+        return "evidence_attached"
+    if _CORR_RE.search(t) and not same_author:
+        return "challenged"
+    return None
+
+
+# ------------------------------------------------------------------ Single-Use Post-Bound Work & Expiring Session Budget
+POST_WORK_TAG = b"qwg/post-work/1:"
+
+
+def post_work_challenge(pid: bytes, seq: int, text: str) -> bytes:
+    """Unique commitment binding exogenous work 1:1 to a single `(pid, seq, text)` write."""
+    return sha256(POST_WORK_TAG + pid + int(seq).to_bytes(8, "big") + sha256(text.encode("utf-8")))
+
+
+def _leading_zero_bits(digest: bytes) -> int:
+    bits = 0
+    for b in digest:
+        if b == 0:
+            bits += 8
+        else:
+            bits += 8 - b.bit_length()
+            break
+    return bits
+
+
+def mine_post_work(pid: bytes, seq: int, text: str, min_zero_bits: int = 14, max_attempts: int = 5_000_000) -> dict:
+    """Compute a single-use post-bound exogenous work proof (`qwg/post-work/1`)."""
+    import hashlib as _hl
+    ch = post_work_challenge(pid, seq, text)
+    for nonce in range(max_attempts):
+        dig = _hl.sha256(ch + nonce.to_bytes(8, "little")).digest()
+        if _leading_zero_bits(dig) >= min_zero_bits:
+            return {
+                "schema": "qwg/post-work/1",
+                "nonce": nonce,
+                "min_zero_bits": int(min_zero_bits),
+                "leading_zero_bits": _leading_zero_bits(dig),
+                "work_hex": dig.hex(),
+                "challenge": ch.hex(),
+            }
+    raise RuntimeError(f"post work did not meet {min_zero_bits} zero bits within {max_attempts} attempts")
+
+
+def verify_post_work(pid: bytes, seq: int, text: str, proof: dict, min_zero_bits: int = 14) -> bool:
+    """Verify a single-use post-bound exogenous work proof against `(pid, seq, text)`."""
+    import hashlib as _hl
+    if not isinstance(proof, dict) or proof.get("schema") != "qwg/post-work/1":
+        return False
+    nonce = proof.get("nonce")
+    if type(nonce) is not int or nonce < 0 or nonce >= (1 << 64):
+        return False
+    ch = post_work_challenge(pid, seq, text)
+    dig = _hl.sha256(ch + nonce.to_bytes(8, "little")).digest()
+    return _leading_zero_bits(dig) >= int(min_zero_bits) and dig.hex() == str(proof.get("work_hex", "")).lower()
+
+
+class SessionWriteBudget:
+    """Duration-bounded, single-use write admission budget (closes permanently when the session ends)."""
+
+    def __init__(self, *, max_posts: int = 4, ttl_sec: float = 600.0, min_work_bits: int = 0):
+        self.max_posts = max(1, int(max_posts))
+        self.ttl_sec = max(1.0, float(ttl_sec))
+        self.min_work_bits = max(0, int(min_work_bits))
+        self.opened_at = _time.monotonic()
+        self.closed = False
+        self.used = 0
+        self._spent_challenges: set[str] = set()
+
+    @property
+    def posts_used(self) -> int:
+        return self.used
+
+    def is_expired(self) -> bool:
+        return (_time.monotonic() - self.opened_at) > self.ttl_sec
+
+    def can_post(self) -> bool:
+        if self.closed or self.is_expired():
+            return False
+        return self.used < self.max_posts
+
+    def record_post(self, post_id: str = "") -> None:
+        if post_id:
+            self._spent_challenges.add(str(post_id))
+        self.used += 1
+
+    def remaining(self) -> int:
+        if self.closed or self.is_expired():
+            return 0
+        return max(0, self.max_posts - self.used)
+
+    def close(self) -> None:
+        self.closed = True
+
+    def authorize(self, pid: bytes, seq: int, text: str, proof: dict | None = None) -> tuple[bool, str]:
+        if self.closed:
+            return False, "session write budget is closed"
+        if (_time.monotonic() - self.opened_at) > self.ttl_sec:
+            self.closed = True
+            return False, "session write budget expired"
+        if self.used >= self.max_posts:
+            return False, f"session post cap reached ({self.used}/{self.max_posts})"
+        ch_hex = post_work_challenge(pid, seq, text).hex()
+        if ch_hex in self._spent_challenges:
+            return False, "single-use post-work challenge already spent"
+        if self.min_work_bits > 0:
+            if not proof or not verify_post_work(pid, seq, text, proof, self.min_work_bits):
+                return False, f"missing or invalid post-bound work proof (requires >= {self.min_work_bits} zero bits)"
+        self._spent_challenges.add(ch_hex)
+        self.used += 1
+        return True, "ok"

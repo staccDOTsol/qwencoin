@@ -678,8 +678,8 @@ def site_post(path: str, body: dict, timeout: int = 180):
 
 def listed() -> list:
     """The site's coins this node should follow: FUN_FOLLOW's if it names some, else the ones still on their curves,
-    the newest first; FUN_COINS of them at most."""
-    most = max(0, int(os.environ.get("FUN_COINS") or 2))
+    the newest first; FUN_COINS of them at most (default 24 so every node runs all Pyth-pegged sovereign chains)."""
+    most = max(0, int(os.environ.get("FUN_COINS") or 24))
     rows = [r for r in site_get("/api/board") if isinstance(r, dict) and re.fullmatch(TICKER, str(r.get("ticker", ""))) and "height" in r]
     named = [t.strip().upper() for t in os.environ.get("FUN_FOLLOW", "").split(",") if t.strip()]
     if named:
@@ -1011,6 +1011,19 @@ class Helper:
             except subprocess.TimeoutExpired:
                 p.kill()
 
+    def _tune_min_cpu_conf(self, t: str) -> None:
+        """Ensure each followed chain's hashfund runs with minimal CPU & RAM (par=1, dbcache=16, maxconnections=12)."""
+        e = registry().get(t) or {}
+        dd = e.get("datadir")
+        if not dd:
+            return
+        Path(dd).mkdir(parents=True, exist_ok=True)
+        conf = Path(dd) / "bitcoin.conf"
+        txt = conf.read_text() if conf.is_file() else ""
+        adds = [f"{k}={v}" for k, v in (("par", "1"), ("dbcache", "16"), ("maxconnections", "12"), ("rpcthreads", "2")) if f"{k}=" not in txt]
+        if adds:
+            conf.write_text((txt.rstrip() + "\n" if txt.strip() else "") + "\n".join(adds) + "\n")
+
     def ready(self, t: str) -> dict | None:
         """The launch's node is up, holds the fun wallet's keys, and has its line to the site if it needs one. Returns
         what the book has for it, or None if it is not ready yet."""
@@ -1019,8 +1032,9 @@ class Helper:
         try:
             rpc(t, "getblockcount", timeout=10)
         except RuntimeError:
+            self._tune_min_cpu_conf(t)
             hf("node", "up", t, timeout=240, say=self.say)
-            self.say(f"fun: the node of {t} is started")
+            self.say(f"fun: the node of {t} is started (min-CPU profile: par=1 dbcache=16)")
         if f.get("relay") and t not in self.relays and site():
             th = threading.Thread(target=relay, args=(t, int(f["relay"]), site(), self.stop, self.say), daemon=True)
             th.start()
@@ -1071,15 +1085,16 @@ class Helper:
 
     def choose(self, live: list) -> tuple:
         """(launch to mine now, share of a core): a launch the node's model has asked blocks of comes first, at half
-        a core at least; else the launches take turns, five minutes each, at FUN_CPU."""
-        duty = float(os.environ.get("FUN_CPU") or 0.1)
+        a core at least; else all followed chains take quick turns (90s each) at minimal CPU (FUN_CPU, default 0.05)."""
+        duty = float(os.environ.get("FUN_CPU") or 0.05)
         with book() as st:
             orders = {t: n for t, n in st["orders"].items() if n > 0 and t in live}
         if orders:
-            return sorted(orders)[0], max(duty, 0.5)
+            return sorted(orders)[0], max(duty, 0.25)
         if duty <= 0 or not live:
             return None, 0.0
-        if self.mining not in live or time.time() - self.turn > 300:
+        turn_sec = max(30, int(os.environ.get("FUN_TURN_SEC") or 90))
+        if self.mining not in live or time.time() - self.turn > turn_sec:
             k = (live.index(self.mining) + 1) % len(live) if self.mining in live else 0
             return live[k], duty
         return self.mining, duty

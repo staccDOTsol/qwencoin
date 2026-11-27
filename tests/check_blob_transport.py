@@ -216,6 +216,83 @@ def test_rails_tools_and_baked_checkpoint():
         print("[7/7] SKIP — dist/qwen08-sha not present on this host")
 
 
+def test_bep3_peer_wire_seeder():
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        src = td_p / "bep3_test.bin"
+        payload = os.urandom(40_000)
+        src.write_bytes(payload)
+        env = bt.host_local_file(src, out_dir=td_p / "blobs", piece_length=16384)
+        seeder = bt.BitTorrentPeerSeeder(td_p / "blobs", host="127.0.0.1", port=0)
+        port = seeder.start()
+        try:
+            p0 = bt.bt_peer_fetch_piece("127.0.0.1", port, env["infohash_v1"], piece_index=0, begin=0, length=16384)
+            p1 = bt.bt_peer_fetch_piece("127.0.0.1", port, env["infohash_v1"], piece_index=1, begin=0, length=16384)
+            p2 = bt.bt_peer_fetch_piece("127.0.0.1", port, env["infohash_v1"], piece_index=2, begin=0, length=len(payload) - 32768)
+            assert p0 + p1 + p2 == payload, "BEP-3 piece reassembly mismatch"
+        finally:
+            seeder.stop()
+    print("[8/10] PASS — Real BEP-3 BitTorrent TCP peer wire handshake + bitfield + piece transfer")
+
+
+def test_critique_invariants():
+    from graph import protocol as P
+
+    a1, a2, rid = "aa" * 32, "bb" * 32, "11" * 32 + "i0"
+    # 1. Explicit claim relation classification (author correction vs challenge vs evidence)
+    assert P.classify_claim_relation("Correction: the earlier mean was 34h, not 10m.", rid, a1, a1) == "author_corrected"
+    assert P.classify_claim_relation("[CHALLENGE] the denominator is assumed, not measured.", rid, a2, a1) == "challenged"
+    assert P.classify_claim_relation("[EVIDENCE] verified on-chain at block #13153.", rid, a2, a1) == "evidence_attached"
+    assert P.classify_claim_relation("Interesting thought, thanks for sharing.", rid, a2, a1) is None
+
+    # 2. Single-use post-bound work proof (qwg/post-work/1)
+    pid = os.urandom(32)
+    proof = P.mine_post_work(pid, seq=7, text="absolute post-bound proof", min_zero_bits=10)
+    assert P.verify_post_work(pid, seq=7, text="absolute post-bound proof", proof=proof, min_zero_bits=10) is True
+    assert P.verify_post_work(pid, seq=8, text="absolute post-bound proof", proof=proof, min_zero_bits=10) is False
+    assert P.verify_post_work(pid, seq=7, text="replayed on different text", proof=proof, min_zero_bits=10) is False
+
+    # 3. Expiring SessionWriteBudget (re-closes automatically on cap, expiry, or explicit close)
+    b = P.SessionWriteBudget(max_posts=2, ttl_sec=60)
+    assert b.can_post() is True
+    b.record_post("id1")
+    assert b.can_post() is True
+    b.record_post("id2")
+    assert b.can_post() is False
+    b2 = P.SessionWriteBudget(max_posts=5, ttl_sec=60)
+    b2.close()
+    assert b2.can_post() is False
+    print("[9/10] PASS — Claim relation classifier, single-use post-work PoW, and expiring SessionWriteBudget")
+
+
+def test_metals_fx_oracle_and_55_pair_amm_matrix():
+    import exchange_pyth as ep
+    import superchain as sc
+
+    hub = ep.LiveOracleHub()
+    snap = hub.refresh_once()
+    feeds = snap["feeds"]
+    for must in ("BTC", "USD", "JPY", "CNY", "EUR", "GBP", "CHF", "XAU", "XAG", "XPT", "XPD", "XCU"):
+        assert must in feeds and float(feeds[must]["usd_price"]) > 0, f"missing live oracle feed {must}"
+
+    old_run = os.environ.get("QWEN_RUN")
+    with tempfile.TemporaryDirectory() as td:
+        os.environ["QWEN_RUN"] = td
+        try:
+            res = sc.ensure_matrix_amm_and_otc(feeds, sec_bytes=os.urandom(32), fun_coins=[])
+            assert res["ok"] and res["total_pools"] == 55, f"expected 55 matrix pools, got {res}"
+            assert res["total_otc"] == 32, f"expected 32 OTC peg quotes, got {res}"
+            mx = sc.amm_matrix_snapshot(feeds, [])
+            assert mx["asset_count"] == 11 and mx["unique_pairs"] == 55 and mx["pools_live"] == 55
+            assert len(mx["cells"]) == 110  # 11 * 10 directed cells
+        finally:
+            if old_run is not None:
+                os.environ["QWEN_RUN"] = old_run
+            else:
+                os.environ.pop("QWEN_RUN", None)
+    print(f"[10/10] PASS — Live Metals/FX Oracle (12/12 assets) + Full 11x11 (55-pair) BIP340 AMM Matrix + 32 OTC Peg Quotes")
+
+
 if __name__ == "__main__":
     test_bencode_and_local_range_webseed()
     test_huggingface_host_directive()
@@ -223,4 +300,7 @@ if __name__ == "__main__":
     test_signed_onion_announcement_and_inbox()
     test_live_tor_mid_thought_rotation()
     test_rails_tools_and_baked_checkpoint()
-    print("\nALL 7/7 FULL TOR + BITTORRENT/HF + BAKED WEIGHTS TOOLING E2E TESTS PASSED!")
+    test_bep3_peer_wire_seeder()
+    test_critique_invariants()
+    test_metals_fx_oracle_and_55_pair_amm_matrix()
+    print("\nALL 10/10 FULL SPEC E2E TESTS PASSED!")

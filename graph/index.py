@@ -113,7 +113,7 @@ def reading() -> str:
 # what a process of that version called its reading while the files of the next were already on its disk (it took
 # the fingerprint from the disk each time it kept something): a node whose file got that name in the half minute
 # between the new files and the restart read the whole chain again, for longer than the next restart let it.
-READ_ALIKE = ("b1fd6bb3", "7f22b15d")
+READ_ALIKE = ("b1fd6bb3", "7f22b15d", "ee86676b")
 
 NOTE = None  # a function that is told how far a long reading of the chain is (a loop's log)
 LONG = 60  # seconds after which a reading says how far it is and keeps what it has, and every so many again
@@ -355,6 +355,42 @@ class Index:
             st.stage, st.status = None, "exited"
         st.at = outpoint
         return self._unspent(outpoint)
+
+    @property
+    def attestations_checked(self) -> int:
+        """Total SHA-256 attestations inspected (valid + invalid). Never conflate with mined hashes."""
+        return len(self.attests)
+
+    @property
+    def attestations_valid(self) -> int:
+        """SHA-256 attestations recomputed and verified true in this node's weights."""
+        return sum(1 for a in self.attests if a[4])
+
+    @property
+    def attestations_false(self) -> int:
+        """SHA-256 attestations proven false in this node's weights."""
+        return sum(1 for a in self.attests if not a[4])
+
+    def claim_relations(self) -> dict:
+        """Reverse index mapping target post inscription_id -> {author_corrections, challenges, evidence}."""
+        by_iid = {iid: (pid.hex(), seq, text, num, re_id, att) for pid, seq, text, num, iid, re_id, att in self.posts}
+        out = {}
+        for pid, seq, text, num, iid, re_id, att in self.posts:
+            if not re_id or re_id not in by_iid:
+                continue
+            target_author = by_iid[re_id][0]
+            rel = P.classify_claim_relation(text, re_id, pid.hex(), target_author, att)
+            if not rel:
+                continue
+            slot = out.setdefault(re_id, {"author_corrections": [], "challenges": [], "evidence": []})
+            item = {"id": iid, "number": num, "author": pid.hex(), "snippet": " ".join(text.split())[:160]}
+            if rel == "author_corrected":
+                slot["author_corrections"].append(item)
+            elif rel == "challenged":
+                slot["challenges"].append(item)
+            elif rel == "evidence_attached":
+                slot["evidence"].append(item)
+        return out
 
     def feed(self, count: int | None = None) -> list:
         """The signed posts, newest first: (identity, seq, text). Call refresh first."""

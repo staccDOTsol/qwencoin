@@ -35,18 +35,30 @@ PYTH_MAGIC = bytes.fromhex("b9011a82")
 PYTH_INNER_MAGIC = 2479346549
 PYTH_PROPS = {0: "q", 1: "q", 2: "q", 3: "H", 4: "h", 5: "Q", 10: "q", 11: "Q"}
 
-# Official Pyth Lazer Feed Catalog (verified against history.pyth-lazer.dourolabs.app/history/v1/symbols)
+# Official Pyth Feed Catalog (Crypto + ALL Pyth Precious/Base Metals + Major FX Pegs)
 PYTH_FEEDS: Dict[str, dict] = {
-    "BTC": {"pyth_lazer_id": 1, "symbol": "Crypto.BTC/USD", "name": "BTC/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "ETH": {"pyth_lazer_id": 2, "symbol": "Crypto.ETH/USD", "name": "ETH/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "SOL": {"pyth_lazer_id": 6, "symbol": "Crypto.SOL/USD", "name": "SOL/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "DOGE": {"pyth_lazer_id": 13, "symbol": "Crypto.DOGE/USD", "name": "DOGE/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "BCH": {"pyth_lazer_id": 24, "symbol": "Crypto.BCH/USD", "name": "BCH/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "LTC": {"pyth_lazer_id": 26, "symbol": "Crypto.LTC/USD", "name": "LTC/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "DGB": {"pyth_lazer_id": 250, "symbol": "Crypto.DGB/USD", "name": "DGB/USD", "exponent": -8, "tier": "PYTH_PEGGED"},
-    "XAU": {"pyth_lazer_id": 346, "symbol": "Metal.XAU/USD", "name": "XAU/USD", "exponent": -3, "tier": "PYTH_PEGGED"},
-    "FB": {"pyth_lazer_id": None, "symbol": "Crypto.FB/USD", "name": "FB/USD", "exponent": -8, "tier": "MULTI_VENUE_SPOT"},
-    "SYS": {"pyth_lazer_id": None, "symbol": "Crypto.SYS/USD", "name": "SYS/USD", "exponent": -8, "tier": "MULTI_VENUE_SPOT"},
+    "BTC": {"pyth_lazer_id": 1, "pyth_feed_id": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", "symbol": "Crypto.BTC/USD", "name": "BTC/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "ETH": {"pyth_lazer_id": 2, "pyth_feed_id": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace", "symbol": "Crypto.ETH/USD", "name": "ETH/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "SOL": {"pyth_lazer_id": 6, "pyth_feed_id": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", "symbol": "Crypto.SOL/USD", "name": "SOL/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "DOGE": {"pyth_lazer_id": 13, "pyth_feed_id": "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c", "symbol": "Crypto.DOGE/USD", "name": "DOGE/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "BCH": {"pyth_lazer_id": 24, "pyth_feed_id": "3dd2b63686a450ec7290df3a1e0b583c0481f651351edfa7636f39aed55cf8a3", "symbol": "Crypto.BCH/USD", "name": "BCH/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "LTC": {"pyth_lazer_id": 26, "pyth_feed_id": "6e3f3fa8253588df9326580180233eb791e03b443a3ba7a1d892e73874e19a54", "symbol": "Crypto.LTC/USD", "name": "LTC/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    "DGB": {"pyth_lazer_id": 250, "pyth_feed_id": None, "symbol": "Crypto.DGB/USD", "name": "DGB/USD", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "crypto"},
+    # All Pyth Precious Metals (1 troy oz bullion) + Copper
+    "XAU": {"pyth_lazer_id": 346, "pyth_feed_id": "765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2", "symbol": "Metal.XAU/USD", "name": "Gold 1oz / USD", "exponent": -3, "tier": "PYTH_PEGGED", "asset_class": "precious_metal"},
+    "XAG": {"pyth_lazer_id": 345, "pyth_feed_id": "f2fb02c32b055c805e7238d628e5e9dadef274376114eb1f012337cabe93871e", "symbol": "Metal.XAG/USD", "name": "Silver 1oz / USD", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "precious_metal"},
+    "XPT": {"pyth_lazer_id": 347, "pyth_feed_id": "398e4bbc7cbf89d6648c21e08019d878967677753b3096799595c78f805a34e5", "symbol": "Metal.XPT/USD", "name": "Platinum 1oz / USD", "exponent": -3, "tier": "PYTH_PEGGED", "asset_class": "precious_metal"},
+    "XPD": {"pyth_lazer_id": 348, "pyth_feed_id": "80367e9664197f37d89a07a804dffd2101c479c7c4e8490501bc9d9e1e7f9021", "symbol": "Metal.XPD/USD", "name": "Palladium 1oz / USD", "exponent": -3, "tier": "PYTH_PEGGED", "asset_class": "precious_metal"},
+    "XCU": {"pyth_lazer_id": None, "pyth_feed_id": "b2b238aeb6ef5a722c5cf278595bf40434e174cac4f88c8ad5b6f5009b548c59", "symbol": "Commodities.Index.CU/USD", "name": "Copper / USD", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "base_metal"},
+    # Sovereign FX Pegs (USD, Yen, Yuan, Euro, Pound, Franc)
+    "USD": {"pyth_lazer_id": None, "pyth_feed_id": "710afe0041a07156bfd71971160c78a326bf8121403e0d4e140d06bea0353b7f", "symbol": "iso4217:USD", "name": "US Dollar", "exponent": -8, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "JPY": {"pyth_lazer_id": 343, "pyth_feed_id": "ef2c98c804ba503c6a707e38be4dfbb16683775f195b091252bf24693042fd52", "symbol": "FX.USD/JPY", "name": "Japanese Yen", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "CNY": {"pyth_lazer_id": 340, "pyth_feed_id": "eef52e09c878ad41f6a81803e3640fe04dceea727de894edd4ea117e2e332e66", "symbol": "FX.USD/CNH", "name": "Chinese Yuan (CNH/CNY)", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "EUR": {"pyth_lazer_id": 341, "pyth_feed_id": "a995d00bb36a63cef7fd2c287dc105fc8f3d93779f062f09551b0af3e81ec30b", "symbol": "FX.EUR/USD", "name": "Euro / USD", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "GBP": {"pyth_lazer_id": 342, "pyth_feed_id": "84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1", "symbol": "FX.GBP/USD", "name": "British Pound / USD", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "CHF": {"pyth_lazer_id": 344, "pyth_feed_id": "0b1e3297e69f162877b577b0d6a47a0d63b2392bc8499e6540da4187a63e28f8", "symbol": "FX.USD/CHF", "name": "Swiss Franc", "exponent": -5, "tier": "PYTH_PEGGED", "asset_class": "fx"},
+    "FB": {"pyth_lazer_id": None, "pyth_feed_id": None, "symbol": "Crypto.FB/USD", "name": "FB/USD", "exponent": -8, "tier": "MULTI_VENUE_SPOT", "asset_class": "crypto"},
+    "SYS": {"pyth_lazer_id": None, "pyth_feed_id": None, "symbol": "Crypto.SYS/USD", "name": "SYS/USD", "exponent": -8, "tier": "MULTI_VENUE_SPOT", "asset_class": "crypto"},
 }
 
 # Official upstream Pyth Cardano verifier test signer (fixture-only verification check)
@@ -252,44 +264,50 @@ def _http_json(url: str, timeout: float = 6.0, headers: Optional[dict] = None) -
 
 
 class LiveOracleHub:
-    """Real-time Pyth Pro + multi-venue spot aggregator (ZERO synthetic/fake quotes)."""
+    """Real-time Pyth Pro + multi-venue spot/metals/FX aggregator (ZERO synthetic/fake quotes)."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._quotes: Dict[str, dict] = {}
         self._updated: int = 0
         self._sources_ok: List[str] = []
-        self._pyth_mode: str = "pyth-pro-ed25519-verifier + live-spot-median"
+        self._pyth_mode: str = "pyth-pro-ed25519-verifier + live-spot-metals-fx-median"
 
     def refresh_once(self) -> dict:
         now = int(time.time())
         samples: Dict[str, List[Tuple[str, float]]] = {k: [] for k in PYTH_FEEDS}
         sources_ok: List[str] = []
+        # USD is the canonical unit of account ($1.00 exact)
+        samples["USD"].append(("iso4217", 1.0))
 
-        # 1. Kraken USD tickers (BTC, XAU via PAXG, BCH, LTC, DOGE, ETH, SOL)
-        kr = _http_json("https://api.kraken.com/0/public/Ticker?pair=XXBTZUSD,PAXGUSD,BCHUSD,LTCUSD,XDGUSD,ETHUSD,SOLUSD")
+        # 1. Kraken USD tickers (BTC, XAU via PAXG, BCH, LTC, DOGE, ETH, SOL, EUR, GBP, JPY, CHF)
+        kr = _http_json("https://api.kraken.com/0/public/Ticker?pair=XXBTZUSD,PAXGUSD,BCHUSD,LTCUSD,XDGUSD,ETHUSD,SOLUSD,EURUSD,GBPUSD,USDJPY,USDCHF")
         if isinstance(kr, dict) and isinstance(kr.get("result"), dict):
             res = kr["result"]
             kmap = {
-                "XXBTZUSD": "BTC", "PAXGUSD": "XAU", "BCHUSD": "BCH",
-                "XLTCZUSD": "LTC", "LTCUSD": "LTC", "XDGUSD": "DOGE",
-                "XETHZUSD": "ETH", "ETHUSD": "ETH", "SOLUSD": "SOL",
+                "XXBTZUSD": ("BTC", False), "PAXGUSD": ("XAU", False), "BCHUSD": ("BCH", False),
+                "XLTCZUSD": ("LTC", False), "LTCUSD": ("LTC", False), "XDGUSD": ("DOGE", False),
+                "XETHZUSD": ("ETH", False), "ETHUSD": ("ETH", False), "SOLUSD": ("SOL", False),
+                "ZEURZUSD": ("EUR", False), "EURUSD": ("EUR", False),
+                "ZGBPZUSD": ("GBP", False), "GBPUSD": ("GBP", False),
+                "ZUSDZJPY": ("JPY", True), "USDJPY": ("JPY", True),
+                "USDCHF": ("CHF", True),
             }
             got_k = False
-            for kp, sym in kmap.items():
+            for kp, (sym, inv) in kmap.items():
                 row = res.get(kp)
                 if isinstance(row, dict) and row.get("c"):
                     try:
                         val = float(row["c"][0])
                         if val > 0:
-                            samples[sym].append(("kraken", val))
+                            samples[sym].append(("kraken", (1.0 / val) if inv else val))
                             got_k = True
                     except (ValueError, TypeError):
                         pass
             if got_k:
                 sources_ok.append("kraken")
 
-        # 2. Binance spot tickers (BTC, XAU/PAXG, BCH, DGB, LTC, DOGE, SYS, ETH, SOL)
+        # 2. Binance spot tickers
         bn_url = 'https://api.binance.com/api/v3/ticker/price?symbols=["BTCUSDT","BCHUSDT","DGBUSDT","LTCUSDT","DOGEUSDT","SYSUSDT","PAXGUSDT","ETHUSDT","SOLUSDT"]'
         bn = _http_json(bn_url)
         if isinstance(bn, list):
@@ -316,7 +334,7 @@ class LiveOracleHub:
         if isinstance(cb, dict):
             rates = (cb.get("data") or {}).get("rates") or {}
             got_c = False
-            for sym in ("BTC", "BCH", "LTC", "DOGE", "ETH", "SOL"):
+            for sym in ("BTC", "BCH", "LTC", "DOGE", "ETH", "SOL", "JPY", "CNY", "EUR", "GBP", "CHF"):
                 raw_r = rates.get(sym)
                 if raw_r:
                     try:
@@ -340,6 +358,62 @@ class LiveOracleHub:
             except (ValueError, TypeError):
                 pass
 
+        # 5. Live Precious & Base Metals Bullion Spot (gold-api.com: XAU, XAG, XPT, XPD, HG->XCU)
+        got_g = False
+        for api_sym, sym in (("XAU", "XAU"), ("XAG", "XAG"), ("XPT", "XPT"), ("XPD", "XPD"), ("HG", "XCU")):
+            g = _http_json(f"https://api.gold-api.com/price/{api_sym}", timeout=5.0)
+            if isinstance(g, dict) and g.get("price"):
+                try:
+                    val = float(g["price"])
+                    if val > 0:
+                        samples[sym].append(("gold-api", val))
+                        got_g = True
+                except (ValueError, TypeError):
+                    pass
+        if got_g:
+            sources_ok.append("gold-api")
+
+        # 6. Live Institutional Bullion & FX BBO Mid (Swissquote: XAU, XAG, XPT, XPD, USD/JPY, USD/CNH, EUR/USD, GBP/USD, USD/CHF)
+        got_sq = False
+        sq_pairs = (
+            ("XAU/USD", "XAU", False), ("XAG/USD", "XAG", False),
+            ("XPT/USD", "XPT", False), ("XPD/USD", "XPD", False),
+            ("USD/JPY", "JPY", True), ("USD/CNH", "CNY", True),
+            ("EUR/USD", "EUR", False), ("GBP/USD", "GBP", False), ("USD/CHF", "CHF", True),
+        )
+        for pair, sym, inv in sq_pairs:
+            sq = _http_json(f"https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/{pair}", timeout=4.5)
+            if isinstance(sq, list) and sq:
+                try:
+                    profs = sq[0].get("spreadProfilePrices") or []
+                    if profs:
+                        bid, ask = float(profs[0].get("bid") or 0), float(profs[0].get("ask") or 0)
+                        mid = (bid + ask) / 2.0 if (bid > 0 and ask > 0) else (bid or ask)
+                        if mid > 0:
+                            samples[sym].append(("swissquote", (1.0 / mid) if inv else mid))
+                            got_sq = True
+                except (ValueError, TypeError):
+                    pass
+        if got_sq:
+            sources_ok.append("swissquote")
+
+        # 7. ECB Official FX Reference (Frankfurter: JPY, CNY, EUR, GBP, CHF)
+        ff = _http_json("https://api.frankfurter.app/latest?from=USD&to=JPY,CNY,EUR,GBP,CHF", timeout=4.5)
+        if isinstance(ff, dict) and isinstance(ff.get("rates"), dict):
+            got_f = False
+            for sym in ("JPY", "CNY", "EUR", "GBP", "CHF"):
+                rv = ff["rates"].get(sym)
+                if rv:
+                    try:
+                        val = float(rv)
+                        if val > 0:
+                            samples[sym].append(("frankfurter-ecb", 1.0 / val))
+                            got_f = True
+                    except (ValueError, TypeError):
+                        pass
+            if got_f:
+                sources_ok.append("frankfurter-ecb")
+
         # Compute outlier-filtered medians in exact integer fixed-point
         quotes: Dict[str, dict] = {}
         btc_usd = 0.0
@@ -348,7 +422,6 @@ class LiveOracleHub:
                 continue
             vals = [v for _, v in pts]
             med = statistics.median(vals)
-            # Filter >5% venue outliers when >= 2 venues report
             kept = [(src, v) for src, v in pts if len(pts) < 2 or abs(v - med) / med <= 0.05]
             if not kept:
                 kept = pts
@@ -358,20 +431,25 @@ class LiveOracleHub:
             meta = PYTH_FEEDS[sym]
             usd_cents = int(round(med_clean * 100))
             usd_e8 = int(round(med_clean * SCALE))
-            quotes[sym] = {
+            entry = {
                 "asset": sym,
                 "name": meta["name"],
+                "asset_class": meta.get("asset_class", "crypto"),
                 "pyth_symbol": meta["symbol"],
+                "pyth_feed_id": meta.get("pyth_feed_id"),
                 "pyth_lazer_id": meta["pyth_lazer_id"],
                 "feed_tier": meta["tier"],
-                "usd_price": round(med_clean, 6 if med_clean < 1 else 2),
+                "usd_price": round(med_clean, 6 if med_clean < 1 else (4 if med_clean < 20 else 2)),
                 "usd_cents": usd_cents,
                 "usd_e8": usd_e8,
                 "sources": [src for src, _ in kept],
                 "source_count": len(kept),
                 "observed_at": now,
-                "assurance": "live-multi-venue-median",
+                "assurance": "iso4217-par" if sym == "USD" else "live-multi-venue-median",
             }
+            if sym in ("JPY", "CNY", "CHF") and med_clean > 0:
+                entry["units_per_usd"] = round(1.0 / med_clean, 4)
+            quotes[sym] = entry
 
         # Triangulate BTC-satoshi prices for every asset against live BTC/USD
         if btc_usd > 0:
@@ -380,7 +458,7 @@ class LiveOracleHub:
                     q["sats_per_unit"] = SCALE
                 else:
                     q["sats_per_unit"] = max(1, int(round((q["usd_price"] / btc_usd) * SCALE)))
-                if sym == "XAU":
+                if sym in ("XAU", "XAG", "XPT", "XPD"):
                     # Troy ounce = 31.1034768 grams
                     q["sats_per_gram"] = max(1, int(round((q["usd_price"] / 31.1034768 / btc_usd) * SCALE)))
 
@@ -396,18 +474,18 @@ class LiveOracleHub:
             now = int(time.time())
             age = (now - self._updated) if self._updated else None
             return {
-                "schema": "qwencoin-pyth-oracle/1",
+                "schema": "qwencoin-pyth-oracle/2",
                 "mode": self._pyth_mode,
-                "consensus_format": "pyth-pro-ed25519-v1 (QWOR\\x01 OP_RETURN)",
+                "consensus_format": "pyth-pro-ed25519-v1 (QWOR\\x01 OP_RETURN) + bip340-schnorr",
                 "pyth_api_key_configured": bool(os.environ.get("PYTH_API_KEY")),
                 "updated": self._updated,
                 "age_sec": age,
                 "sources_ok": list(self._sources_ok),
                 "feeds": dict(self._quotes),
                 "three_feed_architecture": {
-                    "amm": {"permissionless": True, "manipulation_resistant": False, "role": "On-chain BTC-fork AMM pools & hedging"},
-                    "otc": {"permissionless": True, "manipulation_resistant": False, "role": "Bilateral BIP340 OTC execution (excluded from liq mark by default)"},
-                    "pyth": {"permissionless": False, "manipulation_resistant": True, "role": "Consensus-verifiable Pyth Pro Ed25519 reference for USD/Gold/BTC pegs & liquidation mark"},
+                    "amm": {"permissionless": True, "manipulation_resistant": False, "role": "On-chain BTC-fork & Sovereign Peg Matrix AMM pools"},
+                    "otc": {"permissionless": True, "manipulation_resistant": False, "role": "Bilateral BIP340 OTC peg execution (excluded from liq mark by default)"},
+                    "pyth": {"permissionless": False, "manipulation_resistant": True, "role": "Consensus-verifiable Pyth Pro Ed25519 reference for Metals, FX & BTC pegs"},
                 },
             }
 
@@ -417,21 +495,26 @@ class LiveOracleHub:
         feeds = snap.get("feeds") or {}
         if not feeds:
             return
-        # Map live feeds into canonical exchange instruments
-        # For USD-quoted perps (BTC-USD-PERP, XAU-USD-PERP): price_sats = USD * 100 (cents) or integer USD?
-        # Look at tick_size in exchange_spec: USD-quoted perps use 1e2 cents (tick=10 -> $0.10) or exact fixed-point USD_E8!
-        # Let's keep exchange_spec units crystal clear: for quote_asset == "USD", price_sats = USD cents (100 = $1.00, tick = 10 = $0.10).
         for sym, inst in list(engine.instruments.items()):
-            q = feeds.get(inst.base_asset)
-            if not q:
-                continue
             px = 0
-            if inst.quote_asset == "USD":
-                px = int(q.get("usd_cents") or 0)
-            elif inst.quote_asset == "BTC":
-                px = int(q.get("sats_per_unit") or 0)
+            # Direct USD-quoted instruments (BTC-USD-PERP, XAU-USD-PERP, XAG-USD-PERP, XPT-USD-PERP, XPD-USD-PERP, XCU-USD-PERP, EUR-USD-PERP, GBP-USD-PERP)
+            if inst.quote_asset == "USD" and inst.base_asset in feeds:
+                q = feeds[inst.base_asset]
+                if inst.base_asset in ("EUR", "GBP", "XCU"):
+                    # 1e-4 USD precision (10000 = $1.0000) so FX & Copper have 1-pip ticks
+                    px = int(round(float(q.get("usd_price") or 0) * 10_000))
+                else:
+                    px = int(q.get("usd_cents") or 0)
+            # Standard FX quote convention: USD-JPY-PERP (1e-2 JPY, e.g. 15954 = 159.54 JPY), USD-CNY-PERP / USD-CHF-PERP (1e-4)
+            elif inst.base_asset == "USD" and inst.quote_asset in ("JPY", "CNY", "CHF") and inst.quote_asset in feeds:
+                u = float(feeds[inst.quote_asset].get("units_per_usd") or 0)
+                if u > 0:
+                    mult = 100 if inst.quote_asset == "JPY" else 10_000
+                    px = int(round(u * mult))
+            # BTC-quoted spot & perps (sats per 1 unit of base asset)
+            elif inst.quote_asset == "BTC" and inst.base_asset in feeds:
+                px = int(feeds[inst.base_asset].get("sats_per_unit") or 0)
             if px > 0:
-                # Snap to instrument tick_size cleanly
                 px = max(inst.tick_size, (px // inst.tick_size) * inst.tick_size)
                 try:
                     engine.update_index_source(sym, "PYTH", px, weight=100)

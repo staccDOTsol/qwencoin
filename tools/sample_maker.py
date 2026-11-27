@@ -20,6 +20,7 @@ import http.client
 import json
 import os
 import sys
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -45,10 +46,12 @@ class ExchangeRESTClient:
         self.sec_hex = sec_hex
         self.pub_hex = bip340_pubkey_hex(sec_hex)
         self._nonce = int(time.time() * 1000)
+        self._nonce_lock = threading.Lock()
 
     def _next_nonce(self) -> str:
-        self._nonce += 1
-        return str(self._nonce)
+        with self._nonce_lock:
+            self._nonce = max(self._nonce + 1, int(time.time() * 1000))
+            return str(self._nonce)
 
     def request(self, method: str, path: str, body_obj: Optional[dict] = None, *, auth: bool = True) -> Tuple[int, dict]:
         body = json.dumps(body_obj, separators=(",", ":")).encode("utf-8") if body_obj is not None else b""

@@ -1958,6 +1958,35 @@ var QWG_E2EE=(function(){
     var asm='OP_IF\n  OP_SIZE 32 OP_EQUALVERIFY\n  OP_SHA256 '+b2h(hashB)+' OP_EQUALVERIFY\n  '+b2h(rPub)+'\nOP_ELSE\n  '+lt+' OP_CHECKLOCKTIMEVERIFY OP_DROP\n  '+b2h(fPub)+'\nOP_ENDIF\nOP_CHECKSIG';
     return {secret:opts.hashHex&&!opts.secretHex?'(counterparty secret)':b2h(secB),hashlock:b2h(hashB),scriptHex:b2h(script),scriptSha256:b2h(wshHash),scriptHash160:b2h(h160),p2shLegacy:p2shLegacy,address:addr,locktime:lt,tier:tier,hrp:hrp,asm:asm};
   }
+  function pubCompressed(sec){
+    var d=b2bi(sec);if(d<1n||d>=N)throw new Error('invalid seckey');
+    var pt=pmul(d,G);
+    return cat(new Uint8Array([(pt[1]&1n)?3:2]),bi2b(pt[0],32));
+  }
+  function chainHrp(tk){
+    tk=String(tk||'BTC').toUpperCase();
+    if(tk==='BTC'||tk==='QWEN'||tk==='FB')return 'bc';
+    var m={XAU:'xau',XAG:'xag',XPT:'xpt',XPD:'xpd',XCU:'xcu',USD:'usd',JPY:'jpy',CNY:'cny',LANT:'lant',DGB:'dgb',LTC:'ltc',SYS:'sys',NMC:'nc'};
+    return m[tk]||'bc';
+  }
+  function segwitAddr(secHex,hrp){
+    return b32EncodeSegwit0(hrp||'bc',hash160(pubCompressed(h2b(secHex))));
+  }
+  function walletSec(){
+    var s='';
+    try{s=localStorage.getItem('qwg-wallet-sec')||'';}catch(e){}
+    if(s.length!==64){try{s=sessionStorage.getItem('qwg-e2ee-sec')||'';}catch(e){}}
+    if(s.length!==64)s=b2h(randBytes(32));
+    try{localStorage.setItem('qwg-wallet-sec',s);sessionStorage.setItem('qwg-e2ee-sec',s);}catch(e){}
+    return s;
+  }
+  function setWalletSec(hex){
+    hex=String(hex||'').trim().toLowerCase();
+    if(!/^[0-9a-f]{64}$/.test(hex))throw new Error('Private key must be 64 hex chars');
+    pubkeyX(h2b(hex));
+    try{localStorage.setItem('qwg-wallet-sec',hex);sessionStorage.setItem('qwg-e2ee-sec',hex);}catch(e){}
+    return hex;
+  }
   /* BIP340 Request Signing for /api/v1/* & /ws/v1/private (matches exchange_engine.py bit-for-bit) */
   function signApiRequest(secHex,method,path,expires,nonce,bodyStr){
     var sec=h2b(secHex),pub=b2h(pubkeyX(sec)),bodyH=b2h(sha256(u8(bodyStr||'')));
@@ -1965,7 +1994,7 @@ var QWG_E2EE=(function(){
     var sig=schnorrSign(sec,u8(line));
     return {'X-API-KEY':pub,'X-API-EXPIRES':String(expires),'X-API-NONCE':String(nonce),'X-API-SIGNATURE':b2h(sig)};
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC};
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC};
 })();
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
@@ -2137,9 +2166,7 @@ function tryUnlockAll(secHex){
     return {hrp:'bc',htlc_tier:'P2WSH'};
   }
   function getLocalSec(){
-    var s='';try{s=sessionStorage.getItem('qwg-e2ee-sec')||'';}catch(e){}
-    if(s.length!==64){s=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',s);}catch(e){}}
-    return s;
+    return QWG_E2EE.walletSec();
   }
   function saveSwapSecret(h,sec){try{var m=JSON.parse(localStorage.getItem('qwg-swap-sec')||'{}');m[h]=sec;localStorage.setItem('qwg-swap-sec',JSON.stringify(m));}catch(e){}}
   function loadSwapSecret(h){try{var m=JSON.parse(localStorage.getItem('qwg-swap-sec')||'{}');return m[h]||'';}catch(e){return '';}}
@@ -2590,6 +2617,13 @@ function tryUnlockAll(secHex){
     var rin=dir==='A_TO_B'?p.reserve_a:p.reserve_b,rout=dir==='A_TO_B'?p.reserve_b:p.reserve_a;
     var cin=dir==='A_TO_B'?p.chain_a:p.chain_b,cout=dir==='A_TO_B'?p.chain_b:p.chain_a;
     if(inSym)inSym.textContent=cin;if(outSym)outSym.textContent=cout;
+    var recvEl=document.getElementById('x-sw-recv');
+    if(recvEl&&(!recvEl.value||recvEl.getAttribute('data-autofill')==='1')){
+      try{
+        var autoA=(cout==='BTC'&&S.w.btcAddr)?S.w.btcAddr:((cout==='BCH'&&S.w.bchAddr)?S.w.bchAddr:QWG_E2EE.segwitAddr(getLocalSec(),QWG_E2EE.chainHrp(cout)));
+        if(autoA){recvEl.value=autoA;recvEl.setAttribute('data-autofill','1');}
+      }catch(e){}
+    }
     if(amt<=0||rin<=0||rout<=0){if(outVal)outVal.textContent='0.00';return;}
     var fee=amt*(p.fee_bps/10000),net=amt-fee,dy=(rout*net)/(rin+net),spot=rout/rin,imp=Math.max(0,(1-(dy/amt)/spot)*100);
     if(outVal)outVal.textContent=fmtNum(dy);
@@ -2694,6 +2728,8 @@ function tryUnlockAll(secHex){
   });
   var rSearch=document.getElementById('x-radar-q');
   if(rSearch)rSearch.addEventListener('input',function(){S.q=rSearch.value;renderRadar();});
+  var swRecvIn=document.getElementById('x-sw-recv');
+  if(swRecvIn)swRecvIn.addEventListener('input',function(){swRecvIn.removeAttribute('data-autofill');});
   term.addEventListener('click',function(ev){
     var lb=ev.target.closest('[data-launch-lp]');
     if(lb){
@@ -2708,7 +2744,7 @@ function tryUnlockAll(secHex){
     if(ev.target.closest('#x-btn-unisat')){connectUnisat();return;}
     if(ev.target.closest('#x-btn-btc-other')){connectBtcOther();return;}
     if(ev.target.closest('#x-btn-bch')){connectBchWallet();return;}
-    if(ev.target.closest('#x-btn-newbip')){var ns=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',ns);}catch(e){}renderWalletBar();toast('Rotated local BIP340 key');return;}
+    if(ev.target.closest('#x-btn-newbip')){if(confirm('Generate a new local BIP340 wallet key? Back up your current key first if it holds funds.')){QWG_E2EE.setWalletSec(QWG_E2EE.randHex());renderWalletBar();updateSwapPreview();toast('Rotated local BIP340 key');}return;}
     var pp=ev.target.closest('[data-pick-pool]');
     if(pp){S.selPool=pp.getAttribute('data-pick-pool');var sp=document.getElementById('x-sw-pool');if(sp)sp.value=S.selPool;renderAmmPools();var sf=document.getElementById('x-swap-form');if(sf)sf.scrollIntoView({behavior:'smooth',block:'center'});return;}
     var al=ev.target.closest('[data-add-lp]');
@@ -3117,14 +3153,31 @@ function tryUnlockAll(secHex){
   if(!app)return;
   var sym=(app.getAttribute('data-sym')||'BTC-USD-PERP').toUpperCase();
   var initView=(app.getAttribute('data-view')||'ALL').toUpperCase();
-  var T={insts:{},list:[],indices:{},oracle:null,side:'BUY',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE'};
-  function getSec(){
-    var s='';try{s=sessionStorage.getItem('qwg-e2ee-sec')||'';}catch(e){}
-    if(s.length!==64){s=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',s);}catch(e){}}
-    return s;
+  var T={insts:{},list:[],indices:{},books:{},oracle:null,side:'BUY',mode:'LIMIT',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE',btcAddr:'',btcName:'',btcSats:0,depInfo:null};
+  function getSec(){return QWG_E2EE.walletSec();}
+  function pxDiv(inst){
+    if(!inst)return 1;
+    if(inst.quote_asset==='USD')return (inst.base_asset==='EUR'||inst.base_asset==='GBP'||inst.base_asset==='XCU')?10000:100;
+    if(inst.base_asset==='USD'&&(inst.quote_asset==='JPY'||inst.quote_asset==='CNY'||inst.quote_asset==='CHF'))return inst.quote_asset==='JPY'?100:10000;
+    return 1;
+  }
+  function pxDecimals(inst){var d=pxDiv(inst);return d===10000?4:(d===100?2:0);}
+  function pxToHuman(pxInt,inst){var d=pxDiv(inst);return d>1?(Number(pxInt||0)/d).toFixed(pxDecimals(inst)):String(Math.round(Number(pxInt||0)));}
+  function humanToPx(val,inst){
+    var n=parseFloat(val);if(!n||n<=0)return 0;
+    var raw=Math.round(n*pxDiv(inst));
+    var tk=Math.max(1,Number((inst&&inst.tick_size)||1));
+    return Math.max(tk,Math.round(raw/tk)*tk);
+  }
+  function humanToQty(val,inst){
+    var n=parseFloat(val);if(!n||n<=0)return 0;
+    var raw=Math.round(n*1e8);
+    var lot=Math.max(1,Number((inst&&inst.lot_size)||1));
+    return Math.max(lot,Math.round(raw/lot)*lot);
   }
   function fInt(x){return (Number(x)||0).toLocaleString();}
   function fSats(x){var n=Number(x)||0;return (n/1e8).toFixed(4);}
+  function fBtc(x){var n=Number(x)||0;return (n/1e8).toFixed(6)+' BTC';}
   function fPx(px,inst){
     var n=Number(px)||0;if(!n)return '—';
     if(inst&&inst.quote_asset==='USD'){
@@ -3150,7 +3203,43 @@ function tryUnlockAll(secHex){
   }
   function renderKeyChip(){
     var kEl=document.getElementById('x-tr-key');
-    if(kEl)kEl.textContent='BIP340 · '+QWG_E2EE.pubHex(getSec()).slice(0,10)+'…';
+    if(kEl)kEl.textContent='🔑 '+QWG_E2EE.pubHex(getSec()).slice(0,8)+'…';
+    var uEl=document.getElementById('x-tr-unisat');
+    if(uEl&&T.btcAddr&&T.btcName==='Unisat')uEl.textContent='🟠 '+T.btcAddr.slice(0,8)+'…'+(T.btcSats?(' ('+(T.btcSats/1e8).toFixed(4)+')'):'');
+    var xEl=document.getElementById('x-tr-xverse');
+    if(xEl&&T.btcAddr&&T.btcName!=='Unisat')xEl.textContent='🟣 '+T.btcName+' · '+T.btcAddr.slice(0,7)+'…';
+  }
+  function updateTicketSummary(){
+    var cur=T.insts[sym],sumEl=document.getElementById('x-tr-summary'),btnEl=document.getElementById('x-tr-submit');
+    if(!cur||!sumEl)return;
+    var col=cur.kind==='PERP'?cur.collateral_asset:(T.side==='BUY'?cur.quote_asset:cur.base_asset);
+    var bal=((T.acct&&T.acct.balances&&T.acct.balances[col])||{}).spendable||0;
+    var ix=T.indices[sym]||{},bk=T.books[sym]||{};
+    var bestAsk=(bk.asks&&bk.asks[0])?bk.asks[0][0]:(ix.mark_price||ix.index_price||0);
+    var bestBid=(bk.bids&&bk.bids[0])?bk.bids[0][0]:(ix.mark_price||ix.index_price||0);
+    var pxIn=document.getElementById('x-tr-price'),qtyIn=document.getElementById('x-tr-qty');
+    var pxInt=T.mode==='MARKET'?(T.side==='BUY'?Math.ceil(bestAsk*1.02):Math.max(cur.tick_size,Math.floor(bestBid*0.98))):humanToPx(pxIn&&pxIn.value,cur);
+    if(!pxInt)pxInt=ix.mark_price||ix.index_price||0;
+    var qInt=humanToQty(qtyIn&&qtyIn.value,cur);
+    var notSats=(pxInt&&qInt)?Math.floor((qInt*pxInt*(cur.contract_multiplier||1))/1e8):0;
+    var reqSats=cur.kind==='PERP'?Math.ceil((notSats*(cur.im_bps||1000))/10000):(T.side==='BUY'?notSats:qInt);
+    var lev=cur.kind==='PERP'?Math.round((cur.max_leverage_bps||100000)/10000):1;
+    var liqPx=0;
+    if(cur.kind==='PERP'&&pxInt>0){
+      var dBps=Math.max(50,(cur.im_bps||1000)-(cur.mm_bps||500));
+      liqPx=T.side==='BUY'?Math.max(cur.tick_size,Math.floor(pxInt*(10000-dBps)/10000)):Math.ceil(pxInt*(10000+dBps)/10000);
+    }
+    var lowBal=reqSats>0&&bal<reqSats;
+    sumEl.innerHTML='<div style="display:flex;justify-content:space-between;margin-bottom:4px"><span class=dim>Spendable '+escH(col)+'</span>'
+      +'<span><b style="color:'+(bal>0?'var(--ok)':'var(--warn)')+'">'+(bal/1e8).toFixed(6)+' '+escH(col)+'</b> '
+      +(bal===0?'<button type=button class="x-pill-sm blue" style="padding:2px 8px;font-size:11px;margin-left:4px" data-open-wallet=deposit>Deposit</button>':'')+'</span></div>'
+      +'<div style="display:flex;justify-content:space-between;font-size:12px"><span class=dim>Est. '+(cur.kind==='PERP'?('Margin ('+lev+'x)'):'Cost')+'</span><span class=mono style="color:'+(lowBal?'var(--bad)':'var(--fg)')+'">'+(reqSats/1e8).toFixed(6)+' '+escH(col)+'</span></div>'
+      +(liqPx?'<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:2px"><span class=dim>Est. Liq Price</span><span class=mono style="color:var(--warn)">'+escH(fPx(liqPx,cur))+'</span></div>':'');
+    if(btnEl){
+      var verb=T.mode==='MARKET'?'⚡ Market Ape ':'⚡ Place Limit ';
+      var dirLbl=cur.kind==='PERP'?(T.side==='BUY'?'Long ':'Short '):(T.side==='BUY'?'Buy ':'Sell ');
+      btnEl.textContent=verb+dirLbl+cur.base_asset;
+    }
   }
   function renderMarketRail(){
     var el=document.getElementById('x-tr-rail-list');if(!el)return;
@@ -3167,6 +3256,7 @@ function tryUnlockAll(secHex){
   function renderBook(bk){
     var aEl=document.getElementById('x-ob-asks'),bEl=document.getElementById('x-ob-bids'),sEl=document.getElementById('x-ob-spread');
     if(!aEl||!bEl||!bk)return;
+    T.books[sym]=bk;
     var cur=T.insts[sym];
     var asks=(bk.asks||[]).slice(0,10).reverse(),bids=(bk.bids||[]).slice(0,10);
     aEl.innerHTML=asks.length?asks.map(function(r){return '<div class="x-ob-row ask" data-fill-px="'+r[0]+'"><b>'+escH(fPx(r[0],cur))+'</b><span>'+fSats(r[1])+'</span><small>'+r[2]+'</small></div>';}).join(''):'<div class="dim" style="padding:10px;text-align:center;font-size:12px">Clean ask book · Click = Index or run sample_maker.py</div>';
@@ -3175,6 +3265,7 @@ function tryUnlockAll(secHex){
       var bb=(bk.bids&&bk.bids[0])?bk.bids[0][0]:0,ba=(bk.asks&&bk.asks[0])?bk.asks[0][0]:0;
       sEl.textContent=(bb&&ba)?('Spread: '+fInt(ba-bb)+' · seq #'+bk.seq):('Clean book · seq #'+(bk.seq||0)+' · zero seeded orders');
     }
+    updateTicketSummary();
   }
   function renderTrades(list){
     var el=document.getElementById('x-tr-tape');if(!el)return;
@@ -3202,7 +3293,15 @@ function tryUnlockAll(secHex){
         tierEl.className='x-tier-pill '+(isPyth?'wsh':'fk');
       }
       var pLbl=document.getElementById('x-tr-px-lbl');
-      if(pLbl)pLbl.textContent=cur.quote_asset==='USD'?'Price (USD cents · 100 = $1.00)':'Price ('+cur.quote_asset+' sats · tick '+cur.tick_size+')';
+      if(pLbl){
+        var uTxt=cur.quote_asset==='USD'?'USD':(cur.base_asset==='USD'?cur.quote_asset:(cur.quote_asset+' sats'));
+        pLbl.textContent='Price ('+uTxt+')';
+      }
+      var qLbl=document.getElementById('x-tr-qty-lbl');
+      if(qLbl)qLbl.textContent='Size ('+cur.base_asset+')';
+      var pi0=document.getElementById('x-tr-price');
+      if(pi0&&!pi0.value&&(idx.mark_price||idx.index_price))pi0.value=pxToHuman(idx.mark_price||idx.index_price,cur);
+      updateTicketSummary();
     }
   }
   function renderOracle(or){
@@ -3253,9 +3352,10 @@ function tryUnlockAll(secHex){
       bEl.innerHTML=ks.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>Asset</th><th>Spendable</th><th>Orders</th><th>Margin</th><th>Pending Settle</th><th>Pending Exit</th><th>Total</th></tr></thead><tbody>'
         +ks.map(function(a){
           var b=acct.balances[a];
-          return '<tr><td><b>'+escH(a)+'</b></td><td class=n>'+fInt(b.spendable)+'</td><td class=n>'+fInt(b.reserved_orders)+'</td><td class=n>'+fInt(b.reserved_margin)+'</td><td class=n>'+fInt(b.pending_settlement)+'</td><td class=n>'+fInt(b.pending_withdrawal)+'</td><td class=n><b>'+fInt(b.credit_total)+'</b></td></tr>';
-        }).join('')+'</tbody></table></div>'):'<div class="x-pad dim">0 balances on this BIP340 session key — fund or connect your API key to trade live.</div>';
+          return '<tr><td><b>'+escH(a)+'</b></td><td class=n>'+fSats(b.spendable)+'</td><td class=n>'+fSats(b.reserved_orders)+'</td><td class=n>'+fSats(b.reserved_margin)+'</td><td class=n>'+fSats(b.pending_settlement)+'</td><td class=n>'+fSats(b.pending_withdrawal)+'</td><td class=n><b>'+fSats(b.credit_total)+'</b></td></tr>';
+        }).join('')+'</tbody></table></div>'):'<div class="x-pad dim">0 balances on this BIP340 key — <button type=button class="x-pill-sm blue" data-open-wallet=deposit>Deposit Mainnet BTC</button> to trade live.</div>';
     }
+    updateTicketSummary();
     if(sEl){
       var st=acct.settlements||[];
       sEl.innerHTML=st.length?('<div class=wrap><table class=x-radar-tbl><thead><tr><th>ID</th><th>Pair</th><th>Base</th><th>Quote</th><th>State</th></tr></thead><tbody>'
@@ -3300,6 +3400,7 @@ function tryUnlockAll(secHex){
     nextSym=(nextSym||'').toUpperCase();
     if(!nextSym||nextSym===sym)return;
     sym=nextSym;
+    var pi=document.getElementById('x-tr-price');if(pi)pi.value='';
     try{history.replaceState(null,'','/graph/exchange?symbol='+encodeURIComponent(sym));}catch(e){}
     if(T.wsPub&&T.wsPub.readyState===1){
       T.wsPub.send(JSON.stringify({op:'subscribe',channels:['l2:'+sym,'trades:'+sym,'index:'+sym,'status']}));
@@ -3366,17 +3467,48 @@ function tryUnlockAll(secHex){
       renderMarketRail();renderIndex(T.indices[sym]);loadState();return;
     }
     var fpx=ev.target.closest('[data-fill-px]');
-    if(fpx){var pi=document.getElementById('x-tr-price');if(pi)pi.value=fpx.getAttribute('data-fill-px');return;}
+    if(fpx){var pi=document.getElementById('x-tr-price');if(pi){pi.value=pxToHuman(fpx.getAttribute('data-fill-px'),T.insts[sym]);setOrderMode('LIMIT');updateTicketSummary();}return;}
     if(ev.target.closest('#x-tr-use-idx')){
       var ix=T.indices[sym]||{};var pi2=document.getElementById('x-tr-price');
-      if(pi2&&(ix.index_price||ix.mark_price)){pi2.value=ix.index_price||ix.mark_price;toast('Filled live index');}
+      if(pi2&&(ix.index_price||ix.mark_price)){pi2.value=pxToHuman(ix.index_price||ix.mark_price,T.insts[sym]);updateTicketSummary();toast('Filled live index');}
       return;
     }
+    var md=ev.target.closest('[data-tr-mode]');
+    if(md){setOrderMode(md.getAttribute('data-tr-mode'));return;}
+    var pct=ev.target.closest('[data-tr-pct]');
+    if(pct){
+      var cur=T.insts[sym],ix=T.indices[sym]||{},qi=document.getElementById('x-tr-qty'),pi=document.getElementById('x-tr-price');
+      if(cur&&qi){
+        var pFrac=Number(pct.getAttribute('data-tr-pct'))/100;
+        var col=cur.kind==='PERP'?cur.collateral_asset:(T.side==='BUY'?cur.quote_asset:cur.base_asset);
+        var bal=((T.acct&&T.acct.balances&&T.acct.balances[col])||{}).spendable||0;
+        var pxInt=T.mode==='MARKET'?(ix.mark_price||ix.index_price||0):humanToPx(pi&&pi.value,cur);
+        if(!pxInt)pxInt=ix.mark_price||ix.index_price||0;
+        if(bal>0&&pxInt>0){
+          var avail=Math.floor(bal*pFrac);
+          var qtySats=cur.kind==='PERP'?Math.floor((avail*10000*1e8)/(Math.max(1,(cur.im_bps||1000)*pxInt*(cur.contract_multiplier||1))))
+            :(T.side==='BUY'?Math.floor((avail*1e8)/Math.max(1,pxInt)):avail);
+          qtySats=Math.max(cur.lot_size,Math.floor(qtySats/cur.lot_size)*cur.lot_size);
+          qi.value=(qtySats/1e8).toFixed(4);
+        }else{
+          var defUnits=cur.base_asset==='BTC'?0.01:(cur.base_asset==='XAU'||cur.base_asset==='XPT'||cur.base_asset==='XPD'?0.05:1);
+          qi.value=(defUnits*pFrac*4).toFixed(4);
+        }
+        updateTicketSummary();
+      }
+      return;
+    }
+    var ow=ev.target.closest('[data-open-wallet]');
+    if(ow){openWalletModal(ow.getAttribute('data-open-wallet')||'deposit');return;}
+    if(ev.target.closest('#x-tr-unisat')){connectTradeUnisat();return;}
+    if(ev.target.closest('#x-tr-xverse')){connectTradeXverse();return;}
+    if(ev.target.closest('#x-tr-dep-btn')){openWalletModal('deposit');return;}
+    if(ev.target.closest('#x-tr-key-btn')){openWalletModal('keys');return;}
     var sd=ev.target.closest('[data-tr-side]');
     if(sd){
       T.side=sd.getAttribute('data-tr-side');
       app.querySelectorAll('[data-tr-side]').forEach(function(b){b.classList.toggle('on',b===sd);});
-      return;
+      updateTicketSummary();return;
     }
     var tb=ev.target.closest('[data-tr-tab]');
     if(tb){
@@ -3386,7 +3518,6 @@ function tryUnlockAll(secHex){
       app.querySelectorAll('.x-fun-panel').forEach(function(p){p.classList.toggle('on',p.id==='x-tp-'+k);});
       return;
     }
-    if(ev.target.closest('#x-tr-rotkey')){var ns=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',ns);}catch(e){}loadState();toast('Rotated BIP340 key');return;}
     if(ev.target.closest('#x-tr-cancel-all')){
       signedFetch('POST','/api/v1/orders/cancel_all',{symbol:sym}).then(function(d){toast(d.error?('✗ '+d.error):('Canceled '+(d.count||0)));loadState();});
       return;
@@ -3410,25 +3541,233 @@ function tryUnlockAll(secHex){
       return;
     }
   });
+  function setOrderMode(m){
+    T.mode=(m==='MARKET')?'MARKET':'LIMIT';
+    app.querySelectorAll('[data-tr-mode]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-tr-mode')===T.mode);});
+    var pw=document.getElementById('x-tr-px-wrap');
+    if(pw)pw.style.display=T.mode==='MARKET'?'none':'';
+    updateTicketSummary();
+  }
+  ['x-tr-price','x-tr-qty'].forEach(function(id){var el=document.getElementById(id);if(el)el.addEventListener('input',updateTicketSummary);});
+  /* ---- Wallet Connect + Mainnet BTC Deposit / Withdraw Modal ---- */
+  async function connectTradeUnisat(){
+    if(!window.unisat){openWalletModal('deposit');toast('Unisat not detected — use your mainnet bc1q deposit address or BIP21 URI');return;}
+    try{
+      var accs=await window.unisat.requestAccounts();
+      T.btcAddr=accs[0]||'';T.btcName='Unisat';
+      var bal=await window.unisat.getBalance().catch(function(){return {total:0};});
+      T.btcSats=bal.total||0;renderKeyChip();
+      var wd=document.getElementById('x-wd-dest');if(wd&&!wd.value)wd.value=T.btcAddr;
+      toast('Connected Unisat: '+T.btcAddr.slice(0,14)+'…');
+    }catch(ex){toast('Unisat: '+(ex.message||ex));}
+  }
+  async function connectTradeXverse(){
+    try{
+      if(window.LeatherProvider){
+        var r=await window.LeatherProvider.request('getAddresses');
+        var list=(r&&r.result&&r.result.addresses)||[];
+        var p2=list.filter(function(a){return a.type==='p2wpkh'||a.type==='p2tr';})[0]||list[0];
+        if(p2){T.btcAddr=p2.address;T.btcName='Leather';renderKeyChip();var wd=document.getElementById('x-wd-dest');if(wd&&!wd.value)wd.value=T.btcAddr;toast('Connected Leather: '+T.btcAddr.slice(0,14)+'…');return;}
+      }
+      var xv=(window.XverseProviders&&window.XverseProviders.BitcoinProvider)||window.BitcoinProvider;
+      if(xv&&xv.request){
+        var xr=await xv.request('getAccounts',{purposes:['payment','ordinals']});
+        var xa=(xr&&xr.result&&xr.result[0])||null;
+        if(xa){T.btcAddr=xa.address;T.btcName='Xverse';renderKeyChip();var wd2=document.getElementById('x-wd-dest');if(wd2&&!wd2.value)wd2.value=T.btcAddr;toast('Connected Xverse: '+T.btcAddr.slice(0,14)+'…');return;}
+      }
+      openWalletModal('deposit');toast('No Xverse/Leather extension — send mainnet BTC to your derived bc1q deposit address');
+    }catch(ex){toast('BTC Wallet: '+(ex.message||ex));}
+  }
+  var wModal=document.getElementById('x-tr-modal');
+  function setWalletTab(tab){
+    if(!wModal)return;
+    wModal.querySelectorAll('[data-w-tab]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-w-tab')===tab);});
+    wModal.querySelectorAll('.x-w-pane').forEach(function(p){p.style.display=(p.id==='x-wp-'+tab)?'':'none';});
+    if(tab==='deposit')loadDepositAddr();
+    if(tab==='keys')renderMyKeys();
+    if(tab==='withdraw'){
+      var wd=document.getElementById('x-wd-dest'),wa=document.getElementById('x-wd-asset');
+      if(wd&&!wd.value){
+        var a=(wa&&wa.value)||'BTC';
+        wd.value=(a==='BTC'&&T.btcAddr)?T.btcAddr:QWG_E2EE.segwitAddr(getSec(),QWG_E2EE.chainHrp(a));
+      }
+    }
+  }
+  function openWalletModal(tab){
+    if(!wModal)return;
+    wModal.classList.add('open');
+    setWalletTab(tab||'deposit');
+  }
+  function loadDepositAddr(){
+    var sel=document.getElementById('x-dep-asset'),box=document.getElementById('x-dep-addr-box');
+    var asset=(sel&&sel.value)||'BTC';
+    if(box)box.innerHTML='<div class=dim>Deriving mainnet SegWit vault address…</div>';
+    signedFetch('GET','/api/v1/deposit/address?asset='+encodeURIComponent(asset)).then(function(d){
+      if(d.error){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(d.error)+'</div>';return;}
+      T.depInfo=d;
+      if(box)box.innerHTML='<div style="font-size:11.5px;color:var(--dim);margin-bottom:4px">Your unique <b>'+escH(d.asset)+' Mainnet</b> SegWit deposit address ('+d.min_confs+' conf to credit):</div>'
+        +'<div class=x-row-gap style="margin-bottom:8px"><code class=x-ca-code style="flex:1;max-width:100%;font-size:12px">'+escH(d.address)+'</code>'
+        +'<button type=button class=x-pill-sm data-copy="'+escH(d.address)+'">Copy</button></div>';
+    }).catch(function(ex){if(box)box.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+  }
+  function renderMyKeys(){
+    var sec=getSec(),pub=QWG_E2EE.pubHex(sec),el=document.getElementById('x-wp-keys-body');
+    if(!el)return;
+    var assets=['BTC','QWEN','XAU','XAG','XPT','XPD','XCU','USD','JPY','CNY','LANT'];
+    var rows=assets.map(function(a){
+      var ad=QWG_E2EE.segwitAddr(sec,QWG_E2EE.chainHrp(a));
+      return '<tr><td><b>'+a+'</b></td><td class=mono style="font-size:11.5px;word-break:break-all">'+escH(ad)+'</td><td><button type=button class=x-pill-sm style="padding:2px 8px;font-size:11px" data-copy="'+escH(ad)+'">Copy</button></td></tr>';
+    }).join('');
+    el.innerHTML='<div style="font-size:12px;margin-bottom:8px"><b>Persistent BIP340 Trading Pubkey:</b><div class=mono style="word-break:break-all;color:var(--ok);margin-top:2px">'+escH(pub)+'</div></div>'
+      +'<div class=x-row-gap style="margin-bottom:10px">'
+      +'<button type=button class=x-pill-sm data-copy="'+escH(sec)+'">Copy Private Key (Backup)</button>'
+      +'<button type=button class=x-pill-sm id=x-w-import>Import 64-Hex Key</button>'
+      +'<button type=button class=x-pill-sm style="color:var(--bad)" id=x-w-rotate>Rotate Key</button>'
+      +'</div>'
+      +'<div style="font-size:12px;font-weight:700;margin-bottom:4px">Auto-Derived Self-Custody Native Addresses (same secp256k1 key):</div>'
+      +'<div class=wrap style="max-height:240px;overflow-y:auto"><table class=x-radar-tbl><tbody>'+rows+'</tbody></table></div>';
+  }
+  if(wModal){
+    wModal.addEventListener('click',function(ev){
+      if(ev.target===wModal||ev.target.closest('[data-close-wmodal]')){wModal.classList.remove('open');return;}
+      var wt=ev.target.closest('[data-w-tab]');
+      if(wt){setWalletTab(wt.getAttribute('data-w-tab'));return;}
+      if(ev.target.closest('#x-dep-unisat')){
+        var amt=parseFloat((document.getElementById('x-dep-amt')||{}).value||'0');
+        if(!T.depInfo||T.depInfo.asset!=='BTC'){toast('Select BTC to send via Unisat');return;}
+        if(!amt||amt<=0){toast('Enter BTC amount first (e.g. 0.001)');return;}
+        var sats=Math.max(546,Math.round(amt*1e8));
+        if(window.unisat){
+          window.unisat.sendBitcoin(T.depInfo.address,sats).then(function(txid){
+            var ti=document.getElementById('x-dep-txid');if(ti)ti.value=txid;
+            toast('Broadcast mainnet BTC TX: '+txid.slice(0,16)+'…');
+            document.getElementById('x-dep-scan').click();
+          }).catch(function(ex){toast('Unisat: '+(ex.message||ex));});
+        }else{
+          var uri='bitcoin:'+T.depInfo.address+'?amount='+amt;
+          if(navigator.clipboard)navigator.clipboard.writeText(uri).catch(function(){});
+          toast('Copied BIP21 URI: '+uri.slice(0,36)+'…');
+        }
+        return;
+      }
+      if(ev.target.closest('#x-dep-xverse')){
+        var amt2=parseFloat((document.getElementById('x-dep-amt')||{}).value||'0');
+        if(!T.depInfo||T.depInfo.asset!=='BTC'){toast('Select BTC to send via Xverse/Leather');return;}
+        if(!amt2||amt2<=0){toast('Enter BTC amount first');return;}
+        var sats2=Math.max(546,Math.round(amt2*1e8));
+        var xv=(window.XverseProviders&&window.XverseProviders.BitcoinProvider)||window.BitcoinProvider;
+        if(xv&&xv.request){
+          xv.request('sendTransfer',{recipients:[{address:T.depInfo.address,amount:sats2}]}).then(function(res){
+            var tid=(res&&res.result&&res.result.txid)||'';
+            if(tid){var ti=document.getElementById('x-dep-txid');if(ti)ti.value=tid;toast('Xverse broadcast: '+tid.slice(0,16)+'…');document.getElementById('x-dep-scan').click();}
+          }).catch(function(ex){toast('Xverse: '+(ex.message||ex));});
+        }else if(window.LeatherProvider){
+          window.LeatherProvider.request('sendTransfer',{address:T.depInfo.address,amount:String(sats2)}).then(function(res){
+            var tid=(res&&res.result&&res.result.txid)||'';
+            if(tid){var ti=document.getElementById('x-dep-txid');if(ti)ti.value=tid;toast('Leather broadcast: '+tid.slice(0,16)+'…');document.getElementById('x-dep-scan').click();}
+          }).catch(function(ex){toast('Leather: '+(ex.message||ex));});
+        }else{
+          var uri2='bitcoin:'+T.depInfo.address+'?amount='+amt2;
+          if(navigator.clipboard)navigator.clipboard.writeText(uri2).catch(function(){});
+          toast('Copied BIP21 URI — open in any Bitcoin wallet');
+        }
+        return;
+      }
+      if(ev.target.closest('#x-dep-bip21')){
+        if(!T.depInfo)return;
+        var amt3=parseFloat((document.getElementById('x-dep-amt')||{}).value||'0');
+        var uri3=(T.depInfo.bip21_scheme||'bitcoin')+':'+T.depInfo.address+(amt3>0?('?amount='+amt3):'');
+        if(navigator.clipboard)navigator.clipboard.writeText(uri3).catch(function(){});
+        toast('Copied '+uri3.slice(0,40)+'…');
+        return;
+      }
+      if(ev.target.closest('#x-dep-scan')){
+        var asset=(document.getElementById('x-dep-asset')||{}).value||'BTC';
+        var txid=((document.getElementById('x-dep-txid')||{}).value||'').trim();
+        var out=document.getElementById('x-dep-res');
+        if(out)out.innerHTML='<span class=dim>Scanning mainnet '+escH(asset)+' L1…</span>';
+        signedFetch('POST','/api/v1/deposit/claim',{asset:asset,txid:txid}).then(function(d){
+          if(d.error){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>';return;}
+          var lines=[];
+          if((d.credited||[]).length){
+            var tot=d.credited.reduce(function(s,x){return s+Number(x.amount_sats||0);},0);
+            lines.push('<div style="color:var(--ok);font-weight:800">✓ Credited '+(tot/1e8).toFixed(6)+' '+escH(d.asset)+' ('+d.credited.length+' confirmed L1 output(s))!</div>');
+          }
+          if((d.pending_mempool||[]).length){
+            d.pending_mempool.forEach(function(p){
+              lines.push('<div style="color:var(--warn)">⏳ Mempool TX <code class=inline>'+escH(p.txid.slice(0,16))+'…</code>: '+(p.amount_sats/1e8).toFixed(6)+' '+escH(d.asset)+' ('+p.confs+'/'+p.needed_confs+' confs — credits automatically once confirmed)</div>');
+            });
+          }
+          if(!lines.length){
+            lines.push('<div class=dim>No new outputs found at '+escH(d.address)+' (tip #'+fInt(d.tip_height)+' via '+escH(d.source)+'; '+(d.already_credited||[]).length+' already credited).</div>');
+          }
+          if(out)out.innerHTML=lines.join('');
+          loadState();
+        }).catch(function(ex){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';});
+        return;
+      }
+      if(ev.target.closest('#x-w-import')){
+        var hx=prompt('Paste 64-hex BIP340 private key (stored locally in your browser only):','');
+        if(!hx)return;
+        try{QWG_E2EE.setWalletSec(hx);renderMyKeys();loadState();connectSockets();toast('Imported BIP340 key');}
+        catch(ex){toast('Invalid key: '+ex.message);}
+        return;
+      }
+      if(ev.target.closest('#x-w-rotate')){
+        if(!confirm('Generate a brand-new BIP340 trading key? Make sure you backed up the current private key if it holds funds!'))return;
+        QWG_E2EE.setWalletSec(QWG_E2EE.randHex());renderMyKeys();loadState();connectSockets();toast('Generated new BIP340 key');
+        return;
+      }
+    });
+    var ds=document.getElementById('x-dep-asset');if(ds)ds.addEventListener('change',loadDepositAddr);
+    var wf=document.getElementById('x-wd-form');
+    if(wf)wf.addEventListener('submit',function(ev){
+      ev.preventDefault();
+      var asset=(document.getElementById('x-wd-asset')||{}).value||'BTC';
+      var amt=parseFloat((document.getElementById('x-wd-amt')||{}).value||'0');
+      var dest=((document.getElementById('x-wd-dest')||{}).value||'').trim();
+      var out=document.getElementById('x-wd-res');
+      if(!amt||amt<=0||dest.length<14){if(out)out.innerHTML='<div style="color:var(--bad)">Enter valid amount and mainnet address</div>';return;}
+      if(out)out.innerHTML='<span class=dim>Signing BIP340 withdrawal…</span>';
+      signedFetch('POST','/api/v1/withdraw',{asset:asset,amount_sats:Math.round(amt*1e8),dest_addr:dest}).then(function(d){
+        if(d.error){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.code||'')+' '+escH(d.error)+'</div>';return;}
+        if(out)out.innerHTML='<div style="color:var(--ok);font-weight:700">✓ Queued '+escH(d.withdrawal.withdraw_id)+' ('+(d.withdrawal.amount_sats/1e8).toFixed(6)+' '+escH(asset)+' → '+escH(dest.slice(0,18))+'…)</div>';
+        loadState();
+      }).catch(function(ex){if(out)out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    });
+  }
   var of=document.getElementById('x-tr-form');
   if(of)of.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var out=document.getElementById('x-tr-res');
-    var pVal=parseInt(document.getElementById('x-tr-price').value,10)||0;
-    var qVal=parseInt(document.getElementById('x-tr-qty').value,10)||0;
+    var out=document.getElementById('x-tr-res'),cur=T.insts[sym],ix=T.indices[sym]||{},bk=T.books[sym]||{};
+    if(!cur){out.innerHTML='<div style="color:var(--bad)">Loading instrument…</div>';return;}
+    var pVal=0;
+    if(T.mode==='MARKET'){
+      var ba=(bk.asks&&bk.asks[0])?bk.asks[0][0]:(ix.mark_price||ix.index_price||0);
+      var bb=(bk.bids&&bk.bids[0])?bk.bids[0][0]:(ix.mark_price||ix.index_price||0);
+      var tk=Math.max(1,Number(cur.tick_size||1));
+      pVal=T.side==='BUY'?(Math.ceil((ba*1.02)/tk)*tk):Math.max(tk,Math.floor((bb*0.98)/tk)*tk);
+    }else{
+      pVal=humanToPx(document.getElementById('x-tr-price').value,cur);
+    }
+    var qVal=humanToQty(document.getElementById('x-tr-qty').value,cur);
+    if(!pVal||!qVal){out.innerHTML='<div style="color:var(--bad)">Enter valid price and size</div>';return;}
     var payload={
       symbol:sym,side:T.side,
-      order_type:(document.getElementById('x-tr-otype')&&document.getElementById('x-tr-otype').value)||'LIMIT',
-      tif:document.getElementById('x-tr-tif').value,
+      order_type:T.mode==='MARKET'?'MARKETABLE_LIMIT':((document.getElementById('x-tr-otype')&&document.getElementById('x-tr-otype').value)||'LIMIT'),
+      tif:T.mode==='MARKET'?'IOC':document.getElementById('x-tr-tif').value,
       price_sats:pVal,qty_sats:qVal,
       client_order_id:'ui-'+Date.now(),
-      post_only:!!document.getElementById('x-tr-po').checked,
+      post_only:T.mode==='MARKET'?false:!!document.getElementById('x-tr-po').checked,
       reduce_only:!!(document.getElementById('x-tr-ro')&&document.getElementById('x-tr-ro').checked),
       stp:document.getElementById('x-tr-stp').value
     };
     out.innerHTML='<span class=dim>Signing BIP340 order…</span>';
     signedFetch('POST','/api/v1/orders',payload).then(function(d){
-      if(d.error){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.code||'')+' '+escH(d.error)+'</div>';return;}
+      if(d.error){
+        var hint=(d.code==='ERR_INSUFFICIENT_BALANCE')?' <button type=button class="x-pill-sm blue" style="margin-left:6px;padding:2px 8px;font-size:11px" data-open-wallet=deposit>Deposit Mainnet BTC</button>':'';
+        out.innerHTML='<div style="color:var(--bad)">✗ '+escH(d.code||'')+' '+escH(d.error)+hint+'</div>';return;
+      }
       out.innerHTML='<div style="color:var(--ok);font-weight:700">✓ <a href="#order='+escH(d.order.order_id)+'">'+escH(d.order.order_id)+'</a> · '+escH(d.order.status)+'</div>';
       loadState();
     }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
@@ -4737,9 +5076,11 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<span id=x-tr-ws class=x-vbadge>WS…</span>"
         "<span id=x-tr-pws class=x-vbadge>Priv…</span>"
         "<div class=x-row-gap style='margin-left:auto'>"
+        "<button type=button id=x-tr-unisat class=x-pill-sm title='Connect Unisat Bitcoin Mainnet wallet'>🟠 Unisat</button>"
+        "<button type=button id=x-tr-xverse class=x-pill-sm title='Connect Xverse / Leather wallet'>🟣 Xverse</button>"
+        "<button type=button id=x-tr-dep-btn class='x-btn-fun sm' title='Deposit Mainnet BTC or Peg Chain collateral'>⚡ Deposit BTC</button>"
+        "<button type=button id=x-tr-key-btn class=x-pill-sm title='Persistent BIP340 wallet & self-custody addresses'><span id=x-tr-key>🔑 Wallet</span></button>"
         "<button type=button id=x-tr-unit class=x-pill-sm>Show USD</button>"
-        "<span id=x-tr-key class=x-wchip>BIP340</span>"
-        "<button type=button id=x-tr-rotkey class=x-pill-sm title='Rotate local BIP340 key'>🔑</button>"
         "<a class=x-pill-sm href='/api/v1/exchange/schemas' target=_blank>API</a>"
         "</div></div></div>"
     )
@@ -4779,23 +5120,31 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div id=x-tr-tape></div>"
         "</div></div>"
         "<div class=x-swap-card style='align-self:start'>"
-        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:6px;flex-wrap:wrap'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap'>"
         "<div class=x-seg><button type=button class='x-side-buy on' data-tr-side=BUY>Buy / Long</button><button type=button class='x-side-sell' data-tr-side=SELL>Sell / Short</button></div>"
-        "<button type=button id=x-tr-use-idx class=x-pill-sm>= Index</button>"
+        "<div class=x-seg><button type=button class=on data-tr-mode=LIMIT>Limit</button><button type=button data-tr-mode=MARKET>⚡ Market</button></div>"
         "</div>"
         "<form id=x-tr-form>"
-        "<div class=x-field><label id=x-tr-px-lbl>Price (fixed-point int)</label><input id=x-tr-price class='x-inp mono' type=number min=1 step=1 required placeholder='Click = Index or book'></div>"
-        "<div class=x-field><label>Quantity (base sats · 1e8 = 1.0)</label><input id=x-tr-qty class='x-inp mono' type=number min=1 step=1 required placeholder='e.g. 10000000'></div>"
-        "<div class=x-htlc-grid>"
+        "<div id=x-tr-px-wrap class=x-field><div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:4px'><label id=x-tr-px-lbl style='margin:0'>Price</label><button type=button id=x-tr-use-idx class=x-pill-sm style='padding:2px 8px;font-size:11px'>= Index</button></div><input id=x-tr-price class='x-inp mono' type=number min=0 step=any placeholder='Click = Index or book'></div>"
+        "<div class=x-field><label id=x-tr-qty-lbl>Size</label><input id=x-tr-qty class='x-inp mono' type=number min=0 step=any required placeholder='e.g. 0.05'></div>"
+        "<div class=x-row-gap style='margin:-4px 0 10px'>"
+        "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=10>10%</button>"
+        "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=25>25%</button>"
+        "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=50>50%</button>"
+        "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=100>100%</button>"
+        "</div>"
+        "<div id=x-tr-summary style='background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:12.5px'><span class=dim>Loading margin…</span></div>"
+        "<details style='margin-bottom:10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer;padding:2px 0'>Advanced (TIF · STP · Post/Reduce-Only)</summary>"
+        "<div class=x-htlc-grid style='margin-top:8px'>"
         "<div class=x-field><label>Order Type</label><select id=x-tr-otype class=x-sel><option value='LIMIT'>Limit</option><option value='MARKETABLE_LIMIT'>Marketable</option></select></div>"
         "<div class=x-field><label>TIF</label><select id=x-tr-tif class=x-sel><option value='GTC'>GTC</option><option value='IOC'>IOC</option><option value='FOK'>FOK</option></select></div>"
         "</div>"
         "<div class=x-field><label>Self-Trade Prevention</label><select id=x-tr-stp class=x-sel><option value='CANCEL_NEWEST'>Cancel Newest</option><option value='CANCEL_OLDEST'>Cancel Oldest</option><option value='CANCEL_BOTH'>Cancel Both</option><option value='NONE'>None</option></select></div>"
-        "<div class=x-row-gap style='margin-bottom:12px;font-size:12.5px'>"
+        "<div class=x-row-gap style='margin-bottom:4px;font-size:12.5px'>"
         "<label class=x-chip><input id=x-tr-po type=checkbox><span>Post-Only</span></label>"
         "<label id=x-tr-ro-wrap class=x-chip><input id=x-tr-ro type=checkbox><span>Reduce-Only</span></label>"
-        "</div>"
-        "<button type=submit class=x-btn-fun style='width:100%;height:44px;font-size:14.5px'>⚡ Sign &amp; Place Order</button>"
+        "</div></details>"
+        "<button type=submit id=x-tr-submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Sign &amp; Place Order</button>"
         "</form><div id=x-tr-res style='margin-top:8px'></div>"
         "</div></div>"
     )
@@ -4837,7 +5186,62 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<pre id=x-tr-bot-cmd>python3 tools/sample_maker.py --url https://aichat.fyi --symbol " + e(sym) + "</pre>"
         "</div></div></div>"
     )
-    body = top + f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{strip}{grid}{tabs}</div>"
+    w_modal = (
+        "<div id=x-tr-modal class=x-modal role=dialog aria-modal=true aria-label='Mainnet Wallet & Deposits'>"
+        "<div class=x-modal-card style='max-width:560px'>"
+        "<div class=x-modal-top><h2>⚡ Mainnet Wallet · Deposit &amp; Withdraw</h2><button type=button class=x-pill-sm data-close-wmodal aria-label='Close'>✕</button></div>"
+        "<div>"
+        "<div class=x-seg style='width:100%;margin-bottom:12px'>"
+        "<button type=button class=on data-w-tab=deposit style='flex:1'>⬇ Deposit L1</button>"
+        "<button type=button data-w-tab=withdraw style='flex:1'>⬆ Withdraw L1</button>"
+        "<button type=button data-w-tab=keys style='flex:1'>🔑 Keys &amp; Peg Addrs</button>"
+        "</div>"
+        "<div id=x-wp-deposit class=x-w-pane>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Mainnet Asset</label><select id=x-dep-asset class=x-sel>"
+        "<option value='BTC'>BTC (Bitcoin Mainnet · Perp Margin)</option>"
+        "<option value='QWEN'>QWEN (Qwencoin Mainnet)</option>"
+        "<option value='XAU'>XAU (Gold 1oz Peg Chain)</option>"
+        "<option value='XAG'>XAG (Silver 1oz Peg Chain)</option>"
+        "<option value='XPT'>XPT (Platinum 1oz Peg Chain)</option>"
+        "<option value='XPD'>XPD (Palladium 1oz Peg Chain)</option>"
+        "<option value='XCU'>XCU (Copper Index Peg Chain)</option>"
+        "<option value='USD'>USD (Dollar Peg Chain)</option>"
+        "<option value='JPY'>JPY (Yen Peg Chain)</option>"
+        "<option value='CNY'>CNY (Yuan Peg Chain)</option>"
+        "<option value='LANT'>LANT (Anchor Launch Chain)</option>"
+        "</select></div>"
+        "<div class=x-field><label>Amount (for wallet send)</label><input id=x-dep-amt class='x-inp mono' type=number min=0 step=any value='0.001'></div>"
+        "</div>"
+        "<div id=x-dep-addr-box style='margin:6px 0 10px'></div>"
+        "<div class=x-row-gap style='margin-bottom:10px'>"
+        "<button type=button id=x-dep-unisat class='x-btn-fun sm'>🟠 Send via Unisat</button>"
+        "<button type=button id=x-dep-xverse class=x-pill-sm>🟣 Xverse / Leather</button>"
+        "<button type=button id=x-dep-bip21 class=x-pill-sm>📋 Copy BIP21 URI</button>"
+        "</div>"
+        "<div class=x-field><label>Optional TXID (or leave blank to auto-scan your deposit address)</label>"
+        "<div class=x-row-gap><input id=x-dep-txid class='x-inp mono' style='flex:1' placeholder='64-hex mainnet txid (optional)'>"
+        "<button type=button id=x-dep-scan class='x-pill-sm blue'>🔍 Scan &amp; Credit</button></div></div>"
+        "<div id=x-dep-res style='margin-top:8px;font-size:12.5px'></div>"
+        "</div>"
+        "<div id=x-wp-withdraw class=x-w-pane style='display:none'>"
+        "<form id=x-wd-form>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Asset</label><select id=x-wd-asset class=x-sel>"
+        "<option value='BTC'>BTC</option><option value='QWEN'>QWEN</option><option value='XAU'>XAU</option><option value='XAG'>XAG</option>"
+        "<option value='XPT'>XPT</option><option value='XPD'>XPD</option><option value='XCU'>XCU</option><option value='USD'>USD</option>"
+        "<option value='JPY'>JPY</option><option value='CNY'>CNY</option><option value='LANT'>LANT</option>"
+        "</select></div>"
+        "<div class=x-field><label>Amount</label><input id=x-wd-amt class='x-inp mono' type=number min=0 step=any required placeholder='0.001'></div>"
+        "</div>"
+        "<div class=x-field><label>Mainnet Destination Address</label><input id=x-wd-dest class='x-inp mono' required placeholder='bc1q... or xau1q...'></div>"
+        "<button type=submit class=x-btn-fun style='width:100%'>⬆ Sign &amp; Queue Mainnet Withdrawal</button>"
+        "</form><div id=x-wd-res style='margin-top:8px;font-size:12.5px'></div>"
+        "</div>"
+        "<div id=x-wp-keys class=x-w-pane style='display:none'><div id=x-wp-keys-body></div></div>"
+        "</div></div></div>"
+    )
+    body = top + f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{strip}{grid}{tabs}{w_modal}</div>"
     return page(f"{brand()}: Exchange · {sym}", body, active="trade", wide=True)
 
 

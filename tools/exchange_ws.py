@@ -39,6 +39,11 @@ except Exception:  # noqa: BLE001
     verify_pyth_pro_proof = None
     PythVerifyError = ValueError
 
+try:
+    import exchange_vault as _vault
+except Exception:  # noqa: BLE001
+    _vault = None
+
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -434,8 +439,37 @@ def handle_exchange_rest(
             acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
             summary = engine.get_account_summary(acct)
             return 200, {"account": acct, "event_seq": engine.event_seq, "settlements": summary["settlements"]}
+        if method == "GET" and path == "/api/v1/deposit/address":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            if _vault is None:
+                return 503, {"error": "L1 deposit vault unavailable", "code": ERR_INVALID_FLAGS}
+            asset = (q.get("asset", ["BTC"])[0] or "BTC").strip().upper()
+            if (q.get("all", [""])[0] or "").strip() in ("1", "true", "yes"):
+                return 200, {"account": acct, "network": "mainnet", "addresses": _vault.all_deposit_addresses(acct)}
+            return 200, _vault.derive_deposit_address(acct, asset)
 
         data = json.loads(body.decode("utf-8")) if body else {}
+        if method == "POST" and path == "/api/v1/deposit/claim":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            if _vault is None:
+                return 503, {"error": "L1 deposit vault unavailable", "code": ERR_INVALID_FLAGS}
+            asset = str(data.get("asset") or "BTC").strip().upper()
+            txid_hint = str(data.get("txid") or "").strip()
+            return 200, _vault.scan_and_credit_deposits(engine, acct, asset=asset, txid_hint=txid_hint)
+
+        if method == "POST" and path == "/api/v1/withdraw":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="WITHDRAW")
+            asset = str(data.get("asset") or "BTC").strip().upper()
+            amount_sats = int(data.get("amount_sats") or 0)
+            dest_addr = str(data.get("dest_addr") or "").strip()
+            if len(dest_addr) < 14:
+                raise ExchangeError(ERR_INVALID_FLAGS, "valid mainnet destination address required")
+            wid = str(data.get("withdraw_id") or f"wd-{acct[:10]}-{int(time.time() * 1000)}")
+            bal = engine.withdraw_request(acct, asset, amount_sats, dest_addr, withdraw_id=wid)
+            rec = _vault.record_withdrawal_queue(acct, asset, amount_sats, dest_addr, wid, bal) if _vault else {
+                "withdraw_id": wid, "asset": asset, "amount_sats": amount_sats, "dest_addr": dest_addr, "status": "QUEUED_FOR_L1_BROADCAST", "balance": bal
+            }
+            return 201, {"ok": True, "withdrawal": rec}
         if method == "POST" and path == "/api/v1/orders":
             acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
             res = engine.place_order(

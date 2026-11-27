@@ -41,4 +41,9 @@ if [ "${QWEN_WEB_PORT:-0}" != "0" ] && [ "${MATRIX_MAKER:-1}" != "0" ] && [ -f t
     nohup python3 -u tools/matrix_maker.py --url "http://127.0.0.1:${QWEN_WEB_PORT}" >> run/matrix_maker.log 2>&1 < /dev/null &
   fi
 fi
+if [ "${QWEN_WEB_PORT:-0}" != "0" ] && [ "${SWAP_KEEPER:-1}" != "0" ] && [ -f tools/swap_keeper.py ]; then
+  if [ ! -f run/pids/swap_keeper.pid ] || ! kill -0 "$(cat run/pids/swap_keeper.pid 2>/dev/null || echo 0)" 2>/dev/null; then
+    nohup python3 -u tools/swap_keeper.py >> run/swap_keeper.log 2>&1 < /dev/null &
+  fi
+fi
 echo "this node listens on port 8733. Others reach it with a file named SEEDS holding  $(hostname -I 2>/dev/null | awk '{print $1}'):8733  (use the public address)"

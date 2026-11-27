@@ -1,0 +1,56 @@
+{
+  "activation_height": 109,
+  "checks": {
+    "bad_commitment_accepted_by_bitcoin_rejected_by_both_app_validators": true,
+    "order_tied_to_native_tx_order": true,
+    "provisional_cannot_match": true,
+    "reorg_removed_fill_and_pending_credit": true,
+    "restart_from_accepted_native_blocks": true,
+    "two_validators": true,
+    "zero_live_network_or_value": true
+  },
+  "domain": "49e6de5604d6ad2e468e5ada0199079a3b78f4a258ef993a036dc0810bce708b",
+  "environment": "two disconnected Bitcoin Core regtest nodes; application adapter, no native activation",
+  "first": {
+    "pending_only": true,
+    "positions": [
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        1
+      ]
+    ],
+    "price": 100,
+    "qty": 3,
+    "state_root": "a08b64e1ffbd62e0ce9a3f72099188435670c0f12e318e479906f798f30a4866"
+  },
+  "native_anchor": "3977709c1b15d0cf4ad7401f4cbbfe559156905717c9719d223a543781a05c3e",
+  "native_original": "314458c31a78d5ba708c95c49b6cbd4edfd8b6ddb7de985808b64c42baab2b96",
+  "native_replacement": "170d1ac693e112d00159de45d6554b792c9930cb9c30a5d55a86f1c62ccd1a78",
+  "replacement": {
+    "positions": [
+      [
+        1,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        3,
+        0
+      ]
+    ],
+    "state_root": "833fae4522a8174031f2f651d4fd4aac5163f02d6b221c5e54fc04926a25efcb",
+    "trade_count": 0
+  },
+  "version": "/Satoshi:28.1.0/"
+}

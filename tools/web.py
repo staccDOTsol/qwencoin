@@ -5320,7 +5320,7 @@ class Handler(BaseHTTPRequestHandler):
                 h, bits_hex, diff, exp_att = (self.graph.snap["status"]["height"] if self.graph.snap else 0), "", 0.0, 0
             mlx_rows = _read_jsonl(net.RUN / "miner_telemetry.jsonl")
             chat_rows = _read_jsonl(net.RUN / "chat_mining_telemetry.jsonl")
-            mlx_hps = [float(r.get("hps") or 0) for r in mlx_rows if float(r.get("hps") or 0) > 0]
+            mlx_hps = [float(r.get("rate_hps") or r.get("hps") or 0) for r in mlx_rows if float(r.get("rate_hps") or r.get("hps") or 0) > 0]
             demo_rows = [r for r in chat_rows if r.get("lane") == "inkling_receipt_demo"]
             live_rows = [r for r in chat_rows if r.get("lane") == "inkling_live_thinking"]
             cpu_hrs = round(exp_att / (4.4 * 3600.0), 1) if exp_att > 0 else None

@@ -1,0 +1,26 @@
+{
+  "activation_height": 110,
+  "applied_native_block": "25312072c11aed10abe2e2a28eafda6541e0c49d3f9f27a73a3d9690c5d8aeb7",
+  "base_commit": "3db09a1b5821b049af295091055c39e0f80846c7",
+  "base_native_anchor": "0b57e02055a802259267017c0e2f292d21e4b385a14138460eb0f519a7bb3300",
+  "built_binary_sha256": {
+    "bitcoin-cli": "3be45ce5dcffb577dae8ca2183bccf718b8fecfc68d8deebd6341f189306fea4",
+    "bitcoind": "3259bc731911b3d9d520866dd82919886f8d6165594f5b91e610713d9379360f"
+  },
+  "checks": {
+    "native_missing_commit_rejected": true,
+    "native_state_root_not_enabled": true,
+    "native_valid_commit_accepted": true,
+    "native_wrong_order_rejected": true,
+    "non_regtest_denied_at_startup": true,
+    "ordinary_block_still_native_valid": true,
+    "zero_public_network_or_funds": true
+  },
+  "daemon": "/Satoshi:29.4.0(inquisition)/",
+  "domain": "467ed92326297f79d65fedd9a3fb63e143dc21db076063786f9839feaf3b4676",
+  "missing_marker_block": "22eabca178101acb4563543a6c7024c238814cf934291002db0c6ccf4ca7fea5",
+  "native_patch_sha256": "0a538d331135427d161fbe859e80d90543dfd871db49fe72bc4ffc8c3eee7d97",
+  "network": "two isolated local regtest daemons; activates only on validator node",
+  "wrong_order_block": "3ffd8ec27df1b6601e70b403e6f768b137f232033ea6e86ed68c6e34de8b98ff",
+  "wrong_state_with_correct_transcript_block": "6dcb454e90a3be840143657c8e3dd930a9c4a60a0e4b5d1a9f25b1d1140f0c48"
+}

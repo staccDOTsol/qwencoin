@@ -165,7 +165,9 @@ class Client:
     def send(self,room,text):
         e=self._entry(room)
         need(bool(e["chain"]),"sync_required")
-        encrypted=self.identity.encrypt(e["chain"][-1],text)
+        current=e["chain"][-1]
+        need(self.call("send_ready",{"room":room,"epoch":current["body"]["epoch"],"membership":h(current)})=={"ready":True},"not_ready")
+        encrypted=self.identity.encrypt(current,text)
         return self.call("send",encrypted)
 
     def mailbox_rooms(self):

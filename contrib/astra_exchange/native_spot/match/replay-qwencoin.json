@@ -1,0 +1,102 @@
+{
+  "approved": {
+    "ioc_fok_post_and_failed_balance": {
+      "blocks": 2,
+      "final_state": "ff634fda05674cfdfb77dabc8d130542b91758eaf593d41c18d85ff57bc23412",
+      "intents": 5
+    },
+    "price_time_partial_cancel": {
+      "blocks": 3,
+      "final_state": "5e4f6727b146d649a6b097e853c8bfeb52e7bbd4b7aba9b8043d9e7cbcfd23f2",
+      "intents": 5
+    },
+    "replacement_history_buy_runs_first": {
+      "blocks": 1,
+      "final_state": "f42c100a81687ecdb465b2fa57b45fea64991ad8ff27b7654b1108469fc89366",
+      "intents": 4
+    },
+    "seeded_cross_engine_00": {
+      "blocks": 4,
+      "final_state": "d7d945567b3832633d89466707b86bc63eb1b37707efdd7054b2822e2108832b",
+      "intents": 25
+    },
+    "seeded_cross_engine_01": {
+      "blocks": 4,
+      "final_state": "f1d9076c6ce42a870631367fe2154adc128b9734340b3ef273217060ec0c346a",
+      "intents": 25
+    },
+    "seeded_cross_engine_02": {
+      "blocks": 4,
+      "final_state": "7d6264f2e4dc5bbf70008d7082af7794f396826219c00541a6dd4b91e3026ee6",
+      "intents": 25
+    },
+    "seeded_cross_engine_03": {
+      "blocks": 4,
+      "final_state": "e821318c019ae69f722147abb396c99421d045ac19de019e5215411f0e1e8799",
+      "intents": 24
+    },
+    "seeded_cross_engine_04": {
+      "blocks": 4,
+      "final_state": "576db3fd0ddcdb03b8d7ef85d24c8a28d9804963abf55486c4714b87576127e4",
+      "intents": 19
+    },
+    "seeded_cross_engine_05": {
+      "blocks": 4,
+      "final_state": "08f00ca8afe5885a48252fa0d60366997d41275effbce2ca2779d8f1755051ae",
+      "intents": 20
+    },
+    "seeded_cross_engine_06": {
+      "blocks": 4,
+      "final_state": "7d97bb593595688bb4c2ffab5c335b0e7230befa8a6f340faf99d5e5df9ccf36",
+      "intents": 24
+    },
+    "seeded_cross_engine_07": {
+      "blocks": 4,
+      "final_state": "ad121aa13da00c192bdcecc2c1bc9493cffd45fd8daa1a9170ad3b7374e57064",
+      "intents": 23
+    },
+    "seeded_cross_engine_08": {
+      "blocks": 4,
+      "final_state": "57f9036e95fd225ad3025e5159697f99f14209ea3dc2175772b257d12eac6d2e",
+      "intents": 23
+    },
+    "seeded_cross_engine_09": {
+      "blocks": 4,
+      "final_state": "5dc8f56174d68400de537690f97b761c1960f55a4c6f7cf16cd0da036e924d60",
+      "intents": 22
+    },
+    "seeded_cross_engine_10": {
+      "blocks": 4,
+      "final_state": "1d9c844a018e237673d41f3b2e8f53966e562e8eb6f184be9dbf42576b0a8686",
+      "intents": 25
+    },
+    "seeded_cross_engine_11": {
+      "blocks": 4,
+      "final_state": "6b436a118835663151a5ba9a895f6602b436a48ebb2640668a537ce0b41ffebb",
+      "intents": 18
+    },
+    "self_trade_stops_and_duplicates": {
+      "blocks": 2,
+      "final_state": "60bd23d50373f356e8ed1123147685a99fb17be0ac88a194dd95e5cf1f12b843",
+      "intents": 7
+    }
+  },
+  "invalid_cases": [
+    "allowlist_unknown_account",
+    "expired_signature",
+    "inactive_fixture_height",
+    "nonce_gap",
+    "per_block_limit",
+    "same_history_nonce_replay",
+    "tampered_payload",
+    "unsupported_operation",
+    "wrong_domain",
+    "wrong_signature",
+    "wrong_signer"
+  ],
+  "level": "compiled independent native C++ Ed25519/nonce/price-time replay, not node enforcement or settlement",
+  "native_base": "3db09a1b5821b049af295091055c39e0f80846c7",
+  "openssl": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)",
+  "replay_source_sha256": "93a30e8703846f17990525f41a522db78d167123d096a9dddeadc8f1fd39d505",
+  "sha_backend": "qwencoin executor"
+}

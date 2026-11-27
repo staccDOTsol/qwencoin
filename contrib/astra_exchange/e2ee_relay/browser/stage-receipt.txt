@@ -1,0 +1,1 @@
+Private stage PASS: separate persistent browser profiles, operator enroll/revoke, denied unapproved identities, no send to revoked roster, saved verified epoch and key restart, ciphertext-only HTTP/DB/snapshot, loopback Host gate, health/static hashes, duplicate service rejected, offline checked snapshot, compatible code rollback on current state

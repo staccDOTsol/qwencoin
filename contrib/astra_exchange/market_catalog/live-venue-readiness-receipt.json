@@ -1,0 +1,208 @@
+{
+  "checked_window_utc": [
+    "2026-11-27T03:18:57Z",
+    "2026-11-27T03:19:32Z"
+  ],
+  "method": "Public HTTPS GET only. No signed requests, orders, key actions or funds.",
+  "routes": {
+    "alt_net": {
+      "path": "/fun/api/config",
+      "result": {
+        "allow_launch": true,
+        "book": {
+          "confs": 6,
+          "lock": 14400
+        },
+        "btc_id": "btc:main",
+        "maker": false,
+        "pool": true,
+        "qwen_id": "qwen:main"
+      },
+      "status": 200
+    },
+    "board": {
+      "path": "/fun/api/board",
+      "result": [
+        {
+          "curves": {
+            "btc": {
+              "blocks": 0,
+              "last_time": null,
+              "price": 0.294099104777941
+            },
+            "qwen": {
+              "blocks": 367,
+              "last_time": 1795643825,
+              "price": 297.31474488629533
+            }
+          },
+          "height": 367,
+          "id": "28a1029155111e46b5d9496f2c13f6fdbb2b0d1039bb2283112736360a9eea7c",
+          "ticker": "LANT"
+        }
+      ],
+      "status": 200
+    },
+    "book": {
+      "path": "/fun/api/book",
+      "result": {
+        "now": 1795749519,
+        "orders": []
+      },
+      "status": 200
+    },
+    "catalog": {
+      "path": "/graph/exchange.json?view=catalog",
+      "result": {
+        "markets": [
+          {
+            "active": false,
+            "liquidity": "not-established",
+            "listed": false,
+            "route_executable": false,
+            "status": "reference-only",
+            "symbol": "LANT/BTC"
+          },
+          {
+            "active": false,
+            "liquidity": "not-established",
+            "listed": false,
+            "route_executable": false,
+            "status": "reference-only",
+            "symbol": "QWEN/BTC"
+          }
+        ],
+        "native_pairs": [
+          "LANT/BTC",
+          "LANT/QWEN",
+          "QWEN/BTC"
+        ],
+        "verified_pairs": 0
+      },
+      "status": 200
+    },
+    "derivatives": {
+      "path": "/graph/exchange.json?view=derivatives",
+      "result": {
+        "instruments": []
+      },
+      "status": 200
+    },
+    "detail": {
+      "path": "/fun/api/coin/LANT",
+      "result": "timeout; not evidence of venue unavailability",
+      "status": null
+    },
+    "exchange": {
+      "path": "/graph/exchange",
+      "sha256": "156e8da39e36950ab021f54d8a0a9a974cc4b2fba16e467743887e57291842d6",
+      "status": 200
+    },
+    "exchange_json": {
+      "path": "/graph/exchange.json",
+      "result": {
+        "instruments": []
+      },
+      "status": 200
+    },
+    "fun": {
+      "path": "/fun/",
+      "sha256": "65e698c8e72b5b651ff464c1fddf91bddc0dd6872f93ea8013f6291496c74512",
+      "status": 200
+    },
+    "lant": {
+      "path": "/fun/c/LANT",
+      "sha256": "5926411895bee3e8102faa1fecc1272c0cba8eceecbf410f16fda56dced6e727",
+      "status": 200
+    },
+    "lant_canonical_book": {
+      "path": "/graph/exchange.json?symbol=LANT%2FBTC",
+      "result": {
+        "error": "Market not listed"
+      },
+      "status": 404
+    },
+    "markets": {
+      "path": "/graph/markets",
+      "sha256": "541c9acc1ac548dbee62d5c8143599286e64e690540f82379c1185cd142f9995",
+      "status": 200
+    },
+    "otc": {
+      "path": "/graph/otc.json",
+      "result": {
+        "orders": [],
+        "updated": 1795749519
+      },
+      "status": 200
+    },
+    "pools": {
+      "path": "/graph/pools.json",
+      "result": {
+        "pools": [],
+        "updated": 1795749519
+      },
+      "status": 200
+    },
+    "qwen": {
+      "path": "/fun/api/qwen",
+      "result": {
+        "book": {
+          "ask": null,
+          "bid": null
+        },
+        "chain": "main",
+        "height": 13121,
+        "id": "qwen:main",
+        "implied": {
+          "each": [
+            {
+              "kind": "ceiling",
+              "last_curve_time": 1795643825,
+              "sats_per_qwen": 98918.4390738562,
+              "ticker": "LANT"
+            }
+          ],
+          "launches": 0,
+          "of": 1,
+          "sats_per_qwen": null
+        },
+        "node": true,
+        "pockets": {
+          "add": "https://huggingface.co/staccs/qwencoin",
+          "n": 14
+        }
+      },
+      "status": 200
+    },
+    "qwen_canonical_book": {
+      "path": "/graph/exchange.json?symbol=QWEN%2FBTC",
+      "result": {
+        "error": "Market not listed"
+      },
+      "status": 404
+    },
+    "swaps": {
+      "path": "/graph/swaps.json",
+      "result": {
+        "swaps": [],
+        "updated": 1795749519
+      },
+      "status": 200
+    },
+    "terms": {
+      "path": "/fun/api/launch/terms?qwen_total=100000000&target_spacing=5",
+      "result": {
+        "curve_tokens": 886971109040074,
+        "max_supply": 2086971109040074,
+        "qwen_block_reward": 5000000000,
+        "qwen_confs": 6,
+        "qwen_seconds": 3600,
+        "qwen_total": 100000000,
+        "settle_deadline": 17280,
+        "settle_seconds": 86400,
+        "virtual_tokens": 1200000000000000
+      },
+      "status": 200
+    }
+  }
+}

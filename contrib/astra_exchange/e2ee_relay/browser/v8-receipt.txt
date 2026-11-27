@@ -1,0 +1,1 @@
+Pinned v8 PASS: default-off link; isolated Host/forwarding gates; real Messages renderer → separate loopback stage without legacy key, referrer, cookie or authorization; enrolled browser-to-browser encrypted send/receive, no POST to v8

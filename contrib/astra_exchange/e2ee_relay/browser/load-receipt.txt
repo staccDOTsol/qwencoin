@@ -1,0 +1,1 @@
+32×4 KiB ciphertext load PASS: exact multi-page sequence and verification, restart/readback, no plaintext in live DB or offline backup; scoped bounded test, not capacity benchmark

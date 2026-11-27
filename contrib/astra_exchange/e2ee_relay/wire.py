@@ -105,6 +105,6 @@ def request(r,audience,now):
     fields(r,"aud","actor","nonce","ts","op","body","sig")
     need(r["aud"]==audience,"wrong_audience");hx(r["nonce"],16)
     t=number(r["ts"],0,MAX_CURSOR);need(abs(now-t)<=60,"request_expired")
-    need(type(r["op"]) is str and r["op"] in ("membership","send","inbox","rooms"),"bad_op")
+    need(type(r["op"]) is str and r["op"] in ("membership","send","inbox","rooms","send_ready"),"bad_op")
     verify(r["actor"],"request",{k:v for k,v in r.items() if k!="sig"},r["sig"])
     return t

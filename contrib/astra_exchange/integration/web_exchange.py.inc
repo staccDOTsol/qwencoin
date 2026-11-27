@@ -240,4 +240,4 @@ def exchange_page(query: str) -> bytes:
         </details>
         </section>
         <style>{EXCHANGE_STYLE}</style>"""
-    return page(f"{brand()}: Exchange", body, active="markets", wide=True)
+    return page(f"{brand()}: Exchange", body, active="exchange", wide=True)

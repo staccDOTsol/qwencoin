@@ -49,4 +49,11 @@ substitute('''    def do_POST(self) -> None:  # ord answers POST /inscriptions a
                 self.close_connection = True
                 return self.send(405, "Read-only preview\\n", "text/plain; charset=utf-8", {"Allow": "GET, HEAD", "Cache-Control": "no-store"})
 ''')
+nav_start = text.index("    primary_nav = [", text.index("def page(title:"))
+nav_end = text.index("    modal = (", nav_start)
+text = text[:nav_start] + (ROOT / "web_nav.py.inc").read_text() + text[nav_end:]
+substitute("<style>{CSS}</style></head><body{bcls}>", "<style>{CSS}{ASTRA_NAV_STYLE}</style></head><body{bcls}>")
+substitute("def page(title:", "ASTRA_NAV_STYLE = " + repr((ROOT / "web_nav.css").read_text()) + "\n\n\ndef page(title:")
+substitute('return page(f"{brand()}: FUN", body, active="markets", wide=True)', 'return page(f"{brand()}: FUN", body, active="fun", wide=True)', 2)
+substitute('return page(f"{brand()}: ${tk}", body, active="markets", wide=True)', 'return page(f"{brand()}: ${tk}", body, active="fun", wide=True)')
 dst.write_text(text)

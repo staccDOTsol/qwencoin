@@ -60,4 +60,9 @@ mkt_anchor = '    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_
 substitute(mkt_anchor + '    return page(f"{brand()}: FUN", body, active="fun", wide=True)', mkt_anchor + '    return page(f"{brand()}: FUN", body, active="markets", wide=True)')
 serve_anchor = "    threading.Thread(target=_sc_loop, args=(Handler.graph,), daemon=True).start()\n"
 substitute(serve_anchor, serve_anchor + "    exchange_warm_references()\n")
+substitute("_policy = []", "ASTRA_EARLY_EXCHANGE_JS = " + repr((ROOT / "web_exchange_early.js").read_text()) + "\nASTRA_EARLY_EXCHANGE = f\"<script>{ASTRA_EARLY_EXCHANGE_JS}</script>\"\n_policy = []")
+csp_marker = "script-src 'sha256-{base64.b64encode(sha256(LIVE_JS.encode())).decode()}'; base-uri"
+substitute(csp_marker, csp_marker.replace("'; base-uri", "' 'sha256-{base64.b64encode(sha256(ASTRA_EARLY_EXCHANGE_JS.encode())).decode()}'; base-uri"))
+head_marker = "<html lang=en><head><meta charset=utf-8>"
+substitute(head_marker, "<html lang=en><head><meta charset=utf-8>{ASTRA_EARLY_EXCHANGE if active == 'exchange' else ''}")
 dst.write_text(text)

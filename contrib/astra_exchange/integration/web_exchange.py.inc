@@ -249,8 +249,8 @@ def exchange_page(query: str) -> bytes:
           <path d='m143 59 13 7v16l-13 7-13-7V66z' fill='#baf681'/><path d='m143 67 6 3.5v7l-6 3.5-6-3.5v-7z' fill='#1d2a1a'/></svg></div>
         </div>
         <div class=x-ex-bar><nav class=x-ex-tabs aria-label='Market type'>
-          <a href='/graph/exchange{qs}'{spot}>Spot</a>
-          <a href='/graph/exchange?view=derivatives{dqs}'{perp}>Perps / Futures</a>
+          <a data-exchange-view=spot href='/graph/exchange{qs}'{spot}>Spot</a>
+          <a data-exchange-view=derivatives href='/graph/exchange?view=derivatives{dqs}'{perp}>Perps / Futures</a>
         </nav><div class=x-ex-venues><a href='/graph/markets#swap'>Pools</a><a href='/graph/markets#pro'>OTC</a></div></div>
         {catalog_html}
         <section id=x-ex-ref class=x-ex-reference hidden aria-labelledby=x-ex-ref-title>

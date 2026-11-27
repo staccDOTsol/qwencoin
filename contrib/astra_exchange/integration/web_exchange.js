@@ -164,7 +164,8 @@
       if (controller) { const old = controller; controller = null; old.abort(); }
     } else refresh({catalogNow: !catalog.size});
   });
-  refresh({catalogNow: true});
+  const recovered = window.__astraExchangeEarly?.accept(v=>applyView(v==='derivatives',true));
+  if(!recovered)refresh({catalogNow: true});
 })();
 
 (() => {

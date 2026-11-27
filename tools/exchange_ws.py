@@ -1,0 +1,505 @@
+"""RFC 6455 Public & Private Sequenced WebSocket Hub + REST /api/v1/* Router
+for the aichat.fyi Bitcoin-fork Spot + Price-Perpetuals CLOB Exchange.
+
+Works directly inside tools/web.py's ThreadingHTTPServer using pure Python stdlib
+(zero external WS libraries required). Supports:
+- Public WS (/ws/v1/public): l2:<SYM> (snapshot + sequenced deltas), trades:<SYM>,
+  index:<SYM>, status
+- Private WS (/ws/v1/private): BIP340-authenticated session with since_seq cursor
+  gap recovery, streaming ORDER_ACK, ORDER_REJECT, TRADE, ORDER_AMEND, ORDER_CANCEL,
+  BALANCE_UPDATE, POSITION_UPDATE, SETTLEMENT_STATE, LIQUIDATION, FUNDING_TICK
+- Full REST /api/v1/* endpoints with X-RateLimit-Remaining headers and clean JSON errors.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import select
+import socket
+import ssl
+import struct
+import threading
+import time
+from typing import Dict, List, Optional, Set, Tuple
+
+from exchange_spec import (
+    CUSTODY_AND_EXIT_SPEC,
+    EXCHANGE_API_SPEC,
+    ERR_AUTH_INVALID,
+    ERR_AUTH_MISSING,
+    ERR_INVALID_FLAGS,
+    ERR_UNKNOWN_INSTRUMENT,
+)
+from exchange_engine import ExchangeEngine, ExchangeError
+try:
+    from exchange_pyth import verify_pyth_pro_proof, PythVerifyError
+except Exception:  # noqa: BLE001
+    verify_pyth_pro_proof = None
+    PythVerifyError = ValueError
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+# ------------------------------------------------------------------ RFC 6455 Framing
+def ws_accept_key(sec_ws_key: str) -> str:
+    return base64.b64encode(hashlib.sha1((sec_ws_key.strip() + WS_GUID).encode("ascii")).digest()).decode("ascii")
+
+
+def ws_encode_frame(payload: bytes, opcode: int = 0x1, mask: bool = False) -> bytes:
+    """Encode an RFC 6455 WebSocket frame (server frames unmasked; client frames masked)."""
+    hdr = bytearray([0x80 | (opcode & 0x0F)])
+    n = len(payload)
+    mbit = 0x80 if mask else 0x00
+    if n < 126:
+        hdr.append(mbit | n)
+    elif n < 65536:
+        hdr.append(mbit | 126)
+        hdr.extend(struct.pack("!H", n))
+    else:
+        hdr.append(mbit | 127)
+        hdr.extend(struct.pack("!Q", n))
+    if mask:
+        mkey = os.urandom(4)
+        hdr.extend(mkey)
+        masked = bytes(b ^ mkey[i & 3] for i, b in enumerate(payload))
+        return bytes(hdr) + masked
+    return bytes(hdr) + payload
+
+
+def _recv_exact(sock: socket.socket, n: int) -> Optional[bytes]:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def ws_read_frame(sock: socket.socket) -> Optional[Tuple[int, bytes]]:
+    """Read a single RFC 6455 frame. Returns (opcode, payload) or None on EOF."""
+    b2 = _recv_exact(sock, 2)
+    if not b2:
+        return None
+    opcode = b2[0] & 0x0F
+    masked = bool(b2[1] & 0x80)
+    length = b2[1] & 0x7F
+    if length == 126:
+        ext = _recv_exact(sock, 2)
+        if not ext:
+            return None
+        length = struct.unpack("!H", ext)[0]
+    elif length == 127:
+        ext = _recv_exact(sock, 8)
+        if not ext:
+            return None
+        length = struct.unpack("!Q", ext)[0]
+    if length > 2_000_000:
+        return None
+    mkey = _recv_exact(sock, 4) if masked else None
+    if masked and not mkey:
+        return None
+    payload = _recv_exact(sock, length) if length else b""
+    if payload is None:
+        return None
+    if masked and mkey:
+        payload = bytes(b ^ mkey[i & 3] for i, b in enumerate(payload))
+    return opcode, payload
+
+
+# ------------------------------------------------------------------ Lightweight Sync WS Client (for headless bots & tests)
+class SimpleWSClient:
+    """Zero-dependency RFC 6455 WebSocket client for headless market makers & tests (ws:// & wss://)."""
+
+    def __init__(self, host: str, port: int, path: str, timeout: float = 10.0, tls: bool = False):
+        raw_sock = socket.create_connection((host, port), timeout=timeout)
+        if tls:
+            ctx = ssl.create_default_context()
+            self.sock = ctx.wrap_socket(raw_sock, server_hostname=host)
+        else:
+            self.sock = raw_sock
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        host_hdr = host if (tls and port == 443) or (not tls and port == 80) else f"{host}:{port}"
+        req = (
+            f"GET {path} HTTP/1.1\r\n"
+            f"Host: {host_hdr}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        self.sock.sendall(req.encode("ascii"))
+        head = b""
+        while b"\r\n\r\n" not in head:
+            c = self.sock.recv(1)
+            if not c:
+                raise ConnectionError("WS handshake closed")
+            head += c
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise ConnectionError(f"WS upgrade failed: {head.decode('utf-8', 'replace')}")
+
+    def send_json(self, obj: dict) -> None:
+        self.sock.sendall(ws_encode_frame(json.dumps(obj).encode("utf-8"), opcode=0x1, mask=True))
+
+    def recv_json(self, timeout: float = 5.0) -> Optional[dict]:
+        self.sock.settimeout(timeout)
+        try:
+            while True:
+                frm = ws_read_frame(self.sock)
+                if frm is None:
+                    return None
+                op, data = frm
+                if op == 0x8:
+                    return None
+                if op == 0x9:
+                    self.sock.sendall(ws_encode_frame(data, opcode=0xA, mask=True))
+                    continue
+                if op in (0x1, 0x2):
+                    return json.loads(data.decode("utf-8"))
+        except socket.timeout:
+            return None
+
+    def close(self) -> None:
+        try:
+            self.sock.sendall(ws_encode_frame(b"", opcode=0x8, mask=True))
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ WebSocket Hub
+class ExchangeWSHub:
+    """Fans out real-time sequenced public & private events to connected WebSocket clients."""
+
+    def __init__(self, engine: ExchangeEngine):
+        self.engine = engine
+        self._lock = threading.Lock()
+        self._conns: Set[_WSConn] = set()
+        self.engine.add_listener(self._on_event)
+
+    def _on_event(self, ev: dict) -> None:
+        with self._lock:
+            conns = list(self._conns)
+        for conn in conns:
+            conn.deliver(ev)
+
+    def serve_connection(self, sock: socket.socket, *, private: bool = False) -> None:
+        conn = _WSConn(self.engine, sock, private=private)
+        with self._lock:
+            self._conns.add(conn)
+        try:
+            conn.run()
+        finally:
+            with self._lock:
+                self._conns.discard(conn)
+
+
+class _WSConn:
+    def __init__(self, engine: ExchangeEngine, sock: socket.socket, *, private: bool):
+        self.engine = engine
+        self.sock = sock
+        self.private = private
+        self.account: str = ""
+        self.channels: Set[str] = set()
+        self._send_lock = threading.Lock()
+        self.closed = False
+
+    def send_json(self, obj: dict) -> bool:
+        if self.closed:
+            return False
+        raw = ws_encode_frame(json.dumps(obj, separators=(",", ":")).encode("utf-8"), opcode=0x1, mask=False)
+        with self._send_lock:
+            try:
+                self.sock.sendall(raw)
+                return True
+            except OSError:
+                self.closed = True
+                return False
+
+    def deliver(self, ev: dict) -> None:
+        if self.closed:
+            return
+        kind = ev["kind"]
+        sym = ev["symbol"]
+        if self.private:
+            if not self.account:
+                return
+            d = ev["data"]
+            acct = self.account
+            if ev["account"] == acct or d.get("maker") == acct or d.get("taker") == acct or d.get("buyer") == acct or d.get("seller") == acct:
+                self.send_json({"channel": "private", "event": ev})
+            return
+        # Public channel routing
+        if kind in ("ORDER_ACK", "ORDER_AMEND", "ORDER_CANCEL", "TRADE") and f"l2:{sym}" in self.channels:
+            snap = self.engine.books[sym].l2_snapshot(depth=25)
+            self.send_json({"channel": f"l2:{sym}", "type": "delta", "event_seq": ev["event_seq"], "book": snap})
+        if kind == "TRADE" and f"trades:{sym}" in self.channels:
+            self.send_json({"channel": f"trades:{sym}", "type": "trade", "event_seq": ev["event_seq"], "data": ev["data"]})
+        if kind in ("INDEX_UPDATE", "FUNDING_TICK") and f"index:{sym}" in self.channels:
+            self.send_json({"channel": f"index:{sym}", "type": kind.lower(), "event_seq": ev["event_seq"], "data": ev["data"]})
+        if kind == "INSTRUMENT_STATE" and "status" in self.channels:
+            self.send_json({"channel": "status", "type": "status", "event_seq": ev["event_seq"], "symbol": sym, "data": ev["data"]})
+
+    def run(self) -> None:
+        self.send_json({
+            "type": "welcome",
+            "mode": "private" if self.private else "public",
+            "fence_epoch": self.engine.fence_epoch,
+            "event_seq": self.engine.event_seq,
+        })
+        self.sock.settimeout(30.0)
+        while not self.closed:
+            try:
+                r, _, _ = select.select([self.sock], [], [], 25.0)
+                if not r:
+                    with self._send_lock:
+                        self.sock.sendall(ws_encode_frame(b"hb", opcode=0x9, mask=False))
+                    continue
+                frm = ws_read_frame(self.sock)
+                if frm is None:
+                    break
+                op, payload = frm
+                if op == 0x8:
+                    break
+                if op == 0x9:
+                    with self._send_lock:
+                        self.sock.sendall(ws_encode_frame(payload, opcode=0xA, mask=False))
+                    continue
+                if op == 0xA:
+                    continue
+                if op != 0x1:
+                    continue
+                msg = json.loads(payload.decode("utf-8"))
+                self._handle_msg(msg)
+            except (OSError, ValueError, json.JSONDecodeError):
+                break
+        self.closed = True
+
+    def _handle_msg(self, msg: dict) -> None:
+        op = str(msg.get("op") or "").lower()
+        if op == "ping":
+            self.send_json({"type": "pong", "ts": int(time.time() * 1000)})
+            return
+        if not self.private and op == "subscribe":
+            chs = msg.get("channels") or []
+            if len(self.channels) + len(chs) > 50:
+                self.send_json({"type": "error", "code": ERR_INVALID_FLAGS, "error": "max 50 subscriptions"})
+                return
+            for ch in chs:
+                ch = str(ch)
+                self.channels.add(ch)
+                if ch.startswith("l2:"):
+                    sym = ch.split(":", 1)[1]
+                    if sym in self.engine.books:
+                        self.send_json({"channel": ch, "type": "snapshot", "event_seq": self.engine.event_seq, "book": self.engine.books[sym].l2_snapshot(depth=25)})
+                elif ch.startswith("trades:"):
+                    sym = ch.split(":", 1)[1]
+                    if sym in self.engine.trades:
+                        self.send_json({"channel": ch, "type": "snapshot", "event_seq": self.engine.event_seq, "trades": list(self.engine.trades[sym])[:50]})
+                elif ch.startswith("index:"):
+                    sym = ch.split(":", 1)[1]
+                    if sym in self.engine.indices:
+                        self.send_json({"channel": ch, "type": "snapshot", "event_seq": self.engine.event_seq, "data": self.engine.indices[sym].to_dict()})
+                elif ch == "status":
+                    self.send_json({"channel": "status", "type": "snapshot", "event_seq": self.engine.event_seq, "instruments": {k: v.state for k, v in self.engine.instruments.items()}})
+            self.send_json({"type": "subscribed", "channels": sorted(self.channels)})
+            return
+        if self.private and op == "auth":
+            hdrs = {
+                "x-api-key": str(msg.get("api_key") or ""),
+                "x-api-expires": str(msg.get("expires") or ""),
+                "x-api-nonce": str(msg.get("nonce") or ""),
+                "x-api-signature": str(msg.get("signature") or ""),
+            }
+            try:
+                acct = self.engine.authenticate(hdrs, "GET", "/ws/v1/private", b"", required_scope="READ")
+                self.account = acct
+                self.send_json({"type": "authenticated", "account": acct, "event_seq": self.engine.event_seq})
+                since_seq = int(msg.get("since_seq") or 0)
+                if since_seq > 0:
+                    missed = self.engine.get_events(cursor=since_seq, limit=500, account=acct)
+                    for ev in missed:
+                        self.send_json({"channel": "private", "replay": True, "event": ev})
+                self.send_json({"channel": "private", "type": "snapshot", "account": self.engine.get_account_summary(acct)})
+            except ExchangeError as ex:
+                self.send_json({"type": "error", "code": ex.code, "error": ex.message})
+            return
+        self.send_json({"type": "error", "code": ERR_INVALID_FLAGS, "error": f"unsupported op: {op}"})
+
+
+# ------------------------------------------------------------------ REST /api/v1/* Router
+def handle_exchange_rest(
+    engine: ExchangeEngine,
+    method: str,
+    path: str,
+    raw_path_with_query: str,
+    q: dict,
+    headers: dict,
+    body: bytes,
+    oracle_hub=None,
+) -> Tuple[int, dict]:
+    """Dispatch all /api/v1/* REST endpoints. Returns (http_status, json_dict)."""
+    try:
+        # ---- Public GET endpoints ----
+        if method == "GET" and path == "/api/v1/instruments":
+            return 200, {
+                "fence_epoch": engine.fence_epoch,
+                "event_seq": engine.event_seq,
+                "instruments": [i.to_dict() for i in engine.instruments.values()],
+            }
+        if method == "GET" and path == "/api/v1/oracle":
+            if oracle_hub is not None:
+                return 200, oracle_hub.snapshot()
+            return 200, {"schema": "qwencoin-pyth-oracle/1", "feeds": {}, "updated": 0}
+        if method == "POST" and path == "/api/v1/oracle/verify":
+            if verify_pyth_pro_proof is None:
+                return 503, {"error": "pyth verifier unavailable", "code": ERR_INVALID_FLAGS}
+            payload_obj = json.loads(body.decode("utf-8")) if body else {}
+            proof_hex = str(payload_obj.get("proof_hex") or "").strip().lower()
+            if proof_hex.startswith("0x"):
+                proof_hex = proof_hex[2:]
+            signers = payload_obj.get("trusted_signers")
+            if isinstance(signers, list):
+                signers = [str(s).strip().lower() for s in signers if str(s).strip()]
+            else:
+                signers = None
+            try:
+                res = verify_pyth_pro_proof(bytes.fromhex(proof_hex), trusted_signers=signers)
+                return 200, res
+            except (ValueError, PythVerifyError) as ex:
+                return 400, {"valid": False, "error": str(ex), "code": ERR_INVALID_FLAGS}
+        if method == "GET" and path == "/api/v1/orderbook":
+            sym = (q.get("symbol", ["QWEN-BTC"])[0] or "QWEN-BTC").upper()
+            depth = max(1, min(100, int(q.get("depth", ["25"])[0] or 25)))
+            book = engine.books.get(sym)
+            if not book:
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
+            snap = book.l2_snapshot(depth=depth)
+            snap["event_seq"] = engine.event_seq
+            snap["fence_epoch"] = engine.fence_epoch
+            return 200, snap
+        if method == "GET" and path == "/api/v1/trades":
+            sym = (q.get("symbol", ["QWEN-BTC"])[0] or "QWEN-BTC").upper()
+            limit = max(1, min(200, int(q.get("limit", ["50"])[0] or 50)))
+            if sym not in engine.trades:
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
+            return 200, {"symbol": sym, "event_seq": engine.event_seq, "trades": list(engine.trades[sym])[:limit]}
+        if method == "GET" and path == "/api/v1/index":
+            sym = (q.get("symbol", [""])[0] or "").upper()
+            if sym:
+                if sym not in engine.indices:
+                    raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
+                return 200, engine.indices[sym].to_dict()
+            return 200, {"indices": {k: v.to_dict() for k, v in engine.indices.items()}}
+        if method == "GET" and path == "/api/v1/events":
+            cursor = int(q.get("cursor", ["0"])[0] or 0)
+            limit = max(1, min(500, int(q.get("limit", ["200"])[0] or 200)))
+            sym = (q.get("symbol", [""])[0] or "").upper()
+            acct = ""
+            if any(k.lower() == "x-api-key" for k in headers):
+                acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            evs = engine.get_events(cursor=cursor, limit=limit, symbol=sym, account=acct)
+            return 200, {"cursor": cursor, "next_cursor": evs[-1]["event_seq"] if evs else cursor, "event_seq": engine.event_seq, "events": evs}
+        if method == "GET" and path == "/api/v1/exchange/custody":
+            return 200, CUSTODY_AND_EXIT_SPEC
+        if method == "GET" and path == "/api/v1/exchange/schemas":
+            return 200, EXCHANGE_API_SPEC
+
+        # ---- Private BIP340-Authenticated Endpoints ----
+        if method == "GET" and path == "/api/v1/account":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            return 200, engine.get_account_summary(acct)
+        if method == "GET" and path == "/api/v1/orders":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            summary = engine.get_account_summary(acct)
+            sym = (q.get("symbol", [""])[0] or "").upper()
+            orders = summary["open_orders"]
+            if sym:
+                orders = [o for o in orders if o["symbol"] == sym]
+            return 200, {"account": acct, "event_seq": engine.event_seq, "orders": orders}
+        if method == "GET" and path == "/api/v1/positions":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            summary = engine.get_account_summary(acct)
+            return 200, {"account": acct, "event_seq": engine.event_seq, "positions": summary["positions"]}
+        if method == "GET" and path == "/api/v1/fills":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            summary = engine.get_account_summary(acct)
+            return 200, {"account": acct, "event_seq": engine.event_seq, "fills": summary.get("recent_fills", [])}
+        if method == "GET" and path == "/api/v1/settlements":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="READ")
+            summary = engine.get_account_summary(acct)
+            return 200, {"account": acct, "event_seq": engine.event_seq, "settlements": summary["settlements"]}
+
+        data = json.loads(body.decode("utf-8")) if body else {}
+        if method == "POST" and path == "/api/v1/orders":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            res = engine.place_order(
+                account=acct,
+                symbol=str(data.get("symbol") or "").upper(),
+                side=str(data.get("side") or ""),
+                price_sats=int(data.get("price_sats") or 0),
+                qty_sats=int(data.get("qty_sats") or 0),
+                client_order_id=str(data.get("client_order_id") or ""),
+                order_type=str(data.get("order_type") or "LIMIT"),
+                tif=str(data.get("tif") or "GTC"),
+                post_only=bool(data.get("post_only", False)),
+                reduce_only=bool(data.get("reduce_only", False)),
+                stp=str(data.get("stp") or "CANCEL_NEWEST"),
+            )
+            return (200 if res.get("idempotent_replay") else 201), res
+
+        if method in ("POST", "PATCH") and path in ("/api/v1/orders/amend", "/api/v1/orders"):
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            res = engine.amend_order(
+                account=acct,
+                order_id=str(data.get("order_id") or ""),
+                new_price_sats=int(data["new_price_sats"]) if data.get("new_price_sats") is not None else None,
+                new_qty_sats=int(data["new_qty_sats"]) if data.get("new_qty_sats") is not None else None,
+            )
+            return 200, res
+
+        if method in ("POST", "DELETE") and path in ("/api/v1/orders/cancel", "/api/v1/orders"):
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            if isinstance(data.get("order_ids"), list):
+                return 200, engine.batch_cancel(acct, [str(x) for x in data["order_ids"]])
+            return 200, engine.cancel_order(
+                account=acct,
+                order_id=str(data.get("order_id") or ""),
+                client_order_id=str(data.get("client_order_id") or ""),
+            )
+
+        if method == "POST" and path == "/api/v1/orders/cancel_all":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            return 200, engine.cancel_all(account=acct, symbol=str(data.get("symbol") or "").upper())
+
+        if method == "POST" and path == "/api/v1/orders/deadman":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            return 200, engine.cancel_all_after(acct, int(data.get("timeout_ms") or 0))
+
+        if method == "POST" and path == "/api/v1/settlement/update":
+            acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="TRADE")
+            return 200, engine.settlement_update(
+                settlement_id=str(data.get("settlement_id") or ""),
+                action=str(data.get("action") or ""),
+                actor=acct,
+                txid=str(data.get("txid") or ""),
+                addr=str(data.get("addr") or ""),
+                hashlock=str(data.get("hashlock") or ""),
+                timelock_a=int(data.get("timelock_a") or 0),
+                timelock_b=int(data.get("timelock_b") or 0),
+                secret=str(data.get("secret") or ""),
+                block_hash=str(data.get("block_hash") or ""),
+                confs=int(data.get("confs") or 0),
+                note=str(data.get("note") or ""),
+            )
+
+        return 404, {"error": f"unknown exchange endpoint {method} {path}", "code": ERR_UNKNOWN_INSTRUMENT}
+    except ExchangeError as ex:
+        return ex.status, ex.to_dict()
+    except (ValueError, KeyError, json.JSONDecodeError) as ex:
+        return 400, {"error": str(ex)[:200], "code": ERR_INVALID_FLAGS}

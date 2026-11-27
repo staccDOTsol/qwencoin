@@ -1,0 +1,994 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7db9d65..a424a0e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -144,6 +144,10 @@ option(WERROR "Treat compiler warnings as errors." OFF)
+ option(WITH_CCACHE "Attempt to use ccache for compiling." ON)
+ 
+ option(WITH_ZMQ "Enable ZMQ notifications." OFF)
++option(ENABLE_ASTRA_NATIVE_MATCH "Include bounded Astra regtest fixture matching (test only)." OFF)
++if(ENABLE_ASTRA_NATIVE_MATCH)
++  find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
++endif()
+ if(WITH_ZMQ)
+   find_package(ZeroMQ 4.0.0 MODULE REQUIRED)
+ endif()
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 7c4faf9..d2fdf7f 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -339,6 +339,10 @@ target_link_libraries(bitcoin_node
+     $<TARGET_NAME_IF_EXISTS:USDT::headers>
+ )
+ add_dependencies(bitcoin_node generate_binana_info)
++if(ENABLE_ASTRA_NATIVE_MATCH)
++  set_property(SOURCE chainparamsbase.cpp validation.cpp APPEND PROPERTY COMPILE_DEFINITIONS ENABLE_ASTRA_NATIVE_MATCH)
++  target_link_libraries(bitcoin_node PRIVATE OpenSSL::Crypto)
++endif()
+ 
+ # Bitcoin Core bitcoind.
+ if(BUILD_DAEMON)
+diff --git a/src/chainparams.cpp b/src/chainparams.cpp
+index 1eda117..6a7667a 100644
+--- a/src/chainparams.cpp
++++ b/src/chainparams.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include <chainparamsbase.h>
+ #include <common/args.h>
++#include <consensus/astra_spot.h>
+ #include <consensus/params.h>
+ #include <deploymentinfo.h>
+ #include <logging.h>
+@@ -124,6 +125,44 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
+ {
+     if (auto value = args.GetBoolArg("-fastprune")) options.fastprune = *value;
+     if (HasTestOption(args, "bip94")) options.enforce_bip94 = true;
++    if (args.IsArgSet("-astraspot")) {
++        const auto values{args.GetArgs("-astraspot")};
++        if (values.size() != 1) throw std::runtime_error("Expected one -astraspot=height:domain argument.");
++        const auto pieces{SplitString(values[0], ':')};
++        int32_t height{};
++        if (pieces.size() != 2 || !ParseInt32(pieces[0], &height) ||
++            height < 1 || height >= std::numeric_limits<int>::max() ||
++            !Consensus::AstraSpot::IsHex64(pieces[1])) {
++            throw std::runtime_error("Invalid -astraspot, expected positive height and 64 lowercase hex domain characters.");
++        }
++        options.astra_spot_height = height;
++        options.astra_spot_domain = pieces[1];
++    }
++    if (args.IsArgSet("-astramatch")) {
++        if (args.IsArgSet("-astraspot")) throw std::runtime_error("-astramatch and -astraspot cannot be combined.");
++        const auto values{args.GetArgs("-astramatch")};
++        if (values.size() != 1) throw std::runtime_error("Expected one -astramatch=height:anchor argument.");
++        const auto pieces{SplitString(values[0], ':')};
++        int32_t height{};
++        if (pieces.size() != 2 || !ParseInt32(pieces[0], &height) ||
++            height < 1 || height > std::numeric_limits<int>::max() - 8 ||
++            !Consensus::AstraSpot::IsHex64(pieces[1])) {
++            throw std::runtime_error("Invalid -astramatch, expected positive height and 64 lowercase hex anchor characters.");
++        }
++        options.astra_match_height = height;
++        options.astra_match_anchor = uint256::FromHex(pieces[1]).value();
++    }
++    if (args.IsArgSet("-pythoracle")) {
++        const auto values{args.GetArgs("-pythoracle")};
++        if (values.size() != 1) throw std::runtime_error("Expected one -pythoracle=height:signer argument.");
++        const auto pieces{SplitString(values[0], ':')};
++        int32_t height{};
++        if (pieces.size() != 2 || !ParseInt32(pieces[0], &height) || height < 1 || !Consensus::AstraSpot::IsHex64(pieces[1])) {
++            throw std::runtime_error("Invalid -pythoracle, expected positive height and 64 lowercase hex Ed25519 signer pubkey.");
++        }
++        options.pyth_oracle_height = height;
++        options.pyth_oracle_signer = pieces[1];
++    }
+ 
+     HandleDeploymentArgs(args, options.dep_opts);
+     HandleRenounceArgs(args, options.renounce);
+@@ -138,6 +177,9 @@ const CChainParams &Params() {
+ 
+ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, const ChainType chain)
+ {
++    if (chain != ChainType::REGTEST && (args.IsArgSet("-astraspot") || args.IsArgSet("-astramatch") || args.IsArgSet("-pythoracle"))) {
++        throw std::runtime_error("Astra experimental rules are available on isolated regtest only.");
++    }
+     switch (chain) {
+     case ChainType::MAIN: {
+         auto opts = CChainParams::MainNetOptions{};
+diff --git a/src/chainparamsbase.cpp b/src/chainparamsbase.cpp
+index 9f151b0..2b163d1 100644
+--- a/src/chainparamsbase.cpp
++++ b/src/chainparamsbase.cpp
+@@ -16,6 +16,11 @@ void SetupChainParamsBaseOptions(ArgsManager& argsman)
+     argsman.AddArg("-chain=<chain>", "Use the chain <chain> (default: main). Allowed values: " LIST_CHAIN_NAMES, ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+     argsman.AddArg("-regtest", "Enter regression test mode, which uses a special chain in which blocks can be solved instantly. "
+                  "This is intended for regression testing tools and app development. Equivalent to -chain=regtest.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
++#ifdef ENABLE_ASTRA_NATIVE_MATCH
++    argsman.AddArg("-astramatch=height:anchor", "Validate the bounded Astra synthetic spot fixture on isolated regtest only. (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
++    argsman.AddArg("-pythoracle=height:signer", "Validate native Pyth Pro Ed25519 QWOR OP_RETURN oracle proofs in ConnectBlock on isolated regtest only. (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
++#endif
++    argsman.AddArg("-astraspot=height:domain", "Validate experimental ordered spot transcript commitments on isolated regtest only. (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+     argsman.AddArg("-testactivationheight=name@height.", "Set the activation height of 'name' (segwit, bip34, dersig, cltv, csv). (test-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+     argsman.AddArg("-testnet", "Use the testnet3 chain. Equivalent to -chain=test. Support for testnet3 is deprecated and will be removed in an upcoming release. Consider moving to testnet4 now by using -testnet4.", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+     argsman.AddArg("-testnet4", "Use the testnet4 chain. Equivalent to -chain=testnet4.", ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+diff --git a/src/consensus/astra_spot.h b/src/consensus/astra_spot.h
+new file mode 100644
+index 0000000..27c285c
+--- /dev/null
++++ b/src/consensus/astra_spot.h
+@@ -0,0 +1,136 @@
++// Copyright (c) 2026 The Bitcoin Core developers
++// Distributed under the MIT software license; see COPYING.
++#ifndef BITCOIN_CONSENSUS_ASTRA_SPOT_H
++#define BITCOIN_CONSENSUS_ASTRA_SPOT_H
++
++#include <crypto/sha256.h>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <span>
++#include <string>
++#include <string_view>
++
++namespace Consensus {
++namespace AstraSpot {
++
++constexpr std::size_t MAX_ORDERS{128};
++constexpr std::size_t MAX_ORDER{4096};
++constexpr std::size_t MAX_LIST{131072};
++constexpr std::size_t MAX_MARKER{512};
++
++inline bool IsHex64(std::string_view text)
++{
++    return text.size() == 64 && std::all_of(text.begin(), text.end(), [](char c) {
++        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
++    });
++}
++inline std::string Hex(const std::array<unsigned char, 32>& raw)
++{
++    constexpr std::string_view digits{"0123456789abcdef"};
++    std::string text;
++    text.reserve(64);
++    for (unsigned char b : raw) {
++        text.push_back(digits[b >> 4]);
++        text.push_back(digits[b & 15]);
++    }
++    return text;
++}
++
++// Optional native rule for the transcript commitment only. No keyring or
++// matching/settlement root is asserted by this class.
++class Transcript
++{
++    CSHA256 m_hash;
++    std::size_t m_count{0};
++    std::size_t m_bytes{2}; // enclosing [] of the canonical ordered JSON list
++    bool m_marker{false};
++
++    void Hash(std::string_view bytes)
++    {
++        m_hash.Write(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
++    }
++    bool Marker(std::string_view data, int height, std::string_view parent, std::string_view domain)
++    {
++        if (m_marker || data.size() > MAX_MARKER) return false;
++        // Exact sorted-key JSON wire from consensus_spot.carrier.pack. Fixed lexical
++        // grammar is deliberately narrower than accepting general JSON for markers.
++        const auto consume = [&data](std::string_view part) {
++            if (!data.starts_with(part)) return false;
++            data.remove_prefix(part.size());
++            return true;
++        };
++        const auto hex_field = [&data]() {
++            if (data.size() < 64 || !IsHex64(data.substr(0, 64))) return false;
++            data.remove_prefix(64);
++            return true;
++        };
++        if (!consume("{\"domain\":\"") || !consume(domain) ||
++            !consume("\",\"height\":") || !consume(std::to_string(height)) ||
++            !consume(",\"native_parent\":\"") || !consume(parent) ||
++            !consume("\",\"parent\":\"") || !hex_field() ||
++            !consume("\",\"state_root\":\"") || !hex_field() ||
++            !consume("\",\"tx_root\":\"")) return false;
++        Hash("]");
++        std::array<unsigned char, 32> digest{};
++        m_hash.Finalize(digest.data());
++        if (!consume(Hex(digest)) || !consume("\",\"v\":1}") || !data.empty()) return false;
++        m_marker = true;
++        return true;
++    }
++
++public:
++    Transcript()
++    {
++        constexpr char tag[]{"QWEN/SPOT/ORDER-LIST/V1"};
++        Hash({tag, sizeof(tag)}); // hash exactly one terminating 00 domain byte
++        Hash("[");
++    }
++
++    bool Push(std::span<const unsigned char> script, bool coinbase, bool zero_value,
++              int height, std::string_view parent, std::string_view domain)
++    {
++        if (script.size() < 2 || script[0] != 0x6a) return true;
++        const auto op{script[1]};
++        std::size_t p{2};
++        uint64_t n{0};
++        bool minimal{true};
++        if (op <= 75) {
++            n = op;
++        } else if (op <= 0x4e) {
++            const unsigned width{op == 0x4c ? 1U : op == 0x4d ? 2U : 4U};
++            if (script.size() < p + width) return true;
++            for (unsigned i = 0; i < width; ++i) n |= uint64_t{script[p + i]} << (8 * i);
++            p += width;
++            minimal = n > (width == 1 ? 75U : width == 2 ? 255U : 65535U);
++        } else {
++            return true;
++        }
++        if (script.size() < p + 4) return true;
++        const std::string_view data{reinterpret_cast<const char*>(script.data() + p), script.size() - p};
++        const bool order{data.starts_with("QCSO")};
++        const bool marker{data.starts_with("QCSC")};
++        if (!order && !marker) return true;
++        if (!minimal || n != data.size() || data.size() < 5 || data[4] != '\x01' || coinbase || !zero_value) return false;
++        const auto body{data.substr(5)};
++        if (marker) return Marker(body, height, parent, domain);
++        if (m_marker || body.size() < 2 || body.size() > MAX_ORDER ||
++            body.front() != '{' || body.back() != '}' || m_count >= MAX_ORDERS) return false;
++        // Native commitments bind exact envelope bytes. Signature verification and
++        // canonical JSON/type validation are a later independent ruleset.
++        if (!std::all_of(body.begin(), body.end(), [](unsigned char c) { return c >= 0x20 && c <= 0x7e; })) return false;
++        m_bytes += body.size() + (m_count != 0);
++        if (m_bytes > MAX_LIST) return false;
++        if (m_count++ != 0) Hash(",");
++        Hash(body);
++        return true;
++    }
++
++    bool Finish() const { return m_count == 0 || m_marker; }
++};
++} // namespace AstraSpot
++} // namespace Consensus
++
++#endif // BITCOIN_CONSENSUS_ASTRA_SPOT_H
+diff --git a/src/consensus/astra_spot_match.h b/src/consensus/astra_spot_match.h
+new file mode 100644
+index 0000000..1e71313
+--- /dev/null
++++ b/src/consensus/astra_spot_match.h
+@@ -0,0 +1,314 @@
++// Private regtest experiment. No custody, settlement, or production policy.
++#ifndef BITCOIN_CONSENSUS_ASTRA_SPOT_MATCH_H
++#define BITCOIN_CONSENSUS_ASTRA_SPOT_MATCH_H
++
++#include <consensus/astra_spot.h>
++
++#include <openssl/evp.h>
++
++#include <array>
++#include <charconv>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace Consensus::AstraMatch {
++using AstraSpot::Hex;
++using AstraSpot::IsHex64;
++using std::string_view;
++using U = uint64_t;
++
++constexpr int WINDOW{8};
++constexpr size_t MAX_BLOCK{16};
++constexpr size_t MAX_ALL{WINDOW * MAX_BLOCK};
++constexpr U PRICE_CEILING{1'000'000}, LOT_CEILING{64};
++constexpr std::array<string_view, 2> ACCOUNTS{"maker","taker"};
++// Disposable, widely-known fixture keys only. This is not a production registry.
++constexpr std::array<string_view, 2> KEYS{
++    "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
++    "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"};
++
++inline std::string Digest(string_view tag, string_view body)
++{
++    std::array<unsigned char, 32> out{};
++    CSHA256 sha;
++    const unsigned char zero{0};
++    sha.Write(reinterpret_cast<const unsigned char*>(tag.data()), tag.size()).Write(&zero, 1)
++        .Write(reinterpret_cast<const unsigned char*>(body.data()), body.size()).Finalize(out.data());
++    return Hex(out);
++}
++
++inline std::string Domain(string_view genesis, string_view anchor, int prior_height)
++{
++    std::string cfg{"{\"activation_height\":" + std::to_string(prior_height) + ",\"anchor\":\""};
++    cfg += anchor;
++    cfg += "\",\"balances\":[{\"account\":\"maker\",\"amount\":9,\"asset\":\"G\"},{\"account\":\"maker\",\"amount\":999,\"asset\":\"BTC\"},{\"account\":\"taker\",\"amount\":9,\"asset\":\"G\"},{\"account\":\"taker\",\"amount\":999,\"asset\":\"BTC\"}],\"instruments\":[{\"base\":\"G\",\"quote\":\"BTC\",\"symbol\":\"G/BTC\"}],\"keyring\":{\"maker\":\"";
++    cfg += KEYS[0];
++    cfg += "\",\"taker\":\"";
++    cfg += KEYS[1];
++    cfg += "\"},\"native_genesis\":\"";
++    cfg += genesis;
++    cfg += "\",\"network\":\"regtest:native-match-fixture\",\"rules\":\"consensus-spot-regtest-v1\",\"v\":1}";
++    return Digest("QWEN/SPOT/DOMAIN/V1", cfg);
++}
++
++inline int Nibble(char c)
++{
++    if (c >= '0' && c <= '9') return c - '0';
++    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++    return -1;
++}
++template <size_t N> bool Unhex(string_view s, std::array<unsigned char,N>& out)
++{
++    if (s.size() != 2*N) return false;
++    for (size_t j{0}; j<N; ++j) {
++        int a{Nibble(s[2*j])}, b{Nibble(s[2*j+1])};
++        if (a < 0 || b < 0) return false;
++        out[j] = static_cast<unsigned char>(16*a+b);
++    }
++    return true;
++}
++inline bool VerifySignature(int i, string_view signature, std::string_view prefix)
++{
++    std::array<unsigned char,32> pk{};
++    std::array<unsigned char,64> sig{};
++    if (!Unhex(KEYS[i],pk) || !Unhex(signature,sig)) return false;
++    std::unique_ptr<EVP_PKEY,decltype(&EVP_PKEY_free)>
++        key(EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519,nullptr,pk.data(),pk.size()),EVP_PKEY_free);
++    std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),EVP_MD_CTX_free);
++    if (!key || !ctx || EVP_DigestVerifyInit(ctx.get(),nullptr,nullptr,nullptr,key.get()) != 1) return false;
++    constexpr char tag[]{"QWEN/SPOT/ORDER/V1"};
++    std::string msg(tag, sizeof(tag));
++    msg += prefix;
++    msg += ",\"v\":1}";
++    return EVP_DigestVerify(ctx.get(),sig.data(),sig.size(),reinterpret_cast<const unsigned char*>(msg.data()),msg.size()) == 1;
++}
++
++inline bool Token(string_view t)
++{
++    const auto alnum{[](char c) {
++        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
++    }};
++    return !t.empty() && t.size() <= 96 && alnum(t.front()) &&
++        std::all_of(t.begin(),t.end(),[&](char c){return alnum(c) || string_view{"_./:@-"}.find(c) != string_view::npos;});
++}
++
++class Parse {
++public:
++    string_view rest;
++    explicit Parse(string_view input): rest{input} {}
++    bool Take(string_view part) {
++        if (!rest.starts_with(part)) return false;
++        rest.remove_prefix(part.size()); return true;
++    }
++    bool Text(string_view& out) {
++        auto q{rest.find('"')};
++        if (q == string_view::npos) return false;
++        out=rest.substr(0,q); rest.remove_prefix(q+1); return true;
++    }
++    bool Int(U& val) {
++        const auto end{rest.find_first_not_of("0123456789")};
++        if (!end || end==string_view::npos || (end>1 && rest.front()=='0')) return false;
++        auto [last, ec]{std::from_chars(rest.data(),rest.data()+end,val)};
++        if (ec!=std::errc{} || last!=rest.data()+end || val>0x7fffffffffffffffULL) return false;
++        rest.remove_prefix(end); return true;
++    }
++};
++
++enum class Time {GTC,IOC,FOK};
++enum class Status {OPEN,CANCELED,FILLED};
++struct Intent {
++    int account{};
++    U nonce{}, limit{}, qty{};
++    bool buy{}, stop{}, post{};
++    Time tif{Time::GTC};
++    std::string oid;
++};
++
++inline bool Decode(string_view raw, string_view domain, int height, Intent& o)
++{
++    if (raw.size() > AstraSpot::MAX_ORDER) return false;
++    Parse p(raw);
++    string_view name, oid, sig;
++    if (!p.Take("{\"account\":\"") || !p.Text(name)) return false;
++    if (name == ACCOUNTS[0]) o.account=0;
++    else if (name == ACCOUNTS[1]) o.account=1;
++    else return false;
++    if (!p.Take(",\"command\":{\"client_order_id\":\"") || !p.Text(oid) || !Token(oid) ||
++        !p.Take(",\"op\":\"")) return false;
++    o.oid=oid;
++    if (p.Take("place\"")) {
++        if (p.Take(",\"post_only\":")) {
++            if (p.Take("true")) o.post=true;
++            else if (!p.Take("false")) return false;
++        }
++        if (!p.Take(",\"price\":") || !p.Int(o.limit) || !o.limit || o.limit>PRICE_CEILING ||
++            !p.Take(",\"qty\":") || !p.Int(o.qty) || !o.qty || o.qty>LOT_CEILING ||
++            !p.Take(",\"side\":\"")) return false;
++        if (p.Take("buy\"")) o.buy=true;
++        else if (!p.Take("sell\"")) return false;
++        if (!p.Take(",\"symbol\":\"G/BTC\"")) return false;
++        if (p.Take(",\"tif\":\"")) {
++            if (p.Take("IOC\"")) o.tif=Time::IOC;
++            else if (p.Take("FOK\"")) o.tif=Time::FOK;
++            else if (!p.Take("GTC\"")) return false;
++        }
++        if (o.post && o.tif!=Time::GTC) return false;
++    } else if (p.Take("cancel\"")) {
++        o.stop=true;
++        if (!p.Take(",\"symbol\":\"G/BTC\"")) return false;
++    } else return false;
++
++    U expires{0};
++    if (!p.Take("},\"domain\":\"") || !p.Take(domain) || !p.Take("\",\"expires\":") ||
++        !p.Int(expires) || expires>0x7fffffff || expires<static_cast<U>(height) ||
++        !p.Take(",\"nonce\":") || !p.Int(o.nonce) || !o.nonce) return false;
++    string_view unsigned_prefix{raw.substr(0,raw.size()-p.rest.size())};
++    if (!p.Take(",\"sig\":\"") || !p.Text(sig) || !p.Take(",\"v\":1}") || !p.rest.empty()) return false;
++    return VerifySignature(o.account,sig,unsigned_prefix);
++}
++
++struct Balance { U base{9}, quote{999}, rb{}, rq{}, pb{}, pq{}; };
++struct Order {
++    int account{};
++    bool buy{};
++    std::string oid;
++    U price{}, remaining{}, filled{};
++    Status status{Status::OPEN};
++};
++struct Fill { size_t maker{}, taker{}; U price{}, qty{}; };
++
++class Replay {
++    std::array<U,2> m_nonces{};
++    std::array<Balance,2> m_balances{};
++    std::vector<Order> m_orders;
++    std::vector<Fill> m_fills;
++    size_t m_this_block{0};
++    size_t m_total{0};
++
++    std::vector<size_t> Makers(const Intent& taker) const
++    {
++        std::vector<size_t> v;
++        for (size_t j{0};j<m_orders.size();++j) {
++            const auto& m{m_orders[j]};
++            if (m.status==Status::OPEN && m.buy!=taker.buy &&
++                (taker.buy ? m.price<=taker.limit : m.price>=taker.limit)) v.push_back(j);
++        }
++        std::stable_sort(v.begin(),v.end(),[&](size_t a,size_t b){
++            return taker.buy ? m_orders[a].price<m_orders[b].price : m_orders[a].price>m_orders[b].price;
++        });
++        return v;
++    }
++    void Cancel(Order& o)
++    {
++        Balance& f{m_balances[o.account]};
++        if (o.buy) {f.rq-=o.price*o.remaining;f.quote+=o.price*o.remaining;}
++        else {f.rb-=o.remaining;f.base+=o.remaining;}
++        o.status=Status::CANCELED;
++    }
++    void Match(size_t mi,size_t ti)
++    {
++        auto& m{m_orders[mi]};
++        auto& t{m_orders[ti]};
++        const U lots{std::min(m.remaining,t.remaining)}, px{m.price};
++        auto& buyer{m.buy ? m : t};
++        auto& b{m_balances[buyer.account]};
++        auto& s{m_balances[m.buy ? t.account : m.account]};
++        b.rq-=buyer.price*lots;
++        b.quote+=(buyer.price-px)*lots;
++        s.rb-=lots;
++        b.pb+=lots;
++        s.pq+=px*lots;
++        for (auto* o:{&m,&t}) {
++            o->remaining-=lots; o->filled+=lots;
++            if (!o->remaining) o->status=Status::FILLED;
++        }
++        m_fills.push_back({mi,ti,px,lots});
++    }
++    void Execute(const Intent& in)
++    {
++        for (auto& o:m_orders) {
++            if (o.account==in.account && o.oid==in.oid) {
++                if (in.stop && o.status==Status::OPEN) Cancel(o);
++                return; // duplicate or conflict never executes again in this subset
++            }
++        }
++        if (in.stop) return;
++        auto candidates{Makers(in)};
++        if (in.post && !candidates.empty()) return;
++        if (in.tif==Time::FOK) {
++            U capacity{0};
++            for (auto j:candidates) {
++                if (m_orders[j].account==in.account) break;
++                capacity+=m_orders[j].remaining;
++            }
++            if (capacity<in.qty) return;
++        }
++        auto& b{m_balances[in.account]};
++        if ((in.buy && b.quote<in.limit*in.qty) || (!in.buy && b.base<in.qty)) return;
++        if (in.buy) {b.quote-=in.limit*in.qty; b.rq+=in.limit*in.qty;}
++        else {b.base-=in.qty;b.rb+=in.qty;}
++        m_orders.push_back({in.account,in.buy,in.oid,in.limit,in.qty,0,Status::OPEN});
++        size_t taker{m_orders.size()-1};
++        for (size_t i:candidates) {
++            if (!m_orders[taker].remaining) break;
++            if (m_orders[i].account==in.account) {
++                Cancel(m_orders[taker]); break;
++            }
++            Match(i,taker);
++        }
++        if (in.tif!=Time::GTC && m_orders[taker].status==Status::OPEN) Cancel(m_orders[taker]);
++    }
++    bool Conserves() const
++    {
++        U bases{0}, quote{0};
++        std::array<U,2> rb{}, rq{};
++        for (const auto& o:m_orders) if (o.status==Status::OPEN) {
++            if (o.buy) rq[o.account]+=o.price*o.remaining;
++            else rb[o.account]+=o.remaining;
++        }
++        for (size_t j{0};j<2;++j) {
++            const auto& b{m_balances[j]};
++            if (b.rb!=rb[j] || b.rq!=rq[j]) return false;
++            bases+=b.base+b.rb+b.pb;
++            quote+=b.quote+b.rq+b.pq;
++        }
++        return bases==18 && quote==1998;
++    }
++
++public:
++    void NewBlock() { m_this_block=0; }
++    bool Add(string_view raw,string_view domain,int height)
++    {
++        if (m_this_block>=MAX_BLOCK || m_total>=MAX_ALL) return false;
++        Intent in;
++        if (!Decode(raw,domain,height,in) || in.nonce!=m_nonces[in.account]+1) return false;
++        ++m_this_block; ++m_total; ++m_nonces[in.account];
++        Execute(in);
++        return Conserves();
++    }
++    std::string Root(string_view domain) const
++    {
++        std::string state{domain};
++        auto field{[&](U n){state+=':';state+=std::to_string(n);}};
++        for(size_t j{0};j<2;++j) {
++            state+="\na";field(j);field(m_nonces[j]);
++            const auto& b{m_balances[j]};
++            for(U x:{b.base,b.quote,b.rb,b.rq,b.pb,b.pq})field(x);
++        }
++        for(const auto& o:m_orders) {
++            state+="\no";field(o.account);field(o.buy);
++            field(o.oid.size());state+=':';state+=o.oid;
++            field(o.price);field(o.remaining);field(o.filled);field(static_cast<U>(o.status));
++        }
++        for(const auto& f:m_fills) {
++            state+="\nf";field(f.maker);field(f.taker);field(f.price);field(f.qty);
++        }
++        return Digest("QWEN/SPOT/NATIVE-FIXTURE/STATE/V1", state);
++    }
++};
++
++} // namespace Consensus::AstraMatch
++#endif // BITCOIN_CONSENSUS_ASTRA_SPOT_MATCH_H
+diff --git a/src/consensus/astra_spot_match_block.h b/src/consensus/astra_spot_match_block.h
+new file mode 100644
+index 0000000..0299de1
+--- /dev/null
++++ b/src/consensus/astra_spot_match_block.h
+@@ -0,0 +1,66 @@
++#ifndef BITCOIN_CONSENSUS_ASTRA_SPOT_MATCH_BLOCK_H
++#define BITCOIN_CONSENSUS_ASTRA_SPOT_MATCH_BLOCK_H
++
++#include <consensus/astra_spot_match.h>
++#include <primitives/block.h>
++
++namespace Consensus::AstraMatch {
++struct Tagged {
++    size_t pos{};
++    string_view wire{};
++    explicit operator bool() const { return !wire.empty(); }
++};
++inline Tagged TaggedScript(const CScript& s)
++{
++    if (s.size()<2 || s[0]!=0x6a) return {};
++    size_t pos{2};
++    if (s[1]>=0x4c && s[1]<=0x4e) pos+=1U<<(s[1]-0x4c);
++    else if (s[1]>75) return {};
++    if (s.size()<pos+4) return {};
++    auto tail{string_view{reinterpret_cast<const char*>(s.data()+pos),s.size()-pos}};
++    if (!tail.starts_with("QCSO") && !tail.starts_with("QCSM") && !tail.starts_with("QCSC")) return {};
++    return {pos,tail};
++}
++
++inline bool HasTagged(const CBlock& block)
++{
++    for (const auto& tx:block.vtx) {
++        for (const auto& o:tx->vout) if (TaggedScript(o.scriptPubKey)) return true;
++    }
++    return false;
++}
++
++inline bool CheckBlock(const CBlock& block,int height,string_view domain,Replay& state)
++{
++    state.NewBlock();
++    AstraSpot::Transcript transcript;
++    bool any{false}, marker{false};
++    const auto parent{block.hashPrevBlock.GetHex()};
++    for (size_t i{0};i<block.vtx.size();++i) {
++        for (const auto& o:block.vtx[i]->vout) {
++            const auto tag{TaggedScript(o.scriptPubKey)};
++            if (!tag) continue;
++            any=true;
++            const auto& s{o.scriptPubKey};
++            if (i==0 || o.nValue || tag.wire.size()<5 || tag.wire[4]!='\x01' || marker) return false;
++            if (tag.wire.starts_with("QCSO")) {
++                if (!transcript.Push({s.data(),s.size()},false,true,height,parent,domain) ||
++                    !state.Add(tag.wire.substr(5),domain,height)) return false;
++            } else if (tag.wire.starts_with("QCSM") && tag.wire.size()<=5+AstraSpot::MAX_MARKER) {
++                // Reuse the exact ordered bytes/height/parent/domain check. Distinct on-chain
++                // magic opts into the fixture-state root rather than legacy SQLite state.
++                std::vector<unsigned char> marker_script(s.begin(),s.end());
++                marker_script[tag.pos+3]='C';
++                if (!transcript.Push(marker_script,false,true,height,parent,domain)) return false;
++                constexpr string_view label{",\"state_root\":\""};
++                const auto field{tag.wire.find(label)};
++                if (field==string_view::npos || tag.wire.substr(field+label.size(),64)!=state.Root(domain)) return false;
++                marker=true;
++            } else return false;
++        }
++    }
++    return transcript.Finish() && (!any || marker);
++}
++} // namespace Consensus::AstraMatch
++
++#endif
+diff --git a/src/consensus/params.h b/src/consensus/params.h
+index 11e6319..bf2a40e 100644
+--- a/src/consensus/params.h
++++ b/src/consensus/params.h
+@@ -14,6 +14,7 @@
+ #include <chrono>
+ #include <limits>
+ #include <map>
++#include <string>
+ #include <vector>
+ 
+ namespace Consensus {
+@@ -77,6 +78,13 @@ struct HereticalDeployment
+  */
+ struct Params {
+     uint256 hashGenesisBlock;
++    /** Experimental regtest-only ordered spot transcript; disabled at height zero. */
++    int astra_spot_height{0};
++    std::string astra_spot_domain;
++    int astra_match_height{0};
++    uint256 astra_match_anchor;
++    int pyth_oracle_height{0};
++    std::string pyth_oracle_signer;
+     int nSubsidyHalvingInterval;
+     /**
+      * Hashes of blocks that
+diff --git a/src/consensus/pyth_oracle.h b/src/consensus/pyth_oracle.h
+new file mode 100644
+index 0000000..ba6bcd3
+--- /dev/null
++++ b/src/consensus/pyth_oracle.h
+@@ -0,0 +1,206 @@
++// Copyright (c) 2026 The Qwencoin developers
++// Native consensus validation for Pyth Pro (`pyth-pro-ed25519-v1`, magic `b9011a82`)
++// proofs carried in non-coinbase zero-value `OP_RETURN` outputs tagged `QWOR\x01`.
++// Opt-in regtest consensus gate via `-pythoracle=HEIGHT:SIGNER_ED25519_HEX64`.
++#ifndef BITCOIN_CONSENSUS_PYTH_ORACLE_H
++#define BITCOIN_CONSENSUS_PYTH_ORACLE_H
++
++#include <consensus/astra_spot.h>
++#include <primitives/block.h>
++
++#include <openssl/evp.h>
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <set>
++#include <span>
++#include <string_view>
++
++namespace Consensus::PythOracle {
++
++constexpr uint32_t OUTER_MAGIC_BE{0xb9011a82U};
++constexpr uint32_t INNER_MAGIC_LE{2479346549U};
++constexpr std::size_t MIN_PROOF_LEN{103};
++constexpr std::size_t MAX_PROOF_LEN{65637};
++constexpr std::size_t MAX_PROOFS_PER_BLOCK{32};
++
++inline int Nibble(char c)
++{
++    if (c >= '0' && c <= '9') return c - '0';
++    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
++    return -1;
++}
++
++inline bool Unhex32(std::string_view hex, std::array<unsigned char, 32>& out)
++{
++    if (hex.size() != 64) return false;
++    for (std::size_t i = 0; i < 32; ++i) {
++        int hi = Nibble(hex[2 * i]);
++        int lo = Nibble(hex[2 * i + 1]);
++        if (hi < 0 || lo < 0) return false;
++        out[i] = static_cast<unsigned char>((hi << 4) | lo);
++    }
++    return true;
++}
++
++inline uint16_t ReadU16LE(const unsigned char* p)
++{
++    return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
++}
++
++inline uint16_t ReadU16BE(const unsigned char* p)
++{
++    return (static_cast<uint16_t>(p[0]) << 8) | static_cast<uint16_t>(p[1]);
++}
++
++inline uint32_t ReadU32LE(const unsigned char* p)
++{
++    return static_cast<uint32_t>(p[0]) |
++           (static_cast<uint32_t>(p[1]) << 8) |
++           (static_cast<uint32_t>(p[2]) << 16) |
++           (static_cast<uint32_t>(p[3]) << 24);
++}
++
++inline uint64_t ReadU64LE(const unsigned char* p)
++{
++    uint64_t v = 0;
++    for (int i = 0; i < 8; ++i) v |= static_cast<uint64_t>(p[i]) << (8 * i);
++    return v;
++}
++
++inline bool VerifyEd25519(const unsigned char* pub32, const unsigned char* sig64,
++                          const unsigned char* msg, std::size_t msg_len)
++{
++    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
++        EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, pub32, 32), EVP_PKEY_free);
++    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
++    if (!key || !ctx) return false;
++    if (EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, key.get()) != 1) return false;
++    return EVP_DigestVerify(ctx.get(), sig64, 64, msg, msg_len) == 1;
++}
++
++// Strict bit-exact validation of a single Pyth Pro `pyth-pro-ed25519-v1` proof.
++inline bool VerifyProof(std::span<const unsigned char> raw,
++                        const std::array<unsigned char, 32>& trusted_signer)
++{
++    if (raw.size() < MIN_PROOF_LEN || raw.size() > MAX_PROOF_LEN) return false;
++    if (raw[0] != 0xb9 || raw[1] != 0x01 || raw[2] != 0x1a || raw[3] != 0x82) return false;
++    const uint16_t plen = ReadU16LE(raw.data() + 100);
++    if (static_cast<std::size_t>(plen) != raw.size() - 102) return false;
++
++    const unsigned char* sig = raw.data() + 4;
++    const unsigned char* pub = raw.data() + 68;
++    const unsigned char* payload = raw.data() + 102;
++    const std::size_t payload_len = raw.size() - 102;
++
++    for (std::size_t i = 0; i < 32; ++i) {
++        if (pub[i] != trusted_signer[i]) return false;
++    }
++    if (!VerifyEd25519(pub, sig, payload, payload_len)) return false;
++
++    // Parse inner payload: <IQBB (inner_magic, publish_us, channel, feed_count)
++    if (payload_len < 14) return false;
++    const uint32_t inner = ReadU32LE(payload);
++    const uint64_t publish_us = ReadU64LE(payload + 4);
++    const uint8_t channel = payload[12];
++    const uint8_t count = payload[13];
++    if (inner != INNER_MAGIC_LE || publish_us == 0 || channel < 1 || channel > 4 || count < 1 || count > 32) {
++        return false;
++    }
++
++    std::size_t pos = 14;
++    std::set<uint32_t> seen_feeds;
++    for (uint8_t f = 0; f < count; ++f) {
++        if (pos + 5 > payload_len) return false;
++        const uint32_t fid = ReadU32LE(payload + pos);
++        const uint8_t nprops = payload[pos + 4];
++        pos += 5;
++        if (!seen_feeds.insert(fid).second || nprops < 1 || nprops > 13) return false;
++
++        std::set<uint8_t> seen_props;
++        for (uint8_t k = 0; k < nprops; ++k) {
++            if (pos + 1 > payload_len) return false;
++            const uint8_t tag = payload[pos++];
++            if (!seen_props.insert(tag).second) return false;
++            if (tag == 12) {
++                if (pos + 1 > payload_len) return false;
++                const uint8_t has_val = payload[pos++];
++                if (has_val > 1) return false;
++                if (has_val == 1) {
++                    if (pos + 8 > payload_len) return false;
++                    pos += 8;
++                }
++            } else if (tag == 0 || tag == 1 || tag == 2 || tag == 5 || tag == 10 || tag == 11) {
++                if (pos + 8 > payload_len) return false;
++                pos += 8;
++            } else if (tag == 3 || tag == 4) {
++                if (pos + 2 > payload_len) return false;
++                pos += 2;
++            } else {
++                return false;
++            }
++        }
++    }
++    return pos == payload_len;
++}
++
++// Validate every `QWOR\x01` OP_RETURN in a block at ConnectBlock time.
++// Supports both raw proof bytes (`QWOR\x01` + `b9011a82...`) and Astra's framed
++// carrier (`QWOR\x01\x00` + uint16_be len + `b9011a82...`).
++inline bool CheckBlock(const CBlock& block, std::string_view signer_hex)
++{
++    std::array<unsigned char, 32> trusted{};
++    if (!Unhex32(signer_hex, trusted)) return false;
++
++    std::size_t proof_count = 0;
++    for (std::size_t i = 0; i < block.vtx.size(); ++i) {
++        for (const CTxOut& out : block.vtx[i]->vout) {
++            const auto& s = out.scriptPubKey;
++            if (s.size() < 2 || s[0] != 0x6a) continue;
++            const auto op = s[1];
++            std::size_t p = 2;
++            uint64_t n = 0;
++            bool minimal = true;
++            if (op <= 75) {
++                n = op;
++            } else if (op <= 0x4e) {
++                const unsigned width = (op == 0x4c) ? 1U : (op == 0x4d ? 2U : 4U);
++                if (s.size() < p + width) continue;
++                for (unsigned j = 0; j < width; ++j) n |= uint64_t{s[p + j]} << (8 * j);
++                p += width;
++                minimal = n > (width == 1 ? 75U : width == 2 ? 255U : 65535U);
++            } else {
++                continue;
++            }
++            if (s.size() < p + 4) continue;
++            const std::string_view tag{reinterpret_cast<const char*>(s.data() + p), 4};
++            if (tag != "QWOR") continue;
++
++            // Found a QWOR-tagged OP_RETURN: enforce strict consensus rules.
++            if (!minimal || n != s.size() - p || n < 6 || s[p + 4] != 0x01 || i == 0 || out.nValue != 0) {
++                return false;
++            }
++            if (++proof_count > MAX_PROOFS_PER_BLOCK) return false;
++
++            const unsigned char* body = s.data() + p + 5;
++            const std::size_t body_len = s.size() - (p + 5);
++            if (body_len >= 4 && body[0] == 0xb9 && body[1] == 0x01 && body[2] == 0x1a && body[3] == 0x82) {
++                if (!VerifyProof({body, body_len}, trusted)) return false;
++            } else if (body_len >= 3 && body[0] == 0x00) {
++                // Framed carrier: 0x00 + uint16_be len + proof bytes
++                const uint16_t framed_len = ReadU16BE(body + 1);
++                if (static_cast<std::size_t>(framed_len) + 3 != body_len) return false;
++                if (!VerifyProof({body + 3, framed_len}, trusted)) return false;
++            } else {
++                return false;
++            }
++        }
++    }
++    return true;
++}
++
++} // namespace Consensus::PythOracle
++
++#endif // BITCOIN_CONSENSUS_PYTH_ORACLE_H
+diff --git a/src/kernel/chainparams.cpp b/src/kernel/chainparams.cpp
+index 7be3d9d..d830975 100644
+--- a/src/kernel/chainparams.cpp
++++ b/src/kernel/chainparams.cpp
+@@ -582,6 +582,12 @@ public:
+         consensus.nPowTargetSpacing = 10 * 60;
+         consensus.fPowAllowMinDifficultyBlocks = true;
+         consensus.enforce_BIP94 = opts.enforce_bip94;
++        consensus.astra_spot_height = opts.astra_spot_height;
++        consensus.astra_spot_domain = opts.astra_spot_domain;
++        consensus.astra_match_height = opts.astra_match_height;
++        consensus.astra_match_anchor = opts.astra_match_anchor;
++        consensus.pyth_oracle_height = opts.pyth_oracle_height;
++        consensus.pyth_oracle_signer = opts.pyth_oracle_signer;
+         consensus.fPowNoRetargeting = true;
+ 
+         // 0x3000_0000 = bit 28 plus versionbits signalling; 0x5000_0000 = bit 38 plus VERSIONBITS_TOP_ABANDON
+diff --git a/src/kernel/chainparams.h b/src/kernel/chainparams.h
+index 6d22fc4..3a47619 100644
+--- a/src/kernel/chainparams.h
++++ b/src/kernel/chainparams.h
+@@ -169,6 +169,12 @@ public:
+         RenounceParameters renounce{};
+         bool fastprune{false};
+         bool enforce_bip94{false};
++        int astra_spot_height{0};
++        std::string astra_spot_domain;
++        int astra_match_height{0};
++        uint256 astra_match_anchor;
++        int pyth_oracle_height{0};
++        std::string pyth_oracle_signer;
+     };
+ 
+     struct MainNetOptions {
+diff --git a/src/validation.cpp b/src/validation.cpp
+index 80eaaaa..bb7dbac 100644
+--- a/src/validation.cpp
++++ b/src/validation.cpp
+@@ -13,6 +13,11 @@
+ #include <checkqueue.h>
+ #include <clientversion.h>
+ #include <consensus/amount.h>
++#include <consensus/astra_spot.h>
++#ifdef ENABLE_ASTRA_NATIVE_MATCH
++#include <consensus/astra_spot_match_block.h>
++#include <consensus/pyth_oracle.h>
++#endif
+ #include <consensus/consensus.h>
+ #include <consensus/merkle.h>
+ #include <consensus/tx_check.h>
+@@ -2452,6 +2457,58 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state,
+         return false;
+     }
+ 
++    // Validate against the current native predecessor on every connection.
++    // Unlike admission-only checks this also runs when the chainstate reconnects.
++    const auto& rules{params.GetConsensus()};
++    if (params.GetChainType() == ChainType::REGTEST && rules.astra_spot_height > 0 &&
++        pindex->nHeight >= rules.astra_spot_height) {
++        Consensus::AstraSpot::Transcript transcript;
++        const std::string parent{block.hashPrevBlock.GetHex()};
++        for (size_t i = 0; i < block.vtx.size(); ++i) {
++            for (const CTxOut& out : block.vtx[i]->vout) {
++                if (!transcript.Push({out.scriptPubKey.data(), out.scriptPubKey.size()},
++                                     i == 0, out.nValue == 0, pindex->nHeight, parent, rules.astra_spot_domain)) {
++                    return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-spot-transcript");
++                }
++            }
++        }
++        if (!transcript.Finish()) return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-spot-transcript");
++    }
++
++#ifdef ENABLE_ASTRA_NATIVE_MATCH
++    // Bounded regtest matching fixture. Replay at most seven preceding blocks
++    // from this candidate’s own ancestry, never RPC or a shared sidecar DB.
++    if (params.GetChainType() == ChainType::REGTEST && rules.astra_match_height > 0 &&
++        pindex->nHeight >= rules.astra_match_height && Consensus::AstraMatch::HasTagged(block)) {
++        const int start{rules.astra_match_height};
++        const CBlockIndex* base{pindex->GetAncestor(start - 1)};
++        if (!base || base->GetBlockHash() != rules.astra_match_anchor ||
++            pindex->nHeight >= start + Consensus::AstraMatch::WINDOW) {
++            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-native-match");
++        }
++        Consensus::AstraMatch::Replay replay;
++        const std::string domain{Consensus::AstraMatch::Domain(rules.hashGenesisBlock.GetHex(),base->GetBlockHash().GetHex(),start-1)};
++        for (int h{start};h<pindex->nHeight;++h) {
++            CBlock ancestor;
++            if (!m_blockman.ReadBlock(ancestor,*pindex->GetAncestor(h))) {
++                return state.Error("Failed to read required regtest Astra fixture ancestor");
++            }
++            if (!Consensus::AstraMatch::CheckBlock(ancestor,h,domain,replay)) {
++                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-native-match");
++            }
++        }
++        if (!Consensus::AstraMatch::CheckBlock(block,pindex->nHeight,domain,replay)) {
++            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-astra-native-match");
++        }
++    }
++    if (params.GetChainType() == ChainType::REGTEST && rules.pyth_oracle_height > 0 &&
++        pindex->nHeight >= rules.pyth_oracle_height) {
++        if (!Consensus::PythOracle::CheckBlock(block, rules.pyth_oracle_signer)) {
++            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-pyth-oracle-proof");
++        }
++    }
++#endif
++
+     // verify that the view's current state corresponds to the previous block
+     uint256 hashPrevBlock = pindex->pprev == nullptr ? uint256() : pindex->pprev->GetBlockHash();
+     assert(hashPrevBlock == view.GetBestBlock());

@@ -1,0 +1,73 @@
+{
+  "schema": "qwencoin-native-consensus-receipt/1",
+  "tested_at_utc": "2026-11-27T18:29:39Z",
+  "linked_qwencoin_daemon_verified": true,
+  "binary_sha256": {
+    "qwencoind": "dc8fbe8cdb88a1e301e3b3cf92ebecf871b344eb7d817721fc638ee5c8d84a13",
+    "qwencoin-cli": "bb69b7acfd3ac33e6a442903d588d1cbaf2df8dcb895b411d4141752a03bf611"
+  },
+  "pyth_consensus_oracle": {
+    "daemon": "/Qwencoin:29.4.0(inquisition)/",
+    "anchor_105": "2422caec960ec96581b1c6d87ee88c95202e5551e30d4d886ea566a27058eb00",
+    "signer_pubkey": "21d32b75c77a05d7763f6b3dde689f4391706967be5784fcaf4a8e350403a36a",
+    "unauthorized_signer_pubkey": "7ad92a5dad137ded2dace6eee90f14ef8a1847bdf1561aad58351cb078f3f5f5",
+    "blocks_accepted": {
+      "valid_raw_btc_xau_106": "362429ee6e703f685bf9c6196de06a52d35b4f548f8db88c76d251685ea7d826",
+      "valid_framed_btc_xau_107": "4c58297f5944b4cb4104ac8c3bb9a66b16b50bf6767c13eb5d6d7823b3419181",
+      "official_upstream_pyth_vector_106": "435785d5a390d3c744f63e28631e8e272dd025bceb5e59f13cac75e578e76eb4"
+    },
+    "blocks_rejected_at_connectblock": {
+      "forged_ed25519_sig": {
+        "block": "663c2a54aeaec8823a548bbc4aebd7a12c7853d74e248540b5c9564120b9df40",
+        "reason": "bad-pyth-oracle-proof"
+      },
+      "unauthorized_signer": {
+        "block": "443094a09ded02b08f0b48451951e987232e0844e50e10bba04143d8962c4f20",
+        "reason": "bad-pyth-oracle-proof"
+      },
+      "truncated_payload": {
+        "block": "70ba19d0f27c58c70fa7864a10be4ea648ab6454e8aaffcbeeb504f0d4cf3f4f",
+        "reason": "bad-pyth-oracle-proof"
+      }
+    },
+    "reorg_replay_verified": true,
+    "all_pyth_consensus_checks_passed": true
+  },
+  "native_spot_match": {
+    "activation": 142,
+    "base_anchor": "73b3b03ee1fc914be6392fda7f6224dcd9bca9a13fd58695057f1ae646603f1c",
+    "binary_hashes": {
+      "bitcoin-cli": "376bfd51bd3bd06d04a219334e9f473c42bc8279ea2d80e69dfa26df623b8a0d",
+      "bitcoind": "dd0b61ba30a688d131e89ece58aeba27b049f0e606fc21f71d703ba717db2961"
+    },
+    "daemon": "/Qwencoin:29.4.0(inquisition)/",
+    "level": "the patched daemon natively verified the bounded Ed25519 price-time fixture",
+    "native_blocks": {
+      "ask": "38159da7ddaa416647291437d1bff9d5a42d0a38ef9e3e60d85cd8dd076129d1",
+      "matched_bid_then_reorged": "5c8f4908560146a7b1849794ed1edd04dc798a2733c7bd51b5a7d88e074d9b15",
+      "replaced_bid": "110c9e0e6f21b8b18b09421c429d576665d1e0ad01ab0395a9d82e7880bc5edc",
+      "signed_cancel": "7111c1503e69bd015e2b17807f469d88ad40ea403a4dbb3cd038f2d290e86105"
+    },
+    "native_rejected": {
+      "ancestral_nonce_replay": "337333ea72e8ebe016909c62a26bc6d73b8de0d8fafb306381ae7671f38d8dcc",
+      "bad_ed25519_with_correct_transcript": "7042e73765e2752ddabeb68482f5444b222aebd8405aac6e3982d95bc2d61aec",
+      "not_legacy_state_marker": "1b3403ae36bba4f462dd83f258a4f0fc6c62a71fc630924f96e6270427306d79",
+      "valid_order_with_wrong_matching_root": "62e14c35d4ec919e1e0cab785a61c6dc55b45d8969e832a98ea72a4346f0acf1"
+    },
+    "native_wallet_disabled": true,
+    "no_public_network_or_value": true,
+    "nonregtest_refused": true,
+    "ordinary_chain_is_legacy_default": true,
+    "predicted_fill_independently_confirmed_by_native_root": {
+      "price": 100,
+      "qty": 3,
+      "settlement": "synthetic pending only"
+    },
+    "verified_native_roots": {
+      "ask": "147ac7b9188ce95f0a225c20a957aeadf369a51cdfe76cc6077e102a8e0488fc",
+      "cancel": "98eb6b838313d696d7a5e00fab00cfe109e326cda990681bb33a4cdcc1f6e8b7",
+      "filled": "36d2c97b56eeb88bc9789f7a80a4983679a69aba6ffa278431233117916f4102",
+      "replacement_no_fill": "7c71630648aeb42d0d54f001b307cf12a6c53e0018268f1eff8ea4e213cdf67e"
+    }
+  }
+}

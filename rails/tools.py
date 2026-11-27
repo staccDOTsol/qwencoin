@@ -122,6 +122,26 @@ FUN = [fn("fun_coins", "The hashfun coins this node follows: how far each is on 
 #   to mine: blocks of a coin it follows     to make: a coin of its own
 OFFERS.update({"fun": [FUN[2]], "coin": [FUN[4]]})
 SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in FUN})
+# Composable Tor (.onion) + BitTorrent / Hugging Face BEP-19 WebSeed transport Legos (tools/blob_transport.py).
+# A node/model can call these mid-thought: host files or HF links (`host this file: ...`), fetch & SHA-256-verify
+# large blobs, rotate its live public .onion hidden service on the fly, or send encrypted messages over Tor SOCKS5h.
+TRANSPORT_TOOLS = [
+    fn("host_file", "Host a local file or Hugging Face link (`host this file: <path|https://huggingface.co/...|hf://...>`) as a BitTorrent magnet + BEP-19 WebSeed envelope (optional ChaCha20-Poly1305 encryption for private DMs).",
+       target=("string", "local file path, Hugging Face URL (file or repo), or `host this file: ...` string"),
+       encrypt=("string", "optional 'true' to ChaCha20-Poly1305 encrypt local file for private E2EE transfer", False)),
+    fn("fetch_file", "Fetch and SHA-256-verify a `qwen-blob/1` envelope or BitTorrent `magnet:` URI (via Tor SOCKS5 or BEP-19 WebSeed including Hugging Face).",
+       source=("string", "magnet URI or qwen-blob/1 JSON string"),
+       filename=("string", "output filename inside node downloads folder"),
+       use_tor=("string", "optional 'true' to route fetch over Tor SOCKS5h", False)),
+    fn("onion_rotate", "Mid-thought rotate this node's public hosted Tor v3 .onion hidden service via Tor ControlPort (ADD_ONION / DEL_ONION) and return the fresh .onion address.",
+       reason=("string", "optional short note for rotating the .onion", False),
+       local_port=("integer", "local port to expose (default 8080)", False)),
+    fn("onion_send", "Send an HTTP/JSON message directly to a peer's .onion mailbox over Tor SOCKS5h (zero DNS leak).",
+       url=("string", "target http://<peer>.onion/... URL"),
+       payload=("string", "JSON or text payload to POST")),
+    fn("transport_status", "Inspect this node's live Tor SOCKS5, active .onion address, BitTorrent seeder, and hosted blobs."),
+]
+SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS})
 MAX_INSCRIBE = 24_000  # bytes of what the model inscribes in one call
 
 # what the model may not run through the two pass-throughs: commands that export keys, lock or
@@ -657,6 +677,51 @@ class Node:
 
     def t_fun_launch(self, name: str, ticker: str, description: str = ""):
         return self._fun("launch", name, ticker, description, self._spending)
+
+    # ------------------------------------------------------------------ Tor (.onion) + BitTorrent / HF WebSeed Legos (tools/blob_transport.py)
+    def _blobs_dir(self) -> Path:
+        return net.RUN / "blobs"
+
+    def t_host_file(self, target: str, encrypt: str = ""):
+        import blob_transport as bt
+        parsed = bt.parse_host_directive(target) or target.strip()
+        enc = str(encrypt or "").strip().lower() in ("1", "true", "yes")
+        mgr = bt.NodeOnionManager(self._blobs_dir())
+        cur_onion = (mgr.current() or {}).get("onion")
+        onion_peers = [f"{cur_onion}:6881"] if cur_onion else []
+        res = bt.host_target(parsed, out_dir=self._blobs_dir(), onion_peers=onion_peers, encrypt=enc)
+        # Keep model-facing response compact while preserving full magnet, sha256, webseeds, and enc_key
+        out = {k: v for k, v in res.items() if k not in ("torrent_b64", "files")}
+        if "files" in res:
+            out["sample_files"] = [f["path"] for f in res["files"][:8]]
+        return out
+
+    def t_fetch_file(self, source: str, filename: str, use_tor: str = ""):
+        import blob_transport as bt
+        safe_name = Path(filename).name
+        if not safe_name or safe_name in (".", ".."):
+            raise Refused("filename must be a simple file name")
+        dest = self._blobs_dir() / "downloads" / safe_name
+        tor_flag = str(use_tor or "").strip().lower() in ("1", "true", "yes")
+        return bt.fetch_blob(source, dest, use_tor=tor_flag)
+
+    def t_onion_rotate(self, reason: str = "", local_port: int = 8080):
+        import blob_transport as bt
+        mgr = bt.NodeOnionManager(self._blobs_dir())
+        return mgr.rotate(local_port=int(local_port or 8080), reason=reason)
+
+    def t_onion_send(self, url: str, payload: str):
+        import blob_transport as bt
+        if ".onion" not in url.lower():
+            raise Refused("onion_send only accepts .onion URLs")
+        st, hdrs, body = bt.tor_http_request(url, method="POST", body=payload.encode("utf-8"), headers={"Content-Type": "application/json"})
+        return {"status": st, "body": body.decode("utf-8", "replace")[:800]}
+
+    def t_transport_status(self):
+        import blob_transport as bt
+        st = bt.transport_status(self._blobs_dir())
+        st["active_onion"] = bt.NodeOnionManager(self._blobs_dir()).current()
+        return st
 
     # ------------------------------------------------------------------ everything else the node can do
     def t_bitcoin_cli(self, args: str):

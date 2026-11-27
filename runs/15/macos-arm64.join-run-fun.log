@@ -1,0 +1,4 @@
+18:46:35 n1 fun: the site https://aichat.fyi/fun; limit 100,000,000 sats; 0.1 of one core
+18:47:06 n1 fun: LANT was not taken on: The read operation timed out
+18:56:49 n1 fun: the site does not answer (HTTPError: HTTP Error 404: Not Found); following what is followed
+19:05:17 n1 fun: the pools and the miner are stopped; the launches' nodes go on (`down` stops them)

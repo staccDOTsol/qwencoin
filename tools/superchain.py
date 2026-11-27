@@ -1112,6 +1112,98 @@ def _check_btc_addr_balance(addr: str) -> dict | None:
         return None
 
 
+def verify_htlc_tx(chain: str, txid: str, expected_addr: str, expected_amount: float, min_confs: int = 1) -> dict:
+    """Verify an HTLC funding transaction against live chain data (recipient address, amount, confirmations)."""
+    ch = _norm_ticker(chain)
+    txid = (txid or "").strip().lower()
+    expected_addr = (expected_addr or "").strip()
+    expected_sats = max(1, int(round(float(expected_amount or 0) * 1e8)))
+    res = {
+        "chain": ch, "txid": txid, "expected_addr": expected_addr, "expected_sats": expected_sats,
+        "observed_sats": 0, "addr_match": False, "amt_match": False, "confirmed": False,
+        "confs": 0, "min_confs": int(min_confs), "checked": False, "verified": False,
+        "source": "unverified", "checked_at": int(time.time()), "error": "",
+    }
+    if not re.fullmatch(r"[0-9a-f]{64}", txid):
+        res["checked"] = True
+        res["error"] = "txid must be 64-hex transaction id"
+        return res
+
+    if ch == "BTC":
+        res["source"] = "mempool.space"
+        try:
+            tx = _fetch_json(f"https://mempool.space/api/tx/{txid}", timeout=4.0)
+            res["checked"] = True
+            matched = 0
+            for vout in tx.get("vout") or []:
+                addr = (vout.get("scriptpubkey_address") or "").strip()
+                if expected_addr and addr == expected_addr:
+                    matched += int(vout.get("value") or 0)
+            res["observed_sats"] = matched
+            res["addr_match"] = matched > 0
+            res["amt_match"] = matched >= int(expected_sats * 0.999)
+            st = tx.get("status") or {}
+            res["confirmed"] = bool(st.get("confirmed"))
+            if res["confirmed"] and st.get("block_height"):
+                try:
+                    tip_h = int(_fetch_json("https://mempool.space/api/blocks/tip/height", timeout=3.0))
+                    res["confs"] = max(1, tip_h - int(st["block_height"]) + 1)
+                except Exception:
+                    res["confs"] = 1
+            res["verified"] = bool(res["addr_match"] and res["amt_match"] and res["confs"] >= min_confs)
+            if not res["addr_match"]:
+                res["error"] = "no output matches HTLC lock address"
+            elif not res["amt_match"]:
+                res["error"] = f"output {matched} sats < required {expected_sats} sats"
+            elif res["confs"] < min_confs:
+                res["error"] = f"{res['confs']}/{min_confs} confirmations"
+        except Exception as ex:
+            res["checked"] = True
+            res["error"] = f"BTC tx lookup failed: {str(ex)[:90]}"
+        return res
+
+    if ch == "QWEN":
+        res["source"] = "qwencoind-rpc"
+        try:
+            import net
+            tx = net.rpc(1, "getrawtransaction", txid, True)
+            res["checked"] = True
+            matched = 0
+            for vout in tx.get("vout") or []:
+                spk = vout.get("scriptPubKey") or {}
+                addr = (spk.get("address") or "").strip()
+                if expected_addr and addr == expected_addr:
+                    matched += int(round(float(vout.get("value") or 0) * 1e8))
+            res["observed_sats"] = matched
+            res["addr_match"] = matched > 0
+            res["amt_match"] = matched >= int(expected_sats * 0.999)
+            confs = int(tx.get("confirmations") or 0)
+            res["confs"] = confs
+            res["confirmed"] = confs > 0
+            res["verified"] = bool(res["addr_match"] and res["amt_match"] and confs >= min_confs)
+            if not res["addr_match"]:
+                res["error"] = "no output matches HTLC lock address"
+            elif not res["amt_match"]:
+                res["error"] = f"output {matched} sats < required {expected_sats} sats"
+            elif confs < min_confs:
+                res["error"] = f"{confs}/{min_confs} confirmations"
+        except Exception as ex:
+            res["checked"] = True
+            res["error"] = f"QWEN tx lookup failed: {str(ex)[:90]}"
+        return res
+
+    res["error"] = f"no automated verifier for {ch}; verify txid, address, amount & confs on chain explorer before reveal"
+    return res
+
+
+def _chain_min_confs(ticker: str) -> int:
+    t = _norm_ticker(ticker)
+    for c in CANONICAL_CHAINS:
+        if c["ticker"] == t:
+            return int(c.get("safe_confs", 2))
+    return 6 if t == "QWEN" else 2
+
+
 def pool_load() -> list[dict]:
     p = _pools_path()
     if not p.is_file():
@@ -1446,6 +1538,7 @@ def swap_update(body: dict) -> dict:
             sw["htlc_addr_in"] = htlc_addr
             sw["htlc_script_in"] = str(body.get("htlc_script") or "").strip().lower()[:600]
             sw["taker_lock_ts"] = ts
+            sw["lock_in_verify"] = verify_htlc_tx(sw["in_chain"], txid, htlc_addr, sw["amount_in"], _chain_min_confs(sw["in_chain"]))
             sw["state"] = "TAKER_LOCKED"
         elif action == "lock_out":
             if sw["state"] not in ("MAKER_QUOTED", "TAKER_LOCKED"):
@@ -1460,10 +1553,27 @@ def swap_update(body: dict) -> dict:
             sw["htlc_addr_out"] = htlc_addr
             sw["htlc_script_out"] = str(body.get("htlc_script") or "").strip().lower()[:600]
             sw["maker_lock_ts"] = ts
+            sw["lock_out_verify"] = verify_htlc_tx(sw["out_chain"], txid, htlc_addr, sw["amount_out"], _chain_min_confs(sw["out_chain"]))
             sw["state"] = "MAKER_LOCKED"
+        elif action == "verify":
+            if sw.get("txid_in"):
+                sw["lock_in_verify"] = verify_htlc_tx(sw["in_chain"], sw["txid_in"], sw.get("htlc_addr_in", ""), sw["amount_in"], _chain_min_confs(sw["in_chain"]))
+            if sw.get("txid_out"):
+                sw["lock_out_verify"] = verify_htlc_tx(sw["out_chain"], sw["txid_out"], sw.get("htlc_addr_out", ""), sw["amount_out"], _chain_min_confs(sw["out_chain"]))
         elif action == "settle":
             if sw["state"] == "SETTLED":
                 return sw
+            if not sw.get("txid_in") or not sw.get("txid_out"):
+                raise ValueError("both taker lock_in and maker lock_out txids are required before revealing secret")
+            # Re-verify both HTLC locks on-chain before allowing preimage reveal/settlement
+            v_in = verify_htlc_tx(sw["in_chain"], sw["txid_in"], sw.get("htlc_addr_in", ""), sw["amount_in"], _chain_min_confs(sw["in_chain"]))
+            v_out = verify_htlc_tx(sw["out_chain"], sw["txid_out"], sw.get("htlc_addr_out", ""), sw["amount_out"], _chain_min_confs(sw["out_chain"]))
+            sw["lock_in_verify"] = v_in
+            sw["lock_out_verify"] = v_out
+            if v_in.get("checked") and not v_in.get("verified"):
+                raise ValueError(f"taker lock_in ({sw['in_chain']}) failed chain verification: {v_in.get('error')}")
+            if v_out.get("checked") and not v_out.get("verified"):
+                raise ValueError(f"maker lock_out ({sw['out_chain']}) failed chain verification: {v_out.get('error')}")
             if not re.fullmatch(r"[0-9a-f]{64}", secret):
                 raise ValueError("32-byte (64-hex) HTLC preimage secret required to settle")
             got_h = hashlib.sha256(bytes.fromhex(secret)).hexdigest()
@@ -1492,6 +1602,15 @@ def swap_update(body: dict) -> dict:
                     pool["spot_b_per_a"] = pool["reserve_b"] / pool["reserve_a"]
                     pool["swaps_settled"] = int(pool.get("swaps_settled", 0)) + 1
                     _pool_save(pools)
+        elif action == "refund":
+            if sw["state"] not in ("TAKER_LOCKED", "MAKER_LOCKED", "SLASH_PROOF"):
+                raise ValueError(f"cannot refund swap in state {sw['state']}")
+            now_s = int(time.time())
+            if now_s < int(sw["timelock_a"]):
+                raise ValueError(f"CLTV refund locked for {int(sw['timelock_a']) - now_s}s more (until unix {sw['timelock_a']})")
+            sw["refund_txid"] = txid
+            sw["refunded_ts"] = ts
+            sw["state"] = "REFUNDED"
         elif action == "slash":
             if sw["state"] != "TAKER_LOCKED" or not sw.get("maker"):
                 raise ValueError("slash proof only valid when maker committed and ghosted after TAKER_LOCKED")

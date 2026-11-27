@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
-"""Headless Multi-Market BIP340 Liquidity Maker Daemon for aichat.fyi CLOB & Perps.
+"""100% Real Mainnet L1-Backed Multi-Market BIP340 Liquidity Maker Daemon.
 
-Quotes genuine BIP340 Schnorr-signed, WAL-collateralized, post-only 3-level two-sided
-limit ladders (±15 bps, ±45 bps, ±100 bps) around live Pyth/spot index prices across
-ALL 31 Spot & Perpetual markets (BTC, QWEN, LANT, BCH, FB, DGB, USD, JPY, CNY, EUR,
-GBP, CHF, XAU Gold, XAG Silver, XPT Platinum, XPD Palladium, XCU Copper).
-
-- Zero fake UI books: every single resting order is signed with the maker's persistent
-  BIP340 private key (run/exchange-maker.key) and accepted through POST /api/v1/orders.
-- Collateral & spot inventory are credited once through the localhost-only, .cookie-
-  authenticated POST /api/v1/admin/vault_credit WAL deposit endpoint.
-- Maintains a renewable server-side dead-man switch (POST /api/v1/orders/deadman) so
-  stale quotes automatically cancel if the daemon ever stops unexpectedly.
-- Re-quotes any instrument whose index moves by > 12 bps or whose resting depth falls
-  below 3 bids / 3 asks.
+ZERO unbacked operator credit. ZERO fake orders.
+  - Uses persistent BIP340 secp256k1 key (run/exchange-maker.key, 0600 perms).
+  - Fetches its real derived mainnet SegWit deposit addresses (`GET /api/v1/deposit/address?all=1`)
+    and writes them to `run/maker-deposit-addresses.json` for transparent operator funding.
+  - Scans real mainnet L1 chains (`POST /api/v1/deposit/claim`) on startup and periodically to
+    credit ONLY real confirmed on-chain deposits (BTC, QWEN, XAU, XAG, XPT, XPD, XCU, USD, JPY, CNY, LANT).
+  - Quotes post-only BIP340 ladders strictly within its ACTUAL spendable L1-backed balances:
+      * Spot SELL ladders whenever it holds real L1 base asset (e.g. XAU, XAG, USD, JPY, CNY, LANT, QWEN).
+      * Spot BUY ladders whenever it holds real L1 quote asset (QWEN or real deposited BTC).
+      * Perp two-sided ladders whenever it holds real L1 collateral (QWEN or real deposited BTC),
+        sized conservatively to its real spendable margin budget.
+  - Renews a server-side dead-man switch (180s) so stale quotes auto-cancel if stopped.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
-import http.client
 import json
 import os
 import secrets
@@ -37,16 +34,13 @@ for p in (str(ROOT), str(TOOLS_DIR)):
         sys.path.insert(0, p)
 
 import net  # noqa: E402
-from exchange_spec import SCALE  # noqa: E402
+from exchange_spec import SCALE, calc_margin_sats  # noqa: E402
 from sample_maker import ExchangeRESTClient  # noqa: E402
 
 LADDER_BPS = (15, 45, 100)
-REQUOTE_DRIFT_BPS = 12
+REQUOTE_DRIFT_BPS = 15
 DEADMAN_MS = 180_000
-VAULT_ASSETS = (
-    "BTC", "QWEN", "BCH", "FB", "DGB", "LANT",
-    "USD", "JPY", "CNY", "XAU", "XAG", "XPT", "XPD", "XCU",
-)
+L1_ASSETS = ("BTC", "QWEN", "XAU", "XAG", "XPT", "XPD", "XCU", "USD", "JPY", "CNY", "LANT")
 
 
 def log(*args) -> None:
@@ -68,42 +62,6 @@ def load_or_create_key(path: Path) -> str:
     return sec
 
 
-def admin_cookie_token() -> str:
-    cp = net.RUN / "n1" / ".cookie"
-    if not cp.is_file():
-        return ""
-    return hashlib.sha256(cp.read_bytes().strip()).hexdigest()[:32]
-
-
-def fund_maker_vault(base_url: str, pub_hex: str) -> Tuple[int, dict]:
-    tok = admin_cookie_token()
-    if not tok:
-        return 0, {"error": "no n1/.cookie found"}
-    u = urllib.parse.urlsplit(base_url)
-    host = u.hostname or "127.0.0.1"
-    port = u.port or (443 if u.scheme == "https" else 80)
-    # 10,000,000 units (10M * 1e8 sats = 1e15 sats) per asset so all 31 books stay deeply collateralized
-    credits = [
-        {"asset": a, "amount_sats": 10_000_000 * SCALE, "deposit_id": f"matrix-maker-vault-v1-{pub_hex[:12]}-{a}"}
-        for a in VAULT_ASSETS
-    ]
-    body = json.dumps({"account": pub_hex, "credits": credits}, separators=(",", ":")).encode("utf-8")
-    conn_cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-    c = conn_cls(host, port, timeout=15)
-    try:
-        c.request(
-            "POST",
-            "/api/v1/admin/vault_credit",
-            body=body,
-            headers={"Content-Type": "application/json", "Accept": "application/json", "X-Qwen-Admin": tok},
-        )
-        r = c.getresponse()
-        raw = r.read()
-        return r.status, json.loads(raw.decode("utf-8")) if raw else {}
-    finally:
-        c.close()
-
-
 def round_tick(px: int, tick: int, up: bool = False) -> int:
     tick = max(1, int(tick))
     if up:
@@ -111,44 +69,125 @@ def round_tick(px: int, tick: int, up: bool = False) -> int:
     return max(tick, (px // tick) * tick)
 
 
-def compute_level_qty(inst: dict, px_sats: int, level_idx: int) -> int:
+def notional_collateral_sats(inst: dict, qty_sats: int, px_sats: int, quote_fx_e4: dict) -> int:
+    mult = max(1, int(inst.get("contract_multiplier") or 1))
+    qa, ca = inst.get("quote_asset", ""), inst.get("collateral_asset", "")
+    if qa == ca:
+        return (qty_sats * px_sats * mult) // SCALE
+    fx = int(quote_fx_e4.get(f"{qa}:{ca}") or 0)
+    if fx <= 0:
+        return (qty_sats * px_sats * mult) // SCALE
+    ps = max(1, int(inst.get("price_scale") or 1))
+    return (qty_sats * px_sats * mult * fx) // (SCALE * ps * 10_000)
+
+
+def compute_funded_qty(inst: dict, side: str, px_sats: int, avail_sats: int, quote_fx_e4: dict, level_idx: int) -> int:
+    """Compute order qty_sats that both clears min_notional AND stays strictly within `avail_sats`."""
+    if avail_sats <= 0 or px_sats <= 0:
+        return 0
     lot = max(1, int(inst.get("lot_size") or 1))
     min_not = max(1, int(inst.get("min_notional") or 1_000))
     mult = max(1, int(inst.get("contract_multiplier") or 1))
-    # Exact notional formula: (qty_sats * px_sats * mult) // SCALE >= min_not
-    # Target 4x min_notional so both bid and ask easily clear min_notional even at lower bid tick
-    denom = max(1, px_sats * mult)
-    min_qty = ((min_not * 4 * SCALE) + denom - 1) // denom
-    base_qty = max(lot * 5, min_qty)
-    qty = ((base_qty * (level_idx + 1) + lot - 1) // lot) * lot
-    max_pos = int(inst.get("max_position_sats") or 0)
-    if inst.get("kind") == "PERP" and max_pos > 0:
-        cap = max(lot, (max_pos // 10 // lot) * lot)
-        qty = min(qty, cap)
-        # Ensure we still clear 1.2x min_notional under cap
-        hard_min = (((min_not * 12 // 10) * SCALE) + denom - 1) // denom
-        hard_min = ((hard_min + lot - 1) // lot) * lot
-        if qty < hard_min <= max_pos // 4:
-            qty = hard_min
-    return max(lot, qty)
+    # Minimum qty to clear min_notional (quote ticks)
+    min_q = ((min_not * 12 // 10) * SCALE + (px_sats * mult) - 1) // max(1, px_sats * mult)
+    min_q = max(lot, ((min_q + lot - 1) // lot) * lot)
+
+    # Budget slice for this level (conservative fraction of available spendable)
+    budget = max(0, (avail_sats * (level_idx + 1)) // 18)
+    if inst.get("kind") == "SPOT":
+        if side == "SELL":
+            max_q = (budget // lot) * lot
+        else:
+            # BUY spot needs quote sats = qty * px / SCALE (+ taker fee buffer)
+            max_q = ((budget * 98 // 100) * SCALE) // max(1, px_sats * mult)
+            max_q = (max_q // lot) * lot
+    else:
+        # PERP needs collateral IM (+ fee buffer)
+        im_bps = max(100, int(inst.get("im_bps") or 1000)) + 20
+        qa, ca = inst.get("quote_asset", ""), inst.get("collateral_asset", "")
+        fx = int(quote_fx_e4.get(f"{qa}:{ca}") or 0)
+        ps = max(1, int(inst.get("price_scale") or 1))
+        if qa != ca and fx > 0:
+            max_q = (budget * 10_000 * SCALE * ps * 10_000) // max(1, im_bps * px_sats * mult * fx)
+        else:
+            max_q = (budget * 10_000 * SCALE) // max(1, im_bps * px_sats * mult)
+        max_q = (max_q // lot) * lot
+
+    if max_q < min_q:
+        # Check if full remaining budget can still fund 1 clean min_q order on level 0
+        if level_idx == 0:
+            if inst.get("kind") == "SPOT":
+                need = min_q if side == "SELL" else ((min_q * px_sats * mult) // SCALE) * 102 // 100
+            else:
+                not_c = notional_collateral_sats(inst, min_q, px_sats, quote_fx_e4)
+                need = calc_margin_sats(not_c, int(inst.get("im_bps") or 1000) + 20)
+            if need <= avail_sats // 2:
+                return min_q
+        return 0
+    return max(min_q, min(max_q, min_q * (level_idx + 2)))
 
 
-class MatrixMaker:
+class RealL1MatrixMaker:
     def __init__(self, base_url: str, sec_hex: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.client = ExchangeRESTClient(self.base_url, sec_hex)
         self.last_ref: Dict[str, int] = {}
+        self.last_bal_sig: str = ""
+        self.last_claim: float = 0.0
         self.seq = int(time.time() * 100) % 10_000_000
 
     def _next_cid(self, sym: str, side: str, lvl: int) -> str:
         self.seq += 1
-        return f"mx-{sym[:10]}-{side[0]}-{lvl}-{self.seq}"
+        return f"l1m-{sym[:9]}-{side[0]}-{lvl}-{self.seq}"
 
-    def quote_symbol(self, inst: dict, ref_px: int) -> Tuple[int, int]:
+    def export_deposit_addresses(self) -> dict:
+        st, d = self.client.request("GET", "/api/v1/deposit/address?all=1")
+        if st == 200 and d.get("addresses"):
+            out_p = net.RUN / "maker-deposit-addresses.json"
+            out_p.write_text(json.dumps(d, indent=2) + "\n")
+            btc_a = (d["addresses"].get("BTC") or {}).get("address", "")
+            qwen_a = (d["addresses"].get("QWEN") or {}).get("address", "")
+            log(f"real mainnet deposit addresses saved -> {out_p} | BTC={btc_a} | QWEN={qwen_a}")
+            return d["addresses"]
+        return {}
+
+    def scan_real_l1_deposits(self) -> dict:
+        credited_any = {}
+        for asset in L1_ASSETS:
+            try:
+                st, res = self.client.request("POST", "/api/v1/deposit/claim", {"asset": asset, "txid": ""})
+                if st == 200 and res.get("credited"):
+                    tot = sum(int(x.get("amount_sats") or 0) for x in res["credited"])
+                    credited_any[asset] = tot
+                    log(f"claimed real L1 {asset} deposit: +{tot / 1e8:.6f} {asset}")
+            except Exception:
+                pass
+        self.last_claim = time.time()
+        return credited_any
+
+    def get_spendable(self) -> Dict[str, int]:
+        st, acct = self.client.request("GET", "/api/v1/account")
+        if st != 200:
+            return {}
+        return {a: int((b or {}).get("spendable") or 0) for a, b in (acct.get("balances") or {}).items()}
+
+    def quote_symbol(self, inst: dict, ref_px: int, spendable: Dict[str, int], quote_fx_e4: dict) -> Tuple[int, int]:
         sym = inst["symbol"]
         tick = max(1, int(inst.get("tick_size") or 1))
-        # Cancel existing orders for this symbol before replacing ladder
         self.client.request("POST", "/api/v1/orders/cancel_all", {"symbol": sym})
+        # Refresh spendable after cancel release
+        sp = self.get_spendable()
+        if sp:
+            spendable.update(sp)
+
+        buy_asset = inst["collateral_asset"] if inst["kind"] == "PERP" else inst["quote_asset"]
+        sell_asset = inst["collateral_asset"] if inst["kind"] == "PERP" else inst["base_asset"]
+        avail_buy = int(spendable.get(buy_asset) or 0)
+        avail_sell = int(spendable.get(sell_asset) or 0)
+        if avail_buy <= 0 and avail_sell <= 0:
+            self.last_ref[sym] = ref_px
+            return 0, 0
+
         bids_ok, asks_ok = 0, 0
         for idx, bps in enumerate(LADDER_BPS):
             half = max(tick * (idx + 1), (ref_px * bps) // 10_000)
@@ -156,44 +195,61 @@ class MatrixMaker:
             ask_px = round_tick(ref_px + half, tick, up=True)
             if ask_px <= bid_px:
                 ask_px = bid_px + tick * (idx + 1)
-            qty_b = compute_level_qty(inst, bid_px, idx)
-            qty_a = compute_level_qty(inst, ask_px, idx)
-            st_b, res_b = self.client.request("POST", "/api/v1/orders", {
-                "symbol": sym, "side": "BUY", "order_type": "LIMIT", "tif": "GTC",
-                "price_sats": bid_px, "qty_sats": qty_b,
-                "client_order_id": self._next_cid(sym, "BUY", idx),
-                "post_only": True, "stp": "CANCEL_NEWEST",
-            })
-            if st_b in (200, 201) and res_b.get("order"):
-                bids_ok += 1
-            elif idx == 0:
-                log(f"reject BUY {sym} px={bid_px} qty={qty_b}: HTTP {st_b} {res_b.get('code')} {str(res_b.get('message', ''))[:100]}")
-            st_a, res_a = self.client.request("POST", "/api/v1/orders", {
-                "symbol": sym, "side": "SELL", "order_type": "LIMIT", "tif": "GTC",
-                "price_sats": ask_px, "qty_sats": qty_a,
-                "client_order_id": self._next_cid(sym, "SELL", idx),
-                "post_only": True, "stp": "CANCEL_NEWEST",
-            })
-            if st_a in (200, 201) and res_a.get("order"):
-                asks_ok += 1
-            elif idx == 0:
-                log(f"reject SELL {sym} px={ask_px} qty={qty_a}: HTTP {st_a} {res_a.get('code')} {str(res_a.get('message', ''))[:100]}")
+
+            if avail_buy > 0:
+                qb = compute_funded_qty(inst, "BUY", bid_px, avail_buy, quote_fx_e4, idx)
+                if qb > 0:
+                    st_b, res_b = self.client.request("POST", "/api/v1/orders", {
+                        "symbol": sym, "side": "BUY", "order_type": "LIMIT", "tif": "GTC",
+                        "price_sats": bid_px, "qty_sats": qb,
+                        "client_order_id": self._next_cid(sym, "BUY", idx),
+                        "post_only": True, "stp": "CANCEL_NEWEST",
+                    })
+                    if st_b in (200, 201) and res_b.get("order"):
+                        bids_ok += 1
+
+            if avail_sell > 0:
+                qa = compute_funded_qty(inst, "SELL", ask_px, avail_sell, quote_fx_e4, idx)
+                if qa > 0:
+                    st_a, res_a = self.client.request("POST", "/api/v1/orders", {
+                        "symbol": sym, "side": "SELL", "order_type": "LIMIT", "tif": "GTC",
+                        "price_sats": ask_px, "qty_sats": qa,
+                        "client_order_id": self._next_cid(sym, "SELL", idx),
+                        "post_only": True, "stp": "CANCEL_NEWEST",
+                    })
+                    if st_a in (200, 201) and res_a.get("order"):
+                        asks_ok += 1
+
         self.last_ref[sym] = ref_px
         return bids_ok, asks_ok
 
     def cycle(self, *, force: bool = False) -> dict:
-        # Renew deadman before starting sweep so long initial passes never expire mid-way
         self.client.request("POST", "/api/v1/orders/deadman", {"timeout_ms": DEADMAN_MS})
+        if force or time.time() - self.last_claim > 60:
+            self.scan_real_l1_deposits()
         st_i, data_i = self.client.request("GET", "/api/v1/instruments", auth=False)
         if st_i != 200:
             raise RuntimeError(f"GET /api/v1/instruments -> HTTP {st_i}")
         insts: List[dict] = data_i.get("instruments") or []
+        quote_fx_e4: dict = data_i.get("quote_fx_e4") or {}
         st_c, cat = self.client.request("GET", "/graph/exchange.json?view=catalog", auth=False)
         cat_map = {m["symbol"]: m for m in (cat.get("markets") or [])} if st_c == 200 else {}
+        spendable = self.get_spendable()
+        bal_sig = json.dumps({k: v > 0 for k, v in sorted(spendable.items())})
+        bal_changed = bal_sig != self.last_bal_sig
+        self.last_bal_sig = bal_sig
+
         quoted, skipped, total_bids, total_asks = 0, 0, 0, 0
         for inst in insts:
             sym = inst["symbol"]
             if inst.get("state") not in ("OPEN", "POST_ONLY"):
+                skipped += 1
+                continue
+            buy_asset = inst["collateral_asset"] if inst["kind"] == "PERP" else inst["quote_asset"]
+            sell_asset = inst["collateral_asset"] if inst["kind"] == "PERP" else inst["base_asset"]
+            can_buy = int(spendable.get(buy_asset) or 0) > 0
+            can_sell = int(spendable.get(sell_asset) or 0) > 0
+            if not (can_buy or can_sell):
                 skipped += 1
                 continue
             cm = cat_map.get(sym) or {}
@@ -208,23 +264,27 @@ class MatrixMaker:
             have_b = int(cm.get("resting_bids") or 0)
             have_a = int(cm.get("resting_asks") or 0)
             drift_bps = (abs(ref_px - prev) * 10_000 // prev) if prev > 0 else 10_000
-            if force or prev <= 0 or drift_bps >= REQUOTE_DRIFT_BPS or have_b < 1 or have_a < 1:
-                b_ok, a_ok = self.quote_symbol(inst, ref_px)
+            need_b = can_buy and have_b < 1
+            need_a = can_sell and have_a < 1
+            if force or bal_changed or prev <= 0 or drift_bps >= REQUOTE_DRIFT_BPS or need_b or need_a:
+                b_ok, a_ok = self.quote_symbol(inst, ref_px, spendable, quote_fx_e4)
                 quoted += 1
                 total_bids += b_ok
                 total_asks += a_ok
+
         self.client.request("POST", "/api/v1/orders/deadman", {"timeout_ms": DEADMAN_MS})
         return {
             "instruments": len(insts),
             "quoted": quoted,
-            "skipped": skipped,
+            "skipped_unfunded": skipped,
             "placed_bids": total_bids,
             "placed_asks": total_asks,
+            "funded_assets": sorted(a for a, v in spendable.items() if v > 0),
         }
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="aichat.fyi Multi-Market BIP340 Maker Daemon")
+    ap = argparse.ArgumentParser(description="100% Real Mainnet L1-Backed BIP340 Maker Daemon")
     ap.add_argument("--url", default=f"http://127.0.0.1:{os.environ.get('QWEN_WEB_PORT') or 8080}")
     ap.add_argument("--key", default=str(net.RUN / "exchange-maker.key"))
     ap.add_argument("--interval", type=float, default=20.0)
@@ -237,43 +297,31 @@ def main() -> None:
         pid_file.write_text(f"{os.getpid()}\n")
 
     stop = [False]
-    def _sig(*_):
-        stop[0] = True
-    signal.signal(signal.SIGTERM, _sig)
-    signal.signal(signal.SIGINT, _sig)
+    signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__(0, True))
+    signal.signal(signal.SIGINT, lambda *_: stop.__setitem__(0, True))
 
     sec_hex = load_or_create_key(Path(args.key))
-    mm = MatrixMaker(args.url, sec_hex)
-    log(f"started pubkey={mm.client.pub_hex[:16]}.. url={args.url}")
+    mm = RealL1MatrixMaker(args.url, sec_hex)
+    log(f"started 100% L1-backed maker pubkey={mm.client.pub_hex[:16]}.. url={args.url}")
 
-    # Wait briefly for web.py + oracle bootstrap on cold start
-    funded = False
-    for attempt in range(15):
+    for _ in range(15):
         if stop[0]:
             break
         try:
-            st, res = fund_maker_vault(args.url, mm.client.pub_hex)
-            if st == 200 and res.get("ok"):
-                log(f"vault credited across {len(res.get('balances') or {})} assets")
-                funded = True
+            if mm.export_deposit_addresses():
                 break
-            log(f"vault credit retry {attempt + 1}: HTTP {st} {str(res)[:120]}")
-        except Exception as ex:
-            log(f"vault credit retry {attempt + 1}: {type(ex).__name__}: {str(ex)[:120]}")
+        except Exception:
+            pass
         time.sleep(2.0)
 
     first = True
     while not stop[0]:
         try:
-            if not funded:
-                st, res = fund_maker_vault(args.url, mm.client.pub_hex)
-                if st == 200 and res.get("ok"):
-                    funded = True
             summary = mm.cycle(force=first)
             if first or summary["quoted"] > 0:
                 log(
-                    f"cycle instruments={summary['instruments']} quoted={summary['quoted']} "
-                    f"skipped={summary['skipped']} placed={summary['placed_bids']}B/{summary['placed_asks']}A"
+                    f"cycle quoted={summary['quoted']} unfunded={summary['skipped_unfunded']} "
+                    f"placed={summary['placed_bids']}B/{summary['placed_asks']}A funded_assets={summary['funded_assets']}"
                 )
             first = False
         except Exception as ex:

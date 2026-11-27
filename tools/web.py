@@ -3359,13 +3359,19 @@ function tryUnlockAll(secHex){
     if(bEl){
       var ks=Object.keys(acct.balances||{});
       bEl.innerHTML=(function(){
-        var r=T.reserves||{},btcR=(r.assets&&r.assets.BTC)||{};
+        var r=T.reserves||{},amap=r.assets||{};
+        var realChips=Object.keys(amap).filter(function(k){return (amap[k].net_real_l1_vault_sats||0)>0;}).map(function(k){
+          return '<span class="x-vbadge ok">'+escH(k)+': '+((amap[k].net_real_l1_vault_sats||0)/1e8).toFixed(4)+'</span>';
+        }).join(' ');
+        var opSum=Object.keys(amap).reduce(function(s,k){return s+Number(amap[k].operator_quote_credit_sats||0);},0);
         var por='<div style="background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px">'
-          +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>🛡 Vault Proof-of-Reserves (Mainnet)</b>'
-          +'<span class="x-vbadge ok">'+escH(r.custody_mode||'watch-only')+'</span></div>'
-          +'<div style="margin-top:4px">Real L1 BTC Deposits: <b style="color:var(--ok)">'+((btcR.net_real_l1_vault_sats||0)/1e8).toFixed(6)+' BTC</b>'
-          +' · Operator Quote Credit (disclosed separately): <b class=dim>'+((btcR.operator_quote_credit_sats||0)/1e8).toFixed(2)+' BTC</b>'
-          +(r.vault_master_pubkey?(' · Watch-Only Master Pub: <code class=inline>'+escH(r.vault_master_pubkey.slice(0,18))+'…</code>'):'')
+          +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><b>🛡 Vault Proof-of-Reserves (100% Mainnet L1)</b>'
+          +'<span class="x-row-gap"><span class="x-vbadge ok">'+escH(r.custody_mode||'watch-only')+'</span>'
+          +(opSum===0?'<span class="x-vbadge ok">100% L1 Backed · 0 Unbacked Credit</span>':'<span class="x-vbadge warn">Unbacked Credit Present</span>')
+          +'</span></div>'
+          +'<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class=dim>Verified L1 Vault:</span> '
+          +(realChips||'<span class=dim>0.000000 BTC (awaiting first L1 mainnet deposit)</span>')
+          +(r.vault_master_pubkey?(' · <span class=dim>Master Pub:</span> <code class=inline>'+escH(r.vault_master_pubkey.slice(0,18))+'…</code>'):'')
           +'</div></div>';
         if(!ks.length)return por+'<div class="x-pad dim">0 balances on this BIP340 key — <button type=button class="x-pill-sm blue" data-open-wallet=deposit>Deposit Mainnet BTC</button> to trade live.</div>';
         return por+'<div class=wrap><table class=x-radar-tbl><thead><tr><th>Asset</th><th>Spendable</th><th>Orders</th><th>Margin</th><th>Pending Settle</th><th>Pending Exit</th><th>Total</th></tr></thead><tbody>'
@@ -5924,40 +5930,6 @@ class Handler(BaseHTTPRequestHandler):
                 with open(qp, "a", encoding="utf-8") as fp:
                     fp.write(json.dumps({"withdraw_id": wid, "account": acct, "asset": asset, "amount_sats": amt, "txid": txid, "status": "BROADCAST_FINALIZED", "ts": int(time.time())}) + "\n")
                 return self.send(200, json.dumps({"ok": True, "withdraw_id": wid, "txid": txid, "balance": bal}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
-            except Exception as ex:  # noqa: BLE001
-                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
-        if method == "POST" and u.path == "/api/v1/admin/vault_credit":
-            peer_ip = (self.client_address[0] if self.client_address else "")
-            is_local = peer_ip in ("127.0.0.1", "::1") and not self.headers.get("CF-Connecting-IP")
-            cookie_p = net.RUN / "n1" / ".cookie"
-            adm_ok = False
-            if cookie_p.is_file():
-                import hashlib as _hl
-                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-            if not (is_local and adm_ok):
-                return self.send(403, json.dumps({"error": "localhost cookie operator auth required"}), "application/json; charset=utf-8")
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > 65536:
-                return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
-            try:
-                req_j = json.loads(self.rfile.read(n).decode("utf-8"))
-                acct = str(req_j.get("account") or "").strip().lower()
-                if len(acct) != 64:
-                    return self.send(400, json.dumps({"error": "account must be 64-hex BIP340 x-only pubkey"}), "application/json; charset=utf-8")
-                items = req_j.get("credits") or [{"asset": req_j.get("asset"), "amount_sats": req_j.get("amount_sats"), "deposit_id": req_j.get("deposit_id")}]
-                out_res = {}
-                for it in items:
-                    asset = str(it.get("asset") or "").upper()
-                    amt = int(it.get("amount_sats") or 0)
-                    did = str(it.get("deposit_id") or f"vault:{acct[:12]}:{asset}:{amt}")
-                    if not asset or amt <= 0:
-                        continue
-                    try:
-                        out_res[asset] = eng.deposit(acct, asset, amt, deposit_id=did)
-                    except Exception:
-                        out_res[asset] = eng.get_balance(acct, asset)
-                return self.send(200, json.dumps({"ok": True, "account": acct, "balances": out_res}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             except Exception as ex:  # noqa: BLE001
                 return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         n = int(self.headers.get("Content-Length") or 0)

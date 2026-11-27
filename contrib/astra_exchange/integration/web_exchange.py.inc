@@ -130,11 +130,57 @@ EXCHANGE_STYLE = r'''.x-ex-shell{--ex-ink:#eaf2e8;--ex-muted:#a0afa4;--ex-line:#
 '''
 
 
+_EX_REF_LOCK = threading.Lock()
+_EX_REF_CACHE = {"snapshot": None, "refreshing": False, "attempt": 0.0, "failed": False}
+_EX_REF_MS = 15.0
+_EX_REF_MAX_AGE = 90.0
+
+
+def exchange_warm_references():
+    """One background lookup per interval. Page rendering never waits on an upstream request."""
+    if not exchange_port():
+        return
+    now = time.monotonic()
+    with _EX_REF_LOCK:
+        period = _EX_REF_MS if _EX_REF_CACHE["snapshot"] is not None else 0.75
+        if _EX_REF_CACHE["refreshing"] or now - _EX_REF_CACHE["attempt"] < period:
+            return
+        _EX_REF_CACHE.update(refreshing=True, attempt=now)
+    def run():
+        payload = None
+        try:
+            status, body = exchange_public("view=catalog")
+            if status == 200:
+                obj = json.loads(body)
+                if type(obj) is dict and obj.get("schema") == "btc-spot-catalog/1" and type(obj.get("as_of")) is int and isinstance(obj.get("native_pairs"), list):
+                    payload = obj
+        finally:
+            with _EX_REF_LOCK:
+                prev = _EX_REF_CACHE["snapshot"]
+                failed = payload is None or (not payload["native_pairs"] and prev is not None and bool(prev["native_pairs"]))
+                if not failed:
+                    _EX_REF_CACHE["snapshot"] = payload
+                _EX_REF_CACHE.update(refreshing=False, failed=failed)
+    threading.Thread(target=run, name="astra-catalog-warm", daemon=True).start()
+
+
+def exchange_snapshot():
+    exchange_warm_references()
+    with _EX_REF_LOCK:
+        payload = _EX_REF_CACHE["snapshot"]
+        failed = _EX_REF_CACHE["failed"]
+    if payload is None:
+        return None, 0, failed
+    age = int(time.time()) - payload["as_of"]
+    if age < -15 or age > _EX_REF_MAX_AGE:
+        return None, max(age, 0), True
+    return payload, max(age, 0), failed
+
+
 def exchange_reference_cards() -> tuple[str, int]:
     """The market catalog is visible in the first HTML response, even if JS is blocked."""
     from html import escape
-    code, body = exchange_public("view=catalog")
-    data = json.loads(body) if code == 200 else {}
+    data, age, degraded = exchange_snapshot()
     refs = data.get("native_pairs") if isinstance(data, dict) else None
     rows = []
     seen = set()
@@ -155,7 +201,7 @@ def exchange_reference_cards() -> tuple[str, int]:
             continue
         seen.add((a, b))
         fx = row.get("usd_display")
-        usd = number(fx.get("price_display")) if isinstance(fx, dict) and data.get("usd_status") == "available" else ""
+        usd = number(fx.get("price_display")) if isinstance(fx, dict) and data.get("usd_status") == "available" and not degraded and age <= 45 else ""
         price = "≈ $" + usd + " / " + a if usd else px + " " + b + " / " + a
         proof = "Verified reference" if ref.get("assurance") == "verified" else "Indicative reference"
         state = proof + (" · route reported" if row.get("route_executable") is True else " · not an executable quote")
@@ -163,13 +209,15 @@ def exchange_reference_cards() -> tuple[str, int]:
         rows.append(f'<li><a data-reference-pair="{a}/{b}" href="{escape(href, quote=True)}">'
                     f'<strong>{a}/{b}</strong><span>{escape(price)}</span><small>{escape(state)}</small></a></li>')
     if rows:
-        how = "<p>Source-backed references, not order-book liquidity.</p>"
+        age_label = f"Last known · snapshot {age}s ago" if degraded or age > 45 else f"Snapshot {age}s ago"
+        how = f"<p>Source-backed references, not order-book liquidity. <span id=x-ex-snapshot-age>{age_label}</span></p>"
         content = how + '<ul class=x-ex-catalog-list>' + "".join(rows) + "</ul>"
-    elif code == 200:
-        content = "<p>No sourced price references are currently available.</p>"
+    elif data is not None:
+        content = "<p id=x-ex-catalog-wait>No sourced price references are currently available.</p>"
     else:
-        content = "<p>Price references are temporarily unavailable. Reload to retry.</p>"
-    return ('<section class=x-ex-catalog id=x-ex-catalog aria-labelledby=x-ex-catalog-title>'
+        content = "<p id=x-ex-catalog-wait>Price references are temporarily unavailable.</p>" if degraded else "<p id=x-ex-catalog-wait>Loading source-backed prices…</p>"
+    as_of = data["as_of"] if data is not None and type(data.get("as_of")) is int else 0
+    return (f'<section class=x-ex-catalog id=x-ex-catalog aria-labelledby=x-ex-catalog-title data-asof="{as_of}">' 
             '<h3 id=x-ex-catalog-title>Reference markets</h3>' + content + "</section>", len(rows))
 
 
@@ -178,7 +226,9 @@ def exchange_page(query: str) -> bytes:
     view = "derivatives" if query.get("view") == ["derivatives"] else "spot"
     asset = query.get("asset", [""])[0]
     asset = asset if EXCHANGE_ASSET.fullmatch(asset) else ""
-    catalog_html, reference_count = exchange_reference_cards() if view == "spot" else ("", 0)
+    catalog_html, reference_count = exchange_reference_cards()
+    if view == "derivatives":
+        catalog_html = catalog_html.replace("id=x-ex-catalog ", "id=x-ex-catalog hidden ", 1)
     caption = "Prices and liquidity shown separately" if view == "spot" else "Derivatives · Live orders not enabled"
     current = " aria-current='page'"
     spot = current if view == "spot" else ""
@@ -210,7 +260,7 @@ def exchange_page(query: str) -> bytes:
           <p id=x-ex-ref-state class=dim></p>
           <details><summary>BTC and source details</summary><div id=x-ex-ref-source></div><a id=x-ex-ref-link>Source</a></details>
         </section>
-        <div class=x-ex-orders><h3>Executable order books</h3><p>Reference prices above do not imply liquidity or fills.</p></div>
+        <div class=x-ex-orders><h3 id=x-ex-orders-title>{"Executable order books" if view=="spot" else "Derivatives order books"}</h3><p>Reference prices do not imply liquidity or fills.</p></div>
         <div class=x-ex-controls>
           <label for=x-ex-market>Order book</label>
           <select id=x-ex-market class=x-ex-select disabled><option value=''>Select executable market</option></select>

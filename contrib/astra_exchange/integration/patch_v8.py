@@ -56,4 +56,8 @@ substitute("<style>{CSS}</style></head><body{bcls}>", "<style>{CSS}{ASTRA_NAV_ST
 substitute("def page(title:", "ASTRA_NAV_STYLE = " + repr((ROOT / "web_nav.css").read_text()) + "\n\n\ndef page(title:")
 substitute('return page(f"{brand()}: FUN", body, active="markets", wide=True)', 'return page(f"{brand()}: FUN", body, active="fun", wide=True)', 2)
 substitute('return page(f"{brand()}: ${tk}", body, active="markets", wide=True)', 'return page(f"{brand()}: ${tk}", body, active="fun", wide=True)')
+mkt_anchor = '    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"\n'
+substitute(mkt_anchor + '    return page(f"{brand()}: FUN", body, active="fun", wide=True)', mkt_anchor + '    return page(f"{brand()}: FUN", body, active="markets", wide=True)')
+serve_anchor = "    threading.Thread(target=_sc_loop, args=(Handler.graph,), daemon=True).start()\n"
+substitute(serve_anchor, serve_anchor + "    exchange_warm_references()\n")
 dst.write_text(text)

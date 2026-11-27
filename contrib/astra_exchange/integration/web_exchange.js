@@ -4,7 +4,7 @@
   if (!root) return;
   const get = id => document.getElementById('x-ex-' + id);
   const menu = get('market'), status = get('status'), book = get('book');
-  const derivative = root.dataset.view === 'derivatives';
+  let derivative = root.dataset.view === 'derivatives';
   const pollsEvery = 2000, catalogEvery = 60_000;
   const format = new Intl.NumberFormat();
   let catalog = new Map(), catalogAt = 0, controller, timer, bookKey = null, failures = 0;
@@ -121,6 +121,36 @@
       }
     }
   }
+  function applyView(next, changeHistory) {
+    if (next === derivative) return;
+    derivative = next;
+    root.dataset.view = derivative ? 'derivatives' : 'spot';
+    if (controller) { const prev=controller; controller=null; prev.abort(); }
+    clearTimeout(timer); catalog=new Map(); catalogAt=0; failures=0;
+    menu.replaceChildren(new Option('Select executable market',''));
+    menu.disabled=true;
+    reset();get('empty').hidden=true;get('index-cadence').hidden=true;
+    get('catalog').hidden=derivative;
+    if (derivative) get('ref').hidden=true;
+    root.querySelectorAll('.x-ex-tabs a').forEach((a,i)=>i===Number(derivative)?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+    put(get('orders-title'),derivative?'Derivatives order books':'Executable order books');
+    put(status,'Checking order-book listings…');
+    put(get('caption'),derivative?'Derivatives · Live orders not enabled':'Prices and liquidity shown separately');
+    if(changeHistory) {
+      const url=new URL(location.href);
+      if(derivative)url.searchParams.set('view','derivatives');else url.searchParams.delete('view');
+      url.searchParams.delete('market');url.hash='';
+      history.pushState(null,'',url);
+    }
+    window.dispatchEvent(new CustomEvent('astra-exchange-view'));
+    refresh({catalogNow:true});
+  }
+  root.querySelectorAll('.x-ex-tabs a').forEach((a,i)=>a.addEventListener('click',ev=>{
+    if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.altKey||ev.shiftKey)return;
+    ev.preventDefault();
+    applyView(Boolean(i),true);
+  }));
+  window.addEventListener('popstate',()=>applyView(new URL(location.href).searchParams.get('view')==='derivatives',false));
   menu.addEventListener('change', () => {
     const url = new URL(location.href);
     if (menu.value) url.searchParams.set('market', menu.value); else url.searchParams.delete('market');
@@ -141,7 +171,8 @@
   'use strict';
   const $ = (id) => document.getElementById('x-ex-'+id);
   const section=$('ref'), base=$('base'), quote=$('quote');
-  if (!section || document.getElementById('x-exchange')?.dataset.view !== 'spot') return;
+  const root=document.getElementById('x-exchange');
+  if (!section || !root) return;
   const get=async (args='')=>{
     const r=await fetch('/graph/exchange.json?view=catalog'+args,{cache:'no-store'});
     if(!r.ok) throw Error('References unavailable');
@@ -202,8 +233,42 @@
     } catch(err){if(mine===req)$('ref-state').textContent=err.message;}
   }
   function marketRateLabel(c){return c.usd_status==='available'?'USD conversion is presentation only':'';}
+  function hydrateCatalog(c) {
+    const placeholder=$('catalog-wait');
+    if(!placeholder || !Array.isArray(c.native_pairs)) return;
+    const list=document.createElement('ul');list.className='x-ex-catalog-list';
+    const valid=x=>typeof x==='string'&&/^[A-Z0-9][A-Z0-9._-]{0,47}$/.test(x);
+    const numeric=x=>typeof x==='string'&&/^\d{1,30}(?:\.\d{1,30})?$/.test(x);
+    const seen=new Set();
+    for(const row of c.native_pairs.slice(0,50)) {
+      const a=row?.base?.ticker,b=row?.quote?.ticker,px=row?.reference?.price_display;
+      if(!valid(a)||!valid(b)||a===b||!numeric(px)||seen.has(a+'/'+b))continue;
+      seen.add(a+'/'+b);
+      const item=document.createElement('li'), anchor=document.createElement('a'), label=document.createElement('strong');
+      const p=document.createElement('span'), desc=document.createElement('small');
+      const url=new URL('/graph/exchange',location.origin);
+      url.searchParams.set('asset',a);url.searchParams.set('quote',b);url.hash='x-ex-ref';
+      anchor.href=url.pathname+url.search+url.hash;anchor.dataset.referencePair=a+'/'+b;label.textContent=a+'/'+b;
+      const usd=row?.usd_display?.price_display;
+      p.textContent=c.usd_status==='available'&&numeric(usd)?'≈ $'+usd+' / '+a:px+' '+b+' / '+a;
+      desc.textContent=(row.reference.assurance==='verified'?'Verified reference':'Indicative reference')+' · not an executable quote';
+      anchor.append(label,p,desc);item.append(anchor);list.append(item);
+    }
+    if(!list.children.length){placeholder.textContent='No sourced price references are currently available.';return;}
+    const age=Math.max(0,Math.floor(Date.now()/1000)-Number(c.as_of||0));
+    if(age>90){placeholder.textContent='Price references are temporarily unavailable.';return;}
+    placeholder.textContent='Source-backed references, not order-book liquidity. Snapshot '+age+'s ago';
+    $('catalog').dataset.asof=String(c.as_of);
+    placeholder.id='x-ex-snapshot-age';
+    placeholder.after(list);
+  }
+  let loading=false,attempts=0;
+  function openReferences(){
+  if(root.dataset.view!=='spot')return;
+  if(cat){section.hidden=false;return;}
+  if(loading)return;loading=true;
   get().then(c => {
-    cat=c;
+    cat=c;hydrateCatalog(c);
     const assets=Object.values(cat.assets||{}).sort((a,b)=>a.ticker.localeCompare(b.ticker));
     if (assets.length<2 || !(cat.markets||[]).length) return;
     options(base,assets); options(quote,assets);
@@ -211,11 +276,23 @@
     base.value=assets.find(a=>a.ticker===preferred)?.asset_id || cat.markets[0].base.asset_id;
     const quoteParam=new URL(location.href).searchParams.get('quote');
     quote.value=assets.find(a=>a.ticker===quoteParam)?.asset_id || assets.find(a=>a.ticker==='BTC')?.asset_id || assets[0].asset_id;
-    const root=document.getElementById('x-exchange');
     root.dataset.haveReferences='true';
     $('caption').textContent='Indicative references · Separate order books';
     if(!$('empty').hidden){$('empty-title').textContent='No executable order book';$('empty-note').textContent='Price references do not imply liquidity.';}
-    section.hidden=false;refresh();
-  }).catch(()=>{});
+    if(root.dataset.view==='spot'){section.hidden=false;refresh();}
+  }).catch(()=>{const w=$('catalog-wait');if(w)w.textContent='Price references are temporarily unavailable.';if(++attempts<4)setTimeout(openReferences,1000*attempts);}).finally(()=>{loading=false;});
+  }
+  setInterval(()=>{
+    if(root.dataset.view!=='spot'||document.hidden)return;
+    const card=$('catalog'),stamp=Number(card.dataset.asof||0), list=card.querySelector('.x-ex-catalog-list');
+    if(!stamp||!list)return;
+    const age=Math.max(0,Math.floor(Date.now()/1000)-stamp);
+    if(age<90)return;
+    const note=$('snapshot-age');
+    if(note){note.id='x-ex-catalog-wait';note.textContent='Refreshing price references…';}
+    list.remove();card.dataset.asof='0';cat=null;attempts=0;section.hidden=true;openReferences();
+  },5000);
+  window.addEventListener('astra-exchange-view',openReferences);
+  openReferences();
   base.addEventListener('change',refresh);quote.addEventListener('change',refresh);
 })();

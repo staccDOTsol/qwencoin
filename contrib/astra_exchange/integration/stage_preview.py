@@ -76,6 +76,7 @@ def main():
             for t in threads:t.start()
             stop=Event()
             if catalog:Thread(target=catalog.run,args=(stop,),daemon=True).start()
+            web.exchange_warm_references()
             for sig in (signal.SIGINT,signal.SIGTERM):signal.signal(sig,lambda *a:stop.set())
             print(json.dumps({"mode":"read-only-empty-preview","port":args.port,"bind":"127.0.0.1",
                               "trading":False,"production_consensus":False}),flush=True)

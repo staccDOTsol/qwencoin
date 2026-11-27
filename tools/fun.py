@@ -649,10 +649,18 @@ def block_cost(ticker: str) -> int:
 
 
 # ------------------------------------------------------------------ the site
+def site_api_base() -> str:
+    """Where this node sends hashfun HTTP API calls: directly to its local hashfun web server when serving(),
+    avoiding Cloudflare round-trip 502s during restarts, else the configured site()."""
+    if serving():
+        return f"http://127.0.0.1:{web_port()}/fun"
+    return site()
+
+
 def site_get(path: str, base: str | None = None, timeout: int = 30):
     """JSON from the site (2 MB at most). What comes back was written by whoever runs the site and whoever made a
     coin there: data."""
-    base = base or site()
+    base = base or site_api_base()
     if not base:
         raise Refusal("this node follows no hashfun site (the file HASHFUN names none)")
     req = urllib.request.Request(base + path, headers={"User-Agent": "qwencoin-node/1", "Accept": "application/json"})
@@ -661,7 +669,7 @@ def site_get(path: str, base: str | None = None, timeout: int = 30):
 
 
 def site_post(path: str, body: dict, timeout: int = 180):
-    base = site()
+    base = site_api_base()
     if not base:
         raise Refusal("this node follows no hashfun site (the file HASHFUN names none)")
     req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"User-Agent": "qwencoin-node/1", "Content-Type": "application/json"})
@@ -724,7 +732,23 @@ def take_on(i: int, ticker: str, launch: dict, peer: str, whence: str, say=note)
 
 def follow(i: int, say=note) -> list:
     """Bring what this node follows up to what it should follow. Returns the tickers it follows now."""
-    reg, base = registry(), site()
+    reg, base = registry(), site_api_base()
+    # When this node IS the site, adopt every launch already registered locally into node.json["follow"]
+    if serving() and reg:
+        with book() as st:
+            for t, e in reg.items():
+                if t not in st["follow"]:
+                    test_flag = False
+                    try:
+                        desc_p = e.get("descriptor")
+                        if desc_p and Path(desc_p).is_file():
+                            test_flag = bool(json.loads(Path(desc_p).read_text()).get("test"))
+                    except Exception:
+                        pass
+                    st["follow"][t] = {
+                        "id": e.get("id", ""), "peer": "", "whence": "local site",
+                        "since": int(time.time()), "test": test_flag,
+                    }
     want = []
     if base:
         try:
@@ -757,9 +781,25 @@ def follow(i: int, say=note) -> list:
             launch = json.loads(f.read_text())
             t = str(launch.get("ticker", ""))
             if re.fullmatch(TICKER, t) and t not in registry():
-                take_on(i, t, launch, "", f"launches/{f.name}", say)
+                peer, rport = "", 0
+                if not serving() and site():
+                    rport = free_port()
+                    peer = f"127.0.0.1:{rport}"
+                take_on(i, t, launch, peer, f"launches/{f.name}", say)
+                if rport:
+                    with book() as st:
+                        st["follow"][t]["relay"] = rport
         except Exception as e:  # noqa: BLE001
             say(f"fun: launches/{f.name} was not taken on: {str(e)[:200]}")
+    # Ensure follower coins added without a relay still get a WebSocket relay to site()
+    if not serving() and site():
+        with book() as st:
+            for t in sorted(set(registry()) & set(st["follow"])):
+                ent = st["follow"][t]
+                if not ent.get("relay") and (not ent.get("peer") or ent.get("peer", "").startswith("127.0.0.1:")):
+                    rport = free_port()
+                    ent["relay"] = rport
+                    ent["peer"] = f"127.0.0.1:{rport}"
     return sorted(set(registry()) & set(read_book()["follow"]))
 
 
@@ -1035,10 +1075,17 @@ class Helper:
             self._tune_min_cpu_conf(t)
             hf("node", "up", t, timeout=240, say=self.say)
             self.say(f"fun: the node of {t} is started (min-CPU profile: par=1 dbcache=16)")
-        if f.get("relay") and t not in self.relays and site():
-            th = threading.Thread(target=relay, args=(t, int(f["relay"]), site(), self.stop, self.say), daemon=True)
-            th.start()
-            self.relays[t] = th
+        if f.get("relay") and not serving() and site():
+            if t not in self.relays:
+                th = threading.Thread(target=relay, args=(t, int(f["relay"]), site(), self.stop, self.say), daemon=True)
+                th.start()
+                self.relays[t] = th
+                time.sleep(0.25)
+            try:
+                if rpc(t, "getconnectioncount", timeout=5) == 0:
+                    rpc(t, "addnode", f"127.0.0.1:{int(f['relay'])}", "onetry", timeout=5)
+            except Exception:
+                pass
         if not f.get("payout"):
             f["payout"] = share_keys(self.i, t, bool(f.get("test")))
             f["stratum"] = free_port()
@@ -1084,8 +1131,9 @@ class Helper:
         return have >= cost
 
     def choose(self, live: list) -> tuple:
-        """(launch to mine now, share of a core): a launch the node's model has asked blocks of comes first, at half
-        a core at least; else all followed chains take quick turns (90s each) at minimal CPU (FUN_CPU, default 0.05)."""
+        """(launch to mine now, share of a core): a launch the node's model has asked blocks of comes first, at 0.25+
+        core; next any followed chain still at genesis (height 0) so every peg chain produces blocks; else all followed
+        chains take quick turns at minimal CPU (FUN_CPU, default 0.05)."""
         duty = float(os.environ.get("FUN_CPU") or 0.05)
         with book() as st:
             orders = {t: n for t, n in st["orders"].items() if n > 0 and t in live}
@@ -1093,10 +1141,18 @@ class Helper:
             return sorted(orders)[0], max(duty, 0.25)
         if duty <= 0 or not live:
             return None, 0.0
-        turn_sec = max(30, int(os.environ.get("FUN_TURN_SEC") or 90))
-        if self.mining not in live or time.time() - self.turn > turn_sec:
-            k = (live.index(self.mining) + 1) % len(live) if self.mining in live else 0
-            return live[k], duty
+        zero_h = []
+        for t in live:
+            try:
+                if int(rpc(t, "getblockcount", timeout=5) or 0) == 0:
+                    zero_h.append(t)
+            except Exception:
+                pass
+        pool_set = zero_h or live
+        turn_sec = max(30, int(os.environ.get("FUN_TURN_SEC") or (45 if serving() else 90)))
+        if self.mining not in pool_set or time.time() - self.turn > turn_sec:
+            k = (pool_set.index(self.mining) + 1) % len(pool_set) if self.mining in pool_set else 0
+            return pool_set[k], duty
         return self.mining, duty
 
     def settle_orders(self, t: str) -> None:
@@ -1154,8 +1210,8 @@ class Helper:
 
     def run(self) -> None:
         signal.signal(signal.SIGTERM, lambda *_: self.stop.set())
-        self.say(f"fun: the site {site() or '(none)'}; limit {'none' if limit() == float('inf') else format(int(limit()), ',d') + ' sats'}; "
-                 f"{float(os.environ.get('FUN_CPU') or 0.1):g} of one core")
+        self.say(f"fun: the site {site_api_base() or '(none)'}; limit {'none' if limit() == float('inf') else format(int(limit()), ',d') + ' sats'}; "
+                 f"{float(os.environ.get('FUN_CPU') or 0.05):g} of one core")
         if serving():
             self.say(f"fun: this node is the site: hashfun's pages on 127.0.0.1:{web_port()}, served as /fun by tools/web.py")
         stopfile = net.RUN / "STOP"

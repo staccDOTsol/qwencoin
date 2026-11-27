@@ -386,6 +386,7 @@ def tooling(web: bool = True) -> str:
         ROOT / "tools" / "exchange_ws.py",
         ROOT / "tools" / "exchange_pyth.py",
         ROOT / "tools" / "blob_transport.py",
+        ROOT / "tools" / "matrix_maker.py",
     ] if web else []
     for f in ([ROOT / "tools" / "net.py", ROOT / "tools" / "chain.py", ROOT / "tools" / "fun.py", ROOT / "tools" / "blob_transport.py"] + web_files
               + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))):

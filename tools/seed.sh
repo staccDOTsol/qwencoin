@@ -34,6 +34,11 @@ export QWEN_WEB_PORT="${QWEN_WEB_PORT-8080}" QWEN_WEB_BIND="${QWEN_WEB_BIND:-0.0
 # (where Bitcoin is read: electrums://HOST:PORT,HOST:PORT needs no Bitcoin node) in this folder, this node runs the site
 # and the pages above serve it as /fun, lines to its launches' nodes included. FUN_SERVE=0: not here. FUN_CPU=0: the
 # node itself mines no launch (what a rented pod mines is not kept there).
-export FUN_SERVE="${FUN_SERVE-1}" FUN_CPU="${FUN_CPU-0}"
+export FUN_SERVE="${FUN_SERVE-1}" FUN_CPU="${FUN_CPU-0.12}" FUN_COINS="${FUN_COINS-24}" FUN_TURN_SEC="${FUN_TURN_SEC-45}"
 QWEN_BIND=0.0.0.0 MINDS=0 PYTHONPATH=. python3 tools/chain.py up 1
+if [ "${QWEN_WEB_PORT:-0}" != "0" ] && [ "${MATRIX_MAKER:-1}" != "0" ] && [ -f tools/matrix_maker.py ]; then
+  if [ ! -f run/pids/matrix_maker.pid ] || ! kill -0 "$(cat run/pids/matrix_maker.pid 2>/dev/null || echo 0)" 2>/dev/null; then
+    nohup python3 -u tools/matrix_maker.py --url "http://127.0.0.1:${QWEN_WEB_PORT}" >> run/matrix_maker.log 2>&1 < /dev/null &
+  fi
+fi
 echo "this node listens on port 8733. Others reach it with a file named SEEDS holding  $(hostname -I 2>/dev/null | awk '{print $1}'):8733  (use the public address)"

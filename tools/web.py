@@ -150,6 +150,16 @@ def _fun_snap_loop() -> None:
                                                 eng.update_index_source(sym, "FUN", imp_q, weight=50)
                                             except Exception:
                                                 pass
+                                # Triangulate <TK>-BTC & <TK>-BTC-PERP from <TK>-QWEN * QWEN-BTC when not directly fed by Pyth
+                                q_btc = imp_q or int(getattr(eng.indices.get("QWEN-BTC"), "index_price", 0) or 0)
+                                if qp > 0 and q_btc > 0:
+                                    tk_btc = max(1, (qp * q_btc) // 100_000_000)
+                                    for sym in (f"{tk}-BTC", f"{tk}-BTC-PERP"):
+                                        if sym in eng.instruments and not int(getattr(eng.indices.get(sym), "index_price", 0) or 0):
+                                            try:
+                                                eng.update_index_source(sym, "FUN-TRI", tk_btc, weight=60)
+                                            except Exception:
+                                                pass
                             try:
                                 c2 = http.client.HTTPConnection("127.0.0.1", fun.web_port(), timeout=25)
                                 c2.request("GET", f"/fun/api/coin/{tk}")
@@ -5394,7 +5404,8 @@ class Handler(BaseHTTPRequestHandler):
                 cookie_p = net.RUN / "n1" / ".cookie"
                 adm_ok = False
                 if cookie_p.is_file():
-                    want_tok = hashlib.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                    import hashlib as _hl
+                    want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
                     adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
                 if not (is_local or adm_ok):
                     return self.send(403, json.dumps({"error": "operator auth required to rotate this node's .onion (or submit a BIP340-signed QWG-ONION1 announcement)"}), "application/json; charset=utf-8")
@@ -5423,6 +5434,40 @@ class Handler(BaseHTTPRequestHandler):
         eng = EXCHANGE[0] or _init_exchange()
         if eng is None or handle_exchange_rest is None:
             return self.send(503, json.dumps({"error": "exchange engine unavailable"}), "application/json; charset=utf-8")
+        if method == "POST" and u.path == "/api/v1/admin/vault_credit":
+            peer_ip = (self.client_address[0] if self.client_address else "")
+            is_local = peer_ip in ("127.0.0.1", "::1") and not self.headers.get("CF-Connecting-IP")
+            cookie_p = net.RUN / "n1" / ".cookie"
+            adm_ok = False
+            if cookie_p.is_file():
+                import hashlib as _hl
+                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
+                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
+            if not (is_local and adm_ok):
+                return self.send(403, json.dumps({"error": "localhost cookie operator auth required"}), "application/json; charset=utf-8")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > 65536:
+                return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")
+            try:
+                req_j = json.loads(self.rfile.read(n).decode("utf-8"))
+                acct = str(req_j.get("account") or "").strip().lower()
+                if len(acct) != 64:
+                    return self.send(400, json.dumps({"error": "account must be 64-hex BIP340 x-only pubkey"}), "application/json; charset=utf-8")
+                items = req_j.get("credits") or [{"asset": req_j.get("asset"), "amount_sats": req_j.get("amount_sats"), "deposit_id": req_j.get("deposit_id")}]
+                out_res = {}
+                for it in items:
+                    asset = str(it.get("asset") or "").upper()
+                    amt = int(it.get("amount_sats") or 0)
+                    did = str(it.get("deposit_id") or f"vault:{acct[:12]}:{asset}:{amt}")
+                    if not asset or amt <= 0:
+                        continue
+                    try:
+                        out_res[asset] = eng.deposit(acct, asset, amt, deposit_id=did)
+                    except Exception:
+                        out_res[asset] = eng.get_balance(acct, asset)
+                return self.send(200, json.dumps({"ok": True, "account": acct, "balances": out_res}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception as ex:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         n = int(self.headers.get("Content-Length") or 0)
         if n < 0 or n > 131072:
             return self.send(400, json.dumps({"error": "invalid body size"}), "application/json; charset=utf-8")

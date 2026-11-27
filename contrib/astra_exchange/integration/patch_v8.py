@@ -65,4 +65,7 @@ csp_marker = "script-src 'sha256-{base64.b64encode(sha256(LIVE_JS.encode())).dec
 substitute(csp_marker, csp_marker.replace("'; base-uri", "' 'sha256-{base64.b64encode(sha256(ASTRA_EARLY_EXCHANGE_JS.encode())).decode()}'; base-uri"))
 head_marker = "<html lang=en><head><meta charset=utf-8>"
 substitute(head_marker, "<html lang=en><head><meta charset=utf-8>{ASTRA_EARLY_EXCHANGE if active == 'exchange' else ''}")
+# HTTP CSP hashes are standard integrity metadata, not chain hashing.
+policy_import = "def policy() -> str:\n    if not _policy:\n        import base64\n        from graph.modelhash import sha256"
+substitute(policy_import, policy_import.replace("from graph.modelhash import sha256", "from hashlib import sha256 as _http_sha256\n        def sha256(data: bytes) -> bytes:\n            return _http_sha256(data).digest()"))
 dst.write_text(text)

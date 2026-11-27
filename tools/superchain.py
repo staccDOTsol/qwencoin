@@ -1228,7 +1228,7 @@ def verify_htlc_tx(chain: str, txid: str, expected_addr: str, expected_amount: f
 
 def _chain_min_confs(ticker: str) -> int:
     t = _norm_ticker(ticker)
-    for c in CANONICAL_CHAINS:
+    for c in P2P_SHA256_SEEDS:
         if c["ticker"] == t:
             return int(c.get("safe_confs", 2))
     return 6 if t == "QWEN" else 2

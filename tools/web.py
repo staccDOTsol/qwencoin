@@ -985,6 +985,24 @@ html[data-theme="light"] .x-tier-pill.fk{color:#9a6b00}
 .x-otc-item:hover{border-color:rgba(0,186,124,.55)}
 .x-otc-pair{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14.5px;font-weight:800}
 .x-htlc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* Browser Wallet Bar & E2E LP(A,B) AMM Stepper */
+.x-wbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(0,186,124,.09),rgba(29,155,240,.08))}
+.x-wstatus{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.x-wchip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font:700 11.5px/1.2 ui-monospace,monospace;color:var(--dim)}
+.x-wchip.on{border-color:rgba(0,186,124,.55);color:var(--ok);background:var(--ok-tint)}
+.x-stepper{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0 10px}
+.x-step{flex:1 1 90px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font:700 10.5px/1.2 inherit;color:var(--dim);text-align:center}
+.x-step.done{border-color:rgba(0,186,124,.55);background:var(--ok-tint);color:var(--ok)}
+.x-step.now{border-color:var(--acc);background:var(--acc-tint);color:#7fd0ff}
+.x-step.bad{border-color:rgba(244,33,46,.55);background:rgba(244,33,46,.14);color:var(--bad)}
+.x-pool-card{background:linear-gradient(155deg,rgba(0,186,124,.07),var(--bg) 52%);border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin-bottom:10px;transition:border-color .15s}
+.x-pool-card:hover,.x-pool-card.sel{border-color:rgba(0,186,124,.65)}
+.x-pool-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+.x-pool-stats div{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 8px}
+.x-pool-stats small{display:block;font-size:10px;color:var(--dim);text-transform:uppercase}
+.x-pool-stats b{display:block;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-nash-box{background:rgba(29,155,240,.06);border:1px solid rgba(29,155,240,.28);border-radius:12px;padding:10px 13px;font-size:12px;line-height:1.45;color:var(--dim);margin-bottom:12px}
+.x-nash-box b{color:var(--fg)}
 .x-lb-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s}
 .x-lb-row:hover{background:var(--hover)}
 .x-rank{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 28px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
@@ -1505,6 +1523,90 @@ var QWG_E2EE=(function(){
     rec.sig=b2h(sig);rec.verified=schnorrVerify(h2b(maker),sig,msg);
     return rec;
   }
+  /* Pure-JS RIPEMD-160 + Base58Check (P2SH 3...) + CashAddr (bitcoincash:p... / ecash:p...) */
+  function ripemd160(msg){
+    var l=msg.length,bl=((l+9+63)&~63),buf=new Uint8Array(bl),dv=new DataView(buf.buffer);
+    buf.set(msg);buf[l]=0x80;dv.setUint32(bl-8,(l<<3)>>>0,true);dv.setUint32(bl-4,Math.floor(l/536870912),true);
+    var rl=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,7,4,13,1,10,6,15,3,12,0,9,5,2,14,11,8,3,10,14,4,9,15,8,1,2,7,0,6,13,11,5,12,1,9,11,10,0,8,12,4,13,3,7,15,14,5,6,2,4,0,5,9,7,12,2,10,14,1,3,8,11,6,15,13];
+    var rr=[5,14,7,0,9,2,11,4,13,6,15,8,1,10,3,12,6,11,3,7,0,13,5,10,14,15,8,12,4,9,1,2,15,5,1,3,7,14,6,9,11,8,12,2,10,0,4,13,8,6,4,1,3,11,15,0,5,12,2,13,9,7,10,14,12,15,10,4,1,5,8,7,6,2,13,14,0,3,9,11];
+    var sl=[11,14,15,12,5,8,7,9,11,13,14,15,6,7,9,8,7,6,8,13,11,9,7,15,7,12,15,9,11,7,13,12,11,13,6,7,14,9,13,15,14,8,13,6,5,12,7,5,11,12,14,15,14,15,9,8,9,14,5,6,8,6,5,12,9,15,5,11,6,8,13,12,5,12,13,14,11,8,5,6];
+    var sr=[8,9,9,11,13,15,15,5,7,7,8,11,14,14,12,6,9,13,15,7,12,8,9,11,7,7,12,7,6,15,13,11,9,7,15,11,8,6,6,14,12,13,5,14,13,13,7,5,15,5,8,11,14,14,6,14,6,9,12,9,12,5,15,8,8,5,12,9,12,5,14,6,8,13,6,5,15,13,11,11];
+    function fn(j,x,y,z){return j<16?(x^y^z):j<32?((x&y)|((~x)&z)):j<48?((x|(~y))^z):j<64?((x&z)|(y&(~z))):(x^(y|(~z)));}
+    var h0=0x67452301,h1=0xefcdab89,h2=0x98badcfe,h3=0x10325476,h4=0xc3d2e1f0,X=new Uint32Array(16);
+    for(var off=0;off<bl;off+=64){
+      for(var i=0;i<16;i++)X[i]=dv.getUint32(off+i*4,true);
+      var al=h0,bl0=h1,cl=h2,dl=h3,el=h4,ar=h0,br=h1,cr=h2,dr=h3,er=h4;
+      for(var j=0;j<80;j++){
+        var kl=j<16?0:j<32?0x5a827999:j<48?0x6ed9eba1:j<64?0x8f1bbcdc:0xa953fd4e;
+        var kr=j<16?0x50a28be6:j<32?0x5c4dd124:j<48?0x6d703ef3:j<64?0x7a6d76e9:0;
+        var t=(rotl((al+fn(j,bl0,cl,dl)+X[rl[j]]+kl)>>>0,sl[j])+el)>>>0;
+        al=el;el=dl;dl=rotl(cl,10);cl=bl0;bl0=t;
+        t=(rotl((ar+fn(79-j,br,cr,dr)+X[rr[j]]+kr)>>>0,sr[j])+er)>>>0;
+        ar=er;er=dr;dr=rotl(cr,10);cr=br;br=t;
+      }
+      var T=(h1+cl+dr)>>>0;h1=(h2+dl+er)>>>0;h2=(h3+el+ar)>>>0;h3=(h4+al+br)>>>0;h4=(h0+bl0+cr)>>>0;h0=T;
+    }
+    var out=new Uint8Array(20),odv=new DataView(out.buffer);
+    [h0,h1,h2,h3,h4].forEach(function(v,idx){odv.setUint32(idx*4,v,true);});
+    return out;
+  }
+  function hash160(b){return ripemd160(sha256(b));}
+  var B58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  function b58Check(verByte,payload){
+    var body=cat(new Uint8Array([verByte]),payload),cs=sha256(sha256(body)).slice(0,4),full=cat(body,cs);
+    var v=b2bi(full),s='';while(v>0n){s=B58.charAt(Number(v%58n))+s;v/=58n;}
+    for(var i=0;i<full.length&&full[i]===0;i++)s='1'+s;
+    return s;
+  }
+  function cashAddrPoly(vals){
+    var c=1n,g=[0x98f2bc8e61n,0x79b76d99e2n,0xf33e5fb3c4n,0xae2eabe2a8n,0x1e4f43e470n];
+    for(var i=0;i<vals.length;i++){
+      var c0=c>>35n;c=((c&0x07ffffffffn)<<5n)^BigInt(vals[i]);
+      for(var j=0;j<5;j++)if((c0>>BigInt(j))&1n)c^=g[j];
+    }
+    return c^1n;
+  }
+  function cashAddrP2SH(prefix,h20){
+    prefix=(prefix||'bitcoincash').toLowerCase();
+    var pay=cat(new Uint8Array([0x08]),h20),data=[],acc=0,bits=0;
+    for(var i=0;i<pay.length;i++){acc=(acc<<8)|pay[i];bits+=8;while(bits>=5){bits-=5;data.push((acc>>>bits)&31);}}
+    if(bits>0)data.push((acc<<(5-bits))&31);
+    var exp=[];for(var i=0;i<prefix.length;i++)exp.push(prefix.charCodeAt(i)&31);exp.push(0);
+    var pm=cashAddrPoly(exp.concat(data).concat([0,0,0,0,0,0,0,0]));
+    for(var i=7;i>=0;i--)data.push(Number((pm>>BigInt(i*5))&31n));
+    return prefix+':'+data.map(function(d){return B32.charAt(d);}).join('');
+  }
+  /* BIP340 Signing for 3rd-Chain LP(A, B) AMM Pools & Atomic Swaps (matches superchain.py bit-for-bit) */
+  function signPoolCreate(secHex,p){
+    var sec=h2b(secHex),creator=b2h(pubkeyX(sec)),ts=p.ts||Math.floor(Date.now()/1000);
+    var rec={creator:creator,chain_a:String(p.chain_a||'').trim().toUpperCase(),chain_b:String(p.chain_b||'').trim().toUpperCase(),reserve_a:String(p.reserve_a||'').trim(),reserve_b:String(p.reserve_b||'').trim(),fee_bps:Number(p.fee_bps)||30,por_a_addr:String(p.por_a_addr||'').trim(),por_a_utxo:String(p.por_a_utxo||'').trim(),por_b_addr:String(p.por_b_addr||'').trim(),por_b_utxo:String(p.por_b_utxo||'').trim(),lp_ticker:String(p.lp_ticker||'').trim().toUpperCase(),ts:ts};
+    var line='lp-pool-v1\n'+rec.creator+'\n'+rec.chain_a+'\n'+rec.chain_b+'\n'+rec.reserve_a+'\n'+rec.reserve_b+'\n'+rec.fee_bps+'\n'+rec.por_a_addr+'\n'+rec.por_a_utxo+'\n'+rec.por_b_addr+'\n'+rec.por_b_utxo+'\n'+rec.lp_ticker+'\n'+rec.ts;
+    var sig=schnorrSign(sec,u8(line));
+    rec.sig=b2h(sig);rec.por_a_sig=p.por_a_sig||'';rec.por_a_wallet=p.por_a_wallet||'';rec.por_b_sig=p.por_b_sig||'';rec.por_b_wallet=p.por_b_wallet||'';rec.fun_ticker=p.fun_ticker||'';
+    return rec;
+  }
+  function signPoolAdd(secHex,d){
+    var sec=h2b(secHex),lp_pub=b2h(pubkeyX(sec)),ts=d.ts||Math.floor(Date.now()/1000);
+    var rec={lp_pub:lp_pub,pool_id:String(d.pool_id||'').trim(),add_a:String(d.add_a||'').trim(),add_b:String(d.add_b||'').trim(),por_a_addr:String(d.por_a_addr||'').trim(),por_b_addr:String(d.por_b_addr||'').trim(),ts:ts};
+    var line='lp-add-v1\n'+rec.lp_pub+'\n'+rec.pool_id+'\n'+rec.add_a+'\n'+rec.add_b+'\n'+rec.por_a_addr+'\n'+rec.por_b_addr+'\n'+rec.ts;
+    rec.sig=b2h(schnorrSign(sec,u8(line)));return rec;
+  }
+  function signSwapOpen(secHex,s){
+    var sec=h2b(secHex),taker=b2h(pubkeyX(sec)),ts=s.ts||Math.floor(Date.now()/1000);
+    var rec={taker:taker,pool_id:String(s.pool_id||'').trim(),direction:String(s.direction||'A_TO_B').toUpperCase(),amount_in:String(s.amount_in||'').trim(),hashlock:String(s.hashlock||'').trim().toLowerCase(),taker_recv_addr:String(s.taker_recv_addr||'').trim(),taker_refund_pub:String(s.taker_refund_pub||taker).trim().toLowerCase(),timelock_a:Number(s.timelock_a),timelock_b:Number(s.timelock_b),ts:ts};
+    var line='lp-swap-v1\n'+rec.taker+'\n'+rec.pool_id+'\n'+rec.direction+'\n'+rec.amount_in+'\n'+rec.hashlock+'\n'+rec.taker_recv_addr+'\n'+rec.timelock_a+'\n'+rec.timelock_b+'\n'+rec.ts;
+    rec.sig=b2h(schnorrSign(sec,u8(line)));return rec;
+  }
+  function signSwapStep(secHex,d){
+    var sec=h2b(secHex),actor=b2h(pubkeyX(sec)),ts=d.ts||Math.floor(Date.now()/1000);
+    var rec={actor:actor,swap_id:String(d.swap_id||'').trim(),action:String(d.action||'').trim().toLowerCase(),txid:String(d.txid||'').trim(),htlc_addr:String(d.htlc_addr||'').trim(),secret:String(d.secret||'').trim().toLowerCase(),ts:ts};
+    var line='lp-swap-step-v1\n'+rec.actor+'\n'+rec.swap_id+'\n'+rec.action+'\n'+rec.txid+'\n'+rec.htlc_addr+'\n'+rec.secret+'\n'+rec.ts;
+    rec.sig=b2h(schnorrSign(sec,u8(line)));
+    if(d.htlc_script)rec.htlc_script=d.htlc_script;
+    if(d.maker_pub_chain_in)rec.maker_pub_chain_in=d.maker_pub_chain_in;
+    if(d.maker_bond_qwc)rec.maker_bond_qwc=d.maker_bond_qwc;
+    return rec;
+  }
   /* BIP173 Bech32 P2WSH + Universal SHA-256 HTLC Bitcoin Script Builder */
   var B32='qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   function b32Poly(vals){
@@ -1544,12 +1646,15 @@ var QWG_E2EE=(function(){
       new Uint8Array([0x63,0x82,0x01,0x20,0x88,0xa8,0x20]),hashB,new Uint8Array([0x88,0x21]),rPub,
       new Uint8Array([0x67,ltB.length]),ltB,new Uint8Array([0xb1,0x75,0x21]),fPub,new Uint8Array([0x68,0xac])
     );
-    var wshHash=sha256(script),hrp=(opts.hrp||'bc').toLowerCase(),tier=opts.tier||'P2WSH';
-    var addr=(tier==='P2WSH'&&hrp!=='legacy'&&hrp!=='bitcoincash'&&hrp!=='ecash')?b32EncodeSegwit0(hrp,wshHash):'(P2SH-FORKID redeemScript — fund via wallet P2SH)';
+    var wshHash=sha256(script),h160=hash160(script),hrp=(opts.hrp||'bc').toLowerCase(),tier=opts.tier||'P2WSH';
+    var p2shLegacy=b58Check(0x05,h160);
+    var addr=(tier==='P2WSH'&&hrp!=='legacy'&&hrp!=='bitcoincash'&&hrp!=='ecash')
+      ?b32EncodeSegwit0(hrp,wshHash)
+      :(hrp==='bitcoincash'?cashAddrP2SH('bitcoincash',h160):hrp==='ecash'?cashAddrP2SH('ecash',h160):p2shLegacy);
     var asm='OP_IF\n  OP_SIZE 32 OP_EQUALVERIFY\n  OP_SHA256 '+b2h(hashB)+' OP_EQUALVERIFY\n  '+b2h(rPub)+'\nOP_ELSE\n  '+lt+' OP_CHECKLOCKTIMEVERIFY OP_DROP\n  '+b2h(fPub)+'\nOP_ENDIF\nOP_CHECKSIG';
-    return {secret:opts.hashHex&&!opts.secretHex?'(counterparty secret)':b2h(secB),hashlock:b2h(hashB),scriptHex:b2h(script),scriptSha256:b2h(wshHash),address:addr,locktime:lt,tier:tier,hrp:hrp,asm:asm};
+    return {secret:opts.hashHex&&!opts.secretHex?'(counterparty secret)':b2h(secB),hashlock:b2h(hashB),scriptHex:b2h(script),scriptSha256:b2h(wshHash),scriptHash160:b2h(h160),p2shLegacy:p2shLegacy,address:addr,locktime:lt,tier:tier,hrp:hrp,asm:asm};
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,buildHTLC:buildHTLC};
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,buildHTLC:buildHTLC};
 })();
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
@@ -1658,7 +1763,96 @@ function tryUnlockAll(secHex){
   var term=document.getElementById('x-mkt-term');
   var fb=(term&&term.getAttribute('data-fun-base'))||(rail&&rail.getAttribute('data-fun-base'))||'';
   if(!rail&&!term)return;
-  var S={board:[],qview:null,book:{orders:[]},radar:null,otc:[],filter:'live',q:'',showAll:false};
+  var S={board:[],qview:null,book:{orders:[]},radar:null,otc:[],pools:[],swaps:[],selPool:'',filter:'live',q:'',showAll:false,w:{btcAddr:'',btcPub:'',btcSats:0,btcName:'',bchAddr:'',bchName:''}};
+  function getChainMeta(tk){
+    var m=(S.radar&&S.radar.chains||[]).filter(function(c){return c.ticker===tk;})[0];
+    if(m)return m;
+    if(tk==='BCH')return {hrp:'bitcoincash',htlc_tier:'P2SH-FORKID'};
+    if(tk==='XEC')return {hrp:'ecash',htlc_tier:'P2SH-FORKID'};
+    if(tk==='BSV')return {hrp:'legacy',htlc_tier:'P2SH-FORKID'};
+    return {hrp:'bc',htlc_tier:'P2WSH'};
+  }
+  function getLocalSec(){
+    var s='';try{s=sessionStorage.getItem('qwg-e2ee-sec')||'';}catch(e){}
+    if(s.length!==64){s=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',s);}catch(e){}}
+    return s;
+  }
+  function saveSwapSecret(h,sec){try{var m=JSON.parse(localStorage.getItem('qwg-swap-sec')||'{}');m[h]=sec;localStorage.setItem('qwg-swap-sec',JSON.stringify(m));}catch(e){}}
+  function loadSwapSecret(h){try{var m=JSON.parse(localStorage.getItem('qwg-swap-sec')||'{}');return m[h]||'';}catch(e){return '';}}
+  function renderWalletBar(){
+    var c1=document.getElementById('x-w-btc'),c2=document.getElementById('x-w-bch'),c3=document.getElementById('x-w-bip');
+    if(c1){
+      c1.classList.toggle('on',!!S.w.btcAddr);
+      c1.textContent=S.w.btcAddr?(S.w.btcName+': '+S.w.btcAddr.slice(0,10)+'…'+S.w.btcAddr.slice(-6)+(S.w.btcSats?(' ('+(S.w.btcSats/1e8).toFixed(4)+' BTC)'):'')):'BTC Wallet: Not Connected';
+    }
+    if(c2){
+      c2.classList.toggle('on',!!S.w.bchAddr);
+      c2.textContent=S.w.bchAddr?(S.w.bchName+': '+S.w.bchAddr.slice(0,16)+'…'):'BCH Wallet: CashAddr / URI Ready';
+    }
+    if(c3){
+      var pub=QWG_E2EE.pubHex(getLocalSec());
+      c3.classList.add('on');c3.textContent='BIP340: '+pub.slice(0,12)+'…';
+    }
+  }
+  async function connectUnisat(){
+    if(!window.unisat){toast('Unisat extension not detected — using BIP340 local vault + PSBT URI');return;}
+    try{
+      var accs=await window.unisat.requestAccounts();
+      S.w.btcAddr=accs[0]||'';S.w.btcPub=(await window.unisat.getPublicKey())||'';
+      var bal=await window.unisat.getBalance().catch(function(){return {total:0};});
+      S.w.btcSats=bal.total||0;S.w.btcName='Unisat';
+      var pa=document.getElementById('x-pc-pora');if(pa&&!pa.value)pa.value=S.w.btcAddr;
+      renderWalletBar();toast('Connected Unisat: '+S.w.btcAddr.slice(0,14)+'…');
+    }catch(ex){toast('Unisat: '+(ex.message||ex));}
+  }
+  async function connectBtcOther(){
+    try{
+      if(window.LeatherProvider){
+        var r=await window.LeatherProvider.request('getAddresses');
+        var list=(r&&r.result&&r.result.addresses)||[];
+        var p2=list.filter(function(a){return a.type==='p2wpkh'||a.type==='p2tr';})[0]||list[0];
+        if(p2){S.w.btcAddr=p2.address;S.w.btcPub=p2.publicKey||'';S.w.btcName='Leather';var pa=document.getElementById('x-pc-pora');if(pa&&!pa.value)pa.value=S.w.btcAddr;renderWalletBar();toast('Connected Leather: '+S.w.btcAddr.slice(0,14)+'…');return;}
+      }
+      var xv=(window.XverseProviders&&window.XverseProviders.BitcoinProvider)||window.BitcoinProvider;
+      if(xv&&xv.request){
+        var xr=await xv.request('getAccounts',{purposes:['payment','ordinals']});
+        var xa=(xr&&xr.result&&xr.result[0])||null;
+        if(xa){S.w.btcAddr=xa.address;S.w.btcPub=xa.publicKey||'';S.w.btcName='Xverse';var pa2=document.getElementById('x-pc-pora');if(pa2&&!pa2.value)pa2.value=S.w.btcAddr;renderWalletBar();toast('Connected Xverse: '+S.w.btcAddr.slice(0,14)+'…');return;}
+      }
+      toast('No Xverse/Leather extension detected — BIP340 local vault + bitcoin: URI active');
+    }catch(ex){toast('BTC Wallet: '+(ex.message||ex));}
+  }
+  async function connectBchWallet(){
+    try{
+      var prov=window.paytaca||window.bch||window.cashonize;
+      if(prov&&prov.getAddress){
+        var a=await prov.getAddress();S.w.bchAddr=String(a||'');S.w.bchName='Paytaca/BCH';
+        var pb=document.getElementById('x-pc-porb');if(pb&&!pb.value)pb.value=S.w.bchAddr;
+        renderWalletBar();toast('Connected BCH Wallet!');return;
+      }
+      var manual=prompt('No BCH browser extension detected. Paste your CashAddr (bitcoincash:q...) to pre-fill PoR & swap destination:',S.w.bchAddr||'');
+      if(manual&&manual.trim()){S.w.bchAddr=manual.trim();S.w.bchName='CashAddr';var pb2=document.getElementById('x-pc-porb');if(pb2&&!pb2.value)pb2.value=S.w.bchAddr;renderWalletBar();toast('Loaded BCH CashAddr');}
+    }catch(ex){toast('BCH Wallet: '+(ex.message||ex));}
+  }
+  async function signBtcPoR(msg){
+    try{
+      if(S.w.btcName==='Unisat'&&window.unisat)return await window.unisat.signMessage(msg,'bip322-simple');
+      if(S.w.btcName==='Leather'&&window.LeatherProvider){var r=await window.LeatherProvider.request('signMessage',{message:msg,paymentType:'p2wpkh'});return (r&&r.result&&r.result.signature)||'';}
+    }catch(e){}
+    return '';
+  }
+  async function fundHtlcWallet(chain,addr,amount){
+    var sats=Math.max(546,Math.round(Number(amount)*1e8));
+    if(chain==='BTC'&&window.unisat){
+      try{var txid=await window.unisat.sendBitcoin(addr,sats);toast('Unisat broadcast TX: '+txid.slice(0,16)+'…');return txid;}
+      catch(ex){toast('Unisat send cancelled: '+(ex.message||ex));return '';}
+    }
+    var scheme=chain==='BCH'?'bitcoincash':chain==='XEC'?'ecash':'bitcoin';
+    var uri=addr.indexOf(':')!==-1?(addr+'?amount='+amount):(scheme+':'+addr+'?amount='+amount);
+    if(navigator.clipboard)navigator.clipboard.writeText(uri).catch(function(){});
+    toast('Copied BIP21 URI ('+uri.slice(0,32)+'…) — paste into wallet or enter TXID below');
+    return '';
+  }
   function fmtPct(x){return (Math.min(100,Math.max(0,(Number(x)||0)*100))).toFixed(2)+'%';}
   function fmtNum(x){var n=Number(x)||0;return n>=1000?n.toLocaleString(undefined,{maximumFractionDigits:2}):(n===0?'0':n.toPrecision(4));}
   function fmtInt(x){return (Number(x)||0).toLocaleString();}
@@ -1709,7 +1903,7 @@ function tryUnlockAll(secHex){
     }
     if(k4){
       var totOtc=S.otc.length+((S.book&&S.book.orders)?S.book.orders.length:0);
-      k4.innerHTML='<small>Trustless OTC &amp; AMM</small><b>'+totOtc+' Open Order'+(totOtc===1?'':'s')+'</b><em>BIP340 · Zero Bridges</em>';
+      k4.innerHTML='<small>LP Pools &amp; Atomic Swaps</small><b>'+S.pools.length+' Pool'+(S.pools.length===1?'':'s')+' · '+S.swaps.length+' Swaps</b><em>'+totOtc+' OTC · BIP340 Zero-Custody</em>';
     }
   }
   function renderFunBoard(){
@@ -1827,9 +2021,9 @@ function tryUnlockAll(secHex){
           +'<button type=button class="x-pill-sm blue" id=x-radar-more>Show All '+list.length+' Chains</button></div>')
         :('<div style="padding:9px 14px;border-top:1px solid var(--line);font-size:12px" class=dim>Showing all <b>'+shown.length+'</b> matching chains · Scan time: '+escH(S.radar.scan_sec||'—')+'s · Honest live vs offline probing (zero fud)</div>');
     }
-    ['x-otc-give','x-otc-get','x-amm-a','x-amm-b'].forEach(function(id,idx){
+    ['x-otc-give','x-otc-get','x-amm-a','x-amm-b','x-pc-a','x-pc-b'].forEach(function(id,idx){
       var sel=document.getElementById(id);if(!sel||sel.options.length>5)return;
-      var defVal=(idx%2===0)?'BTC':'QWEN';
+      var defVal=id==='x-pc-b'?'BCH':((idx%2===0)?'BTC':'QWEN');
       sel.innerHTML=chains.filter(function(c){return c.live;}).slice(0,120).map(function(c){
         return '<option value="'+escH(c.ticker)+'"'+(c.ticker===defVal?' selected':'')+'>'+escH(c.ticker)+' — '+escH(c.name)+' ('+escH(c.htlc_tier)+')</option>';
       }).join('');
@@ -1890,10 +2084,116 @@ function tryUnlockAll(secHex){
       }).join('')+'</tbody></table></div>'):'<div class=dim style="font-size:12.5px">No native Hashfun HTLC curve book orders active yet — use the universal BIP340 OTC Desk above or trade live curves on FUN.</div>';
     }
   }
+  function renderAmmPools(){
+    var pEl=document.getElementById('x-amm-pools'),sel=document.getElementById('x-sw-pool'),sEl=document.getElementById('x-amm-swaps');
+    renderWalletBar();
+    if(sel){
+      var prev=sel.value||S.selPool;
+      sel.innerHTML=S.pools.length?S.pools.map(function(p){
+        return '<option value="'+escH(p.id)+'"'+(p.id===prev?' selected':'')+'>'+'$'+escH(p.lp_ticker)+' — '+escH(p.chain_a)+' / '+escH(p.chain_b)+' (R: '+fmtNum(p.reserve_a)+' '+escH(p.chain_a)+' · '+fmtNum(p.reserve_b)+' '+escH(p.chain_b)+')</option>';
+      }).join(''):'<option value="">Create an LP(A, B) pool on the left first →</option>';
+      if(!S.selPool&&S.pools.length)S.selPool=S.pools[0].id;
+    }
+    updateSwapPreview();
+    if(pEl){
+      if(!S.pools.length){
+        pEl.innerHTML='<div class=x-pool-card><div style="font-weight:800;margin-bottom:4px">No 3rd-chain LP(A, B) pools created yet — deploy the first BTC / BCH or BTC / QWEN pool above!</div>'
+          +'<div class=dim style="font-size:12.5px">Pick any two chains from our 183+ live Superchain Radar, prove your initial self-custodial reserves via browser wallet (Unisat/Xverse/CashAddr) + BIP340, mint your LP shares, and optionally launch the matching dual-curve coin on FUN.</div></div>';
+      }else{
+        var myPub=QWG_E2EE.pubHex(getLocalSec());
+        pEl.innerHTML=S.pools.map(function(p){
+          var myBal=(p.lp_balances&&p.lp_balances[myPub])||0;
+          var myPct=p.lp_supply?(100*myBal/p.lp_supply):0;
+          var porBdg=(p.por_a_onchain&&p.por_a_onchain.confirmed_sats>0)?'<span class=x-sig-pill>✓ On-Chain BTC: '+(p.por_a_onchain.confirmed_sats/1e8).toFixed(4)+'</span>':(p.por_a_sig?'<span class=x-sig-pill>✓ Wallet PoR Signed</span>':'<span class=x-sig-pill>✓ BIP340 Genesis</span>');
+          return '<div class="x-pool-card'+(p.id===S.selPool?' sel':'')+'">'
+            +'<div class=x-otc-pair><div><b style="font-size:16px;color:var(--ok)">$'+escH(p.lp_ticker)+'</b> <span style="font-weight:800">'+escH(p.chain_a)+' ⇄ '+escH(p.chain_b)+'</span> <span class=dim style="font-size:12px">('+escH(p.fee_bps)+' bps)</span></div>'
+            +'<div>'+porBdg+'</div></div>'
+            +'<div class=x-pool-stats>'
+            +'<div><small>Reserve '+escH(p.chain_a)+'</small><b>'+fmtNum(p.reserve_a)+' '+escH(p.chain_a)+'</b></div>'
+            +'<div><small>Reserve '+escH(p.chain_b)+'</small><b>'+fmtNum(p.reserve_b)+' '+escH(p.chain_b)+'</b></div>'
+            +'<div><small>Spot Price</small><b>1 '+escH(p.chain_a)+' = '+fmtNum(p.spot_b_per_a)+' '+escH(p.chain_b)+'</b></div>'
+            +'<div><small>LP Supply · Swaps</small><b>'+fmtNum(p.lp_supply)+' LP · '+fmtInt(p.swaps_settled||0)+' fills</b></div>'
+            +'</div>'
+            +'<div class=x-row-gap style="justify-content:space-between;font-size:12px;color:var(--dim)">'
+            +'<span>PoR A: <code class=inline>'+escH((p.por_a_addr||'self-custody').slice(0,22))+'</code> · PoR B: <code class=inline>'+escH((p.por_b_addr||'self-custody').slice(0,22))+'</code>'+(myBal?(' · <b style="color:var(--ok)">Your LP: '+fmtNum(myBal)+' ('+myPct.toFixed(1)+'%)</b>'):'')+'</span>'
+            +'<div class=x-row-gap>'
+            +'<button type=button class="x-btn-fun sm" data-pick-pool="'+escH(p.id)+'">⇄ Swap</button>'
+            +'<button type=button class=x-pill-sm data-add-lp="'+escH(p.id)+'" data-ca="'+escH(p.chain_a)+'" data-cb="'+escH(p.chain_b)+'">+ Add LP</button>'
+            +'<button type=button class=x-pill-sm data-lp-tk="'+escH(p.lp_ticker)+'" data-lp-a="'+escH(p.chain_a)+'" data-lp-b="'+escH(p.chain_b)+'" data-launch-lp=1>🚀 Launch on FUN</button>'
+            +'</div></div></div>';
+        }).join('');
+      }
+    }
+    if(sEl){
+      if(!S.swaps.length){
+        sEl.innerHTML='<div class="x-otc-item dim">No active atomic HTLC swaps yet. Open a swap on the right to walk through the 5-step Nash-safe HTLC lifecycle!</div>';
+      }else{
+        var steps=['QUOTED','MAKER_QUOTED','TAKER_LOCKED','MAKER_LOCKED','SETTLED'];
+        sEl.innerHTML=S.swaps.slice(0,20).map(function(sw){
+          var idx=steps.indexOf(sw.state),isSlash=sw.state==='SLASH_PROOF';
+          var stpHtml=steps.map(function(st,i){
+            var cls=isSlash&&i===2?'bad':(idx>i||(sw.state==='SETTLED'))?'done':(idx===i?'now':'');
+            return '<div class="x-step '+cls+'">'+(i+1)+'. '+st.replace('_',' ')+'</div>';
+          }).join('');
+          var metaIn=getChainMeta(sw.in_chain),metaOut=getChainMeta(sw.out_chain);
+          var htlcIn=null,htlcOut=null;
+          try{
+            if(sw.maker){
+              htlcIn=QWG_E2EE.buildHTLC({hashHex:sw.hashlock,recipPub:sw.maker_pub_chain_in||sw.maker,refundPub:sw.taker_refund_pub||sw.taker,locktime:sw.timelock_a,hrp:metaIn.hrp,tier:metaIn.htlc_tier});
+              htlcOut=QWG_E2EE.buildHTLC({hashHex:sw.hashlock,recipPub:sw.taker,refundPub:sw.maker,locktime:sw.timelock_b,hrp:metaOut.hrp,tier:metaOut.htlc_tier});
+            }
+          }catch(e){}
+          var mySec=loadSwapSecret(sw.hashlock);
+          var actBox='';
+          if(sw.state==='QUOTED'){
+            actBox='<button type=button class="x-btn-fun sm" data-sw-act=commit data-sw-id="'+escH(sw.id)+'">🤝 Commit Quote as Bonded LP (BIP340)</button>';
+          }else if(sw.state==='MAKER_QUOTED'&&htlcIn){
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Taker Lock Address ('+escH(sw.in_chain)+' · '+escH(htlcIn.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcIn.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcIn.address)+'">Copy</button></div>'
+              +'<div class=x-row-gap>'
+              +'<button type=button class="x-btn-fun sm" data-sw-fund="'+escH(sw.id)+'" data-ch="'+escH(sw.in_chain)+'" data-addr="'+escH(htlcIn.address)+'" data-amt="'+escH(sw.amount_in)+'" data-sc="'+escH(htlcIn.scriptHex)+'">⚡ Fund '+escH(sw.amount_in)+' '+escH(sw.in_chain)+' via Browser Wallet</button>'
+              +'<button type=button class=x-pill-sm data-sw-act=lock_in data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcIn.address)+'" data-sc="'+escH(htlcIn.scriptHex)+'">Record Lock TXID</button></div>';
+          }else if(sw.state==='TAKER_LOCKED'&&htlcOut){
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Taker TXID:</b> <code class=inline>'+escH(sw.txid_in.slice(0,24))+'…</code><br>'
+              +'<b>Maker Counter-HTLC ('+escH(sw.out_chain)+' · '+escH(htlcOut.tier)+'):</b> <code class=x-ca-code style="font-size:11.5px">'+escH(htlcOut.address)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(htlcOut.address)+'">Copy</button></div>'
+              +'<div class=x-row-gap>'
+              +'<button type=button class="x-btn-fun sm" data-sw-act=lock_out data-sw-id="'+escH(sw.id)+'" data-addr="'+escH(htlcOut.address)+'" data-sc="'+escH(htlcOut.scriptHex)+'">🔒 Maker: Lock '+fmtNum(sw.amount_out)+' '+escH(sw.out_chain)+' TXID</button>'
+              +'<button type=button class=x-pill-sm style="color:var(--bad);border-color:rgba(244,33,46,.45)" data-sw-act=slash data-sw-id="'+escH(sw.id)+'">⚔ Ghosting Slash Proof</button></div>';
+          }else if(sw.state==='MAKER_LOCKED'){
+            actBox='<div style="font-size:12px;margin:6px 0"><b>Maker Counter-HTLC TXID:</b> <code class=inline>'+escH(sw.txid_out.slice(0,24))+'…</code>'+(mySec?' · <b style="color:var(--ok)">32B Preimage ready in browser vault!</b>':'')+'</div>'
+              +'<div class=x-row-gap><button type=button class="x-btn-fun sm" data-sw-act=settle data-sw-id="'+escH(sw.id)+'" data-sw-h="'+escH(sw.hashlock)+'">🔓 Reveal Preimage &amp; Settle Swap Atomically ⚡</button></div>';
+          }else if(sw.state==='SETTLED'){
+            actBox='<div style="font-size:12px;color:var(--ok);font-weight:700">✓ ATOMICALLY SETTLED · SHA256(secret) == H VERIFIED · Pool x·y=k reserves updated · Preimage <code class=inline>'+escH((sw.secret||'').slice(0,18))+'…</code></div>';
+          }else if(sw.state==='SLASH_PROOF'){
+            actBox='<div style="font-size:12px;color:var(--bad);font-weight:700">⚔ ANTI-GHOSTING SLASH PROOF RECORDED for maker '+escH((sw.maker||'').slice(0,14))+'…</div>';
+          }
+          return '<div class=x-otc-item>'
+            +'<div class=x-otc-pair><span><b>'+fmtNum(sw.amount_in)+' '+escH(sw.in_chain)+'</b> → <b style="color:var(--ok)">'+fmtNum(sw.amount_out)+' '+escH(sw.out_chain)+'</b> <span class=dim style="font-size:12px">via $'+escH(sw.lp_ticker)+'</span></span>'
+            +'<span class=mono style="font-size:11px;color:var(--dim)">H: '+escH(sw.hashlock.slice(0,14))+'… · ID '+escH(sw.id)+'</span></div>'
+            +'<div class=x-stepper>'+stpHtml+'</div>'+actBox+'</div>';
+        }).join('');
+      }
+    }
+  }
+  function updateSwapPreview(){
+    var out=document.getElementById('x-sw-preview'),sel=document.getElementById('x-sw-pool'),dirEl=document.getElementById('x-sw-dir'),amtEl=document.getElementById('x-sw-amt');
+    if(!out||!sel||!dirEl||!amtEl)return;
+    var p=S.pools.filter(function(x){return x.id===sel.value;})[0];
+    if(!p){out.innerHTML='<span class=dim style="font-size:12px">Select or create an LP(A, B) pool to compute live deterministic x·y=k swap quotes.</span>';return;}
+    var dir=dirEl.value,amt=parseFloat(amtEl.value)||0;
+    var rin=dir==='A_TO_B'?p.reserve_a:p.reserve_b,rout=dir==='A_TO_B'?p.reserve_b:p.reserve_a;
+    var cin=dir==='A_TO_B'?p.chain_a:p.chain_b,cout=dir==='A_TO_B'?p.chain_b:p.chain_a;
+    if(amt<=0||rin<=0||rout<=0){out.innerHTML='<span class=dim>Enter positive swap input.</span>';return;}
+    var fee=amt*(p.fee_bps/10000),net=amt-fee,dy=(rout*net)/(rin+net),spot=rout/rin,imp=Math.max(0,(1-(dy/amt)/spot)*100);
+    out.innerHTML='<div class="x-e2ee-box unlocked" style="font-size:12.5px">'
+      +'<div>You receive: <b style="color:var(--ok);font-size:15px">'+fmtNum(dy)+' '+escH(cout)+'</b> <span class=dim>(for '+amt+' '+escH(cin)+')</span></div>'
+      +'<div class=dim style="margin-top:3px">Impact: <b>'+imp.toFixed(2)+'%</b> · Fee ('+p.fee_bps+' bps): <b>'+fmtNum(fee)+' '+escH(cin)+'</b> (80% → $'+escH(p.lp_ticker)+' LP holders) · Nash Timelocks: <b>T_A=4h &gt; T_B=1h</b></div></div>';
+  }
   function loadAll(){
     var reqs=[
       fetch('/graph/superchain.json').then(function(r){return r.json();}).catch(function(){return null;}),
-      fetch('/graph/otc.json').then(function(r){return r.json();}).catch(function(){return {orders:[]};})
+      fetch('/graph/otc.json').then(function(r){return r.json();}).catch(function(){return {orders:[]};}),
+      fetch('/graph/pools.json').then(function(r){return r.json();}).catch(function(){return {pools:[]};}),
+      fetch('/graph/swaps.json').then(function(r){return r.json();}).catch(function(){return {swaps:[]};})
     ];
     if(fb){
       reqs.push(fetch(fb+'/api/board').then(function(r){return r.json();}).catch(function(){return [];}));
@@ -1903,14 +2203,16 @@ function tryUnlockAll(secHex){
     Promise.all(reqs).then(function(a){
       if(a[0]&&a[0].chains)S.radar=a[0];
       if(a[1]&&Array.isArray(a[1].orders))S.otc=a[1].orders;
-      if(fb){S.board=Array.isArray(a[2])?a[2]:[];S.qview=a[3]||null;S.book=a[4]||{orders:[]};}
+      if(a[2]&&Array.isArray(a[2].pools))S.pools=a[2].pools;
+      if(a[3]&&Array.isArray(a[3].swaps))S.swaps=a[3].swaps;
+      if(fb){S.board=Array.isArray(a[4])?a[4]:[];S.qview=a[5]||null;S.book=a[6]||{orders:[]};}
       renderRail();
-      if(term){renderHeroKpis();renderFunBoard();renderRadar();renderOtc();renderOsint();}
+      if(term){renderHeroKpis();renderFunBoard();renderRadar();renderAmmPools();renderOtc();renderOsint();}
     }).catch(function(){});
   }
   loadAll();setInterval(loadAll,20000);
   if(!term)return;
-  if(location.hash){var h=location.hash.slice(1);if(['fun','otc','mine','launch','osint'].indexOf(h)!==-1)showTab(h);}
+  if(location.hash){var h=location.hash.slice(1);if(['fun','amm','otc','mine','launch','osint'].indexOf(h)!==-1)showTab(h);}
   // Restore or prepare local secp256k1 key for OTC signing
   var otcSec=document.getElementById('x-otc-sec'),otcPub=document.getElementById('x-otc-pub');
   function syncOtcKey(){
@@ -1985,15 +2287,115 @@ function tryUnlockAll(secHex){
   });
   calcAmm();
   term.addEventListener('click',function(ev){
-    var lb=ev.target.closest('#x-amm-launch-btn');
+    var lb=ev.target.closest('#x-amm-launch-btn,[data-launch-lp]');
     if(lb){
       var tk=lb.getAttribute('data-lp-tk'),a=lb.getAttribute('data-lp-a'),b=lb.getAttribute('data-lp-b');
       var nEl=document.getElementById('x-ln-name'),tEl=document.getElementById('x-ln-ticker'),dEl=document.getElementById('x-ln-desc');
       if(nEl)nEl.value='LP Pool '+a+'-'+b;
       if(tEl)tEl.value=tk;
       if(dEl)dEl.value='Zero-custody 3rd-chain atomic-swap AMM LP token for '+a+' <-> '+b+'. Dual PoW curves + 80% block-owed holder yield.';
-      showTab('launch');toast('Pre-filled $'+tk+' AMM pool on FUN Launcher!');
+      showTab('launch');toast('Pre-filled $'+tk+' AMM pool on FUN Launcher!');return;
     }
+    if(ev.target.closest('#x-btn-unisat')){connectUnisat();return;}
+    if(ev.target.closest('#x-btn-btc-other')){connectBtcOther();return;}
+    if(ev.target.closest('#x-btn-bch')){connectBchWallet();return;}
+    if(ev.target.closest('#x-btn-newbip')){var ns=QWG_E2EE.randHex();try{sessionStorage.setItem('qwg-e2ee-sec',ns);}catch(e){}renderWalletBar();toast('Rotated local BIP340 key');return;}
+    var pp=ev.target.closest('[data-pick-pool]');
+    if(pp){S.selPool=pp.getAttribute('data-pick-pool');var sp=document.getElementById('x-sw-pool');if(sp)sp.value=S.selPool;renderAmmPools();var sf=document.getElementById('x-swap-form');if(sf)sf.scrollIntoView({behavior:'smooth',block:'center'});return;}
+    var al=ev.target.closest('[data-add-lp]');
+    if(al){
+      var pid=al.getAttribute('data-add-lp'),ca=al.getAttribute('data-ca'),cb=al.getAttribute('data-cb');
+      var aa=prompt('Add '+ca+' self-custodial LP reserve to pool:', '0.01');if(!aa)return;
+      var ab=prompt('Add proportional '+cb+' self-custodial LP reserve:', '1');if(!ab)return;
+      var body=QWG_E2EE.signPoolAdd(getLocalSec(),{pool_id:pid,add_a:aa,add_b:ab,por_a_addr:S.w.btcAddr||'',por_b_addr:S.w.bchAddr||''});
+      fetch('/graph/pools/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})
+        .then(function(r){return r.json();}).then(function(d){
+          if(d.error){toast('Add LP error: '+d.error);return;}
+          toast('Minted +'+fmtNum(d.lp_minted)+' LP shares!');loadAll();
+        }).catch(function(ex){toast(ex.message);});
+      return;
+    }
+    var sfnd=ev.target.closest('[data-sw-fund]');
+    if(sfnd){
+      var sid=sfnd.getAttribute('data-sw-fund'),ch=sfnd.getAttribute('data-ch'),addr=sfnd.getAttribute('data-addr'),amt=sfnd.getAttribute('data-amt'),sc=sfnd.getAttribute('data-sc');
+      fundHtlcWallet(ch,addr,amt).then(function(txid){
+        if(!txid)return;
+        var b=QWG_E2EE.signSwapStep(getLocalSec(),{swap_id:sid,action:'lock_in',txid:txid,htlc_addr:addr,htlc_script:sc});
+        fetch('/graph/swaps/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)})
+          .then(function(r){return r.json();}).then(function(d){if(!d.error){toast('HTLC lock TXID recorded!');loadAll();}});
+      });
+      return;
+    }
+    var sa=ev.target.closest('[data-sw-act]');
+    if(sa){
+      var act=sa.getAttribute('data-sw-act'),sid2=sa.getAttribute('data-sw-id'),addr2=sa.getAttribute('data-addr')||'',sc2=sa.getAttribute('data-sc')||'',txid2='',sec2='';
+      if(act==='lock_in'||act==='lock_out'){
+        txid2=prompt('Paste funded L1 HTLC TXID for '+act+' (or demo hex for testnet/dry-run):','');
+        if(!txid2||!txid2.trim())return;
+      }else if(act==='settle'){
+        var saved=loadSwapSecret(sa.getAttribute('data-sw-h')||'');
+        sec2=saved||prompt('Paste 64-hex HTLC preimage secret (SHA256(secret)==H):','');
+        if(!sec2||sec2.trim().length!==64){toast('Valid 64-hex preimage secret required');return;}
+        txid2=prompt('Optional claim TXID (or leave blank):','')||'';
+      }
+      var stepBody=QWG_E2EE.signSwapStep(getLocalSec(),{swap_id:sid2,action:act,txid:txid2.trim(),htlc_addr:addr2,htlc_script:sc2,secret:sec2.trim(),maker_bond_qwc:'bonded-browser-lp'});
+      fetch('/graph/swaps/update',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(stepBody)})
+        .then(function(r){return r.json();}).then(function(d){
+          if(d.error){toast('✗ '+d.error);return;}
+          toast('✓ Swap '+d.id+' → '+d.state);loadAll();
+        }).catch(function(ex){toast(ex.message);});
+      return;
+    }
+  });
+  // Pool Creator Form (Browser-Wallet PoR + BIP340 Genesis)
+  ['x-pc-a','x-pc-b'].forEach(function(id){
+    var el=document.getElementById(id);
+    if(el)el.addEventListener('change',function(){
+      var a=(document.getElementById('x-pc-a')||{}).value||'BTC',b=(document.getElementById('x-pc-b')||{}).value||'BCH';
+      var tEl=document.getElementById('x-pc-tk');if(tEl)tEl.value=('LP'+a.slice(0,3)+b.slice(0,3)).replace(/[^A-Z0-9]/g,'').slice(0,10);
+    });
+  });
+  var poolForm=document.getElementById('x-pool-form');
+  if(poolForm)poolForm.addEventListener('submit',async function(ev){
+    ev.preventDefault();
+    var out=document.getElementById('x-pool-res');
+    try{
+      var ca=document.getElementById('x-pc-a').value,cb=document.getElementById('x-pc-b').value;
+      var ra=document.getElementById('x-pc-ra').value.trim(),rb=document.getElementById('x-pc-rb').value.trim();
+      var fee=document.getElementById('x-pc-fee').value,tk=document.getElementById('x-pc-tk').value.trim().toUpperCase();
+      var porA=document.getElementById('x-pc-pora').value.trim()||S.w.btcAddr,porB=document.getElementById('x-pc-porb').value.trim()||S.w.bchAddr;
+      out.innerHTML='<span class=dim>Signing Proof-of-Reserve + BIP340 LP Pool Genesis…</span>';
+      var porASig=(ca==='BTC'&&S.w.btcAddr)?await signBtcPoR('lp-por-v1:'+tk+':'+ca+':'+ra+':'+porA):'';
+      var payload=QWG_E2EE.signPoolCreate(getLocalSec(),{chain_a:ca,chain_b:cb,reserve_a:ra,reserve_b:rb,fee_bps:fee,lp_ticker:tk,por_a_addr:porA,por_a_utxo:document.getElementById('x-pc-ua').value.trim(),por_b_addr:porB,por_b_utxo:document.getElementById('x-pc-ub').value.trim(),por_a_sig:porASig,por_a_wallet:S.w.btcName||'self-custody',por_b_wallet:S.w.bchName||'self-custody'});
+      var resp=await fetch('/graph/pools',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(function(r){return r.json();});
+      if(resp.error){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(resp.error)+'</div>';return;}
+      S.selPool=resp.id;
+      out.innerHTML='<div class="x-e2ee-box unlocked"><b style="color:var(--ok)">✓ $'+escH(resp.lp_ticker)+' Pool Live!</b> Minted <b>'+fmtNum(resp.lp_supply)+' LP</b> · ID <code class=inline>'+escH(resp.id)+'</code>'+(porASig?' · BIP322 Wallet PoR Verified':'')+'</div>';
+      toast('Created $'+resp.lp_ticker+' LP pool!');loadAll();
+    }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
+  });
+  // 1-Click E2E Atomic Swap Form
+  ['x-sw-pool','x-sw-dir','x-sw-amt'].forEach(function(id){
+    var el=document.getElementById(id);if(el){el.addEventListener('change',updateSwapPreview);el.addEventListener('input',updateSwapPreview);}
+  });
+  var swapForm=document.getElementById('x-swap-form');
+  if(swapForm)swapForm.addEventListener('submit',async function(ev){
+    ev.preventDefault();
+    var out=document.getElementById('x-swap-res');
+    try{
+      var pid=document.getElementById('x-sw-pool').value;if(!pid)throw new Error('Create or select an LP(A, B) pool first');
+      var dir=document.getElementById('x-sw-dir').value,amt=document.getElementById('x-sw-amt').value.trim();
+      var recv=document.getElementById('x-sw-recv').value.trim()||(dir==='A_TO_B'?S.w.bchAddr:S.w.btcAddr);
+      var secretHex=QWG_E2EE.randHex(),hashlock=QWG_E2EE.sha256Hex(secretHex);
+      saveSwapSecret(hashlock,secretHex);
+      var now=Math.floor(Date.now()/1000);
+      var payload=QWG_E2EE.signSwapOpen(getLocalSec(),{pool_id:pid,direction:dir,amount_in:amt,hashlock:hashlock,taker_recv_addr:recv,taker_refund_pub:S.w.btcPub||QWG_E2EE.pubHex(getLocalSec()),timelock_a:now+14400,timelock_b:now+3600});
+      out.innerHTML='<span class=dim>Opening BIP340-signed atomic HTLC swap…</span>';
+      var resp=await fetch('/graph/swaps',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}).then(function(r){return r.json();});
+      if(resp.error){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(resp.error)+'</div>';return;}
+      out.innerHTML='<div class="x-e2ee-box unlocked"><b style="color:var(--ok)">✓ Swap Opened ('+escH(resp.id)+')!</b> 32B secret saved locally in browser vault · Hashlock <code class=inline>'+escH(hashlock.slice(0,18))+'…</code> — follow the 5-step HTLC stepper below!</div>';
+      toast('Atomic swap opened! Secret saved locally.');loadAll();
+    }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
   });
   // Live Stealth Fork P2P Wire Prober
   var probeForm=document.getElementById('x-probe-form');
@@ -2945,32 +3347,34 @@ def markets_page(g: Graph) -> bytes:
         "<code class=inline>OP_SHA256 + OP_CLTV</code>. Zero bridges, zero multisigs, zero pump.fun extraction — straight into real Proof-of-Work curves on FUN.</p>"
         "<div class=x-funnel-steps>"
         "<div class=x-funnel-step data-mkt-tab=fun><div class=x-fs-num><span>STEP 01</span><span>→</span></div>"
-        "<b>Hold ANY SHA-256 Chain</b><span>Live P2P-probed forks + real-time BTC coinbase AuxPoW &amp; stealth fork radar.</span></div>"
-        "<div class=x-funnel-step data-mkt-tab=otc><div class=x-fs-num><span>STEP 02</span><span>→</span></div>"
-        "<b>Trustless HTLC → QWC</b><span>Post or take BIP340-signed OTC swaps &amp; generate P2WSH / P2SH-FORKID lock scripts in-browser.</span></div>"
+        "<b>Hold ANY SHA-256 Chain</b><span>220+ live P2P, Electrum &amp; multi-pool chains + real-time BTC coinbase AuxPoW radar.</span></div>"
+        "<div class=x-funnel-step data-mkt-tab=amm><div class=x-fs-num><span>STEP 02</span><span>→</span></div>"
+        "<b>3rd-Chain LP(A, B) AMM</b><span>Connect Unisat / Xverse / BCH, mint LP shares &amp; swap A ⇄ B via atomic HTLCs — zero bridges.</span></div>"
         "<div class='x-funnel-step accent' data-mkt-tab=launch><div class=x-fs-num><span>STEP 03</span><span>⚡</span></div>"
-        "<b>Trade, Mine &amp; Launch on FUN</b><span>Buy or mine real Bitcoin-fork coins ($LANT) on BTC &amp; QWEN curves — 80% block-owed pays holders.</span></div>"
+        "<b>Trade, Mine &amp; Launch on FUN</b><span>Dual BTC &amp; QWEN PoW curves ($LANT) — 80% block-owed pays holders in native L1 coins.</span></div>"
         "</div>"
         "<div class=x-row-gap>"
         + ("<a class=x-btn-fun href='/fun/'>⚡ Enter FUN Exchange (/fun/)</a>" if has_fun else "")
-        + ("<button type=button class=x-btn-cyan data-mkt-tab=launch>🚀 Launch a Real PoW Coin</button>" if has_fun else "")
-        + "<button type=button class=x-pill-sm data-mkt-tab=otc>⇄ Open OTC Swap Desk</button>"
+        + "<button type=button class=x-btn-cyan data-mkt-tab=amm>🧬 Create / Swap LP(A, B) Pool</button>"
+        + ("<button type=button class=x-pill-sm data-mkt-tab=launch>🚀 Launch PoW Coin</button>" if has_fun else "")
+        + "<button type=button class=x-pill-sm data-mkt-tab=otc>⇄ OTC &amp; HTLC</button>"
         "<a class=x-pill-sm href='/graph/superchain.json' target=_blank>Radar JSON</a>"
         "</div>"
         "<div class=x-kpi-row>"
-        "<div class=x-kpi id=x-kpi-chains><small>Live SHA-256 Chains</small><b>Scanning…</b><em>Stateless P2P Dialer</em></div>"
+        "<div class=x-kpi id=x-kpi-chains><small>Live Superchain Radar</small><b>Scanning…</b><em>12 Live OSINT Feeds</em></div>"
         "<div class=x-kpi id=x-kpi-aux><small>BTC Merge-Miners</small><b>Scanning…</b><em>Live Coinbase OSINT</em></div>"
         "<div class=x-kpi id=x-kpi-fun><small>FUN PoW Markets</small><b>Loading…</b><em>Dual BTC &amp; QWEN Curves</em></div>"
-        "<div class=x-kpi id=x-kpi-otc><small>Trustless OTC &amp; HTLC</small><b>Loading…</b><em>BIP340 · Zero Bridges</em></div>"
+        "<div class=x-kpi id=x-kpi-otc><small>LP Pools &amp; Swaps</small><b>Loading…</b><em>BIP340 · Zero Bridges</em></div>"
         "</div></section>"
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-        "<a href='#fun' class=on data-mkt-tab=fun>🔥 FUN &amp; Superchain</a>"
-        "<a href='#otc' data-mkt-tab=otc>⇄ OTC Desk &amp; HTLC</a>"
-        + ("<a href='#mine' data-mkt-tab=mine>⛏ Mine on FUN</a>" if has_fun else "")
-        + ("<a href='#launch' data-mkt-tab=launch>🚀 Launch Coin</a>" if has_fun else "")
-        + "<a href='#osint' data-mkt-tab=osint>📡 BTC AuxPoW OSINT</a>"
+        "<a href='#fun' class=on data-mkt-tab=fun>🔥 FUN &amp; Radar</a>"
+        "<a href='#amm' data-mkt-tab=amm>🧬 LP(A, B) AMM</a>"
+        "<a href='#otc' data-mkt-tab=otc>⇄ OTC &amp; HTLC</a>"
+        + ("<a href='#mine' data-mkt-tab=mine>⛏ Mine</a>" if has_fun else "")
+        + ("<a href='#launch' data-mkt-tab=launch>🚀 Launch</a>" if has_fun else "")
+        + "<a href='#osint' data-mkt-tab=osint>📡 AuxPoW OSINT</a>"
         "</div>"
     )
     panel_fun = (
@@ -3013,6 +3417,70 @@ def markets_page(g: Graph) -> bytes:
         "</div></div>"
         "<button type=submit class='x-btn-fun sm'>⚡ Probe Live P2P Wire</button>"
         "</form><div id=x-probe-res style='margin-top:10px'></div>"
+        "</div></div></div>"
+    )
+    panel_amm = (
+        "<div id=x-mp-amm class=x-mkt-panel>"
+        "<div class=x-wbar>"
+        "<div class=x-row-gap>"
+        "<button type=button id=x-btn-unisat class='x-btn-fun sm'>🟠 Connect Unisat (BTC)</button>"
+        "<button type=button id=x-btn-btc-other class=x-pill-sm>🟣 Xverse / Leather (BTC)</button>"
+        "<button type=button id=x-btn-bch class=x-pill-sm>🟢 BCH / Paytaca</button>"
+        "<button type=button id=x-btn-newbip class=x-pill-sm>🔑 Rotate BIP340</button>"
+        "</div>"
+        "<div class=x-wstatus>"
+        "<span id=x-w-btc class=x-wchip>BTC Wallet: Not Connected</span>"
+        "<span id=x-w-bch class=x-wchip>BCH Wallet: CashAddr Ready</span>"
+        "<span id=x-w-bip class='x-wchip on'>BIP340: Loading…</span>"
+        "</div></div>"
+        "<div class=x-otc-grid>"
+        "<div class=x-otc-card>"
+        "<h3>🧬 Create Zero-Custody LP(A, B) Pool <span class=x-sig-pill>Return to SHA-256</span></h3>"
+        "<div class=x-nash-box><b>Zero Bridge Custody:</b> Your initial BTC &amp; BCH stay in your own wallets (signed via BIP322/CashAddr Proof-of-Reserve). "
+        "Chain C (<code class=inline>$LPAB</code>) mints √(R_A·R_B) LP tokens, prices swaps at <code class=inline>x·y=k</code>, and pairs with FUN dual curves!</div>"
+        "<form id=x-pool-form>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Chain A (SHA-256 / UTXO)</label><select id=x-pc-a class=x-sel><option value='BTC'>BTC</option><option value='QWEN'>QWEN</option></select></div>"
+        "<div class=x-field><label>Chain B (SHA-256 / UTXO)</label><select id=x-pc-b class=x-sel><option value='BCH'>BCH</option><option value='QWEN'>QWEN</option></select></div>"
+        "</div>"
+        "<div style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px'>"
+        "<div class=x-field><label>Initial LP R_A</label><input id=x-pc-ra class='x-inp mono' type=number step=any required value='0.05'></div>"
+        "<div class=x-field><label>Initial LP R_B</label><input id=x-pc-rb class='x-inp mono' type=number step=any required value='5'></div>"
+        "<div class=x-field><label>Fee (bps)</label><input id=x-pc-fee class='x-inp mono' type=number min=1 max=500 value='30'></div>"
+        "</div>"
+        "<div class=x-field><label>3rd-Chain LP Token Ticker</label><input id=x-pc-tk class='x-inp mono' maxlength=10 value='LPBTCBCH' required></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>PoR Chain-A Address (auto-filled from Unisat/Xverse)</label><input id=x-pc-pora class='x-inp mono' placeholder='bc1q...'></div>"
+        "<div class=x-field><label>PoR Chain-A UTXO (optional txid:vout)</label><input id=x-pc-ua class='x-inp mono' placeholder='txid:0'></div>"
+        "</div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>PoR Chain-B Address (CashAddr / Bech32)</label><input id=x-pc-porb class='x-inp mono' placeholder='bitcoincash:q...'></div>"
+        "<div class=x-field><label>PoR Chain-B UTXO (optional txid:vout)</label><input id=x-pc-ub class='x-inp mono' placeholder='txid:0'></div>"
+        "</div>"
+        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Sign PoR + BIP340 &amp; Mint LP(A, B) Pool</button>"
+        "</form><div id=x-pool-res style='margin-top:10px'></div>"
+        "</div>"
+        "<div class=x-otc-card>"
+        "<h3>⇄ E2E Trustless Swap (Atomic HTLC) <span class=x-sig-pill>P2WSH + CashAddr</span></h3>"
+        "<div class=x-nash-box><b>Nash Equilibrium:</b> Taker locks <code class=inline>T_A=4h</code> first → Bonded LP locks <code class=inline>T_B=1h</code> counter-HTLC (ghosting = slash proof!) → Taker reveals 32B secret to claim &amp; update pool <code class=inline>x·y=k</code> reserves.</div>"
+        "<form id=x-swap-form>"
+        "<div class=x-field><label>Select Live LP(A, B) Pool</label><select id=x-sw-pool class=x-sel></select></div>"
+        "<div class=x-htlc-grid>"
+        "<div class=x-field><label>Direction</label><select id=x-sw-dir class=x-sel><option value='A_TO_B'>Chain A → Chain B</option><option value='B_TO_A'>Chain B → Chain A</option></select></div>"
+        "<div class=x-field><label>Swap Input Amount</label><input id=x-sw-amt class='x-inp mono' type=number step=any required value='0.005'></div>"
+        "</div>"
+        "<div id=x-sw-preview style='margin-bottom:10px'></div>"
+        "<div class=x-field><label>Your Destination Address on Output Chain</label><input id=x-sw-recv class='x-inp mono' placeholder='bitcoincash:q... or bc1q...'></div>"
+        "<button type=submit class='x-btn-fun' style='width:100%'>⚡ Open Atomic Swap (BIP340 + Browser Secret H)</button>"
+        "</form><div id=x-swap-res style='margin-top:10px'></div>"
+        "</div></div>"
+        "<div style='padding:0 20px 14px'><div class=x-otc-card>"
+        "<h3>🏊 Live 3rd-Chain LP(A, B) Pools <span class=dim style='font-size:12px;font-weight:500'>Zero-custody pools · run <code class=inline>python3 tools/lp_solver.py</code> to auto-fill swaps</span></h3>"
+        "<div id=x-amm-pools class=dim>Loading live LP(A, B) pools…</div>"
+        "</div></div>"
+        "<div style='padding:0 20px 24px'><div class=x-otc-card>"
+        "<h3>🔐 Active E2E Atomic HTLC Swaps (5-Step Interactive Stepper)</h3>"
+        "<div id=x-amm-swaps class=dim>Loading atomic swaps…</div>"
         "</div></div></div>"
     )
     panel_otc = (
@@ -3128,7 +3596,7 @@ def markets_page(g: Graph) -> bytes:
         "<div id=x-osint-gh class=dim>Loading GitHub fork scan…</div></div>"
         "</div></div>"
     )
-    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_otc}{panel_mine}{panel_launch}{panel_osint}</div>"
+    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_fun}{panel_amm}{panel_otc}{panel_mine}{panel_launch}{panel_osint}</div>"
     return page(f"{brand()}: SHA-256 Superchain & FUN", body, active="markets", wide=True)
 
 
@@ -3566,7 +4034,7 @@ class Handler(BaseHTTPRequestHandler):
             u = urlsplit(self.path)
             if u.path == "/fun" or u.path.startswith("/fun/"):
                 return self.fun(u)
-            if u.path in ("/graph/superchain/probe", "/graph/otc"):
+            if u.path in ("/graph/superchain/probe", "/graph/otc", "/graph/pools", "/graph/pools/add", "/graph/swaps", "/graph/swaps/update"):
                 if superchain is None:
                     return self.send(503, json.dumps({"error": "superchain module unavailable"}), "application/json; charset=utf-8")
                 n = int(self.headers.get("Content-Length") or 0)
@@ -3577,8 +4045,20 @@ class Handler(BaseHTTPRequestHandler):
                     if u.path == "/graph/superchain/probe":
                         res = superchain.probe_custom(body)
                         return self.send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
-                    res = superchain.otc_add(body)
-                    return self.send(201, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    if u.path == "/graph/otc":
+                        res = superchain.otc_add(body)
+                        return self.send(201, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    if u.path == "/graph/pools":
+                        res = superchain.pool_create(body)
+                        return self.send(201, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    if u.path == "/graph/pools/add":
+                        res = superchain.pool_add_lp(body)
+                        return self.send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    if u.path == "/graph/swaps":
+                        res = superchain.swap_open(body)
+                        return self.send(201, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                    res = superchain.swap_update(body)
+                    return self.send(200, json.dumps(res, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
                 except Exception as ex:  # noqa: BLE001
                     return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             self.pass_on()
@@ -3722,6 +4202,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/graph/otc.json":
             ords = superchain.otc_load() if superchain is not None else []
             return self.send(200, json.dumps({"updated": int(time.time()), "orders": ords}, ensure_ascii=False, indent=1),
+                             "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/graph/pools.json":
+            pls = superchain.pool_load() if superchain is not None else []
+            return self.send(200, json.dumps({"updated": int(time.time()), "pools": pls}, ensure_ascii=False, indent=1),
+                             "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/graph/swaps.json":
+            sws = superchain.swap_load() if superchain is not None else []
+            return self.send(200, json.dumps({"updated": int(time.time()), "swaps": sws}, ensure_ascii=False, indent=1),
                              "application/json; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/graph/leaderboard":
             return self.send(200, leaderboard_page(g, q), "text/html; charset=utf-8")

@@ -5241,7 +5241,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div id=x-wp-keys class=x-w-pane style='display:none'><div id=x-wp-keys-body></div></div>"
         "</div></div></div>"
     )
-    body = top + f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{strip}{grid}{tabs}{w_modal}</div>"
+    body = f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{top}{strip}{grid}{tabs}{w_modal}</div>"
     return page(f"{brand()}: Exchange · {sym}", body, active="trade", wide=True)
 
 

@@ -33,13 +33,19 @@
     site_brand = f"<a class=x-site-brand href='/' aria-label='aichat.fyi home'{marker_home}>aichat.fyi</a>"
     menu_title = f"<summary><span>Menu</span><span class=x-site-current>{current}</span></summary>"
     left_rail = (
-        "<header class=x-left><div>" + site_brand
+        "<header class=x-left id=x-desktop-rail><div>" + site_brand
         + f"<details class=x-site-menu open>{menu_title}<nav class='x-nav x-site-nav' aria-label='Primary'>{core}{more_html}</nav></details>"
         "</div><div class=x-left-foot>"
         f"<div class=x-live-meta><span class='x-dot{' syncing' if syncing else ''}'></span>"
         f"<div class=x-live-txt><b class=num>Block {live_h:,}</b><span>{peers_n} peer{'' if peers_n == 1 else 's'} · {'syncing' if syncing else 'live'}</span></div></div>"
         f"<button type=button class=x-theme-btn data-theme-toggle title='Switch light/dark theme' aria-label='Toggle theme'>{ICO['sun']}</button>"
         "</div></header>"
+    )
+    rail_toggle = (
+        "<button type=button id=x-rail-toggle class=x-rail-toggle aria-controls=x-desktop-rail "
+        "aria-expanded=true aria-label='Hide navigation' title='Hide navigation' hidden>"
+        "<svg viewBox='0 0 20 20' width='16' height='16' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'>"
+        "<rect x='2.5' y='3.5' width='15' height='13' rx='2'/><path d='M8 3.5v13'/></svg><span>Hide menu</span></button>"
     )
     mob_bar = (
         "<div class=x-site-mobile>" + site_brand

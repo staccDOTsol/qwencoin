@@ -16,7 +16,7 @@ def substitute(before, after, count=1):
     if text.count(before) != count:
         raise SystemExit(f"Unexpected v8 source anchor count for {before!r}")
     text = text.replace(before, after)
-substitute('LIVE = f"<script>{LIVE_JS}</script>"', 'LIVE_JS += ' + repr("\n" + (ROOT / "web_exchange.js").read_text()) + '\nLIVE = f"<script>{LIVE_JS}</script>"')
+substitute('LIVE = f"<script>{LIVE_JS}</script>"', 'LIVE_JS += ' + repr("\n" + (ROOT / "web_exchange.js").read_text() + "\n" + (ROOT / "web_rail.js").read_text()) + '\nLIVE = f"<script>{LIVE_JS}</script>"')
 substitute('def markets_page(g: Graph) -> bytes:\n', (ROOT / 'web_exchange.py.inc').read_text() + '\n\ndef markets_page(g: Graph) -> bytes:\n')
 substitute('        path, q, g = u.path.rstrip("/") or "/", parse_qs(u.query), self.graph\n',
 '''        if exchange_port():
@@ -49,6 +49,8 @@ substitute('''    def do_POST(self) -> None:  # ord answers POST /inscriptions a
                 self.close_connection = True
                 return self.send(405, "Read-only preview\\n", "text/plain; charset=utf-8", {"Allow": "GET, HEAD", "Cache-Control": "no-store"})
 ''')
+substitute('    bcls = " class=x-wide" if wide else ""', '    bcls = " class=\\"x-wide x-ex-workspace\\"" if active == "exchange" else " class=x-wide" if wide else ""')
+substitute('{left_rail}<main class=x-main>', '{left_rail}<main class=x-main>{rail_toggle}')
 nav_start = text.index("    primary_nav = [", text.index("def page(title:"))
 nav_end = text.index("    modal = (", nav_start)
 text = text[:nav_start] + (ROOT / "web_nav.py.inc").read_text() + text[nav_end:]

@@ -974,6 +974,19 @@ body.x-rail-min .x-left-foot{flex-direction:column;padding:8px 6px}
 .x-mkt-row .px{text-align:right;font:800 12px/1.25 ui-monospace,SFMono-Regular,monospace;color:var(--fg);font-variant-numeric:tabular-nums}
 .x-feed-bar{display:flex;gap:4px;flex-wrap:wrap;padding:6px 4px 2px;border-top:1px solid var(--line);margin-top:8px;font-size:10px;color:var(--dim)}
 .x-ob-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;min-width:0}
+.x-chart-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px 8px;min-width:0}
+.x-chart-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.x-chart-ohlc{font:700 11.5px/1.3 ui-monospace,SFMono-Regular,monospace;color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.x-chart-ohlc b{color:var(--fg)}
+.x-chart-box{width:100%;height:300px;position:relative;overflow:hidden;border-radius:10px}
+.x-tf-btn{border:1px solid var(--line);background:var(--bg);color:var(--dim);border-radius:8px;padding:3px 8px;font:700 11px/1.2 inherit;cursor:pointer}
+.x-tf-btn:hover{color:var(--fg);border-color:var(--acc)}
+.x-tf-btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.x-ob-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:1040px){.x-ob-split{grid-template-columns:1fr}}
+.x-l1-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-bottom:1px solid var(--line);font-size:11.5px}
+.x-l1-row:last-child{border-bottom:0}
+.x-l1-row a{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;white-space:nowrap}
 .x-ob-head{display:flex;justify-content:space-between;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:700;padding:0 4px 6px;border-bottom:1px solid var(--line)}
 .x-ob-row{display:grid;grid-template-columns:1fr 1fr 56px;gap:6px;padding:3px 6px;font:700 12px/1.35 ui-monospace,SFMono-Regular,monospace;position:relative;border-radius:5px;margin-top:2px;overflow:hidden;cursor:pointer}
 .x-ob-row:hover{background:var(--navhover)}
@@ -3243,7 +3256,7 @@ function tryUnlockAll(secHex){
   if(!app)return;
   var sym=(app.getAttribute('data-sym')||'BTC-USD-PERP').toUpperCase();
   var initView=(app.getAttribute('data-view')||'ALL').toUpperCase();
-  var T={insts:{},list:[],indices:{},books:{},quoteFx:{},reserves:null,oracle:null,side:'BUY',mode:'LIMIT',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE',btcAddr:'',btcName:'',btcSats:0,depInfo:null};
+  var T={insts:{},list:[],indices:{},books:{},quoteFx:{},reserves:null,oracle:null,side:'BUY',mode:'LIMIT',filter:(initView==='DERIVATIVES'?'PERP':(initView==='SPOT'?'SPOT':'ALL')),nonce:Date.now(),wsPub:null,wsPriv:null,acct:null,unit:'NATIVE',btcAddr:'',btcName:'',btcSats:0,depInfo:null,tf:'15m',chartType:'candle',feedTab:'l1',feed:null,chart:null,cSeries:null,vSeries:null,markLine:null,bidLine:null,askLine:null,lastBar:null,candlesData:null};
   function getSec(){return QWG_E2EE.walletSec();}
   function pxDiv(inst){
     if(!inst)return 1;
@@ -3368,13 +3381,149 @@ function tryUnlockAll(secHex){
     }
     updateTicketSummary();
   }
-  function renderTrades(list){
+  function fmtAgeShort(ts){
+    if(!ts)return '';
+    var d=Math.max(0,Math.floor(Date.now()/1000)-Number(ts));
+    return d<60?(d+'s'):(d<3600?(Math.floor(d/60)+'m'):(Math.floor(d/3600)+'h'));
+  }
+  function renderFeed(){
     var el=document.getElementById('x-tr-tape');if(!el)return;
-    var cur=T.insts[sym];
-    el.innerHTML=(list&&list.length)?list.slice(0,15).map(function(t){
-      var cls=t.taker_side==='BUY'?'bid':'ask';
-      return '<div class="x-ob-row '+cls+'" data-fill-px="'+t.price_sats+'"><b>'+escH(fPx(t.price_sats,cur))+'</b><span>'+fSats(t.qty_sats)+'</span><small>'+escH(t.settlement_state||'')+'</small></div>';
-    }).join(''):'<div class="dim" style="padding:10px;text-align:center;font-size:12px">No trades yet.</div>';
+    var fd=T.feed||{symbol_trades:[],all_trades:[],l1_events:[]};
+    var st=fd.symbol_trades||[],at=fd.all_trades||[],l1=fd.l1_events||[];
+    var c1=document.getElementById('x-fd-cnt-sym'),c2=document.getElementById('x-fd-cnt-all'),c3=document.getElementById('x-fd-cnt-l1');
+    if(c1)c1.textContent=st.length?(' ('+st.length+')'):'';
+    if(c2)c2.textContent=at.length?(' ('+at.length+')'):'';
+    if(c3)c3.textContent=l1.length?(' ('+l1.length+')'):'';
+    if(T.feedTab==='sym'||(T.feedTab==='auto'&&st.length)){
+      var cur=T.insts[sym];
+      el.innerHTML=st.length?st.slice(0,20).map(function(t){
+        var cls=t.taker_side==='BUY'?'bid':'ask';
+        return '<div class="x-ob-row '+cls+'" data-fill-px="'+t.price_sats+'"><b>'+escH(fPx(t.price_sats,cur))+'</b><span>'+fSats(t.qty_sats)+'</span><small>'+escH(fmtAgeShort(t.ts)||t.settlement_state||'')+'</small></div>';
+      }).join(''):'<div class="dim" style="padding:12px 8px;text-align:center;font-size:12px">No fills on '+escH(sym)+' yet — click <b>⛓ L1 Feed</b> or place an order to print the first trade!</div>';
+      return;
+    }
+    if(T.feedTab==='all'){
+      el.innerHTML=at.length?at.slice(0,20).map(function(t){
+        var cls=t.taker_side==='BUY'?'bid':'ask';
+        var ci=T.insts[t.symbol];
+        return '<div class="x-ob-row '+cls+'" data-pick-sym="'+escH(t.symbol)+'"><b>'+escH(t.symbol)+' · '+escH(fPx(t.price_sats,ci))+'</b><span>'+fSats(t.qty_sats)+'</span><small>'+escH(fmtAgeShort(t.ts))+'</small></div>';
+      }).join(''):'<div class="dim" style="padding:12px 8px;text-align:center;font-size:12px">No global CLOB fills yet — switch to <b>⛓ L1 Feed</b> for live on-chain anchors &amp; covenants.</div>';
+      return;
+    }
+    el.innerHTML=l1.length?l1.slice(0,18).map(function(ev){
+      var cls=ev.kind==='CSFS_CTV_PERP'?'ok':(ev.kind==='QCSO_L1_ORDER'?'warn':'');
+      var link=ev.href?('<a href="'+escH(ev.href)+'" target=_blank>'+escH((ev.txid||'view').slice(0,10))+'… ↗</a>'):('<span class=dim>'+escH(fmtAgeShort(ev.ts))+'</span>');
+      return '<div class=x-l1-row><div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+        +'<span class="x-vbadge '+cls+'" style="margin-right:5px;font-size:10px">'+escH(ev.badge||ev.kind)+'</span>'
+        +'<span>'+escH(ev.label)+'</span></div>'+link+'</div>';
+    }).join(''):'<div class="dim" style="padding:12px 8px;text-align:center;font-size:12px">Syncing live L1 feed…</div>';
+  }
+  function renderTrades(list){
+    if(!T.feed)T.feed={symbol_trades:list||[],all_trades:[],l1_events:[]};
+    else if(list)T.feed.symbol_trades=list;
+    if(list&&list.length&&T.feedTab==='l1'&&!T._userPickedFeed)T.feedTab='sym';
+    renderFeed();
+  }
+  function setChartOhlcBanner(b,src){
+    var el=document.getElementById('x-chart-ohlc');if(!el)return;
+    if(!b){el.innerHTML='<span class=dim>'+escH(src||'Loading TradingView candles…')+'</span>';return;}
+    var dp=(T.candlesData&&T.candlesData.decimals!=null)?T.candlesData.decimals:2;
+    var f=function(v){return Number(v||0).toLocaleString(undefined,{minimumFractionDigits:dp,maximumFractionDigits:dp});};
+    var chg=b.open?(((b.close-b.open)/b.open)*100):0;
+    var clr=chg>=0?'var(--ok)':'var(--bad)';
+    el.innerHTML='<span>O <b>'+f(b.open)+'</b></span><span>H <b>'+f(b.high)+'</b></span><span>L <b>'+f(b.low)+'</b></span><span>C <b style="color:'+clr+'">'+f(b.close)+'</b></span>'
+      +'<span style="color:'+clr+'">'+(chg>=0?'+':'')+chg.toFixed(2)+'%</span>'
+      +(src?('<span class=dim style="font-weight:500">· '+escH(src)+'</span>'):'');
+  }
+  function ensureTvChart(){
+    var box=document.getElementById('x-tv-chart');
+    if(!box||typeof window.LightweightCharts==='undefined')return false;
+    if(T.chart)return true;
+    var isLight=document.documentElement.getAttribute('data-theme')==='light';
+    var ch=window.LightweightCharts.createChart(box,{
+      width:box.clientWidth||520,height:300,
+      layout:{background:{type:'solid',color:'transparent'},textColor:isLight?'#536471':'#9aa3ab',fontSize:11},
+      grid:{vertLines:{color:isLight?'rgba(15,20,25,.06)':'rgba(255,255,255,.05)'},horzLines:{color:isLight?'rgba(15,20,25,.06)':'rgba(255,255,255,.05)'}},
+      crosshair:{mode:0},
+      rightPriceScale:{borderColor:isLight?'#eff3f4':'#2f3336'},
+      timeScale:{borderColor:isLight?'#eff3f4':'#2f3336',timeVisible:true,secondsVisible:false}
+    });
+    T.chart=ch;
+    T.vSeries=ch.addHistogramSeries({color:'rgba(29,155,240,.28)',priceFormat:{type:'volume'},priceScaleId:''});
+    T.vSeries.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0}});
+    ch.subscribeCrosshairMove(function(param){
+      if(!param||!param.time||!T.cSeries){if(T.lastBar)setChartOhlcBanner(T.lastBar,T.candlesData&&T.candlesData.source);return;}
+      var pt=param.seriesData&&param.seriesData.get(T.cSeries);
+      if(pt&&pt.open!=null)setChartOhlcBanner(pt,T.candlesData&&T.candlesData.source);
+      else if(pt&&pt.value!=null)setChartOhlcBanner({open:pt.value,high:pt.value,low:pt.value,close:pt.value},T.candlesData&&T.candlesData.source);
+    });
+    if(typeof ResizeObserver!=='undefined'){
+      new ResizeObserver(function(){if(T.chart&&box.clientWidth>60)T.chart.applyOptions({width:box.clientWidth});}).observe(box);
+    }
+    return true;
+  }
+  function rebuildChartSeries(dp){
+    if(!T.chart)return;
+    if(T.cSeries){try{T.chart.removeSeries(T.cSeries);}catch(e){}}
+    T.markLine=T.bidLine=T.askLine=null;
+    var minMove=dp===4?0.0001:(dp===2?0.01:1);
+    var pf={type:'price',precision:dp,minMove:minMove};
+    if(T.chartType==='area'){
+      T.cSeries=T.chart.addAreaSeries({lineColor:'#1d9bf0',topColor:'rgba(29,155,240,.32)',bottomColor:'rgba(29,155,240,.02)',lineWidth:2,priceFormat:pf});
+    }else{
+      T.cSeries=T.chart.addCandlestickSeries({upColor:'#00ba7c',downColor:'#f4212e',borderVisible:false,wickUpColor:'#00ba7c',wickDownColor:'#f4212e',priceFormat:pf});
+    }
+  }
+  function applyChartLines(d){
+    if(!T.cSeries||!d)return;
+    try{if(T.markLine)T.cSeries.removePriceLine(T.markLine);}catch(e){}
+    try{if(T.bidLine)T.cSeries.removePriceLine(T.bidLine);}catch(e){}
+    try{if(T.askLine)T.cSeries.removePriceLine(T.askLine);}catch(e){}
+    T.markLine=T.bidLine=T.askLine=null;
+    if(d.live_mark>0)T.markLine=T.cSeries.createPriceLine({price:d.live_mark,color:'#1d9bf0',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Mark'});
+    if(d.best_bid>0)T.bidLine=T.cSeries.createPriceLine({price:d.best_bid,color:'#00ba7c',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Bid'});
+    if(d.best_ask>0)T.askLine=T.cSeries.createPriceLine({price:d.best_ask,color:'#f4212e',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Ask'});
+  }
+  function loadCandles(){
+    if(!ensureTvChart())return;
+    var symNow=sym,tfNow=T.tf;
+    fetch('/api/v1/candles?symbol='+encodeURIComponent(symNow)+'&tf='+encodeURIComponent(tfNow)+'&limit=240',{cache:'no-store'})
+      .then(function(r){return r.json();}).then(function(d){
+        if(!d||d.error||symNow!==sym||tfNow!==T.tf)return;
+        T.candlesData=d;
+        var bars=d.candles||[];
+        rebuildChartSeries(d.decimals!=null?d.decimals:2);
+        if(bars.length){
+          if(T.chartType==='area'){
+            T.cSeries.setData(bars.map(function(b){return {time:b.time,value:b.close};}));
+          }else{
+            T.cSeries.setData(bars.map(function(b){return {time:b.time,open:b.open,high:b.high,low:b.low,close:b.close};}));
+          }
+          if(T.vSeries){
+            T.vSeries.setData(bars.map(function(b){return {time:b.time,value:b.volume||0,color:b.close>=b.open?'rgba(0,186,124,.28)':'rgba(244,33,46,.28)'};}));
+          }
+          T.lastBar=bars[bars.length-1];
+          setChartOhlcBanner(T.lastBar,d.source+' · '+d.count+' bars');
+          applyChartLines(d);
+          T.chart.timeScale().fitContent();
+        }else{
+          setChartOhlcBanner(null,'Awaiting first ticks for '+symNow);
+        }
+      }).catch(function(){});
+  }
+  function syncChartLiveTick(idx){
+    if(!T.cSeries||!T.lastBar||!idx||!T.insts[sym])return;
+    var cur=T.insts[sym],pxInt=idx.mark_price||idx.index_price||0;
+    if(!pxInt)return;
+    var px=Number(pxToHuman(pxInt,cur));
+    if(!px||px<=0)return;
+    T.lastBar.high=Math.max(T.lastBar.high,px);
+    T.lastBar.low=Math.min(T.lastBar.low,px);
+    T.lastBar.close=px;
+    try{
+      if(T.chartType==='area')T.cSeries.update({time:T.lastBar.time,value:px});
+      else T.cSeries.update({time:T.lastBar.time,open:T.lastBar.open,high:T.lastBar.high,low:T.lastBar.low,close:T.lastBar.close});
+    }catch(e){}
   }
   function renderIndex(idx){
     if(!idx)return;
@@ -3503,14 +3652,23 @@ function tryUnlockAll(secHex){
       fetch('/api/v1/index').then(function(r){return r.json();}),
       fetch('/api/v1/oracle').then(function(r){return r.json();}).catch(function(){return null;}),
       signedFetch('GET','/api/v1/account').catch(function(){return null;}),
-      fetch('/api/v1/vault/reserves').then(function(r){return r.json();}).catch(function(){return null;})
+      fetch('/api/v1/vault/reserves').then(function(r){return r.json();}).catch(function(){return null;}),
+      fetch('/api/v1/feed?symbol='+encodeURIComponent(sym)+'&limit=30').then(function(r){return r.json();}).catch(function(){return null;})
     ]).then(function(a){
       var list=(a[0]&&a[0].instruments)||[];
       T.list=list;
       T.quoteFx=(a[0]&&a[0].quote_fx_e4)||{};
       if(a[6])T.reserves=a[6];
+      if(a[7])T.feed=a[7];
       list.forEach(function(i){T.insts[i.symbol]=i;});
-      if(!T.insts[sym]&&list.length)sym=list[0].symbol;
+      if(!T.insts[sym]&&list.length){
+        var baseGuess=sym.split('-')[0],wantPerp=sym.indexOf('PERP')!==-1;
+        var match=list.filter(function(i){return i.base_asset===baseGuess&&(wantPerp?i.kind==='PERP':true);})[0]
+          ||list.filter(function(i){return i.symbol==='XAU-USD-PERP';})[0]
+          ||list[0];
+        sym=match.symbol;
+        try{history.replaceState(null,'','/graph/exchange?symbol='+encodeURIComponent(sym));}catch(e){}
+      }
       var sel=document.getElementById('x-tr-sym');
       if(sel){
         if(!sel.options.length&&list.length){
@@ -3529,18 +3687,21 @@ function tryUnlockAll(secHex){
       var cmdEl=document.getElementById('x-tr-bot-cmd');
       if(cmdEl)cmdEl.textContent='python3 tools/sample_maker.py --url '+location.origin+' --symbol '+sym;
       renderMarketRail();renderBook(a[1]);renderTrades(a[2]&&a[2].trades);renderIndex(T.indices[sym]);if(a[5])renderAccount(a[5]);
+      if(!T.candlesData||T.candlesData.symbol!==sym)loadCandles();
+      else syncChartLiveTick(T.indices[sym]);
     }).catch(function(){});
   }
   function switchSymbol(nextSym){
     nextSym=(nextSym||'').toUpperCase();
     if(!nextSym||nextSym===sym)return;
     sym=nextSym;
+    T.candlesData=null;T.lastBar=null;
     var pi=document.getElementById('x-tr-price');if(pi)pi.value='';
     try{history.replaceState(null,'','/graph/exchange?symbol='+encodeURIComponent(sym));}catch(e){}
     if(T.wsPub&&T.wsPub.readyState===1){
       T.wsPub.send(JSON.stringify({op:'subscribe',channels:['l2:'+sym,'trades:'+sym,'index:'+sym,'status']}));
     }
-    loadState();
+    loadState();loadCandles();
   }
   function connectSockets(){
     var dot=document.getElementById('x-tr-ws'),pdot=document.getElementById('x-tr-pws');
@@ -3557,7 +3718,7 @@ function tryUnlockAll(secHex){
           var m=JSON.parse(ev.data);
           if(m.book&&m.channel==='l2:'+sym)renderBook(m.book);
           if(m.type==='trade'&&m.data)loadState();
-          if((m.type==='index_update'||m.type==='funding_tick')&&m.data&&m.channel==='index:'+sym){T.indices[sym]=m.data;renderIndex(m.data);renderMarketRail();}
+          if((m.type==='index_update'||m.type==='funding_tick')&&m.data&&m.channel==='index:'+sym){T.indices[sym]=m.data;renderIndex(m.data);renderMarketRail();syncChartLiveTick(m.data);}
         }catch(e){}
       };
       ws.onclose=function(){if(dot){dot.textContent='REST Poll';dot.className='x-vbadge';}};
@@ -3582,11 +3743,30 @@ function tryUnlockAll(secHex){
       pws.onclose=function(){if(pdot){pdot.textContent='Priv Off';pdot.className='x-vbadge';}};
     }catch(e){}
   }
-  loadState();connectSockets();setInterval(loadState,12000);
+  loadState();connectSockets();setInterval(loadState,12000);setInterval(loadCandles,30000);
 
   var symSel=document.getElementById('x-tr-sym');
   if(symSel)symSel.addEventListener('change',function(){switchSymbol(symSel.value);});
   app.addEventListener('click',function(ev){
+    var tfb=ev.target.closest('[data-tf]');
+    if(tfb){
+      T.tf=tfb.getAttribute('data-tf')||'15m';
+      app.querySelectorAll('[data-tf]').forEach(function(b){b.classList.toggle('on',b===tfb);});
+      loadCandles();return;
+    }
+    var ctb=ev.target.closest('[data-ctype]');
+    if(ctb){
+      T.chartType=ctb.getAttribute('data-ctype')==='area'?'area':'candle';
+      app.querySelectorAll('[data-ctype]').forEach(function(b){b.classList.toggle('on',b===ctb);});
+      loadCandles();return;
+    }
+    var fdb=ev.target.closest('[data-feed-tab]');
+    if(fdb){
+      T.feedTab=fdb.getAttribute('data-feed-tab')||'l1';
+      T._userPickedFeed=true;
+      app.querySelectorAll('[data-feed-tab]').forEach(function(b){b.classList.toggle('on',b===fdb);});
+      renderFeed();return;
+    }
     var pk=ev.target.closest('[data-pick-sym]');
     if(pk){switchSymbol(pk.getAttribute('data-pick-sym'));return;}
     var fl=ev.target.closest('[data-mkt-flt]');
@@ -4230,7 +4410,7 @@ def policy() -> str:
         import base64
         import hashlib
         _policy.append("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; connect-src 'self' ws: wss:; "
-                       f"script-src 'sha256-{base64.b64encode(hashlib.sha256(LIVE_JS.encode()).digest()).decode()}'; base-uri 'none'; form-action 'self'")
+                       f"script-src 'self' 'sha256-{base64.b64encode(hashlib.sha256(LIVE_JS.encode()).digest()).decode()}'; base-uri 'none'; form-action 'self'")
     return _policy[0]
 
 
@@ -4453,11 +4633,12 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
     )
     right = "" if wide else right_rail_html(query)
     bcls = " class=x-wide" if wide else ""
+    tv_js = "<script src='/graph/tv-charts.js'></script>" if active == "trade" else ""
     return (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<title>{e(title)}</title><meta name=description content='{e(text, True)}'>{tags}"
             f"<link rel=alternate type='application/json' href='/graph/feed.json'><link rel=alternate type='text/plain' href='/graph/agents.txt'>"
             f"<style>{CSS}</style></head><body{bcls}><div class=x-shell>{left_rail}<main class=x-main>"
-            f"{hero_psa}<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}</main>{right}</div>{mob_bar}{modal}{LIVE}</body></html>").encode()
+            f"{hero_psa}<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}</main>{right}</div>{mob_bar}{modal}{tv_js}{LIVE}</body></html>").encode()
 
 
 def who_html(snap: dict, key: str, face: bool = False) -> str:
@@ -5348,12 +5529,18 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
         )
         return page(f"{brand()}: FUN", body, active="markets", wide=True)
 
+    _perp_sym = (
+        f"{tk}-USD-PERP" if tk in ("XAU", "XAG", "XPT", "XPD", "XCU")
+        else (f"USD-{tk}-PERP" if tk in ("JPY", "CNY")
+              else ("BTC-USD-PERP" if tk == "USD"
+                    else (f"{tk}-QWEN-PERP" if tk == "LANT" else f"{tk}-BTC-PERP")))
+    )
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/fun/' aria-label='Back'>{ICO['back']}</a>"
         f"<h1 id=x-fc-title style='flex:1'>${e(tk)}</h1>"
         "<div class=x-row-gap style='flex:0 0 auto'>"
-        f"<a class=x-pill-sm href='/graph/exchange?symbol={e(tk, True)}-QWEN-PERP'>⚡ Perp</a>"
+        f"<a class=x-pill-sm href='/graph/exchange?symbol={e(_perp_sym, True)}'>⚡ Perp</a>"
         "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
         "<a class=x-pill-sm href='/ord'>Explorer</a>"
         "</div></div></div>"
@@ -5444,15 +5631,40 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
     grid = (
         "<div class=x-trade-grid>"
         + mkt_rail
-        + "<div style='display:flex;flex-direction:column;gap:12px'>"
+        + "<div style='display:flex;flex-direction:column;gap:12px;min-width:0'>"
+        "<div class=x-chart-card>"
+        "<div class=x-chart-bar>"
+        "<div class=x-row-gap style='gap:4px'>"
+        "<button type=button class=x-tf-btn data-tf=1m>1m</button>"
+        "<button type=button class=x-tf-btn data-tf=5m>5m</button>"
+        "<button type=button class='x-tf-btn on' data-tf=15m>15m</button>"
+        "<button type=button class=x-tf-btn data-tf=1h>1h</button>"
+        "<button type=button class=x-tf-btn data-tf=4h>4h</button>"
+        "<button type=button class=x-tf-btn data-tf=1d>1d</button>"
+        "<span style='width:6px'></span>"
+        "<button type=button class='x-tf-btn on' data-ctype=candle>Candles</button>"
+        "<button type=button class=x-tf-btn data-ctype=area>Area</button>"
+        "</div>"
+        "<div id=x-chart-ohlc class=x-chart-ohlc><span class=dim>Loading TradingView OHLC…</span></div>"
+        "</div>"
+        "<div id=x-tv-chart class=x-chart-box></div>"
+        "</div>"
+        "<div class=x-ob-split>"
         "<div class=x-ob-card>"
-        "<div class=x-ob-head><span>Price</span><span>Size</span><span>Ords</span></div>"
+        "<div class=x-ob-head><span>Orderbook · Price</span><span>Size</span><span>Ords</span></div>"
         "<div id=x-ob-asks></div><div id=x-ob-spread class=x-ob-spread>—</div><div id=x-ob-bids></div>"
         "</div>"
         "<div class=x-ob-card>"
-        "<div class=x-ob-head><span>Recent Trades</span><span>Size</span><span>State</span></div>"
-        "<div id=x-tr-tape></div>"
-        "</div></div>"
+        "<div style='display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px'>"
+        "<div class=x-row-gap style='gap:4px'>"
+        "<button type=button class='x-tf-btn on' data-feed-tab=l1>⛓ L1 Feed<span id=x-fd-cnt-l1></span></button>"
+        "<button type=button class=x-tf-btn data-feed-tab=sym>Trades<span id=x-fd-cnt-sym></span></button>"
+        "<button type=button class=x-tf-btn data-feed-tab=all>All Mkts<span id=x-fd-cnt-all></span></button>"
+        "</div>"
+        "<a href='/api/v1/tv/config' target=_blank class=dim style='font-size:10.5px'>TV UDF ↗</a>"
+        "</div>"
+        "<div id=x-tr-tape style='max-height:240px;overflow-y:auto'></div>"
+        "</div></div></div>"
         "<div class=x-swap-card style='align-self:start'>"
         "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap'>"
         "<div class=x-seg><button type=button class='x-side-buy on' data-tr-side=BUY>Buy / Long</button><button type=button class='x-side-sell' data-tr-side=SELL>Sell / Short</button></div>"
@@ -6452,6 +6664,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.fun(u)
         if u.path.startswith("/api/v1/"):
             return self._exchange_api("GET", u)
+        if u.path == "/graph/tv-charts.js":
+            tv_p = Path(__file__).resolve().parent / "static" / "tv-charts.js"
+            if tv_p.is_file():
+                return self.send(200, tv_p.read_bytes(), "application/javascript; charset=utf-8", {"Cache-Control": "public, max-age=86400"})
+            return self.send(404, "tv-charts.js not found\n", "text/plain; charset=utf-8")
         if u.path.startswith("/graph/blob/"):
             if blob_transport is None:
                 return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")

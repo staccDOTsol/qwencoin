@@ -44,6 +44,11 @@ try:
 except Exception:  # noqa: BLE001
     _vault = None
 
+try:
+    import exchange_charts as _charts
+except Exception:  # noqa: BLE001
+    _charts = None
+
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -494,6 +499,36 @@ def handle_exchange_rest(
             if sym not in engine.trades:
                 raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
             return 200, {"symbol": sym, "event_seq": engine.event_seq, "trades": list(engine.trades[sym])[:limit]}
+        if method == "GET" and path == "/api/v1/candles":
+            if _charts is None:
+                return 503, {"error": "charts module unavailable", "code": ERR_INVALID_FLAGS}
+            sym = (q.get("symbol", ["XAU-USD-PERP"])[0] or "XAU-USD-PERP").upper()
+            tf = (q.get("tf", ["15m"])[0] or "15m").strip()
+            limit = max(10, min(1000, int(q.get("limit", ["240"])[0] or 240)))
+            if sym not in engine.instruments:
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
+            return 200, _charts.fetch_candles(engine, sym, tf=tf, limit=limit)
+        if method == "GET" and path == "/api/v1/feed":
+            if _charts is None:
+                return 503, {"error": "feed module unavailable", "code": ERR_INVALID_FLAGS}
+            sym = (q.get("symbol", [""])[0] or "").upper()
+            limit = max(5, min(100, int(q.get("limit", ["35"])[0] or 35)))
+            return 200, _charts.live_trade_and_l1_feed(engine, vault_mod=_vault, symbol=sym, limit=limit)
+        if method == "GET" and path == "/api/v1/tv/config":
+            return 200, (_charts.tv_udf_config() if _charts else {})
+        if method == "GET" and path == "/api/v1/tv/time":
+            return 200, int(time.time())
+        if method == "GET" and path == "/api/v1/tv/symbols":
+            sym = (q.get("symbol", ["XAU-USD-PERP"])[0] or "XAU-USD-PERP").upper()
+            return 200, (_charts.tv_udf_symbol(engine, sym) if _charts else {"s": "error"})
+        if method == "GET" and path == "/api/v1/tv/history":
+            if _charts is None:
+                return 503, {"s": "error", "errmsg": "charts module unavailable"}
+            sym = (q.get("symbol", ["XAU-USD-PERP"])[0] or "XAU-USD-PERP").upper()
+            res_s = (q.get("resolution", ["15"])[0] or "15").strip()
+            frm = int(q.get("from", ["0"])[0] or 0)
+            to_t = int(q.get("to", ["0"])[0] or 0)
+            return 200, _charts.tv_udf_history(engine, sym, res_s, frm=frm, to=to_t)
         if method == "GET" and path == "/api/v1/index":
             sym = (q.get("symbol", [""])[0] or "").upper()
             if sym:

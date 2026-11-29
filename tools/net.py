@@ -30,9 +30,13 @@ def datadir(i): return RUN / f"n{i}"
 def conf(i, n):
     # QWEN_BIND=0.0.0.0 opens n1's p2p port to other machines; QWEN_SEEDS=host:port,.. are peers elsewhere
     bind = os.environ.get("QWEN_BIND", "127.0.0.1") if i == 1 else "127.0.0.1"
-    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", "dbcache=64", "listen=1",
+    dbcache = int(os.environ.get("QWEN_DBCACHE", "256"))
+    rpcthreads = int(os.environ.get("QWEN_RPCTHREADS", "16"))
+    rpcworkqueue = int(os.environ.get("QWEN_RPCWORKQUEUE", "128"))
+    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}", "listen=1",
              f"port={port(i)}", f"rpcport={rpcport(i)}", f"bind={bind}", "rpcbind=127.0.0.1",
-             "rpcallowip=127.0.0.1", "dnsseed=0", "natpmp=0", "listenonion=0", "par=1",
+             "rpcallowip=127.0.0.1", f"rpcthreads={rpcthreads}", f"rpcworkqueue={rpcworkqueue}",
+             "dnsseed=0", "natpmp=0", "listenonion=0", "par=1",
              "maxtxfee=1", "datacarriersize=100000", "minrelaytxfee=0.00001", f"qwork={QWORK}"]
     # one link per pair of this machine's nodes: a node dials the ones before it (each dialing every other gave a
     # pair two connections, and a node among four others showed 7 peers)

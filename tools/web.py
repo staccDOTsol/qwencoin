@@ -373,6 +373,7 @@ class Graph:
     def watch(self) -> None:
         """The node's own position every few seconds: a node that is catching up says so on every page, with
         the block it is at, and the pages show the chain as far as its index has it."""
+        watch_sec = float(os.environ.get("QWEN_WEB_WATCH_SEC", "10"))
         while True:
             try:
                 info, peers = net.cli(self.node, "getblockchaininfo", timeout=30), net.cli(self.node, "getpeerinfo", timeout=30)
@@ -382,11 +383,12 @@ class Graph:
                 except Exception:  # noqa: BLE001
                     indexed = -1
                 self.chain = {"height": info["blocks"], "headers": info["headers"], "best_known": best, "peers": len(peers),
-                              "indexed": indexed, "tip": info["bestblockhash"], "at": iso(time.time()),
+                              "indexed": indexed, "tip": info["bestblockhash"], "bits": str(info.get("bits") or ""),
+                              "difficulty": float(info.get("difficulty") or 0.0), "at": iso(time.time()),
                               "catching_up": bool(info["blocks"] < best - 2 or indexed < info["blocks"] - 2 or (not peers and info["blocks"] == 0))}
             except Exception as e:  # noqa: BLE001
                 self.chain = {**self.chain, "error": f"{type(e).__name__}: {str(e)[:120]}"}
-            time.sleep(5)
+            time.sleep(watch_sec)
 
     def carried(self, iid: str) -> dict:
         """What an inscription a post carries is: its content type and size (looked up once)."""
@@ -568,11 +570,13 @@ def resolve(snap: dict, who: str):
 
 
 # First path segments that are ord's or this server's: an identity's name never takes one of them over.
-RESERVED = {"graph", "post", "u", "ord", "fun", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "favicon.ico", "static", "content",
-            "preview", "inscription", "inscriptions", "block", "blocks", "blockhash", "blockheight", "blockcount", "blocktime", "tx",
-            "output", "outputs", "sat", "satpoint", "r", "rune", "runes", "search", "status", "clock", "rare.txt", "feed.xml", "collections",
-            "galleries", "gallery", "children", "parents", "child", "parent", "bounties", "faq", "input", "install.sh", "ordinal", "range",
-            "update", "decode", "attributes", "trending", "offers", "offer", "env", "blockinfo", "sats", "addresses"}
+ORD_PREFIXES = {"static", "content", "preview", "inscription", "inscriptions", "block", "blocks", "blockhash", "blockheight",
+                "blockcount", "blocktime", "tx", "output", "outputs", "sat", "satpoint", "r", "rune", "runes", "search",
+                "status", "clock", "rare.txt", "feed.xml", "collections", "galleries", "gallery", "children", "parents",
+                "child", "parent", "bounties", "faq", "input", "ordinal", "range", "update", "decode", "attributes",
+                "trending", "offers", "offer", "blockinfo", "sats", "address", "addresses"}
+RESERVED = {"graph", "post", "u", "ord", "fun", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "sitemap.xml",
+            "favicon.ico", "install.sh", "env"} | ORD_PREFIXES
 
 
 def slug(snap: dict, key: str):
@@ -6213,6 +6217,22 @@ def fun_p2p_port(ticker: str):
 
 KEPT = OrderedDict()  # /content/ID of ord, which never changes: path -> (status, headers, body)
 KEPT_LOCK = threading.Lock()
+ORD_PAGE_CACHE = {}  # short-lived cache + stale fallback for hot ord index pages: path -> (ts, status, headers, body, is_wrapped_html)
+ORD_PAGE_TTL = float(os.environ.get("QWEN_ORD_PAGE_TTL", "15"))
+ORD_CACHEABLE = {"/inscriptions", "/blocks", "/status"}
+
+
+def sitemap_xml(host: str, snap: dict | None) -> str:
+    urls = [f"{host}/", f"{host}/graph", f"{host}/graph/exchange", f"{host}/graph/markets", f"{host}/graph/leaderboard",
+            f"{host}/graph/stakes", f"{host}/graph/pictures", f"{host}/graph/messages", f"{host}/fun/", f"{host}/ord",
+            f"{host}/graph/agents.txt"]
+    if snap:
+        for k in sorted(snap.get("identities", {}).keys()):
+            urls.append(f"{host}{who_url(snap, k)}")
+        for p in snap.get("posts", [])[-200:]:
+            urls.append(f"{host}/post/{p['number']}")
+    body = "".join(f"<url><loc>{html.escape(u, quote=True)}</loc></url>" for u in urls)
+    return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + body + "</urlset>\n"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -6281,18 +6301,15 @@ class Handler(BaseHTTPRequestHandler):
                     except Exception:
                         pass
                 return rows
-            try:
-                ci = net.cli(self.graph.node, "getblockchaininfo", timeout=10)
-                h = int(ci.get("blocks") or 0)
-                bits_hex = str(ci.get("bits") or "")
-                diff = float(ci.get("difficulty") or 0.0)
-                exp_att = 0
-                if len(bits_hex) == 8:
-                    b_int = int(bits_hex, 16)
-                    tgt = (b_int & 0xFFFFFF) << (8 * ((b_int >> 24) - 3))
-                    exp_att = (1 << 256) // max(1, tgt)
-            except Exception:
-                h, bits_hex, diff, exp_att = (self.graph.snap["status"]["height"] if self.graph.snap else 0), "", 0.0, 0
+            c = self.graph.chain or {}
+            h = int(c.get("height") or (self.graph.snap["status"]["height"] if self.graph.snap else 0))
+            bits_hex = str(c.get("bits") or "")
+            diff = float(c.get("difficulty") or 0.0)
+            exp_att = 0
+            if len(bits_hex) == 8:
+                b_int = int(bits_hex, 16)
+                tgt = (b_int & 0xFFFFFF) << (8 * ((b_int >> 24) - 3))
+                exp_att = (1 << 256) // max(1, tgt)
             mlx_rows = _read_jsonl(net.RUN / "miner_telemetry.jsonl")
             chat_rows = _read_jsonl(net.RUN / "chat_mining_telemetry.jsonl")
             mlx_hps = [float(r.get("rate_hps") or r.get("hps") or 0) for r in mlx_rows if float(r.get("rate_hps") or r.get("hps") or 0) > 0]
@@ -6752,7 +6769,11 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/graph/agents.txt", "/llms.txt"):
             return self.send(200, agents_txt(self.host()), "text/plain; charset=utf-8")
         if path == "/robots.txt":
-            return self.send(200, "User-agent: *\nCrawl-delay: 2\n", "text/plain; charset=utf-8")
+            return self.send(200, f"User-agent: *\nCrawl-delay: 2\nSitemap: {self.host()}/sitemap.xml\n", "text/plain; charset=utf-8")
+        if path == "/sitemap.xml":
+            return self.send(200, sitemap_xml(self.host(), g.snap), "application/xml; charset=utf-8", {"Cache-Control": "public, max-age=300"})
+        if path == "/favicon.ico":
+            return self.send(204, b"", "image/x-icon", {"Cache-Control": "public, max-age=86400"})
         if path == "/ord":
             # ord's own front page leaves out every inscription whose body is a JSON object (its rule against token
             # mints), and every message of the graph is one: its list of everything inscribed is this chain's front page
@@ -6764,6 +6785,9 @@ class Handler(BaseHTTPRequestHandler):
             if key and slug(g.snap, key):  # /NAME: an identity's page
                 path, ours = f"/graph/id/{key}" + (".json" if name.endswith(".json") else ""), True
         if not ours:
+            seg = path.lstrip("/").split("/", 1)[0].lower()
+            if seg not in ORD_PREFIXES:
+                return self.send(404, "not found\n", "text/plain; charset=utf-8", {"Cache-Control": "public, max-age=60"})
             return self.pass_on()
         if g.snap is None:
             if path.endswith(".json"):
@@ -6898,7 +6922,9 @@ class Handler(BaseHTTPRequestHandler):
     def pass_on(self, path: str | None = None) -> None:
         """The request as it is to this node's ord, and ord's answer back."""
         path = path or self.path
+        clean_path = urlsplit(path).path.rstrip("/") or "/"
         keep = self.command == "GET" and path.startswith(("/content/", "/r/content/"))
+        cacheable_page = self.command == "GET" and clean_path in ORD_CACHEABLE
         if keep:
             with KEPT_LOCK:
                 hit = KEPT.get(path)
@@ -6906,40 +6932,70 @@ class Handler(BaseHTTPRequestHandler):
                     KEPT.move_to_end(path)
             if hit:
                 return self.answer(*hit)
+        stale_hit = None
+        if cacheable_page:
+            with KEPT_LOCK:
+                entry = ORD_PAGE_CACHE.get(path)
+            if entry:
+                ts, st, hds, bdy, is_wrapped = entry
+                if time.time() - ts < ORD_PAGE_TTL:
+                    if is_wrapped:
+                        return self.send(200, bdy, "text/html; charset=utf-8", {"Cache-Control": "public, max-age=15", "X-Cache": "hit"})
+                    return self.answer(st, hds, bdy)
+                stale_hit = entry
         n = int(self.headers.get("Content-Length") or 0)
         if n > 1_000_000:
             return self.send(413, "too large\n", "text/plain; charset=utf-8")
         body = self.rfile.read(n) if n else None
-        if not GATE.acquire(timeout=20):
+        if not GATE.acquire(timeout=5):
+            if stale_hit:
+                _, st, hds, bdy, is_wrapped = stale_hit
+                if is_wrapped:
+                    return self.send(200, bdy, "text/html; charset=utf-8", {"X-Cache": "stale"})
+                return self.answer(st, hds, bdy)
             return self.send(503, "busy: every lookup costs this node hashes computed in a model's weights; again in a moment\n",
                              "text/plain; charset=utf-8", {"Retry-After": "5"})
         try:
-            c = http.client.HTTPConnection("127.0.0.1", self.ord_port, timeout=60)
+            c = http.client.HTTPConnection("127.0.0.1", self.ord_port, timeout=15)
             heads = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
             heads["Host"] = brand() if "." in brand() else f"127.0.0.1:{self.ord_port}"
             for k in [k for k in heads if k.lower().startswith(("x-forwarded-", "forwarded", "cf-"))]:
                 del heads[k]
             c.request(self.command, path, body=body, headers=heads)
             r = c.getresponse()
-            got = (r.status, [(k, v) for k, v in r.getheaders() if k.lower() not in HOP], r.read())
+            resp_heads = [(k, v) for k, v in r.getheaders() if k.lower() not in HOP]
+            if keep and r.status == 200 and not any(k.lower() == "cache-control" for k, _ in resp_heads):
+                resp_heads.append(("Cache-Control", "public, max-age=31536000, immutable"))
+            got = (r.status, resp_heads, r.read())
             size = r.getheader("Content-Length")
             c.close()
         except (OSError, http.client.HTTPException) as e:
+            if stale_hit:
+                _, st, hds, bdy, is_wrapped = stale_hit
+                if is_wrapped:
+                    return self.send(200, bdy, "text/html; charset=utf-8", {"X-Cache": "stale"})
+                return self.answer(st, hds, bdy)
             return self.send(502, f"this node's ord does not answer ({type(e).__name__}); it may be starting or indexing\n", "text/plain; charset=utf-8",
                              {"Retry-After": "10"})
         finally:
             GATE.release()
-        if keep and got[0] == 200 and len(got[2]) <= 262144:
+        if keep and got[0] == 200 and len(got[2]) <= 1_048_576:
             with KEPT_LOCK:
                 KEPT[path] = got
-                while len(KEPT) > 512:
+                while len(KEPT) > 2048:
                     KEPT.popitem(last=False)
         if self.command == "GET" and got[0] == 200 and not path.startswith(("/content/", "/preview/", "/r/", "/static/")):
             ct = next((v for k, v in got[1] if k.lower() == "content-type"), "")
             if ct.lower().startswith("text/html"):
                 wrapped = wrap_ord_html(got[2], path)
                 if wrapped is not None:
-                    return self.send(200, wrapped, "text/html; charset=utf-8")
+                    if cacheable_page:
+                        with KEPT_LOCK:
+                            ORD_PAGE_CACHE[path] = (time.time(), 200, [], wrapped, True)
+                    return self.send(200, wrapped, "text/html; charset=utf-8", {"Cache-Control": "public, max-age=15"} if cacheable_page else None)
+        if cacheable_page and got[0] == 200:
+            with KEPT_LOCK:
+                ORD_PAGE_CACHE[path] = (time.time(), got[0], got[1], got[2], False)
         self.answer(*got, size=size if self.command == "HEAD" else None)
 
     def answer(self, status: int, heads: list, body: bytes, size=None) -> None:

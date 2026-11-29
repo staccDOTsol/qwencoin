@@ -54,7 +54,8 @@ import net  # noqa: E402
 RUN = net.RUN
 PIDS = RUN / "pids"
 STOP = RUN / "STOP"
-TRIES = 24  # nonces per burst: about a second of passes through the weights, then a fresh template
+TRIES = int(os.environ.get("QWEN_TRIES", "24"))  # nonces per burst: short bursts so RPC stays responsive
+MINE_PAUSE = float(os.environ.get("QWEN_MINE_PAUSE", "0"))  # optional breather between bursts on small CPU seeds
 BOND, DELAY = 100_000_000, 144  # sats an identity locks, blocks it stays slashable after leaving
 ROUND_GAP = 180  # seconds between an agent's rounds, however fast the epochs go by
 # a node's mind: the merged model, loaded once per node, acting through the functions its checkpoint declares
@@ -486,7 +487,7 @@ def mine(i):
     than it is (it is still fetching their chain)."""
     addr = addrs()[i]
     patience = int(os.environ.get("QWEN_MINE_WAIT") or (600 if net.seeds() else 0))
-    t0, looked, behind, hold, said = time.time(), 0.0, None, None, None
+    t0, looked, behind, ord_behind, hold, said = time.time(), 0.0, None, None, None, None
     flushed, lonely, reseeded = time.time(), None, 0.0
     while not STOP.exists():
         try:
@@ -500,9 +501,15 @@ def mine(i):
                         net.cli(i, "addnode", s, "onetry", check=False)
                 ahead = max([info["headers"]] + [max(p.get("synced_headers", -1), p.get("startingheight", -1)) for p in peers])
                 behind = (behind or time.time()) if ahead > info["blocks"] + 2 else None
+                try:
+                    ord_h = net.ord_height(i)
+                except Exception:  # noqa: BLE001
+                    ord_h = -1
+                ord_behind = (ord_behind or time.time()) if info["blocks"] > 0 and ord_h < info["blocks"] - 2 else None
                 known = [p for p in peers if p.get("startingheight", -1) >= 0]  # peers that have said where they are
                 hold = ("no block and no peer so far" if info["blocks"] == 0 and not known and time.time() - t0 < patience else
-                        f"fetching the chain ({info['blocks']} of {ahead} blocks)" if behind and time.time() - behind < 600 else None)
+                        f"fetching the chain ({info['blocks']} of {ahead} blocks)" if behind and time.time() - behind < 600 else
+                        f"yielding to ord indexer ({ord_h} of {info['blocks']} blocks)" if ord_behind and time.time() - ord_behind < 300 else None)
                 if hold and not said:
                     print(time.strftime("%H:%M:%S"), "not mining yet:", hold, flush=True)
                 elif said and not hold:
@@ -517,9 +524,11 @@ def mine(i):
                 flushed = time.time()
                 net.cli(i, "gettxoutsetinfo", "none", check=False, timeout=300)
             if hold:
-                time.sleep(2)
+                time.sleep(3)
                 continue
             net.cli(i, "generatetoaddress", 1, addr, TRIES)
+            if MINE_PAUSE > 0:
+                time.sleep(MINE_PAUSE)
         except Exception as e:  # the node is restarting, or busy
             print(time.strftime("%H:%M:%S"), str(e)[:200], flush=True)
             time.sleep(3)
@@ -881,12 +890,14 @@ def watch():
     who = {v: k for k, v in a.items()}
     seen, t_last, t_ord = None, time.time(), time.time()
     print("following node 1 (Ctrl-C stops following; the network keeps running)", flush=True)
+    poll_sec = float(os.environ.get("QWEN_WATCH_POLL", "4.0"))
+    heal_sec = float(os.environ.get("QWEN_ORD_HEAL_EVERY", "30.0"))
     try:
         while True:
             try:
-                tip = net.cli(1, "getbestblockhash")
+                tip = net.cli(1, "getbestblockhash", timeout=30)
                 if tip != seen:
-                    b = net.cli(1, "getblock", tip, 2)
+                    b = net.cli(1, "getblock", tip, 2, timeout=60)
                     spk = b["tx"][0]["vout"][0]["scriptPubKey"]
                     miner = who.get(spk.get("address"), "?")
                     print(f"{time.strftime('%H:%M:%S')} height {b['height']:6d} {tip[:20]}.. bits {b['bits']} difficulty {b['difficulty']:.4g} "
@@ -894,12 +905,12 @@ def watch():
                     seen, t_last = tip, time.time()
                     if b["height"] % 25 == 0:
                         status()
-                if time.time() - t_ord > 6:  # a node without an agent has nobody else looking after its index
+                if time.time() - t_ord > heal_sec:  # a node without an agent has nobody else looking after its index
                     t_ord = time.time()
                     net.ord_heal(1)
             except Exception as e:
                 print("  ", str(e)[:120], flush=True)
-            time.sleep(0.5)
+            time.sleep(poll_sec)
     except KeyboardInterrupt:
         print("\nstill running. `python3 tools/chain.py down` stops it; `up` resumes from the same chain.")
 

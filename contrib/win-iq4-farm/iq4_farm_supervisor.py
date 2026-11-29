@@ -504,7 +504,7 @@ class IQ4FarmSupervisor:
         self._high_water = self._load_high_water()
         self._bal_lock = threading.Lock()
         self._bal_at = -1e9
-        self._bal = (0, 0, 0)  # trusted, immature, the ord wallet's trusted
+        self._bal = self._load_balances()  # trusted, immature, the ord wallet's trusted: the last the node told any run
         self.payout_address: str = ""
         self.payout_spk: bytes = b""
         self.seeds: list[str] = []
@@ -1033,7 +1033,7 @@ class IQ4FarmSupervisor:
                 t_sum, i_sum, o_t, complete = 0, 0, 0, True
                 for w in wallets:
                     try:
-                        b = self.qwen_cli("getbalances", wallet=w, timeout=180)["mine"]
+                        b = self.qwen_cli("getbalances", wallet=w, timeout=300)["mine"]
                         t_sats = round(float(b.get("trusted", 0)) * 1e8)
                         t_sum += t_sats
                         i_sum += round(float(b.get("immature", 0)) * 1e8)
@@ -1043,12 +1043,28 @@ class IQ4FarmSupervisor:
                         complete = False  # a wallet that did not answer: keep the last numbers rather than count it as empty
                 if wallets and complete:
                     self._bal = (t_sum, i_sum, o_t)
+                    tmp = self.state_dir / "balances.tmp"
+                    tmp.write_text(json.dumps({"trusted": t_sum, "immature": i_sum, "ord_trusted": o_t, "ts": utc_now()}), encoding="utf-8")
+                    os.replace(tmp, self.state_dir / "balances.json")
                 self._bal_at = time.monotonic() if complete else time.monotonic() - 60.0
             except Exception:
                 self._bal_at = time.monotonic() - 60.0  # the node did not answer: ask again in half a minute
             finally:
                 self._bal_lock.release()
         return self._bal
+
+    def _load_balances(self) -> tuple[int, int, int]:
+        """The balances an earlier run last heard from the node, so a restart does not read as an empty wallet.
+
+        While the balance reads zero the minds only queue what they would publish, and on a busy wallet the first
+        answer after a start can take minutes. A balance that is out of date errs the other way at worst: an
+        inscription the wallet cannot pay for fails and is logged.
+        """
+        try:
+            b = json.loads((self.state_dir / "balances.json").read_text(encoding="utf-8"))
+            return int(b["trusted"]), int(b["immature"]), int(b["ord_trusted"])
+        except Exception:
+            return 0, 0, 0
 
     def poll_chain_metrics(self) -> dict[str, Any]:
         info: dict[str, Any] = {}

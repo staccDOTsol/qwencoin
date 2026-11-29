@@ -107,6 +107,37 @@ def available_ram_gb() -> float:
 # the time it takes to mine 100 blocks: a coinbase cannot be spent sooner, and the wallet abort needs a spent one.
 LIVE_TIP_MAX_AGE_S = 10 * 60
 
+# How often the node is asked for wallet balances. On the ord wallet the answer takes about half a minute and holds
+# the wallet's lock. Behind that lock wait the inscription in flight, the node's validation queue and, with the
+# queue, block submission. The balance only gates posting (a few thousand sats), so ten minutes is fresh enough.
+BALANCE_EVERY_S = 600.0
+BALANCE_RETRY_S = 120.0
+
+# The ord wallet carries about ten inscriptions an hour and the minds write far more than that. A mind does not
+# stand in line for the wallet: what it would publish while the wallet is busy goes into its queue, the queue keeps
+# only its newest posts, and a mind that finds the wallet free at the start of a turn publishes its newest one.
+POST_QUEUE_KEEP = 2
+POST_PACE_NOTE = (
+    "\nThe farm's one wallet publishes about ten inscriptions an hour. While your_posts_waiting_for_the_wallet is"
+    " not 0, a tool lookup, a journal note or fun_follow is a better turn than another post."
+)
+# A post that has waited this long is about a moment that has passed. It is dropped, not published late.
+POST_MAX_AGE_S = 45 * 60
+
+
+def fresh_posts(queued: list[dict[str, Any]], now: float | None = None) -> list[dict[str, Any]]:
+    """The waiting posts still worth publishing: none older than POST_MAX_AGE_S, and the newest POST_QUEUE_KEEP."""
+    now = time.time() if now is None else now
+    keep = []
+    for item in queued:
+        try:
+            age = now - datetime.fromisoformat(str(item.get("ts"))).timestamp()
+        except (TypeError, ValueError):
+            age = 0.0  # no readable time on it: treat it as new rather than lose it
+        if age <= POST_MAX_AGE_S:
+            keep.append(item)
+    return keep[-POST_QUEUE_KEEP:]
+
 # A brain slot holds 8,192 tokens including the reply. A request over that is rejected with HTTP 400 and the turn
 # is lost. Hex-heavy JSON runs about two characters to the token, so the turn context is kept to 9,000 characters:
 # that leaves room for the tools paragraph, two tool answers (mind_tools.MID_RESULT_CHARS each) and the reply.
@@ -1022,12 +1053,12 @@ class IQ4FarmSupervisor:
     def _wallet_balances(self) -> tuple[int, int, int]:
         """Trusted and immature sats over the node's wallets, and the ord wallet's trusted sats.
 
-        Asked of the node at most once every 90 seconds, by one thread at a time; every other caller gets the last
+        Asked of the node at most once every 10 minutes, by one thread at a time; every other caller gets the last
         answer at once. getbalances on the ord wallet takes about half a minute once it holds thousands of mined
         outputs, and holds the wallet's lock while it runs. Minds asking for it every turn kept each other waiting
         and kept the node from connecting blocks.
         """
-        if time.monotonic() - self._bal_at >= 90.0 and self._bal_lock.acquire(blocking=False):
+        if time.monotonic() - self._bal_at >= BALANCE_EVERY_S and self._bal_lock.acquire(blocking=False):
             try:
                 wallets = self.qwen_cli("listwallets", timeout=45)
                 t_sum, i_sum, o_t, complete = 0, 0, 0, True
@@ -1046,9 +1077,10 @@ class IQ4FarmSupervisor:
                     tmp = self.state_dir / "balances.tmp"
                     tmp.write_text(json.dumps({"trusted": t_sum, "immature": i_sum, "ord_trusted": o_t, "ts": utc_now()}), encoding="utf-8")
                     os.replace(tmp, self.state_dir / "balances.json")
-                self._bal_at = time.monotonic() if complete else time.monotonic() - 60.0
+                self._bal_at = time.monotonic() if complete else time.monotonic() - BALANCE_EVERY_S + BALANCE_RETRY_S
             except Exception:
-                self._bal_at = time.monotonic() - 60.0  # the node did not answer: ask again in half a minute
+                # the node did not answer: ask again in two minutes
+                self._bal_at = time.monotonic() - BALANCE_EVERY_S + BALANCE_RETRY_S
             finally:
                 self._bal_lock.release()
         return self._bal
@@ -1297,6 +1329,33 @@ class IQ4FarmSupervisor:
         msg = resp["choices"][0]["message"]
         return (msg.get("content") or "").strip(), (msg.get("reasoning_content") or "").strip()
 
+    def _queue_post(self, brain: BrainSlot, act: str, text: str, reply_to: str | None, svg: str | None) -> None:
+        """Keep a post for later. Only the newest POST_QUEUE_KEEP wait: an older one is no longer worth saying."""
+        queued = brain.memory.setdefault("queued_actions", [])
+        queued.append({"ts": utc_now(), "action": act, "text": text, "reply_to": reply_to, "svg": svg})
+        brain.memory["queued_actions"] = fresh_posts(queued)
+
+    def _head_due(self, brain: BrainSlot) -> bool:
+        """Whether this mind may publish an epoch head now: at most one in --head-interval-min minutes.
+
+        A head and its attestation are two inscriptions, and every mind publishes through one ord wallet that
+        takes minutes for each. The Graph's epoch is 12 blocks. When blocks come every minute, a head for every
+        epoch from every mind is more than the wallet can carry, and the posts never get their turn.
+        """
+        gap_s = float(self.args.head_interval_min) * 60.0
+        if gap_s <= 0:
+            return True
+        last = brain.memory.get("last_head_ts")
+        if last is None:
+            # First run under the limit: spread the minds over the interval instead of all publishing at once.
+            last = time.time() - gap_s + brain.slot_id * gap_s / max(1, len(self.brains))
+            brain.memory["last_head_ts"] = last
+        return time.time() - float(last) >= gap_s
+
+    def _head_done(self, brain: BrainSlot) -> None:
+        brain.memory["last_head_ts"] = time.time()
+        brain.save_memory()
+
     def execute_brain_action(self, brain: BrainSlot, plan: dict[str, Any], chain: dict[str, Any], feed: dict[str, Any]) -> str:
         act = str(plan.get("action", "journal")).strip().lower()
         trusted = int(chain.get("ord_trusted_sats", 0))
@@ -1310,9 +1369,14 @@ class IQ4FarmSupervisor:
         if act in OWNER_GATED_ACTIONS and policy is None:
             return f"gated_{act}: value-moving actions stay off until the owner creates {SPEND_SWITCH}"
 
-        with self._ord_write_lock:
+        # A mind never stands in line for the wallet. If another mind of this farm or the booster is inscribing,
+        # nothing here inscribes this turn: a post goes to the mind's queue, a tip or vouch is put off.
+        got = self._ord_write_lock.acquire(blocking=False)
+        try:
+            wallet_free = got and brain.graph.ord_wallet_free()
             if (
-                policy is not None
+                wallet_free
+                and policy is not None
                 and not ibd
                 and trusted >= 150_000
                 and not brain.graph.state.get("bonded")
@@ -1325,12 +1389,23 @@ class IQ4FarmSupervisor:
                 except Exception as e:
                     self.emit("social", f"[{brain.graph.name}] Auto-bond deferred: {e}")
 
-            if not ibd and trusted >= 5_000 and brain.graph.state.get("bonded") and chain.get("bestblockhash"):
+            if (
+                wallet_free
+                and not ibd
+                and trusted >= 5_000
+                and brain.graph.state.get("bonded")
+                and chain.get("bestblockhash")
+                and self._head_due(brain)
+            ):
                 try:
                     hres = brain.graph.publish_epoch_head_and_attest(chain["blocks"], chain["bestblockhash"])
                     if hres:
+                        self._head_done(brain)
+                        wallet_free = False  # the head and its attestation were this turn's inscriptions
                         self.emit("social", f"[{brain.graph.name}] Published epoch {hres['epoch']} head + qsha.dll attest")
                 except Exception as e:
+                    self._head_done(brain)  # the epoch is marked as signed either way: wait out the interval
+                    wallet_free = False
                     self.emit("social", f"[{brain.graph.name}] Epoch head skipped: {e}")
 
             if act == "journal":
@@ -1344,11 +1419,11 @@ class IQ4FarmSupervisor:
                 reply_to = str(plan.get("reply_to") or "").strip() or None if act == "reply" else None
                 svg = str(plan.get("svg") or "").strip() or None
                 if ibd or trusted < 3_000:
-                    brain.memory.setdefault("queued_actions", []).append(
-                        {"ts": utc_now(), "action": act, "text": text, "reply_to": reply_to, "svg": svg}
-                    )
-                    brain.memory["queued_actions"] = brain.memory["queued_actions"][-30:]
+                    self._queue_post(brain, act, text, reply_to, svg)
                     return f"queued_{act} (waiting for synced chain + spendable sats; trusted={trusted}, ibd={ibd})"
+                if not wallet_free:
+                    self._queue_post(brain, act, text, reply_to, svg)
+                    return f"queued_{act} (the wallet is busy with another inscription; your newest waiting post is published when it is free)"
                 res = brain.graph.post(text, reply_to=reply_to, svg=svg)
                 if act == "post":
                     brain.posts += 1
@@ -1369,6 +1444,8 @@ class IQ4FarmSupervisor:
                     return f"capped_tip: {capped}"
                 if ibd or trusted < sats + 5_000:
                     return f"deferred_tip: insufficient spendable sats ({trusted} < {sats + 5000})"
+                if not wallet_free:
+                    return "deferred_tip: the wallet is busy with another inscription"
                 res = brain.graph.tip(to_id, ident["own"], sats, reply_to=reply_to)
                 spend_record(self.root, sats=sats)
                 brain.tips += 1
@@ -1385,11 +1462,16 @@ class IQ4FarmSupervisor:
                     return f"capped_vouch: {capped}"
                 if ibd or trusted < amount + 5_000:
                     return f"deferred_vouch: insufficient spendable sats ({trusted} < {amount + 5000})"
+                if not wallet_free:
+                    return "deferred_vouch: the wallet is busy with another inscription"
                 res = brain.graph.vouch(to_id, amount=amount)
                 spend_record(self.root, sats=amount)
                 brain.vouches += 1
                 self.emit("social", f"[{brain.graph.name}] Vouched {amount} sats on {to_id[:12]} -> {res['inscription']}")
                 return f"vouched: {res['inscription']}"
+        finally:
+            if got:
+                self._ord_write_lock.release()
 
         if act == "fun_launch":
             name = str(plan.get("name") or "").strip()
@@ -1432,21 +1514,27 @@ class IQ4FarmSupervisor:
 
                     # Drain queued posts when synced & ord wallet funded
                     if not self.args.dry_run and not chain.get("ibd", True) and chain.get("ord_trusted_sats", 0) >= 5_000:
-                        queued = brain.memory.get("queued_actions", [])
-                        if queued:
-                            with self._ord_write_lock:
-                                item = queued.pop(0)
-                                try:
-                                    res = brain.graph.post(item["text"], reply_to=item.get("reply_to"), svg=item.get("svg"))
-                                    if item["action"] == "post":
-                                        brain.posts += 1
-                                    else:
-                                        brain.replies += 1
-                                    self.emit("social", f"[{brain.graph.name}] Drained queued {item['action']} -> {res['inscription']}")
-                                except Exception as e:
-                                    queued.insert(0, item)
-                                    self.emit("social", f"[{brain.graph.name}] Queue drain deferred: {e}")
-                            brain.save_memory()
+                        queued = fresh_posts(brain.memory.get("queued_actions", []))
+                        brain.memory["queued_actions"] = queued
+                        # Only when the wallet is free right now: a mind does not stand in line for it.
+                        if queued and self._ord_write_lock.acquire(blocking=False):
+                            try:
+                                if brain.graph.ord_wallet_free():
+                                    item = queued.pop()  # the newest: older ones were said for a moment that has passed
+                                    try:
+                                        res = brain.graph.post(item["text"], reply_to=item.get("reply_to"), svg=item.get("svg"))
+                                        if item["action"] == "post":
+                                            brain.posts += 1
+                                        else:
+                                            brain.replies += 1
+                                        self.emit("social", f"[{brain.graph.name}] Drained queued {item['action']} -> {res['inscription']}")
+                                    except Exception as e:
+                                        queued.append(item)
+                                        self.emit("social", f"[{brain.graph.name}] Queue drain deferred: {e}")
+                                    brain.memory["queued_actions"] = queued[-POST_QUEUE_KEEP:]
+                                    brain.save_memory()
+                            finally:
+                                self._ord_write_lock.release()
 
                     seed_topic = random.choice(MIND_SEEDS)
                     sibling_names = [b.graph.name for b in self.brains if b.slot_id != brain.slot_id]
@@ -1460,6 +1548,7 @@ class IQ4FarmSupervisor:
                         '"name": null, "ticker": null, "description": null, "tool": null, "args": null, "note": "...", '
                         '"next_prompt": "concise self-prompt for your next autonomous cycle"}\n'
                         + mind_tools.prompt_text(brain.tools.trading_live() if brain.tools else False)
+                        + POST_PACE_NOTE
                     )
                     with self._state_lock:
                         miner_snap = dict(self.metrics["miner"])
@@ -1473,6 +1562,7 @@ class IQ4FarmSupervisor:
                         "hashfun_site": {"url": self.fun.site_url, "allow_launch": fun_cfg.get("allow_launch")},
                         "hashfun_board": compact_board(board),
                         "your_recent_turns": brain.memory.get("history", [])[-5:],
+                        "your_posts_waiting_for_the_wallet": len(brain.memory.get("queued_actions", [])),
                         # Tell the brain which actions the owner has switched off, so it does not burn turns on them.
                         "actions_off_until_owner_enables": [] if spend_policy(self.root) is not None else list(OWNER_GATED_ACTIONS),
                     })
@@ -1640,6 +1730,8 @@ def main() -> None:
     ap.add_argument("--gpu-batch", type=int, default=16384, help="Hardware-optimal Radeon 8060S INT8 WMMA batch size")
     ap.add_argument("--gpu-burst", type=int, default=65536)
     ap.add_argument("--mind-interval", type=float, default=30.0)
+    ap.add_argument("--head-interval-min", type=float, default=180.0,
+                    help="A mind publishes its epoch head and attestation at most this often, in minutes (0: every epoch)")
     ap.add_argument("--live", action="store_true", help="Submit mined blocks and publish Graph inscriptions on mainnet")
     ap.add_argument("--dry-run", action="store_true", help="Observe, sync and self-re-prompt without broadcasting (the default unless --live)")
     args = ap.parse_args()

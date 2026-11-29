@@ -75,6 +75,12 @@ TIP_KEEP = 330
 MIN_BOND = 100_000
 MIN_TIP = 10_000
 EPOCH_BLOCKS = 12
+# One ord wallet serves every mind, one inscription at a time, and in a wallet holding a few thousand mined
+# outputs an inscription takes about five minutes. Stopping ord at 300 s threw away inscriptions that were
+# seconds from done, and a mind that gave up on the wallet after 120 s lost its post while the wallet was only
+# busy with another mind's.
+INSCRIBE_TIMEOUT_S = 900
+INSCRIBE_LOCK_WAIT_S = 1500.0
 INSCRIPTION_RE = re.compile(r"^[0-9a-f]{64}i[0-9]+$")
 
 
@@ -414,7 +420,19 @@ class GraphAgent:
                     pass
             fh.close()
 
-    def _ord_cmd(self, *args: str, timeout: int = 240) -> Any:
+    def ord_wallet_free(self) -> bool:
+        """Whether no process holds the ord wallet at this moment.
+
+        It can be taken a moment later, so a caller that goes on to inscribe still waits its turn; it just rarely
+        has to. Lets a mind put a post aside instead of standing in line behind another mind's inscription.
+        """
+        try:
+            with self._cross_proc_ord_lock(0.0):
+                return True
+        except RuntimeError:
+            return False
+
+    def _ord_cmd(self, *args: str, timeout: int = 240, lock_wait: float = 120.0) -> Any:
         cookie = self.qwen_dir / ".cookie"
         cmd = [
             str(self.bin_dir / "ord.exe"),
@@ -433,7 +451,7 @@ class GraphAgent:
             f"http://127.0.0.1:{self.ord_port}",
             *args,
         ]
-        with self._cross_proc_ord_lock():
+        with self._cross_proc_ord_lock(lock_wait):
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
             raise RuntimeError(f"ord wallet {' '.join(args[:2])} failed: {r.stderr.strip() or r.stdout.strip()}")
@@ -484,7 +502,7 @@ class GraphAgent:
                 args += ["--destination", dest]
             if postage:
                 args += ["--postage", f"{postage}sat"]
-            r = self._ord_cmd(*args, timeout=300)
+            r = self._ord_cmd(*args, timeout=INSCRIBE_TIMEOUT_S, lock_wait=INSCRIBE_LOCK_WAIT_S)
             if isinstance(r, dict) and r.get("inscriptions"):
                 return r["inscriptions"][0]
             return {"raw": r}

@@ -23,8 +23,17 @@ $wlog = Join-Path $logDir "watchdog.log"
 $env:INKLING_FARM_DIR = $rt
 
 function Write-Log([string]$m) {
-    $line = "{0}Z {1}" -f (Get-Date).ToUniversalTime().ToString("s"), $m
-    Add-Content -Path $wlog -Value $line -Encoding utf8
+    # Appended with read/write sharing and a few tries, and never throwing. Add-Content fails outright while
+    # another program holds the log open (a `tail -F` is enough), and the line was lost.
+    $line = "{0}Z {1}`r`n" -f (Get-Date).ToUniversalTime().ToString("s"), $m
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($line)
+    for ($i = 0; $i -lt 5; $i++) {
+        try {
+            $fs = New-Object System.IO.FileStream($wlog, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+            try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }
+            return
+        } catch { [Threading.Thread]::Sleep(200) }
+    }
 }
 
 # One watchdog per logon session.

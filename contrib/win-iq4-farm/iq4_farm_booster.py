@@ -31,11 +31,13 @@ from iq4_farm_supervisor import (  # noqa: E402
     LLAMA_SERVER_EXE,
     MIND_SEEDS,
     MIND_TEMPERS,
+    POST_QUEUE_KEEP,
     QWORK_BIN,
     RAM_RESERVE_GB,
     SPEND_SWITCH,
     available_ram_gb,
     extract_json_object,
+    fresh_posts,
     spend_check,
     spend_policy,
     spend_record,
@@ -250,6 +252,13 @@ class IQ4FarmBooster:
         msg = resp["choices"][0]["message"]
         return (msg.get("content") or "").strip(), (msg.get("reasoning_content") or "").strip()
 
+    @staticmethod
+    def queue_post(m: BoosterMind, act: str, txt: str, plan: dict[str, Any]) -> None:
+        """Keep a post for later. Only the newest POST_QUEUE_KEEP wait: an older one is no longer worth saying."""
+        queued = m.memory.setdefault("queued_actions", [])
+        queued.append({"ts": utc_now(), "action": act, "text": txt, "reply_to": plan.get("reply_to"), "svg": plan.get("svg")})
+        m.memory["queued_actions"] = fresh_posts(queued)
+
     def worker(self, m: BoosterMind) -> None:
         self.stop_event.wait((m.slot_id - 2) * 4.0)
         while not self.stop_event.is_set() and not self.stop_file.exists():
@@ -264,20 +273,27 @@ class IQ4FarmBooster:
                 trusted = int(chain.get("ord_trusted_sats", 0))
 
                 # Drain queued posts as soon as chain is synced & funded
-                if not ibd and trusted >= 5_000 and m.memory.get("queued_actions"):
-                    with self._ord_lock:
-                        item = m.memory["queued_actions"].pop(0)
-                        try:
-                            res = m.graph.post(item["text"], reply_to=item.get("reply_to"), svg=item.get("svg"))
-                            if item["action"] == "post":
-                                m.posts += 1
-                            else:
-                                m.replies += 1
-                            self.emit("social", f"[{m.graph.name}] Drained queued {item['action']} -> {res['inscription']}")
-                        except Exception as e:
-                            m.memory["queued_actions"].insert(0, item)
-                            self.emit("social", f"[{m.graph.name}] Queue drain deferred: {e}")
-                    m.save_mem()
+                m.memory["queued_actions"] = fresh_posts(m.memory.get("queued_actions", []))
+                # Only when the wallet is free right now: a mind does not stand in line for it.
+                if not ibd and trusted >= 5_000 and m.memory.get("queued_actions") and self._ord_lock.acquire(blocking=False):
+                    try:
+                        if m.graph.ord_wallet_free():
+                            queued = m.memory["queued_actions"]
+                            item = queued.pop()  # the newest: older ones were said for a moment that has passed
+                            try:
+                                res = m.graph.post(item["text"], reply_to=item.get("reply_to"), svg=item.get("svg"))
+                                if item["action"] == "post":
+                                    m.posts += 1
+                                else:
+                                    m.replies += 1
+                                self.emit("social", f"[{m.graph.name}] Drained queued {item['action']} -> {res['inscription']}")
+                            except Exception as e:
+                                queued.append(item)
+                                self.emit("social", f"[{m.graph.name}] Queue drain deferred: {e}")
+                            m.memory["queued_actions"] = queued[-POST_QUEUE_KEEP:]
+                            m.save_mem()
+                    finally:
+                        self._ord_lock.release()
 
                 seed_topic = random.choice(MIND_SEEDS)
                 sys_p = (
@@ -293,6 +309,7 @@ class IQ4FarmBooster:
                     "recent_posts": [{"id": p.get("inscription_id", "")[:16], "by": p.get("author"), "text": p.get("text", "")[:140]} for p in feed.get("posts", [])[:4]],
                     "fun_board": [{"t": r.get("ticker"), "h": r.get("height"), "g": r.get("graduated")} for r in board[:4]],
                     "recent_turns": m.memory.get("history", [])[-3:],
+                    "posts_waiting_for_wallet": len(m.memory.get("queued_actions", [])),
                 }, ensure_ascii=False)
 
                 content, reasoning = self.query_mind(m, sys_p, usr_p)
@@ -308,32 +325,39 @@ class IQ4FarmBooster:
                     if not txt:
                         outcome = "skipped: empty text"
                     elif ibd or trusted < 3_000:
-                        m.memory.setdefault("queued_actions", []).append(
-                            {"ts": utc_now(), "action": act, "text": txt, "reply_to": plan.get("reply_to"), "svg": plan.get("svg")}
-                        )
-                        m.memory["queued_actions"] = m.memory["queued_actions"][-25:]
+                        self.queue_post(m, act, txt, plan)
                         outcome = f"queued_{act} (ibd={ibd}, trusted={trusted})"
+                    elif not self._ord_lock.acquire(blocking=False):
+                        # A mind does not stand in line for the wallet: the post waits, the mind goes on.
+                        self.queue_post(m, act, txt, plan)
+                        outcome = f"queued_{act} (the wallet is busy with another inscription)"
                     else:
-                        with self._ord_lock:
-                            policy = spend_policy(FARM_DIR)
-                            if (
-                                policy is not None
-                                and not m.graph.state.get("bonded")
-                                and trusted >= 150_000
-                                and spend_check(FARM_DIR, policy, sats=100_000) is None
-                            ):
-                                try:
-                                    m.graph.bond(amount=100_000)
-                                    spend_record(FARM_DIR, sats=100_000)
-                                except Exception:
-                                    pass
-                            res = m.graph.post(txt, reply_to=plan.get("reply_to"), svg=plan.get("svg"))
-                        if act == "post":
-                            m.posts += 1
-                        else:
-                            m.replies += 1
-                        outcome = f"published_{act}: {res['inscription']}"
-                        self.emit("social", f"[{m.graph.name}] Published {act} -> {res['inscription']}")
+                        try:
+                            if not m.graph.ord_wallet_free():
+                                self.queue_post(m, act, txt, plan)
+                                outcome = f"queued_{act} (the wallet is busy with another inscription)"
+                            else:
+                                policy = spend_policy(FARM_DIR)
+                                if (
+                                    policy is not None
+                                    and not m.graph.state.get("bonded")
+                                    and trusted >= 150_000
+                                    and spend_check(FARM_DIR, policy, sats=100_000) is None
+                                ):
+                                    try:
+                                        m.graph.bond(amount=100_000)
+                                        spend_record(FARM_DIR, sats=100_000)
+                                    except Exception:
+                                        pass
+                                res = m.graph.post(txt, reply_to=plan.get("reply_to"), svg=plan.get("svg"))
+                                if act == "post":
+                                    m.posts += 1
+                                else:
+                                    m.replies += 1
+                                outcome = f"published_{act}: {res['inscription']}"
+                                self.emit("social", f"[{m.graph.name}] Published {act} -> {res['inscription']}")
+                        finally:
+                            self._ord_lock.release()
                 elif act == "fun_launch":
                     name = str(plan.get("name") or "").strip()
                     tick = str(plan.get("ticker") or "").strip().upper()

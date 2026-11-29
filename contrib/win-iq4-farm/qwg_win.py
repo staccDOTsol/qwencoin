@@ -81,6 +81,67 @@ EPOCH_BLOCKS = 12
 # busy with another mind's.
 INSCRIBE_TIMEOUT_S = 900
 INSCRIBE_LOCK_WAIT_S = 1500.0
+
+# The posting wallet: a second ord wallet that inscriptions are paid from, so they do not run through the wallet
+# the miner pays into (README, "Posting wallet"). Its record is written by post_wallet.py and the supervisor; the
+# minds only read it. The health file next to it is written by the minds.
+POST_WALLET_FILE = "post-wallet.json"
+POST_WALLET_HEALTH_FILE = "post-wallet-health.json"
+POST_WALLET_FAILS_TO_SUSPEND = 3
+POST_WALLET_SUSPEND_S = 15 * 60
+
+
+class WalletBusy(RuntimeError):
+    """The wallet has nothing it can pay an inscription with right now, and nothing was sent."""
+
+
+def _read_json(path: Path | None) -> dict[str, Any]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def posting_wallet_name(record_file: Path | None, now: float | None = None) -> str:
+    """The node wallet inscriptions are paid from: the posting wallet's name when it is ready and not set aside
+    after errors, else "" for ord's default wallet."""
+    rec = _read_json(record_file)
+    if rec.get("status") != "ready" or not rec.get("name"):
+        return ""
+    health = _read_json(Path(record_file).with_name(POST_WALLET_HEALTH_FILE))
+    if (time.time() if now is None else now) < float(health.get("suspended_until") or 0):
+        return ""
+    return str(rec["name"])
+
+
+def note_posting_wallet_result(record_file: Path | None, ok: bool, error: str = "") -> None:
+    """Count the posting wallet's failures. Three in a row set it aside for 15 minutes, and the minds pay from
+    ord's default wallet meanwhile: one broken wallet should not silence the farm."""
+    if not record_file:
+        return
+    path = Path(record_file).with_name(POST_WALLET_HEALTH_FILE)
+    try:
+        health = _read_json(path)
+        if ok:
+            if health.get("fails"):
+                _write_json(path, {"fails": 0, "ts": time.time(), "suspended_until": float(health.get("suspended_until") or 0)})
+            return
+        fails = int(health.get("fails") or 0) + 1
+        new = {"fails": fails, "last_error": error[:300], "ts": time.time(),
+               "suspended_until": float(health.get("suspended_until") or 0)}
+        if fails >= POST_WALLET_FAILS_TO_SUSPEND:
+            new["fails"] = 0
+            new["suspended_until"] = time.time() + POST_WALLET_SUSPEND_S
+        _write_json(path, new)
+    except OSError:
+        pass
 INSCRIPTION_RE = re.compile(r"^[0-9a-f]{64}i[0-9]+$")
 
 
@@ -342,7 +403,9 @@ class GraphAgent:
         state_dir: Path,
         rpc_port: int = 8732,
         ord_port: int = 18081,
+        post_wallet_file: Path | None = None,
     ):
+        self.post_wallet_file = post_wallet_file  # the posting wallet's record, if the farm has one
         self.bin_dir = bin_dir
         self.qwen_dir = qwen_dir
         self.ord_dir = ord_dir
@@ -392,10 +455,14 @@ class GraphAgent:
         return h
 
     @contextmanager
-    def _cross_proc_ord_lock(self, timeout_s: float = 120.0):
-        """Serialize ord.exe wallet DB access across supervisor + booster processes on Windows."""
+    def _cross_proc_ord_lock(self, timeout_s: float = 120.0, wallet: str = ""):
+        """Serialize ord.exe wallet DB access across supervisor + booster processes on Windows.
+
+        One lock per wallet: ord keeps a database for each, so the posting wallet and ord's default wallet do not
+        wait for each other.
+        """
         self.ord_dir.mkdir(parents=True, exist_ok=True)
-        lock_path = self.ord_dir / "ord-wallet.lock"
+        lock_path = self.ord_dir / (f"ord-wallet-{wallet}.lock" if wallet else "ord-wallet.lock")
         fh = lock_path.open("a+b")
         deadline = time.monotonic() + timeout_s
         locked = False
@@ -420,6 +487,10 @@ class GraphAgent:
                     pass
             fh.close()
 
+    def inscribe_wallet(self) -> str:
+        """The node wallet inscriptions are paid from right now: the posting wallet's name, or "" for ord's own."""
+        return posting_wallet_name(self.post_wallet_file)
+
     def ord_wallet_free(self) -> bool:
         """Whether no process holds the ord wallet at this moment.
 
@@ -427,12 +498,12 @@ class GraphAgent:
         has to. Lets a mind put a post aside instead of standing in line behind another mind's inscription.
         """
         try:
-            with self._cross_proc_ord_lock(0.0):
+            with self._cross_proc_ord_lock(0.0, self.inscribe_wallet()):
                 return True
         except RuntimeError:
             return False
 
-    def _ord_cmd(self, *args: str, timeout: int = 240, lock_wait: float = 120.0) -> Any:
+    def _ord_cmd(self, *args: str, timeout: int = 240, lock_wait: float = 120.0, wallet: str = "") -> Any:
         cookie = self.qwen_dir / ".cookie"
         cmd = [
             str(self.bin_dir / "ord.exe"),
@@ -446,12 +517,13 @@ class GraphAgent:
             str(cookie),
             "--index-sats",
             "wallet",
+            *(("--name", wallet) if wallet else ()),
             "--no-sync",
             "--server-url",
             f"http://127.0.0.1:{self.ord_port}",
             *args,
         ]
-        with self._cross_proc_ord_lock(lock_wait):
+        with self._cross_proc_ord_lock(lock_wait, wallet):
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
             raise RuntimeError(f"ord wallet {' '.join(args[:2])} failed: {r.stderr.strip() or r.stdout.strip()}")
@@ -502,7 +574,18 @@ class GraphAgent:
                 args += ["--destination", dest]
             if postage:
                 args += ["--postage", f"{postage}sat"]
-            r = self._ord_cmd(*args, timeout=INSCRIBE_TIMEOUT_S, lock_wait=INSCRIBE_LOCK_WAIT_S)
+            wallet = self.inscribe_wallet()
+            try:
+                r = self._ord_cmd(*args, timeout=INSCRIBE_TIMEOUT_S, lock_wait=INSCRIBE_LOCK_WAIT_S, wallet=wallet)
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                if "cardinal utxo" in str(e).lower():
+                    # Every output of the wallet is spent by a transaction that is not in a block yet.
+                    raise WalletBusy(str(e)) from e
+                if wallet and "Timed out waiting" not in str(e):
+                    note_posting_wallet_result(self.post_wallet_file, False, str(e))
+                raise
+            if wallet:
+                note_posting_wallet_result(self.post_wallet_file, True)
             if isinstance(r, dict) and r.get("inscriptions"):
                 return r["inscriptions"][0]
             return {"raw": r}
@@ -538,7 +621,11 @@ class GraphAgent:
                 reply_to = None
             self.state["seq"] = int(self.state.get("seq", 0)) + 1
             msg = make_post_msg(self.sec, self.pid, self.state["seq"], text.strip(), reply_to, tuple(att))
-            ins = self.inscribe_qwg(msg)
+            try:
+                ins = self.inscribe_qwg(msg)
+            except WalletBusy:
+                self.state["seq"] -= 1  # nothing was sent: the number is free again
+                raise
             return {"seq": self.state["seq"], "reply_to": reply_to, "att": att, "inscription": ins, "msg": msg}
 
     def tip(self, to_pid_hex: str, to_own_hex: str, sats: int, reply_to: str | None = None) -> dict[str, Any]:

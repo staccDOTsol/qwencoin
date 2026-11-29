@@ -124,6 +124,11 @@ POST_PACE_NOTE = (
 # A post that has waited this long is about a moment that has passed. It is dropped, not published late.
 POST_MAX_AGE_S = 45 * 60
 
+# The posting wallet (README, "Posting wallet") counts as funded with this much spendable. Under the low mark the
+# supervisor says so in the log: nothing refills the wallet by itself.
+POST_WALLET_MIN_SATS = 1_000_000
+POST_WALLET_LOW_SATS = 100_000
+
 
 def fresh_posts(queued: list[dict[str, Any]], now: float | None = None) -> list[dict[str, Any]]:
     """The waiting posts still worth publishing: none older than POST_MAX_AGE_S, and the newest POST_QUEUE_KEEP."""
@@ -318,12 +323,23 @@ def merkle_root(txids_le: list[bytes]) -> bytes:
 
 
 def build_coinbase_and_block(
-    tmpl: dict[str, Any], payout_spk: bytes, extra_nonce: int, tag: bytes = b"/inkling-iq4-rocm-max/"
+    tmpl: dict[str, Any],
+    payout_spk: bytes,
+    extra_nonce: int,
+    tag: bytes = b"/inkling-iq4-rocm-max/",
+    split_spks: list[bytes] | None = None,
 ) -> tuple[bytes, bytes]:
     height = int(tmpl["height"])
     coinbase_value = int(tmpl["coinbasevalue"])
     script_sig = (encode_bip34_height(height) + tag + struct.pack("<Q", extra_nonce))[:100]
-    outputs = [struct.pack("<Q", coinbase_value) + varint(len(payout_spk)) + payout_spk]
+    if split_spks:
+        # The whole reward as equal outputs to these scripts (the posting wallet's), the remainder on the first.
+        share, rest = divmod(coinbase_value, len(split_spks))
+        outputs = [
+            struct.pack("<Q", share + (rest if i == 0 else 0)) + varint(len(spk)) + spk for i, spk in enumerate(split_spks)
+        ]
+    else:
+        outputs = [struct.pack("<Q", coinbase_value) + varint(len(payout_spk)) + payout_spk]
     wc = tmpl.get("default_witness_commitment")
     if wc:
         wc_script = bytes.fromhex(wc)
@@ -476,6 +492,14 @@ class IQ4FarmSupervisor:
         for d in (self.qwen_dir, self.ord_dir, self.fun_dir, self.state_dir, self.logs_dir):
             d.mkdir(parents=True, exist_ok=True)
 
+        self.post_wallet_file = self.state_dir / qwg_win.POST_WALLET_FILE
+        self._post_lock = threading.Lock()
+        self._post_bal = (0, 0)  # the posting wallet's spendable and immature sats
+        self._post_tick_at = -1e9
+        self._post_low_log = -1e9
+        self._loaded_wallets: set[str] = set()  # node wallets known to be loaded
+        self._wallet_loader: threading.Thread | None = None
+        self._wallet_load_try = -1e9
         self.stop_file = self.root / "STOP"
         if self.stop_file.exists():
             self.stop_file.unlink()
@@ -504,6 +528,7 @@ class IQ4FarmSupervisor:
             )
 
         for b in self.brains:
+            b.graph.post_wallet_file = self.post_wallet_file
             # Each mind asks the site with its own identity key. What it may do there is the owner's policy
             # (mind_tools.py): reads are free, orders are paper until the switch file says "trade": true.
             b.tools = mind_tools.MindTools(
@@ -623,6 +648,7 @@ class IQ4FarmSupervisor:
         policy = spend_policy(self.root)
         snap["spend"] = {"enabled": policy is not None, "caps": policy or {}, "today": _spend_ledger(self.root),
                          "trading": "live" if (policy or {}).get("trade") is True and not self.args.dry_run else "paper"}
+        snap["posting_wallet"] = self.post_wallet_snapshot()
         snap["fun_detail"] = self.fun.status()
         tmp = self.state_dir / "farm-status.tmp"
         tmp.write_text(json.dumps(snap, indent=2), encoding="utf-8")
@@ -735,6 +761,16 @@ class IQ4FarmSupervisor:
             self._stop_ord_servers("the node was started, so ord needs its new cookie")
             self.payout_address = ""
             self.payout_spk = b""
+            # No wallet is loaded in the new node. Say so at once, in the status the booster reads too: an
+            # `ord wallet` command now would make the node load a wallet before it has caught up.
+            self._loaded_wallets = set()
+            with self._state_lock:
+                self.metrics["chain"]["ibd"] = True
+                self.metrics["chain"]["posting_ready"] = False
+            try:
+                self.write_status()
+            except Exception:
+                pass
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline and not self.stop_event.is_set():
             if self._node_proc.poll() is not None:
@@ -1026,6 +1062,145 @@ class IQ4FarmSupervisor:
             pass
         return ""
 
+    # ------------------------------------------------------------------ Posting wallet and wallet loading
+    def inscribe_wallet(self) -> str:
+        """The node wallet the minds' inscriptions are paid from right now: the posting wallet, or "ord"."""
+        return qwg_win.posting_wallet_name(self.post_wallet_file) or "ord"
+
+    def _set_post_wallet(self, **changes: Any) -> dict[str, Any]:
+        with self._post_lock:
+            rec = qwg_win._read_json(self.post_wallet_file)
+            rec.update(changes)
+            rec["ts"] = utc_now()
+            qwg_win._write_json(self.post_wallet_file, rec)
+            return rec
+
+    def _funding_spks(self) -> list[bytes] | None:
+        """The scripts the next block's reward is split over while the posting wallet waits for its one block."""
+        if self.args.dry_run:
+            return None
+        rec = qwg_win._read_json(self.post_wallet_file)
+        if rec.get("status") != "funding" or int(rec.get("fund_blocks_wanted") or 0) < 1:
+            return None
+        try:
+            spks = [bytes.fromhex(s) for s in rec.get("spks") or []]
+        except (TypeError, ValueError):
+            return None
+        # Taproot outputs only (OP_1 and a 32-byte key), as post_wallet.py writes them. Anything else is refused
+        # here rather than mined into a block.
+        if not spks or len(spks) > 200 or any(len(s) != 34 or s[:2] != b"\x51\x20" for s in spks):
+            return None
+        return spks
+
+    def _funding_block_sent(self, height: int) -> None:
+        rec = self._set_post_wallet(status="maturing", fund_blocks_wanted=0, funded_height=height)
+        self.emit(
+            "wallet",
+            f"Block {height} pays the posting wallet {rec.get('name')!r} in {len(rec.get('spks') or [])} outputs; "
+            "a mined coin can be spent 100 blocks later",
+        )
+
+    def _block_pays(self, height: int, spk_hexes: set[str]) -> bool | None:
+        """Whether the block at this height in the active chain pays any of these scripts; None if not known."""
+        try:
+            block_hash = self.qwen_cli("getblockhash", str(height), timeout=30)
+            blk = self.qwen_cli("getblock", block_hash, "2", timeout=60)
+            return any(o.get("scriptPubKey", {}).get("hex") in spk_hexes for o in blk["tx"][0]["vout"])
+        except Exception:
+            return None
+
+    def post_wallet_tick(self, blocks: int) -> None:
+        """Move the posting wallet's record along, once a minute: maturing becomes ready when its coins can be
+        spent, and goes back to funding if the block that paid it did not stay in the chain."""
+        if time.monotonic() - self._post_tick_at < 60.0:
+            return
+        self._post_tick_at = time.monotonic()
+        rec = qwg_win._read_json(self.post_wallet_file)
+        name, status = str(rec.get("name") or ""), rec.get("status")
+        if not name or status not in ("funding", "maturing", "ready") or name not in self._loaded_wallets:
+            return
+        try:
+            b = self.qwen_cli("getbalances", wallet=name, timeout=60)["mine"]
+        except Exception:
+            return
+        trusted = round(float(b.get("trusted", 0)) * 1e8)
+        immature = round(float(b.get("immature", 0)) * 1e8)
+        self._post_bal = (trusted, immature)
+        if status == "maturing":
+            funded = int(rec.get("funded_height") or 0)
+            if trusted >= POST_WALLET_MIN_SATS:
+                self._set_post_wallet(status="ready")
+                self.emit("wallet", f"Posting wallet {name!r} is ready with {trusted / 1e8:.2f} spendable: inscriptions are paid from it now")
+            elif trusted + immature == 0 and funded and blocks >= funded + 3:
+                # Ask for another block only when the chain itself says that one did not pay this wallet. A wallet
+                # that is merely behind must not get a second block.
+                if self._block_pays(funded, set(rec.get("spks") or [])) is False:
+                    self._set_post_wallet(status="funding", fund_blocks_wanted=1, funded_height=None)
+                    self.emit("wallet", f"Block {funded} did not stay in the chain: the next block the farm mines pays posting wallet {name!r}")
+        elif status == "ready" and trusted < POST_WALLET_LOW_SATS and time.monotonic() - self._post_low_log > 3600.0:
+            self._post_low_log = time.monotonic()
+            self.emit("wallet", f"Posting wallet {name!r} holds {trusted} sats and posts will stop. `python post_wallet.py fund` has one more block pay it")
+
+    def post_wallet_snapshot(self) -> dict[str, Any]:
+        rec = qwg_win._read_json(self.post_wallet_file)
+        if not rec.get("name"):
+            return {}
+        return {
+            "name": rec["name"],
+            "status": rec.get("status"),
+            "in_use": self.inscribe_wallet() == rec["name"],
+            "loaded": rec["name"] in self._loaded_wallets,
+            "trusted_sats": self._post_bal[0],
+            "immature_sats": self._post_bal[1],
+            "funded_height": rec.get("funded_height"),
+            "outputs": len(rec.get("spks") or []),
+        }
+
+    def _wanted_wallets(self) -> list[str]:
+        """Node wallets this farm uses. The posting wallet first: it loads in seconds, the ord wallet in minutes."""
+        rec = qwg_win._read_json(self.post_wallet_file)
+        first = [str(rec["name"])] if rec.get("name") and rec.get("status") != "off" else []
+        return first + ["ord"]
+
+    def ensure_wallets_loaded(self) -> None:
+        """Have the node load the wallets the farm uses, once it has caught up, without holding anything up.
+
+        Nothing else loads them after the node restarts: the miner reuses its saved payout address, and the minds
+        inscribe only when a loaded wallet reports a balance. Loaded before the node has caught up, a wallet with
+        mined coins in it aborts the node (see chain_caught_up).
+        """
+        if self._wallet_loader is not None and self._wallet_loader.is_alive():
+            return
+        missing = [w for w in self._wanted_wallets() if w not in self._loaded_wallets]
+        if not missing or time.monotonic() - self._wallet_load_try < 60.0:
+            return
+        self._wallet_load_try = time.monotonic()
+        if not self.chain_caught_up():
+            return
+        self._wallet_loader = threading.Thread(target=self._load_wallets, args=(missing,), name="wallet-loader", daemon=True)
+        self._wallet_loader.start()
+
+    def _load_wallets(self, names: list[str]) -> None:
+        try:
+            loaded = set(self.qwen_cli("listwallets", timeout=60))
+            self._loaded_wallets = set(loaded)
+            on_disk = {w.get("name") for w in self.qwen_cli("listwalletdir", timeout=60).get("wallets", [])}
+        except Exception:
+            return
+        for name in names:
+            if name in loaded or name not in on_disk:
+                continue  # loaded already, or not created yet (ensure_wallets creates the ord wallet)
+            t0 = time.monotonic()
+            self.emit("wallet", f"Loading wallet {name!r} into the node")
+            try:
+                self.qwen_cli("loadwallet", name, timeout=1800)
+            except Exception as e:
+                if "already loaded" not in str(e).lower():
+                    self.emit("wallet", f"Wallet {name!r} is not loaded yet: {str(e)[:140]}")
+                    continue
+            self._loaded_wallets = self._loaded_wallets | {name}
+            self.emit("wallet", f"Wallet {name!r} loaded in {time.monotonic() - t0:.0f} s")
+
     def ensure_wallets(self) -> None:
         if not self.payout_address:
             if not self.chain_caught_up():
@@ -1061,6 +1236,7 @@ class IQ4FarmSupervisor:
         if time.monotonic() - self._bal_at >= BALANCE_EVERY_S and self._bal_lock.acquire(blocking=False):
             try:
                 wallets = self.qwen_cli("listwallets", timeout=45)
+                self._loaded_wallets = set(wallets)
                 t_sum, i_sum, o_t, complete = 0, 0, 0, True
                 for w in wallets:
                     try:
@@ -1104,6 +1280,7 @@ class IQ4FarmSupervisor:
             bc = self.qwen_cli("getblockchaininfo", timeout=30)
             net = self.qwen_cli("getnetworkinfo", timeout=30)
             trusted, immature, ord_trusted = self._wallet_balances()
+            inscribe = self.inscribe_wallet()
             info = {
                 "chain": bc.get("chain"),
                 "blocks": int(bc.get("blocks", 0)),
@@ -1116,6 +1293,10 @@ class IQ4FarmSupervisor:
                 "trusted_sats": trusted,
                 "ord_trusted_sats": ord_trusted,
                 "immature_sats": immature,
+                # What the minds' inscriptions are paid from, what it holds, and whether the node has it loaded.
+                "inscribe_wallet": inscribe,
+                "inscribe_trusted_sats": ord_trusted if inscribe == "ord" else self._post_bal[0],
+                "posting_ready": inscribe in self._loaded_wallets,
             }
             with self._state_lock:
                 self.metrics["chain"] = info
@@ -1192,7 +1373,9 @@ class IQ4FarmSupervisor:
                 height = int(tmpl["height"])
                 bits_hex = tmpl["bits"]
                 extra_nonce += 1
-                header76, block_tail = build_coinbase_and_block(tmpl, self.payout_spk, extra_nonce)
+                # While the posting wallet waits for its one block, this block's reward is paid to it instead.
+                fund_spks = self._funding_spks()
+                header76, block_tail = build_coinbase_and_block(tmpl, self.payout_spk, extra_nonce, split_spks=fund_spks)
 
                 assert proc.stdin is not None and proc.stdout is not None
                 t0 = time.monotonic()
@@ -1215,6 +1398,11 @@ class IQ4FarmSupervisor:
                         self.metrics["miner"]["status"] = f"hit_height_{height}"
                     self.emit("miner", f"BLOCK HIT! height={height} nonce={win_nonce} powhash={m_hit.group(3)}")
                     if not self.args.dry_run:
+                        if fund_spks:
+                            # Recorded before the node answers: a second block must never pay the posting wallet
+                            # because the node was slow to say it took the first. If this one does not stay in
+                            # the chain, post_wallet_tick() sees that and asks for another.
+                            self._funding_block_sent(height)
                         try:
                             sub = self.qwen_cli("submitblock", block_hex, timeout=180)
                         except Exception as e:
@@ -1343,8 +1531,8 @@ class IQ4FarmSupervisor:
         epoch from every mind is more than the wallet can carry, and the posts never get their turn.
         """
         gap_s = float(self.args.head_interval_min) * 60.0
-        if gap_s <= 0:
-            return True
+        if gap_s <= 0 or self.inscribe_wallet() != "ord":
+            return True  # no limit asked for, or a posting wallet that carries a head every epoch easily
         last = brain.memory.get("last_head_ts")
         if last is None:
             # First run under the limit: spread the minds over the interval instead of all publishing at once.
@@ -1358,8 +1546,11 @@ class IQ4FarmSupervisor:
 
     def execute_brain_action(self, brain: BrainSlot, plan: dict[str, Any], chain: dict[str, Any], feed: dict[str, Any]) -> str:
         act = str(plan.get("action", "journal")).strip().lower()
-        trusted = int(chain.get("ord_trusted_sats", 0))
-        ibd = bool(chain.get("ibd", True))
+        # The wallet inscriptions are paid from: what it holds, and whether the node has it loaded yet. Until it
+        # is loaded nothing is inscribed, as while syncing: an `ord wallet` command would make the node load it,
+        # and that must wait for chain_caught_up().
+        trusted = int(chain.get("inscribe_trusted_sats", chain.get("ord_trusted_sats", 0)))
+        ibd = bool(chain.get("ibd", True)) or not chain.get("posting_ready", True)
 
         if self.args.dry_run:
             return f"dry_run:{act}"
@@ -1424,7 +1615,11 @@ class IQ4FarmSupervisor:
                 if not wallet_free:
                     self._queue_post(brain, act, text, reply_to, svg)
                     return f"queued_{act} (the wallet is busy with another inscription; your newest waiting post is published when it is free)"
-                res = brain.graph.post(text, reply_to=reply_to, svg=svg)
+                try:
+                    res = brain.graph.post(text, reply_to=reply_to, svg=svg)
+                except qwg_win.WalletBusy:
+                    self._queue_post(brain, act, text, reply_to, svg)
+                    return f"queued_{act} (the wallet has nothing spendable until the next block)"
                 if act == "post":
                     brain.posts += 1
                 else:
@@ -1513,7 +1708,12 @@ class IQ4FarmSupervisor:
                     fun_cfg = self.fun.get_config()
 
                     # Drain queued posts when synced & ord wallet funded
-                    if not self.args.dry_run and not chain.get("ibd", True) and chain.get("ord_trusted_sats", 0) >= 5_000:
+                    if (
+                        not self.args.dry_run
+                        and not chain.get("ibd", True)
+                        and chain.get("posting_ready", True)
+                        and chain.get("inscribe_trusted_sats", chain.get("ord_trusted_sats", 0)) >= 5_000
+                    ):
                         queued = fresh_posts(brain.memory.get("queued_actions", []))
                         brain.memory["queued_actions"] = queued
                         # Only when the wallet is free right now: a mind does not stand in line for it.
@@ -1624,6 +1824,7 @@ class IQ4FarmSupervisor:
         self.ensure_qwencoind(wait_s=240)
         self.ensure_ord()
         self.ensure_wallets()
+        self.ensure_wallets_loaded()
         for t in boot_threads:
             t.join(timeout=150)
         self.poll_chain_metrics()
@@ -1645,10 +1846,12 @@ class IQ4FarmSupervisor:
                 self.ensure_qwencoind(wait_s=60)
                 self.ensure_ord()
                 self.ensure_wallets()
+                self.ensure_wallets_loaded()
                 for b in self.brains:
                     if not b.healthy or (b.spawned_by_us and (b.proc is None or b.proc.poll() is not None)):
                         self.ensure_brain_server(b)
                 chain = self.poll_chain_metrics()
+                self.post_wallet_tick(int(chain.get("blocks", 0) or 0))
 
                 if time.monotonic() - last_flush > 600.0:
                     last_flush = time.monotonic()

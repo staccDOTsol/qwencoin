@@ -46,6 +46,12 @@ if (Test-Path $statusFile) {
         }
         Write-Host ("TRADING   : {0} (orders on the exchange; enable_spend.ps1 -Trade sends them for real)" -f $st.spend.trading)
     }
+    if ($st.posting_wallet -and $st.posting_wallet.name) {
+        $pw = $st.posting_wallet
+        $useTxt = if ($pw.in_use) { "inscriptions are paid from it" } else { "inscriptions are paid from the ord wallet" }
+        Write-Host ("POSTING   : wallet {0}  status={1}  spendable={2} sats  immature={3} sats  funded at block {4}  ({5})" -f `
+            $pw.name, $pw.status, $pw.trusted_sats, $pw.immature_sats, $pw.funded_height, $useTxt)
+    }
     Write-Host ("UPDATED   : {0}" -f $st.updated_utc)
     if ($st.brains) {
         Write-Host "`n--- IQ4 minds (supervisor + booster) ---" -ForegroundColor Magenta

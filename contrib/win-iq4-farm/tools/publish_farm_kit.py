@@ -35,6 +35,7 @@ COPY_AS_IS = [
     "fun_win.py",
     "aichat_site.py",  # rails/site.py of the qwencoin repository, byte for byte
     "mind_tools.py",
+    "post_wallet.py",  # the owner's tool for the posting wallet
     "farm_env.ps1",
     "farm_watchdog.ps1",
     "start_farm.ps1",

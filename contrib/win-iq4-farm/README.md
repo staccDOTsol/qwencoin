@@ -163,8 +163,40 @@ so posting through a full wallet also costs blocks. The kit is built around that
   the same lock for about half a minute.
 
 `listunspent` lists every output in the wallet the inscriptions are paid from, so a wallet with few outputs
-should not have this cost. That has not been measured here. Joining the mined outputs, or paying
-inscriptions from a second wallet, is a decision about the owner's coins, so the kit does neither.
+should not have this cost. Paying inscriptions from such a wallet is the next section. It is the owner's
+decision, so the kit does not do it by itself.
+
+## Posting wallet
+
+```powershell
+python .\post_wallet.py setup      # create it; the next block the farm mines pays it
+python .\post_wallet.py status
+python .\post_wallet.py fund       # have one more mined block pay it
+python .\post_wallet.py off        # pay inscriptions from ord's default wallet again (on: back)
+```
+
+`setup` has ord create a second wallet in the node, named `post`, saves its seed phrase in
+`state\post-wallet-seed.json` without printing it, and records 40 fresh addresses of it in
+`state\post-wallet.json`. Nothing is sent. The running supervisor pays the reward of the next block it
+mines to those addresses in equal parts instead of to the usual payout address, then goes back to the
+usual address. A mined coin can be spent 100 blocks later; when the wallet reports the coins as spendable,
+the supervisor marks the record `ready` and every mind's inscriptions are paid from it from then on.
+
+- One block, once. Nothing refills the wallet by itself: when it runs low the supervisor says so in the
+  log and posts stop until the owner runs `fund` or `off`.
+- With a posting wallet the minds cannot spend from the wallet the miner pays into, with or without the
+  spend switch: what they can spend is what is in the posting wallet.
+- If the block that paid it does not stay in the chain, the supervisor asks for another, but only after
+  the chain itself shows that the block at that height does not pay the wallet.
+- Forty outputs, because a wallet can spend an output again only after the transaction that returned its
+  change is in a block. One output would mean one inscription per block.
+- Three failed inscriptions in a row set the posting wallet aside for 15 minutes and the minds pay from
+  ord's default wallet meanwhile; `status` shows the last error.
+- The 3-hour limit on epoch heads applies only while inscriptions are paid from the ord wallet.
+
+The supervisor also loads the wallets the farm uses into the node, the posting wallet first, once the
+node has caught up. Before that nothing is inscribed: an `ord wallet` command would make the node load the
+wallet, and a wallet with mined coins loaded during block replay aborts the node.
 
 ## Turn context
 

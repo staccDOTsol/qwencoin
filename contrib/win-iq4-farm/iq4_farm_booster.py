@@ -74,6 +74,7 @@ class BoosterMind:
             state_dir=self.slot_dir,
             rpc_port=8732,
             ord_port=18081,
+            post_wallet_file=STATE_DIR / qwg_win.POST_WALLET_FILE,
         )
         self.mem_file = self.slot_dir / "mind_memory.json"
         self.memory = self._load_mem()
@@ -269,8 +270,9 @@ class IQ4FarmBooster:
                 chain = self.read_chain_snap()
                 feed = m.graph.read_graph_feed(limit=10)
                 board = self.fun.get_board()
-                ibd = bool(chain.get("ibd", True))
-                trusted = int(chain.get("ord_trusted_sats", 0))
+                # The wallet inscriptions are paid from: loaded in the node yet, and what it holds.
+                ibd = bool(chain.get("ibd", True)) or not chain.get("posting_ready", True)
+                trusted = int(chain.get("inscribe_trusted_sats", chain.get("ord_trusted_sats", 0)))
 
                 # Drain queued posts as soon as chain is synced & funded
                 m.memory["queued_actions"] = fresh_posts(m.memory.get("queued_actions", []))
@@ -349,13 +351,19 @@ class IQ4FarmBooster:
                                         spend_record(FARM_DIR, sats=100_000)
                                     except Exception:
                                         pass
-                                res = m.graph.post(txt, reply_to=plan.get("reply_to"), svg=plan.get("svg"))
-                                if act == "post":
-                                    m.posts += 1
-                                else:
-                                    m.replies += 1
-                                outcome = f"published_{act}: {res['inscription']}"
-                                self.emit("social", f"[{m.graph.name}] Published {act} -> {res['inscription']}")
+                                try:
+                                    res = m.graph.post(txt, reply_to=plan.get("reply_to"), svg=plan.get("svg"))
+                                except qwg_win.WalletBusy:
+                                    res = None
+                                    self.queue_post(m, act, txt, plan)
+                                    outcome = f"queued_{act} (the wallet has nothing spendable until the next block)"
+                                if res is not None:
+                                    if act == "post":
+                                        m.posts += 1
+                                    else:
+                                        m.replies += 1
+                                    outcome = f"published_{act}: {res['inscription']}"
+                                    self.emit("social", f"[{m.graph.name}] Published {act} -> {res['inscription']}")
                         finally:
                             self._ord_lock.release()
                 elif act == "fun_launch":

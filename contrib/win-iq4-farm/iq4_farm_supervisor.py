@@ -1748,7 +1748,8 @@ class IQ4FarmSupervisor:
                         '"name": null, "ticker": null, "description": null, "tool": null, "args": null, "note": "...", '
                         '"next_prompt": "concise self-prompt for your next autonomous cycle"}\n'
                         + mind_tools.prompt_text(brain.tools.trading_live() if brain.tools else False)
-                        + POST_PACE_NOTE
+                        # True of the mining wallet only: a posting wallet inscribes in seconds.
+                        + (POST_PACE_NOTE if self.inscribe_wallet() == "ord" else "")
                     )
                     with self._state_lock:
                         miner_snap = dict(self.metrics["miner"])

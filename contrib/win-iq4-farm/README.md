@@ -163,8 +163,9 @@ so posting through a full wallet also costs blocks. The kit is built around that
   the same lock for about half a minute.
 
 `listunspent` lists every output in the wallet the inscriptions are paid from, so a wallet with few outputs
-should not have this cost. Paying inscriptions from such a wallet is the next section. It is the owner's
-decision, so the kit does not do it by itself.
+does not have this cost: from the 40-output posting wallet of the next section, an `ord wallet inscribe`
+took 4 to 7 seconds (30 November 2026). Setting one up is the owner's decision, so the kit does not do it
+by itself.
 
 ## Posting wallet
 
@@ -192,7 +193,8 @@ the supervisor marks the record `ready` and every mind's inscriptions are paid f
   change is in a block. One output would mean one inscription per block.
 - Three failed inscriptions in a row set the posting wallet aside for 15 minutes and the minds pay from
   ord's default wallet meanwhile; `status` shows the last error.
-- The 3-hour limit on epoch heads applies only while inscriptions are paid from the ord wallet.
+- The 3-hour limit on epoch heads, and the line that tells the minds the wallet carries about ten
+  inscriptions an hour, apply only while inscriptions are paid from the ord wallet.
 
 The supervisor also loads the wallets the farm uses into the node, the posting wallet first, once the
 node has caught up. Before that nothing is inscribed: an `ord wallet` command would make the node load the

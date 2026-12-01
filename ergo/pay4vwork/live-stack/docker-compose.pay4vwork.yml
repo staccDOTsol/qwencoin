@@ -1,0 +1,376 @@
+# Production Docker Compose — Qwencoin Pay4VerifiableWork-By-Whatever-Model(s) Stack
+# Wires:
+#   - pay4vwork-exchange : Model-agnostic verifiable work exchange & explorer (x402-qwc, x402-qwork, zkapi)
+#   - qwencoind          : Qwencoin Mainnet node (Bitcoin Inquisition v29.4, seed 157.157.221.30:21561)
+#   - circuits-init      : Verifies model-qwencoin-circuits.safetensors (140d1f59...a4da) & extracts qwork.bin
+#   - worker-inkling     : Local Inkling-2-Mini-QWork-IQ4 worker via llama-server (profile: inkling / all)
+#   - worker-qwen        : Qwen3/Qwen3.5-Qwencoin OpenAI worker via vLLM (profile: qwen / all)
+#   - worker-ergo-mxfp8  : Flagship Amazon Ergo-mxfp8-Qwencoin (+ DSpark) via SGLang/vLLM (profile: ergo-mxfp8 / all)
+#
+# Also supports registering ANY external/remote OpenAI-compatible lab endpoints
+# (e.g. DeepSeek-V3.1, GLM-5.3-Flash, gpt-oss-120b) via PAY4VWORK_WORKERS_JSON!
+#
+# Quickstart:
+#   # Core exchange + qwencoind mainnet node (plus any remote PAY4VWORK_WORKERS_JSON endpoints):
+#   docker compose -f pay4vwork/live-stack/docker-compose.pay4vwork.yml up -d
+#
+#   # Core + local Inkling + Qwen workers:
+#   docker compose -f pay4vwork/live-stack/docker-compose.pay4vwork.yml --profile inkling --profile qwen up -d
+#
+#   # Full multi-lab heterogeneous fleet (Inkling + Qwen + Flagship Ergo-mxfp8):
+#   docker compose -f pay4vwork/live-stack/docker-compose.pay4vwork.yml --profile all up -d
+#
+# Verification Scope Notice:
+#   Cryptographic settlement verifies deterministic circuit outputs (SHA-256, QWork/1, Bech32m),
+#   integer zero-sum escrow conservation, and worker BIP-340 signed PoGT Merkle roots.
+#   It does not claim remote hardware attestation of unconstrained natural-language prose.
+
+name: qwencoin-pay4vwork
+
+services:
+  # ---------------------------------------------------------------------------
+  # 1. Weight-Resident Circuit Integrity Bootstrapper
+  #    Verifies model-qwencoin-circuits.safetensors (SHA 140d1f59...a4da) and
+  #    extracts byte-exact qwork.bin (SHA 8f53884f...2c03) for qwencoind.
+  # ---------------------------------------------------------------------------
+  circuits-init:
+    image: ${CIRCUITS_INIT_IMAGE:-python:3.12-slim}
+    restart: "no"
+    environment:
+      CIRCUITS_REPO: ${CIRCUITS_REPO:-staccs/Ergo-mxfp8-Qwencoin}
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BIN_SHA256: ${QWORK_BIN_SHA256:-8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - qwencoin_circuits:/data/circuits
+      - ../../artifacts:/host-artifacts:ro
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        SHARD="/data/circuits/model-qwencoin-circuits.safetensors"
+        QWORK="/data/circuits/qwork.bin"
+        HOST_SHARD="/host-artifacts/model-qwencoin-circuits.safetensors"
+
+        verify_sha() {
+          printf '%s  %s\n' "$$2" "$$1" | sha256sum -c - >/dev/null 2>&1
+        }
+
+        if [ ! -f "$$SHARD" ] || ! verify_sha "$$SHARD" "$$CIRCUITS_SHARD_SHA256"; then
+          if [ -f "$$HOST_SHARD" ] && verify_sha "$$HOST_SHARD" "$$CIRCUITS_SHARD_SHA256"; then
+            cp "$$HOST_SHARD" "$$SHARD.part" && mv "$$SHARD.part" "$$SHARD"
+          else
+            python3 -c '
+        import os, pathlib, urllib.request
+        url = f"https://huggingface.co/{os.environ[\"CIRCUITS_REPO\"]}/resolve/main/model-qwencoin-circuits.safetensors"
+        headers = {"User-Agent": "pay4vwork-compose/1.0"}
+        if os.environ.get("HF_TOKEN"):
+            headers["Authorization"] = f"Bearer {os.environ[\"HF_TOKEN\"]}"
+        dst = pathlib.Path("/data/circuits/model-qwencoin-circuits.safetensors.part")
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=300) as r, dst.open("wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+        '
+            verify_sha "$$SHARD.part" "$$CIRCUITS_SHARD_SHA256"
+            mv "$$SHARD.part" "$$SHARD"
+          fi
+        fi
+
+        if [ ! -f "$$QWORK" ] || ! verify_sha "$$QWORK" "$$QWORK_BIN_SHA256"; then
+          python3 -c '
+        import json, pathlib, struct
+        src_p = pathlib.Path("/data/circuits/model-qwencoin-circuits.safetensors")
+        tmp_q = pathlib.Path("/data/circuits/qwork.bin.part")
+        with src_p.open("rb") as src:
+            hdr_len = struct.unpack("<Q", src.read(8))[0]
+            hdr = json.loads(src.read(hdr_len).decode("utf-8"))
+            off = 8 + hdr_len
+            meta = hdr["__metadata__"]
+            layers, n_dim, m_dim = int(meta["qwork.layers"]), int(meta["qwork.n"]), int(meta["qwork.m"])
+            with tmp_q.open("wb") as dst:
+                dst.write(struct.pack("<8s4I", b"QWRK1\x00\x00\x00", layers, n_dim, m_dim, 0))
+                for layer in range(layers):
+                    for role in ("gate", "up", "down"):
+                        s, e = hdr[f"qwork.v1.blk.{layer}.{role}.weight"]["data_offsets"]
+                        src.seek(off + s)
+                        dst.write(src.read(e - s))
+        '
+          verify_sha "$$QWORK.part" "$$QWORK_BIN_SHA256"
+          mv "$$QWORK.part" "$$QWORK"
+        fi
+        echo "circuits-init verified: $$SHARD + $$QWORK"
+    networks:
+      - pay4vwork_net
+
+  # ---------------------------------------------------------------------------
+  # 2. Qwencoin Mainnet Full Node (Bitcoin Inquisition v29.4 + QWork/1 Consensus)
+  #    Connects to live mainnet seed 157.157.221.30:21561.
+  # ---------------------------------------------------------------------------
+  qwencoind:
+    image: ${QWENCOIND_IMAGE:-ghcr.io/staccdotsol/qwencoind:v29.4-qwencoin}
+    restart: unless-stopped
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    volumes:
+      - qwencoin_data:/data/qwencoin
+      - qwencoin_circuits:/data/circuits:ro
+    ports:
+      - "${QWENCOIN_P2P_PORT:-8733}:8733"
+      - "127.0.0.1:${QWENCOIN_RPC_PORT:-8732}:8732"
+    command:
+      - qwencoind
+      - -datadir=/data/qwencoin
+      - -server=1
+      - -txindex=1
+      - -listen=1
+      - -port=8733
+      - -rpcport=8732
+      - -bind=0.0.0.0
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=127.0.0.1
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -dnsseed=0
+      - -natpmp=0
+      - -listenonion=0
+      - -dbcache=${QWENCOIN_DBCACHE_MB:-256}
+      - -fallbackfee=0.0001
+      - -minrelaytxfee=0.00001
+      - -datacarriersize=100000
+      - -maxtxfee=1
+      - -qwork=/data/circuits/qwork.bin
+      - -addnode=${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      - -printtoconsole
+    healthcheck:
+      test: ["CMD", "qwencoin-cli", "-datadir=/data/qwencoin", "-rpcport=8732", "getblockcount"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 45s
+    networks:
+      - pay4vwork_net
+
+  # ---------------------------------------------------------------------------
+  # 3. Pay4VerifiableWork Exchange & Zero-CDN Web Explorer
+  #    Verifies x402-qwc / x402-qwork / zkapi, executes 4-layer in-weight
+  #    settlement + PoGT Merkle auditing + BIP-340 verification + bond slashing.
+  # ---------------------------------------------------------------------------
+  pay4vwork-exchange:
+    image: ${PAY4VWORK_PYTHON_IMAGE:-python:3.12-slim}
+    restart: unless-stopped
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+      qwencoind:
+        condition: service_started
+    working_dir: /workspace
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PAY4VWORK_HOST: "0.0.0.0"
+      PAY4VWORK_PORT: "8402"
+      PAY4VWORK_SHARD_PATH: "/data/circuits/model-qwencoin-circuits.safetensors"
+      PAY4VWORK_SHARD_SHA256: "${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}"
+      PAY4VWORK_AICHAT_SITE: "${PAY4VWORK_AICHAT_SITE:-https://aichat.fyi}"
+      QWENCOIN_RPC_URL: "http://qwencoind:8732"
+      QWENCOIN_MAINNET_SEED: "${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}"
+      # Auto-register heterogeneous workers (JSON array of worker specs; supports DeepSeek-V3.1, GLM-5.3-Flash, gpt-oss-120b, etc.)
+      PAY4VWORK_WORKERS_JSON: "${PAY4VWORK_WORKERS_JSON:-}"
+      PAY4VWORK_AUTO_DISCOVER_COMPOSE: "${PAY4VWORK_AUTO_DISCOVER_COMPOSE:-1}"
+    volumes:
+      - ../..:/workspace:ro
+      - qwencoin_circuits:/data/circuits:ro
+    ports:
+      - "${PAY4VWORK_PORT:-8402}:8402"
+    command:
+      - sh
+      - -eu
+      - -c
+      - |
+        python3 -c "import numpy" >/dev/null 2>&1 || pip install --no-cache-dir --quiet numpy
+        exec python3 -B /workspace/pay4vwork/live-stack/launch_pay4vwork_node.py \
+          --serve \
+          --host 0.0.0.0 \
+          --port 8402 \
+          --shard /data/circuits/model-qwencoin-circuits.safetensors \
+          --aichat-site "${PAY4VWORK_AICHAT_SITE:-https://aichat.fyi}" \
+          --qwencoind-rpc "http://qwencoind:8732" \
+          --probe-worker "inkling-2-mini-iq4|inkling|http://worker-inkling:18001/v1|staccs/Inkling-2-Mini-QWork-IQ4|1000" \
+          --probe-worker "qwen3-qwencoin|qwen|http://worker-qwen:18002/v1|staccs/Qwen3-4B-Instruct-2507-Qwencoin|1500" \
+          --probe-worker "ergo-mxfp8-qwencoin|ergo|http://worker-ergo-mxfp8:30000/v1|staccs/Ergo-mxfp8-Qwencoin|5000"
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import http.client; c = http.client.HTTPConnection('127.0.0.1', 8402, timeout=5); c.request('GET', '/v1/status'); r = c.getresponse(); raise SystemExit(0 if r.status == 200 else 1)"
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - pay4vwork_net
+
+  # ---------------------------------------------------------------------------
+  # 4a. Heterogeneous Worker — Inkling-2-Mini-QWork-IQ4 (llama.cpp OpenAI server)
+  #     Lightweight edge / consumer GPU worker (26B total / 3.14B active MoE).
+  # ---------------------------------------------------------------------------
+  worker-inkling:
+    profiles: ["inkling", "all"]
+    image: ${LLAMA_SERVER_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    restart: unless-stopped
+    volumes:
+      - inkling_models:/models:ro
+    ports:
+      - "${INKLING_WORKER_PORT:-18001}:18001"
+    command:
+      - -m
+      - /models/${INKLING_GGUF_FILENAME:-Inkling-2-Mini-IQ4_NL.gguf}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18001"
+      - --alias
+      - staccs/Inkling-2-Mini-QWork-IQ4
+      - -c
+      - "${INKLING_CTX_SIZE:-16384}"
+      - --jinja
+      - --reasoning
+      - "on"
+      - --reasoning-effort
+      - low
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18001/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    networks:
+      - pay4vwork_net
+
+  # ---------------------------------------------------------------------------
+  # 4b. Heterogeneous Worker — Qwen3 / Qwen3.5 Qwencoin Edition (vLLM OpenAI)
+  #     Mid-tier workstation / single-GPU worker.
+  # ---------------------------------------------------------------------------
+  worker-qwen:
+    profiles: ["qwen", "all"]
+    image: ${VLLM_OPENAI_IMAGE:-vllm/vllm-openai:latest}
+    restart: unless-stopped
+    ipc: host
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${QWEN_WORKER_PORT:-18002}:18002"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${QWEN_GPU_COUNT:-1}
+              capabilities: [gpu]
+    command:
+      - --model
+      - ${QWEN_MODEL_REPO:-staccs/Qwen3-4B-Instruct-2507-Qwencoin}
+      - --served-model-name
+      - ${QWEN_MODEL_REPO:-staccs/Qwen3-4B-Instruct-2507-Qwencoin}
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+      - --max-model-len
+      - "${QWEN_MAX_MODEL_LEN:-32768}"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "18002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    networks:
+      - pay4vwork_net
+
+  # ---------------------------------------------------------------------------
+  # 4c. Heterogeneous Worker — Flagship Amazon Ergo-mxfp8-Qwencoin (1.1T / 55B)
+  #     Multi-GPU datacenter cluster worker (8x B200 / 8x MI325X + DSpark).
+  # ---------------------------------------------------------------------------
+  worker-ergo-mxfp8:
+    profiles: ["ergo-mxfp8", "all"]
+    image: ${SGLANG_ERGO_IMAGE:-lmsysorg/sglang:ergo}
+    restart: unless-stopped
+    ipc: host
+    shm_size: "64gb"
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+      CUDA_DEVICE_MAX_CONNECTIONS: "1"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${ERGO_WORKER_PORT:-30000}:30000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${ERGO_GPU_COUNT:-8}
+              capabilities: [gpu]
+    command:
+      - python3
+      - -m
+      - sglang.launch_server
+      - --model-path
+      - ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      - --served-model-name
+      - staccs/Ergo-mxfp8-Qwencoin
+      - --tp-size
+      - "${ERGO_TP_SIZE:-8}"
+      - --ep-size
+      - "${ERGO_EP_SIZE:-8}"
+      - --trust-remote-code
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-draft-model-path
+      - ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      - --speculative-num-draft-tokens
+      - "8"
+      - --context-length
+      - "${ERGO_MAX_MODEL_LEN:-262144}"
+      - --tool-call-parser
+      - ergo
+      - --reasoning-parser
+      - ergo
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:30000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 600s
+    networks:
+      - pay4vwork_net
+
+volumes:
+  qwencoin_circuits:
+  qwencoin_data:
+  inkling_models:
+  hf_cache:
+
+networks:
+  pay4vwork_net:
+    driver: bridge

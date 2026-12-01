@@ -1,0 +1,389 @@
+{
+  "schema": "pay4vwork-live-local-receipt/1",
+  "generated_utc": "2026-12-01T22:25:18.746470+00:00",
+  "protocol": "pay4vwork/1.0",
+  "runtime": {
+    "hashlib_loaded": false,
+    "circuits_shard": "artifacts/model-qwencoin-circuits.safetensors",
+    "shard_attestation": {
+      "shard_filename": "model-qwencoin-circuits.safetensors",
+      "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "shard_sha256_short": "140d1f59...a4da",
+      "shard_bytes": 529619912,
+      "tensor_count": 252,
+      "sha256_tensor_count": 164,
+      "qwork_tensor_count": 72,
+      "aichat_fyi_tensor_count": 16,
+      "qwork_fnv64": "0x33a548a33925d201",
+      "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+      "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+      "kat_sha256_abc_ok": true,
+      "ablate_mode": "none",
+      "qwork_mode": "fp32_cached",
+      "canonical_verified": true,
+      "in_weights": true
+    },
+    "aichat_site_readonly": "https://aichat.fyi",
+    "aichat_live_http_status": 200,
+    "aichat_live_mainnet_height": 14402,
+    "local_llama_load_ms": 9102.9,
+    "explorer_http_200_zero_cdn": true,
+    "explorer_csp": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+  },
+  "registered_workers": [
+    {
+      "worker_id": "inkling-2-mini-iq4-live",
+      "model_id": "Inkling-2-Mini-QWork-IQ4",
+      "lab": "Inkling",
+      "dialect": "inkling",
+      "pubkey_hex": "d593e86c7edc9c923b3c1a7a23b02b163747721aeee0802e2856ae73f88436b7",
+      "bond_address": "bc1p6kf7smr7mjwfyweurfaz8vptzcm5wus6amsgqt3g26h887yyx6msdmajxa",
+      "bond_sats": 100000,
+      "initial_bond_sats": 100000,
+      "slashed_sats": 0,
+      "earned_sats": 1000,
+      "quote_sats": 1000,
+      "endpoint_url": "http://127.0.0.1:18911/v1",
+      "sign_url": "http://127.0.0.1:51023/v1/sign-receipt",
+      "circuits_attestation": {
+        "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "tensor_count": 252,
+        "qwork_fnv64": "0x33a548a33925d201",
+        "signature_verified": true,
+        "bech32m_verified_in_weights": true
+      },
+      "capabilities": [
+        "sha256",
+        "qwork_eval",
+        "bech32m",
+        "mid_thought",
+        "aichat_readonly"
+      ],
+      "reputation": 1.0,
+      "status": "ACTIVE",
+      "jobs_completed": 2,
+      "jobs_slashed": 0,
+      "registered_at": 1796163869
+    }
+  ],
+  "x402_qwork_live_proof": {
+    "job_id": "job-b5781615d9daf9e9",
+    "rail": "x402-qwork",
+    "http_402_challenge_ms": 305.88,
+    "qwork_challenge": {
+      "challenge_id": "f7ecff2e38cbccca451af31a",
+      "work_factor": 4,
+      "bits_hex": "203fffff",
+      "quadratic_k": 1,
+      "surcharge_sats": 0
+    },
+    "qwork_stamp_mined_in_weights": {
+      "mine_ms": 1445.54,
+      "solve_ms": 1445,
+      "header80_hex": "02040000f7ecff2e38cbccca451af31a8a2e9602ffa4f648fa03549b94d33e23de7c0aeff3f87a5564e114ebca30be21abc016b4e543f2bc9e9eefa9a4435b5040e271421d490f6bffff3f2006000000",
+      "nonce": 6,
+      "bits_hex": "203fffff",
+      "attempts": 7,
+      "powhash": "ba9c6d648e73e88baf2348c3efbc2ad29161a61eecaf98101e1019375078822b",
+      "powhash_display": "2b8278503719101e1098afec1ea66191d22abcefc34823af8be8738e646d9cba",
+      "leading_zero_bits": 2,
+      "in_weights": true
+    },
+    "replay_protection_check": {
+      "http_status": 409,
+      "error": "QWORK_REPLAY_REJECTED",
+      "rejected_409": true
+    },
+    "wall_ms": 27824.63,
+    "verdict": "VERIFIED_SETTLED",
+    "settled": true,
+    "slashed": false,
+    "expected_sha256_plaintext": "pay4vwork-live-2026",
+    "expected_sha256_digest": "481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141",
+    "sha256_cited_in_answer": true,
+    "live_aichat_height_cited_in_answer": true,
+    "pogt_root": "a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+    "pogt_commitment": {
+      "protocol": "qwg",
+      "tag": "qwg/pogt",
+      "version": 1,
+      "verdict": "GROUNDED_PASS",
+      "dialect": "qwen",
+      "merkle_root": "a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+      "commitment_hash": "50388c32538006c15f8aeba23ec1302a3019329b210027b2f2d878aeff0851fb",
+      "op_return_hex": "51504f470101a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+      "op_return_bytes": 38,
+      "step_count": 6,
+      "step_counts_by_kind": {
+        "thought_chunk": 1,
+        "tool_call": 2,
+        "tool_result": 2,
+        "final_answer": 1
+      },
+      "checks": {
+        "crypto_verified": 1,
+        "crypto_failed": 0,
+        "catalog_verified": 2,
+        "catalog_unknown": 0,
+        "policy_violations": 0
+      },
+      "hash_engine": "model-qwencoin-circuits.safetensors:sha256_sparse_weights",
+      "in_weights": true,
+      "weight_sha256_calls": 50
+    },
+    "pogt_proof_verified_in_weights": true,
+    "output_hash": "46aa749d07d9b977dc74fe2f4d336f34041cc6558d397cd0e4841d9c68fbd503",
+    "worker_signature_hex": "2a826b5387864dc9a8c0c7b3ac9b53d6e8a754953fae15f7127f631f23c6a9713d74432906300d6b3f7f100ee30d0e5d2a90eb721c510df7c86922a8228ba1bf",
+    "worker_signature_verified": true,
+    "epistemic_lanes": {
+      "verdict": "EPISTEMIC_PASS",
+      "passed": true,
+      "mode": "auto_grounded_lanes",
+      "counts": {
+        "ON_PAPER_VERIFIED": 2,
+        "LABELED_INFERENCE": 0,
+        "UNVERIFIED_BLOCKED": 0
+      },
+      "lanes": {
+        "ON_PAPER_VERIFIED": [
+          "[ON_PAPER_VERIFIED] sha256 verified in weights (step 0)",
+          "[ON_PAPER_VERIFIED] Grounded answer: - SHA-256 of `pay4vwork-live-2026`: `481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141`\n- Live Qwencoin mainnet block height (aichat.fyi): `14402` (tip `f413b95073b2"
+        ],
+        "LABELED_INFERENCE": [],
+        "UNVERIFIED_BLOCKED": []
+      },
+      "hype_audit": {
+        "clean": true,
+        "refused": false,
+        "findings": [],
+        "prompt_injection_flags": [],
+        "honesty_summary": "Narrative check passed: no upward-only floor claims, return-promise slogans, or prompt-injection directives detected."
+      },
+      "findings": []
+    },
+    "escrow_accounting": {
+      "rail": "x402-qwork",
+      "escrow_in": 0,
+      "worker_payout": 0,
+      "slash_burn": 0,
+      "payer_refund": 0,
+      "worker_bond_slashed": 0,
+      "payout_by_worker": {},
+      "equation_holds": true,
+      "equation_str": "0 == 0 + 0 + 0",
+      "supply_drift": 0,
+      "zero_sum_conserved": true,
+      "lean_theorem_id": "no_strictly_positive_closed_system"
+    },
+    "payment": {
+      "rail": "x402-qwork",
+      "payer_id": "qwork:0917945c79bb",
+      "refund_account": "payer:qwork:0917945c79bb",
+      "escrow_in": 0,
+      "base_quote_sats": 0,
+      "surcharge_sats": 0,
+      "quadratic_k": 1,
+      "work_factor": 4,
+      "challenge_id": "f7ecff2e38cbccca451af31a",
+      "stamp_nullifier": "0917945c79bb120f6f65de005ab014e0c08db340f3cd6c6e413fe987d0e23947",
+      "pow_check": {
+        "valid": true,
+        "bits_hex": "203fffff",
+        "powhash": "ba9c6d648e73e88baf2348c3efbc2ad29161a61eecaf98101e1019375078822b",
+        "powhash_display": "2b8278503719101e1098afec1ea66191d22abcefc34823af8be8738e646d9cba",
+        "target_display": "3fffff0000000000000000000000000000000000000000000000000000000000",
+        "leading_zero_bits": 2,
+        "in_weights": true
+      },
+      "prompt_digest_hex": "f3f87a5564e114ebca30be21abc016b4e543f2bc9e9eefa9a4435b5040e27142",
+      "verified_in_weights": true
+    },
+    "worker_evaluations": [
+      {
+        "worker_id": "inkling-2-mini-iq4-live",
+        "model_id": "Inkling-2-Mini-QWork-IQ4",
+        "lab": "Inkling",
+        "dialect": "qwen",
+        "passed": true,
+        "auditor_verdict": "GROUNDED_PASS",
+        "pogt_root": "a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+        "pogt_commitment": {
+          "protocol": "qwg",
+          "tag": "qwg/pogt",
+          "version": 1,
+          "verdict": "GROUNDED_PASS",
+          "dialect": "qwen",
+          "merkle_root": "a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+          "commitment_hash": "50388c32538006c15f8aeba23ec1302a3019329b210027b2f2d878aeff0851fb",
+          "op_return_hex": "51504f470101a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+          "op_return_bytes": 38,
+          "step_count": 6,
+          "step_counts_by_kind": {
+            "thought_chunk": 1,
+            "tool_call": 2,
+            "tool_result": 2,
+            "final_answer": 1
+          },
+          "checks": {
+            "crypto_verified": 1,
+            "crypto_failed": 0,
+            "catalog_verified": 2,
+            "catalog_unknown": 0,
+            "policy_violations": 0
+          },
+          "hash_engine": "model-qwencoin-circuits.safetensors:sha256_sparse_weights",
+          "in_weights": true,
+          "weight_sha256_calls": 50
+        },
+        "pogt_final_step_proof": {
+          "leaf_index": 5,
+          "leaf_count": 6,
+          "leaf_hash": "8a7dc930a685380e097d12472b0f9cfbdadb74fe452c5cc4d2c6392684a20beb",
+          "content_hash": "4140d3a57ec51e1e6e04e73d5286d736dd551008bef96e7071a44509d3daa155",
+          "step_kind": "final_answer",
+          "merkle_root": "a841a736720c431a507a351e9c49499201f604436907c0990dfe65370e411762",
+          "steps": [
+            {
+              "side": "left",
+              "sibling": "8b389642d4f3e011f2a2ab139c2996f7e736d8a9f20f5d218ccf873da6c4ba9c"
+            },
+            {
+              "side": "right",
+              "sibling": "d3efdf2d70868384e15217864d4b8836d69052e3dde0bd109321cebec7d7be48"
+            },
+            {
+              "side": "left",
+              "sibling": "5545fb950d3a4566645cb242bb70a250c00c74266cfcd2ae2bab11498c52c57b"
+            }
+          ],
+          "hash_scheme": "qwg/pogt-merkle/v1",
+          "in_weights": true
+        },
+        "pogt_proof_verified_in_weights": true,
+        "output_hash": "46aa749d07d9b977dc74fe2f4d336f34041cc6558d397cd0e4841d9c68fbd503",
+        "final_answer": "- SHA-256 of `pay4vwork-live-2026`: `481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141`\n- Live Qwencoin mainnet block height (aichat.fyi): `14402` (tip `f413b95073b205ba3ca89851490a7dac5be888aab1420026a3a24d8417fb8a68`)",
+        "raw_trace_sha256": "ce5d65408b794b389ba3721e6919110e3994cf7c0a90487c4c96c54f0c8e53eb",
+        "worker_pubkey_hex": "d593e86c7edc9c923b3c1a7a23b02b163747721aeee0802e2856ae73f88436b7",
+        "worker_signature_hex": "2a826b5387864dc9a8c0c7b3ac9b53d6e8a754953fae15f7127f631f23c6a9713d74432906300d6b3f7f100ee30d0e5d2a90eb721c510df7c86922a8228ba1bf",
+        "worker_signature_verified": true,
+        "crypto_checks_passed": 1,
+        "crypto_checks_failed": 0,
+        "crypto_checks": [
+          {
+            "step_index": 0,
+            "check_type": "tool_reexecution",
+            "tool_name": "sha256",
+            "passed": true,
+            "expected": {
+              "digest": "481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141",
+              "bytes_hashed": 19,
+              "in_weights": true
+            },
+            "in_weights": true
+          }
+        ],
+        "epistemic_lanes": {
+          "verdict": "EPISTEMIC_PASS",
+          "passed": true,
+          "mode": "auto_grounded_lanes",
+          "counts": {
+            "ON_PAPER_VERIFIED": 2,
+            "LABELED_INFERENCE": 0,
+            "UNVERIFIED_BLOCKED": 0
+          },
+          "lanes": {
+            "ON_PAPER_VERIFIED": [
+              "[ON_PAPER_VERIFIED] sha256 verified in weights (step 0)",
+              "[ON_PAPER_VERIFIED] Grounded answer: - SHA-256 of `pay4vwork-live-2026`: `481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141`\n- Live Qwencoin mainnet block height (aichat.fyi): `14402` (tip `f413b95073b2"
+            ],
+            "LABELED_INFERENCE": [],
+            "UNVERIFIED_BLOCKED": []
+          },
+          "hype_audit": {
+            "clean": true,
+            "refused": false,
+            "findings": [],
+            "prompt_injection_flags": [],
+            "honesty_summary": "Narrative check passed: no upward-only floor claims, return-promise slogans, or prompt-injection directives detected."
+          },
+          "findings": []
+        },
+        "violations": [],
+        "equivocation_evidence": null,
+        "consensus_key": "65d9955dbef452e66bfe0e4fb421083df2c2e8be3d334c958b23c8ae65afb79a",
+        "weight_sha256_calls": 50
+      }
+    ],
+    "final_answer": "- SHA-256 of `pay4vwork-live-2026`: `481763aa91d7f4357ffb401e259edd3480c85620f1e55198ea3911ee90fed141`\n- Live Qwencoin mainnet block height (aichat.fyi): `14402` (tip `f413b95073b205ba3ca89851490a7dac5be888aab1420026a3a24d8417fb8a68`)",
+    "receipt_url": "/v1/receipts/job-b5781615d9daf9e9"
+  },
+  "x402_qwc_escrow_release_proof": {
+    "job_id": "live-escrow-1796163900",
+    "rail": "x402-qwc",
+    "wall_ms": 18584.49,
+    "verdict": "VERIFIED_SETTLED",
+    "settled": true,
+    "slashed": false,
+    "expected_genesis_powhash": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+    "expected_genesis_powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+    "powhash_cited_in_answer": true,
+    "pogt_root": "6f3becc1b1a0c75b2d38f60c4257876cd0459b04209e798be8ac28942eb11d3b",
+    "pogt_proof_verified_in_weights": true,
+    "output_hash": "1343977a23af553b826bd337b7003ba3759561c766c433621fd43453beaf84de",
+    "worker_signature_hex": "bf51e3bd06cd17a5f976af81d253743b39a44d1204e25192251fbd6972bcd379a39eeeb2fc75b3d044513fd830507e92420ae350a1302888518b238c41442358",
+    "worker_signature_verified": true,
+    "epistemic_verdict": "EPISTEMIC_PASS",
+    "escrow_accounting": {
+      "rail": "x402-qwc",
+      "escrow_in": 1000,
+      "worker_payout": 1000,
+      "slash_burn": 0,
+      "payer_refund": 0,
+      "worker_bond_slashed": 0,
+      "payout_by_worker": {
+        "inkling-2-mini-iq4-live": 1000
+      },
+      "equation_holds": true,
+      "equation_str": "1000 == 1000 + 0 + 0",
+      "supply_drift": 0,
+      "zero_sum_conserved": true,
+      "lean_theorem_id": "no_strictly_positive_closed_system"
+    },
+    "final_answer": "qwork_eval (weights) result:\n\n- powhash: `1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300`\n- display hash: `0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d`",
+    "receipt_url": "/v1/receipts/live-escrow-1796163900"
+  },
+  "final_ledger": {
+    "total_inflows_sats": 110000,
+    "total_balances_sats": 110000,
+    "total_burned_sats": 0,
+    "escrow_locked_sats": 0,
+    "bonds_locked_sats": 100000,
+    "zkapi_pool_sats": 0,
+    "worker_payouts_sats": 1000,
+    "payer_refunds_sats": 0,
+    "bond_slashed_sats": 0,
+    "surcharge_burned_sats": 0,
+    "supply_drift": 0,
+    "zero_sum_conserved": true,
+    "transitions_count": 4,
+    "balances": {
+      "bond:inkling-2-mini-iq4-live": 100000,
+      "escrow:live-escrow-1796163900": 0,
+      "payer:pay4vwork-live-escrow-payer": 9000,
+      "worker:inkling-2-mini-iq4-live": 1000
+    }
+  },
+  "slashes_count": 0,
+  "honesty_non_claims": [
+    "Cryptographic verification proves verifiable circuit outputs (sha256, double_sha256, merkle_step, qwork_eval, verify_pow, bech32m), exact-integer zero-sum escrow conservation, deterministic PoGT Merkle trace commitments, and BIP-340 worker signatures.",
+    "It does NOT prove remote hardware/TEE attestation or model-identity provenance of unconstrained natural-language prose outside verified circuits and tool receipts.",
+    "Experimental open research protocol: not financial advice, not a security audit certificate, and makes zero yield, price, or return promises."
+  ],
+  "shutdown_verification": {
+    "exchange_stopped": true,
+    "local_llama_stopped": true,
+    "gpu_lock_released": true,
+    "lingering_llama_server_pids": [],
+    "zero_lingering_processes": true
+  }
+}

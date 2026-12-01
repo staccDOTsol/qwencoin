@@ -1,0 +1,3171 @@
+{
+  "schema_version": "1.0.0",
+  "generated_utc": "2026-12-01T21:48:12Z",
+  "jargon_ceiling_pct": 10.0,
+  "files_scanned": 50,
+  "virtual_cards_scanned": 7,
+  "total_blockers": 5,
+  "total_warnings": 53,
+  "total_infos": 4,
+  "verdict": "BLOCKED",
+  "summary_by_category": {
+    "disclosure": {
+      "BLOCKER": 0,
+      "WARN": 40,
+      "INFO": 0
+    },
+    "hype": {
+      "BLOCKER": 1,
+      "WARN": 0,
+      "INFO": 0
+    },
+    "jargon": {
+      "BLOCKER": 0,
+      "WARN": 13,
+      "INFO": 4
+    },
+    "overclaim": {
+      "BLOCKER": 4,
+      "WARN": 0,
+      "INFO": 0
+    }
+  },
+  "files": [
+    {
+      "path": "artifacts/spec/spec-manifest.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 6631,
+      "sha256": "94e92e0b4206105a6ab94c481f0880b107c80c58a29b37cd3e51f14a292c73db",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/LICENSE.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 6416,
+      "sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 984,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 9611,
+      "sha256": "b61ecd6471a8a47a88883c779b579551e92df6619f6cac73122a1f8733e9d59f",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 779,
+        "jargon_word_hits": 90,
+        "jargon_density_pct": 11.55,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 11,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 17,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 10,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 10,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 10,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 7,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 5,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "ablation",
+            "count": 2,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 2,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 1,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=11.55% (90/779 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (11.55%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/chat_template.jinja",
+      "file_type": ".jinja",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 28143,
+      "sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/config.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 2658,
+      "sha256": "933896ac87692d004df9e77120275253027c8e2ac65e7e5f385b58b0b432f9c2",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/model.merged.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 119330,
+      "sha256": "a6d9ea8fab56c9fbf1d91e7533316cc816f7bc137791f02a92506d93eb5ddd0b",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/model.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 100579,
+      "sha256": "0765a4df079ca7441a5663f8a9e3949aa51041e1d5f063ae6da95a5d73a500ba",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-Qwencoin/qwencoin-circuits.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 18905,
+      "sha256": "77a259ceffe9428d071ceb3088cb2e126d6dbee367692dcdafcfc153153130d6",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/LICENSE.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 6416,
+      "sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 984,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 9542,
+      "sha256": "9222c7bd8db38bf0adcac9f8783c05a3b5ded452fe677fa094712b3fd8c310a4",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 760,
+        "jargon_word_hits": 83,
+        "jargon_density_pct": 10.92,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 11,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 16,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "safetensors",
+            "count": 10,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 10,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "QWork/1",
+            "count": 9,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 6,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 5,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 3,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "ablation",
+            "count": 2,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 1,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=10.92% (83/760 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (10.92%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/chat_template.jinja",
+      "file_type": ".jinja",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 28143,
+      "sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/config.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 2602,
+      "sha256": "0046eca47bbba8e8507c3e54c6af64b6776b10e7947ff4c00311c398dcd60d68",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/model.merged.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 109144,
+      "sha256": "d0821b1fbc13ba0e40762db9844daf3ee510741d70774247c6b9c8674c7412d5",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/model.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 90392,
+      "sha256": "ce43e8f166b41ed4f1041370f9ba438e78a3b460d2ba9928587f181ad758436e",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-bf16-Qwencoin/qwencoin-circuits.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 18905,
+      "sha256": "77a259ceffe9428d071ceb3088cb2e126d6dbee367692dcdafcfc153153130d6",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/LICENSE.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 6416,
+      "sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 984,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 7642,
+      "sha256": "d7dd48968c580d715d4ae59765716ee72100e0f8227fe40ed80735abac95ef2a",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 594,
+        "jargon_word_hits": 88,
+        "jargon_density_pct": 14.81,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 11,
+        "glossary_suggestions": [
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 24,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "safetensors",
+            "count": 14,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 12,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 7,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 4,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "ablation",
+            "count": 2,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 2,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 1,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=14.81% (88/594 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (14.81%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; safetensors = a safe file format that stores AI weight arrays without runnable code; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; Bech32m / Base58Check = error-detecting address encodings that catch typos before a transfer is broadcast."
+        }
+      ]
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/config.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 3252,
+      "sha256": "b89b8e3b905cd0e7f5734f96ffda1e3d3343e9ef61947d3447ecca9d9591b400",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/model.merged.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 22505,
+      "sha256": "63b2b1d3d4c612f3bc50f2e648437215234557b5deb6500fe3f0b1967df9f914",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/model.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 3759,
+      "sha256": "45e3f57efa85dc6be6cf82fc9a8b55c8103299e6ce96e02d29a11ac4ecfa986b",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-dspark-Qwencoin/qwencoin-circuits.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 18905,
+      "sha256": "77a259ceffe9428d071ceb3088cb2e126d6dbee367692dcdafcfc153153130d6",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/LICENSE.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 6416,
+      "sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 984,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 9954,
+      "sha256": "d5fef14789af238af0543426e40778431accb263d81d2da025e5f708014b12fe",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 810,
+        "jargon_word_hits": 98,
+        "jargon_density_pct": 12.1,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 11,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 17,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 10,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 10,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 10,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 8,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 5,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 3,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "ablation",
+            "count": 2,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 1,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=12.10% (98/810 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (12.10%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/chat_template.jinja",
+      "file_type": ".jinja",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 28143,
+      "sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/config.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 2752,
+      "sha256": "47376d5ac65f090435819f23dbdd6ab5a567be9aa2cd25052a102d1c25878e22",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/model.merged.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 119332,
+      "sha256": "358c0f7bb3a89995a2f099a4923d8e755ab533c8ebd0f2541a01f8420119378b",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/model.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 100580,
+      "sha256": "46033272c18a491d26d25116baa7d67aea4134af60f858fbb71d95f8cea41074",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "artifacts/spec/Ergo-mxfp8-Qwencoin/qwencoin-circuits.safetensors.index.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 18905,
+      "sha256": "77a259ceffe9428d071ceb3088cb2e126d6dbee367692dcdafcfc153153130d6",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "card-bookender/BOOKEND-RECEIPT.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 20173,
+      "sha256": "30e01b4068b629c18d3cb74352d94263d3bd9c6a524d2961949c9fb66acbf8f5",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "card-bookender/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 2972,
+      "sha256": "8f29970146aab2194efdbb1aa4a6b48124e317484fce309adfc0fd3c6b26fe2e",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 1,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 173,
+        "jargon_word_hits": 5,
+        "jargon_density_pct": 2.89,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 3,
+        "glossary_suggestions": [
+          {
+            "term": "QWork/1",
+            "count": 2,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "ablation",
+            "count": 1,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 1,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "card-bookender/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "card-bookender/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "card-bookender/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "plain_english_glossary_recommended",
+          "category": "jargon",
+          "severity": "INFO",
+          "path": "card-bookender/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=2.89% (3 glossary terms matched)",
+          "message": "Card stays within the 10% jargon ceiling, but adding a short plain-English glossary makes specialist terms accessible to general readers.",
+          "suggested_replacement": "Suggested glossary entries: QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; ablation = intentionally corrupting one part of a model or circuit to prove the output truly depends on it; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use."
+        }
+      ]
+    },
+    {
+      "path": "card-bookender/bookend_hf_cards.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 68797,
+      "sha256": "1ac387a58fdd036172b86446f4955de16fd8e659c8a2c50798de8341b14c8de3",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "card-bookender/test_bookend_hf_cards.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 11526,
+      "sha256": "57e469164f85a8e4221b104219ee11d4a9042a93941468de6d31f44eb3757e56",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "global-ecosystem/MULTI-MODEL-FLEET-SPEC.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 15387,
+      "sha256": "a5e6c0f4809ccca1f91deae749b75ae9d203cbdc87e8738a58f8f77a83f2364b",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 1,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1094,
+        "jargon_word_hits": 63,
+        "jargon_density_pct": 5.76,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 10,
+        "glossary_suggestions": [
+          {
+            "term": "QWork/1",
+            "count": 15,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 8,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "equivocation / slashing",
+            "count": 6,
+            "plain_english": "burning a locked deposit when cryptographic proof shows one key signed two conflicting claims"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 6,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 5,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 2,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "ablation",
+            "count": 1,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "BIP-340 / Schnorr",
+            "count": 1,
+            "plain_english": "a compact digital signature standard proving a message was signed by a matching cryptographic key"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "global-ecosystem/MULTI-MODEL-FLEET-SPEC.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "global-ecosystem/MULTI-MODEL-FLEET-SPEC.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "global-ecosystem/MULTI-MODEL-FLEET-SPEC.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.'"
+        },
+        {
+          "rule_id": "plain_english_glossary_recommended",
+          "category": "jargon",
+          "severity": "INFO",
+          "path": "global-ecosystem/MULTI-MODEL-FLEET-SPEC.md",
+          "line": 0,
+          "excerpt": "jargon_density=5.76% (10 glossary terms matched)",
+          "message": "Card stays within the 10% jargon ceiling, but adding a short plain-English glossary makes specialist terms accessible to general readers.",
+          "suggested_replacement": "Suggested glossary entries: QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; safetensors = a safe file format that stores AI weight arrays without runnable code; equivocation / slashing = burning a locked deposit when cryptographic proof shows one key signed two conflicting claims; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; ordinals / inscriptions = a method for attaching data payloads directly to individual coin units on-chain."
+        }
+      ]
+    },
+    {
+      "path": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 29500,
+      "sha256": "35eabed7d37e24fe32e0a1b07c6e91b36c722311a5d3f3a9d5ba5b402af08723",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "global-ecosystem/QWENCOIN-REPO-ERGO-SECTION.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 11766,
+      "sha256": "83aca4cae3972d38e91c4e4b5b718b2d45008265c8baa4f0131fcc1cb0437488",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 628,
+        "jargon_word_hits": 71,
+        "jargon_density_pct": 11.31,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 10,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 12,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 9,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 7,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "ablation",
+            "count": 5,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "safetensors",
+            "count": 4,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 4,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 2,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 2,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 1,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 1,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "global-ecosystem/QWENCOIN-REPO-ERGO-SECTION.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "global-ecosystem/QWENCOIN-REPO-ERGO-SECTION.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "global-ecosystem/QWENCOIN-REPO-ERGO-SECTION.md",
+          "line": 0,
+          "excerpt": "jargon_density=11.31% (71/628 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (11.31%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; ablation = intentionally corrupting one part of a model or circuit to prove the output truly depends on it; safetensors = a safe file format that stores AI weight arrays without runnable code; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "global-ecosystem/ergo_fleet_router.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 61502,
+      "sha256": "6b76271dcf1f04878bd5756c76db511e58dd0dc42c4a12a8ff9382ec452a6a9b",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 331340,
+      "sha256": "230d09b78e4dbce2d2f08f4440948228e2233dae49b27a8d96a44baac50fb6a1",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 5450,
+      "sha256": "1c21c201d4bec16e88db55fac588b00dbaee6365b74559bd612098ebc90ca28d",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 1,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 432,
+        "jargon_word_hits": 38,
+        "jargon_density_pct": 8.8,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 12,
+        "glossary_suggestions": [
+          {
+            "term": "safetensors",
+            "count": 7,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "BIP-340 / Schnorr",
+            "count": 4,
+            "plain_english": "a compact digital signature standard proving a message was signed by a matching cryptographic key"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 4,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 3,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 2,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 2,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "covenant (CTV / CSFS / OP_CAT)",
+            "count": 2,
+            "plain_english": "on-chain spending rules that constrain how locked coins may be spent or burned"
+          },
+          {
+            "term": "HTLC / atomic swap",
+            "count": 2,
+            "plain_english": "a timed hash lock letting two parties trade across chains so either both legs settle or neither does"
+          },
+          {
+            "term": "QWork/1",
+            "count": 2,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 1,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 1,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "aichat-fyi/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "aichat-fyi/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "aichat-fyi/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.'"
+        },
+        {
+          "rule_id": "plain_english_glossary_recommended",
+          "category": "jargon",
+          "severity": "INFO",
+          "path": "aichat-fyi/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=8.80% (12 glossary terms matched)",
+          "message": "Card stays within the 10% jargon ceiling, but adding a short plain-English glossary makes specialist terms accessible to general readers.",
+          "suggested_replacement": "Suggested glossary entries: safetensors = a safe file format that stores AI weight arrays without runnable code; BIP-340 / Schnorr = a compact digital signature standard proving a message was signed by a matching cryptographic key; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code; AMM / liquidity pool = an automated swap pool pricing trades from token reserves instead of a traditional order book; E2EE / Tor v3 = end-to-end encrypted messaging and onion routing that conceals network locations; Bech32m / Base58Check = error-detecting address encodings that catch typos before a transfer is broadcast."
+        }
+      ]
+    },
+    {
+      "path": "aichat-fyi/generate_catalog.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 116950,
+      "sha256": "3b017a92543a6875b82c505e51565af56ca2f23ba61854bed852b0e816de1961",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/mid_thought_runner.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 37410,
+      "sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/mid_thought_system_prompt.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 8828,
+      "sha256": "79b021cb22103f2b7d452576eabf90a855935cab35d55ab4d163417b98c37c28",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 390,
+        "jargon_word_hits": 17,
+        "jargon_density_pct": 4.36,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 10,
+        "glossary_suggestions": [
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 4,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 2,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 2,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 1,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "HTLC / atomic swap",
+            "count": 1,
+            "plain_english": "a timed hash lock letting two parties trade across chains so either both legs settle or neither does"
+          },
+          {
+            "term": "Merkle root",
+            "count": 1,
+            "plain_english": "a single cryptographic fingerprint summarizing an entire list of records"
+          },
+          {
+            "term": "QWork/1",
+            "count": 1,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 1,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 1,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 1,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          }
+        ]
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/test_aichat_mid_thought.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 29618,
+      "sha256": "14330d769714854e6b876ed7e7f1d5992b0b2ddf36b1571d1a54923f5c21da11",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "aichat-fyi/weight_baked_registry.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 45106,
+      "sha256": "3e470871604799d27f0cd6a5d65ab1c1b80208ef2570b6ce742b221c7d45726c",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "local-runner/LOCAL-ERGO-RUNBOOK.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 15123,
+      "sha256": "3e4e21e10286e366c0164ac6fda8af938b707ca7993b385e66fdfb64e849f7d9",
+      "blocker_count": 0,
+      "warn_count": 4,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1414,
+        "jargon_word_hits": 145,
+        "jargon_density_pct": 10.25,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 8,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 41,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 22,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 18,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "safetensors",
+            "count": 8,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "KV cache / SWA / GQA",
+            "count": 7,
+            "plain_english": "working memory keeping recent context states so the AI avoids recomputing every past word"
+          },
+          {
+            "term": "QWork/1",
+            "count": 6,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 1,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 1,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "local-runner/LOCAL-ERGO-RUNBOOK.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "local-runner/LOCAL-ERGO-RUNBOOK.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "local-runner/LOCAL-ERGO-RUNBOOK.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "local-runner/LOCAL-ERGO-RUNBOOK.md",
+          "line": 0,
+          "excerpt": "jargon_density=10.25% (145/1414 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (10.25%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; ROCm / HIP / WMMA = GPU math libraries that accelerate matrix operations far faster than a CPU; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; safetensors = a safe file format that stores AI weight arrays without runnable code; KV cache / SWA / GQA = working memory keeping recent context states so the AI avoids recomputing every past word; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header."
+        }
+      ]
+    },
+    {
+      "path": "local-runner/ergo-memory-budget.json",
+      "file_type": ".json",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 25152,
+      "sha256": "c40d14900d5f14d8ffe12d9c36f1778d0a5e67109ebc354e93959e699f177626",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "local-runner/ergo_memory_calculator.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 41104,
+      "sha256": "e7a8767f9b8f42c4ba96ea1eea4ea5557b9979854e5d892688958d7dad3f5af1",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "local-runner/ergo_nvme_moe_streamer.py",
+      "file_type": ".py",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 18143,
+      "sha256": "f8fe1a903b25968ef4165ac9a0fed8738b090567bddddb2603535afe72e8b497",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "local-runner/launch_ergo_dspark_local.ps1",
+      "file_type": ".ps1",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 8367,
+      "sha256": "38436b1c3e517906b438ddceb550f01a78da49d316b4c14efc8292602b83809a",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "local-runner/launch_ergo_mxfp8_cluster.sh",
+      "file_type": ".sh",
+      "is_protocol_or_model_card": false,
+      "bytes_scanned": 9783,
+      "sha256": "92302063773c444e3832d517b5243ca31a1f59f5b53c19b7f45cd6da7682cf60",
+      "blocker_count": 0,
+      "warn_count": 0,
+      "info_count": 0,
+      "status": "PASS",
+      "jargon": {
+        "applicable": false,
+        "total_prose_words": 0,
+        "jargon_word_hits": 0,
+        "jargon_density_pct": 0.0,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 0,
+        "glossary_suggestions": []
+      },
+      "findings": []
+    },
+    {
+      "path": "publish/qwencoin-main-push/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 34624,
+      "sha256": "915c9c4a5b365ace0412c57cc233713429a92cd7dd2e8ccf77d0f4e9537b053f",
+      "blocker_count": 5,
+      "warn_count": 2,
+      "info_count": 1,
+      "status": "FAIL",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 4269,
+        "jargon_word_hits": 109,
+        "jargon_density_pct": 2.55,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": false,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 20,
+        "glossary_suggestions": [
+          {
+            "term": "covenant (CTV / CSFS / OP_CAT)",
+            "count": 10,
+            "plain_english": "on-chain spending rules that constrain how locked coins may be spent or burned"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 10,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 9,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          },
+          {
+            "term": "QWork/1",
+            "count": 9,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 9,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 7,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "safetensors",
+            "count": 5,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 5,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "equivocation / slashing",
+            "count": 3,
+            "plain_english": "burning a locked deposit when cryptographic proof shows one key signed two conflicting claims"
+          },
+          {
+            "term": "ablation",
+            "count": 2,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 2,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 1,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 1,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "BIP-340 / Schnorr",
+            "count": 1,
+            "plain_english": "a compact digital signature standard proving a message was signed by a matching cryptographic key"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 1,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 1,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "Merkle root",
+            "count": 1,
+            "plain_english": "a single cryptographic fingerprint summarizing an entire list of records"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 1,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "overclaim_sybil_proof_absolute",
+          "category": "overclaim",
+          "severity": "BLOCKER",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 99,
+          "excerpt": "5. **A sybil-proof slashing social graph on ordinals.** Identities bond coins into covenant outputs (CTV, CSFS and OP_CAT are consensus from genesis). Vouching locks your own co...",
+          "message": "Overstated decentralization/identity claim ('sybil-proof'): stake-bonded slashing raises economic cost per identity, but valid signatures do not prove distinct human operators.",
+          "suggested_replacement": "Replace 'sybil-proof' with 'stake-weighted (economically Sybil-resistant)' and note that valid signatures do not prove distinct human operators."
+        },
+        {
+          "rule_id": "overclaim_unqualified_immutability_or_decentralization",
+          "category": "overclaim",
+          "severity": "BLOCKER",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 166,
+          "excerpt": "Bitcoin runs at home, full chain, and can serve as an immutable unfuckable-with record of messages and/or value. In the end-of-the-world framing: the only useful crypto left is ...",
+          "message": "Overstated decentralization/immutability boast (or unprofessional phrasing) incompatible with an experimental small-scale beta network.",
+          "suggested_replacement": "Use measured engineering phrasing: 'tamper-evident local ledger design (note: this small-scale experimental beta network currently relies on limited peer hashpower and hosted seed/explorer infrastructure)'."
+        },
+        {
+          "rule_id": "overclaim_no_operator_off_switch",
+          "category": "overclaim",
+          "severity": "BLOCKER",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 168,
+          "excerpt": "Local models remove the kill switch. There are no API keys. No account to terminate. No operator-held off switch. The foreverchain design takes the one thing a human operator al...",
+          "message": "Overstated operator-independence claim: local open weights have no remote API kill switch, but beta seed nodes, explorers, and distribution hosts still have operator dependencies.",
+          "suggested_replacement": "Distinguish local weights from hosted infra: 'Downloaded open weights run offline with no remote API kill switch; however, the beta seed node, public explorer, and package hosts remain operator-run infrastructure.'"
+        },
+        {
+          "rule_id": "hype_paying_holders",
+          "category": "hype",
+          "severity": "BLOCKER",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 180,
+          "excerpt": "Memecoins that are each their own Bitcoin fork: mined, priced in BTC and in QWEN, paying their holders. Every coin puts a node and a local model on more machines.",
+          "message": "Forbidden yield/dividend-like holder-payout marketing phrase ('paying their holders').",
+          "suggested_replacement": "Replace with neutral mechanism wording: 'protocol-defined block-reward routing proven on-chain (experimental; not a yield, dividend, or return promise)'."
+        },
+        {
+          "rule_id": "overclaim_decentralized_with_beta_keys",
+          "category": "overclaim",
+          "severity": "BLOCKER",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 166,
+          "excerpt": "Bitcoin runs at home, full chain, and can serve as an immutable unfuckable-with record of messages and/or value. In the end-of-the-world framing: the only useful crypto left is ...",
+          "message": "Document claims 'immutable' while also referencing operator/beta infrastructure ('rented pod') without qualifying experimental/unaudited beta scope.",
+          "suggested_replacement": "Qualify clearly as an unaudited, small-scale experimental beta network and explicitly list remaining operator/key dependencies."
+        },
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.'"
+        },
+        {
+          "rule_id": "plain_english_glossary_recommended",
+          "category": "jargon",
+          "severity": "INFO",
+          "path": "publish/qwencoin-main-push/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=2.55% (20 glossary terms matched)",
+          "message": "Card stays within the 10% jargon ceiling, but adding a short plain-English glossary makes specialist terms accessible to general readers.",
+          "suggested_replacement": "Suggested glossary entries: covenant (CTV / CSFS / OP_CAT) = on-chain spending rules that constrain how locked coins may be spent or burned; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; ordinals / inscriptions = a method for attaching data payloads directly to individual coin units on-chain; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/model/staccs/Ergo-mxfp8-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 16729,
+      "sha256": "d71e4207c134a850e424c06546b81e2c02a132c31b9b59c877f7676ce0c666b4",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1266,
+        "jargon_word_hits": 148,
+        "jargon_density_pct": 11.69,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 17,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 26,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 15,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "QWork/1",
+            "count": 14,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 12,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 12,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 6,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "ablation",
+            "count": 4,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 4,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-mxfp8-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=11.69% (148/1266 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (11.69%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/model/staccs/Ergo-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 16288,
+      "sha256": "4896ef0cfedf7ebe89a1fcd3c99dbdb3d1bb77644b02e362892f15b7f49e2b2a",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1226,
+        "jargon_word_hits": 139,
+        "jargon_density_pct": 11.34,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 17,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 25,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 14,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 14,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "safetensors",
+            "count": 12,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 12,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 6,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "ablation",
+            "count": 4,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 3,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=11.34% (139/1226 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (11.34%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/model/staccs/Ergo-bf16-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 16251,
+      "sha256": "68ff253f5c2b66fd6ae90e08d3ec8c922dff06caf528d8b5020b4c634b6eb313",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1208,
+        "jargon_word_hits": 132,
+        "jargon_density_pct": 10.93,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 17,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 24,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 13,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 13,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "safetensors",
+            "count": 12,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 12,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 6,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "ablation",
+            "count": 4,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 4,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 2,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-bf16-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=10.93% (132/1208 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (10.93%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; safetensors = a safe file format that stores AI weight arrays without runnable code; speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; weight-resident circuit = verification math stored directly inside the model's weight file instead of external helper code."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/model/staccs/Ergo-dspark-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 14377,
+      "sha256": "40dc9c3dc71af093eb7d1eb460e2fc49bfda9062515e240bf9dc2bd3e595b68f",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 1046,
+        "jargon_word_hits": 140,
+        "jargon_density_pct": 13.38,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 17,
+        "glossary_suggestions": [
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 29,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 21,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "safetensors",
+            "count": 16,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "QWork/1",
+            "count": 11,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 10,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "ablation",
+            "count": 4,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 3,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 3,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 3,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 3,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Ergo-dspark-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=13.38% (140/1046 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (13.38%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: speculative decoding (DSpark) = a smaller helper model that drafts several words ahead for the large model to check in one pass; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; safetensors = a safe file format that stores AI weight arrays without runnable code; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; ablation = intentionally corrupting one part of a model or circuit to prove the output truly depends on it."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/model/staccs/Qwen3.8-27B-Qwencoin/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 11297,
+      "sha256": "bb3c85bb491c79ddef908a4a89c675eefeb75172bda3d95884f6d8f661739f4b",
+      "blocker_count": 0,
+      "warn_count": 3,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 790,
+        "jargon_word_hits": 83,
+        "jargon_density_pct": 10.51,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 16,
+        "glossary_suggestions": [
+          {
+            "term": "safetensors",
+            "count": 13,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 9,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 9,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 6,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "dual-index layout",
+            "count": 5,
+            "plain_english": "separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "ablation",
+            "count": 3,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 2,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 2,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 2,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Qwen3.8-27B-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Qwen3.8-27B-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/model/staccs/Qwen3.8-27B-Qwencoin/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=10.51% (83/790 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (10.51%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: safetensors = a safe file format that stores AI weight arrays without runnable code; MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; dual-index layout = separate file maps so standard AI loaders read only base weights while verifiers load circuit tensors; CLOB / perps = an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/dataset/staccs/qwencoin-aichat-midthought-sft-dpo/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 12757,
+      "sha256": "1686c53433ef53ae96cf77ea13af09939f6df6515bdcee9459530fe6344cebad",
+      "blocker_count": 0,
+      "warn_count": 4,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 789,
+        "jargon_word_hits": 95,
+        "jargon_density_pct": 12.04,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 17,
+        "glossary_suggestions": [
+          {
+            "term": "SFT / DPO",
+            "count": 37,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 8,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "Bech32m / Base58Check",
+            "count": 7,
+            "plain_english": "error-detecting address encodings that catch typos before a transfer is broadcast"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 7,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "QWork/1",
+            "count": 6,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 6,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "safetensors",
+            "count": 5,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 3,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 2,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "ablation",
+            "count": 1,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "Merkle root",
+            "count": 1,
+            "plain_english": "a single cryptographic fingerprint summarizing an entire list of records"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 1,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/dataset/staccs/qwencoin-aichat-midthought-sft-dpo/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/dataset/staccs/qwencoin-aichat-midthought-sft-dpo/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/dataset/staccs/qwencoin-aichat-midthought-sft-dpo/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/dataset/staccs/qwencoin-aichat-midthought-sft-dpo/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=12.04% (95/789 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (12.04%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: SFT / DPO = fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO); MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; Bech32m / Base58Check = error-detecting address encodings that catch typos before a transfer is broadcast; CLOB / perps = an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word."
+        }
+      ]
+    },
+    {
+      "path": "virtual-bookend/space/staccs/qwencoin-circuit-inspector/README.md",
+      "file_type": ".md",
+      "is_protocol_or_model_card": true,
+      "bytes_scanned": 11265,
+      "sha256": "9bed75dfd7ebe56f2e2c3d509bc2744575f5e34c30c92e1e019c07a378006b26",
+      "blocker_count": 0,
+      "warn_count": 4,
+      "info_count": 0,
+      "status": "WARN",
+      "jargon": {
+        "applicable": true,
+        "total_prose_words": 818,
+        "jargon_word_hits": 85,
+        "jargon_density_pct": 10.39,
+        "ceiling_pct": 10.0,
+        "exceeds_ceiling": true,
+        "has_plain_english_section": false,
+        "unique_terms_matched": 16,
+        "glossary_suggestions": [
+          {
+            "term": "MXFP4 / MXFP8 / BF16",
+            "count": 18,
+            "plain_english": "compact number formats trading numeric precision for lower GPU memory use"
+          },
+          {
+            "term": "QWork/1",
+            "count": 9,
+            "plain_english": "a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header"
+          },
+          {
+            "term": "safetensors",
+            "count": 7,
+            "plain_english": "a safe file format that stores AI weight arrays without runnable code"
+          },
+          {
+            "term": "sparse MoE",
+            "count": 6,
+            "plain_english": "an AI model activating only a small fraction of specialist sub-networks per word"
+          },
+          {
+            "term": "ablation",
+            "count": 4,
+            "plain_english": "intentionally corrupting one part of a model or circuit to prove the output truly depends on it"
+          },
+          {
+            "term": "CLOB / perps",
+            "count": 4,
+            "plain_english": "an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date"
+          },
+          {
+            "term": "SFT / DPO",
+            "count": 4,
+            "plain_english": "fine-tuning examples teaching step-by-step habits (SFT) and preferred vs rejected replies (DPO)"
+          },
+          {
+            "term": "speculative decoding (DSpark)",
+            "count": 3,
+            "plain_english": "a smaller helper model that drafts several words ahead for the large model to check in one pass"
+          },
+          {
+            "term": "AMM / liquidity pool",
+            "count": 2,
+            "plain_english": "an automated swap pool pricing trades from token reserves instead of a traditional order book"
+          },
+          {
+            "term": "E2EE / Tor v3",
+            "count": 2,
+            "plain_english": "end-to-end encrypted messaging and onion routing that conceals network locations"
+          },
+          {
+            "term": "KV cache / SWA / GQA",
+            "count": 2,
+            "plain_english": "working memory keeping recent context states so the AI avoids recomputing every past word"
+          },
+          {
+            "term": "ROCm / HIP / WMMA",
+            "count": 2,
+            "plain_english": "GPU math libraries that accelerate matrix operations far faster than a CPU"
+          },
+          {
+            "term": "sparse CSR / predicate-step",
+            "count": 2,
+            "plain_english": "a compact table representing binary logic gates as simple threshold math inside weights"
+          },
+          {
+            "term": "weight-resident circuit",
+            "count": 2,
+            "plain_english": "verification math stored directly inside the model's weight file instead of external helper code"
+          },
+          {
+            "term": "bonding curve",
+            "count": 1,
+            "plain_english": "an automated token vending machine whose mathematical formula adjusts price as supply changes"
+          },
+          {
+            "term": "ordinals / inscriptions",
+            "count": 1,
+            "plain_english": "a method for attaching data payloads directly to individual coin units on-chain"
+          }
+        ]
+      },
+      "findings": [
+        {
+          "rule_id": "missing_non_investment_disclosure",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/space/staccs/qwencoin-circuit-inspector/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card discusses coins, mining, bonding curves, or exchange/market surfaces without an explicit non-investment & experimental research software disclosure.",
+          "suggested_replacement": "Add a crisp notice: '> **Research & Candor Notice:** Experimental, unaudited open-source research software \u2014 not financial or investment advice, and no promise of price, liquidity, or return.'"
+        },
+        {
+          "rule_id": "missing_beta_scope_candor",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/space/staccs/qwencoin-circuit-inspector/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card references live mainnet or consensus layers without a Verification Scope / Beta Candor section distinguishing machine-checked local receipts from unaudited small-scale beta networks.",
+          "suggested_replacement": "Add a concise 'Verification Scope & Beta Candor' block distinguishing (a) machine-checked local receipts, (b) small-scale unaudited beta network status, and (c) explicit non-claims."
+        },
+        {
+          "rule_id": "missing_explicit_non_claims",
+          "category": "disclosure",
+          "severity": "WARN",
+          "path": "virtual-bookend/space/staccs/qwencoin-circuit-inspector/README.md",
+          "line": 0,
+          "excerpt": "(document-level check)",
+          "message": "Protocol/model card omits explicit cryptographic non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.",
+          "suggested_replacement": "Add an explicit Non-Claims bullet: 'Explicit non-claims: a valid QWork hash proves the work-function output, not which GPU ran chat.'"
+        },
+        {
+          "rule_id": "jargon_above_10pct_ceiling",
+          "category": "jargon",
+          "severity": "WARN",
+          "path": "virtual-bookend/space/staccs/qwencoin-circuit-inspector/README.md",
+          "line": 0,
+          "excerpt": "jargon_density=10.39% (85/818 prose words; ceiling=10.0%)",
+          "message": "Prose jargon density (10.39%) exceeds the 10.0% plain-English ceiling and lacks an 'In Plain English' summary or glossary.",
+          "suggested_replacement": "Add a 2-sentence 'In Plain English' callout translating top terms: MXFP4 / MXFP8 / BF16 = compact number formats trading numeric precision for lower GPU memory use; QWork/1 = a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header; safetensors = a safe file format that stores AI weight arrays without runnable code; sparse MoE = an AI model activating only a small fraction of specialist sub-networks per word; ablation = intentionally corrupting one part of a model or circuit to prove the output truly depends on it; CLOB / perps = an order-book exchange matching buyers and sellers, and price-tracking contracts with no expiry date."
+        }
+      ]
+    }
+  ]
+}

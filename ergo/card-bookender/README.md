@@ -1,5 +1,9 @@
 # Qwencoin Hugging Face Card Bookender (`card-bookender`)
 
+> **In Plain English:** This small helper tool adds a consistent summary banner at the top and a quick-start guide, model comparison ladder, and honesty notice at the bottom of every Qwencoin Hugging Face page without altering existing technical tables or licenses.
+>
+> **Research & Candor Notice:** Experimental, unaudited open-source research software on a small-scale beta network — **not financial or investment advice**, and no promise of price, liquidity, or return. **Explicit non-claims:** a valid QWork hash proves the work-function output, not which GPU or program ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.
+
 Idempotent, zero-dependency (stdlib-only for local/staged README files) applicator and automated validator for unified **top & bottom pitch/marketing bookends** across all Qwencoin / QWork Hugging Face repositories (`models`, `datasets`, and `spaces`).
 
 ## Guarantees

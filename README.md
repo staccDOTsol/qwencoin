@@ -267,6 +267,7 @@ OK (123s)
 | `ergo/card-bookender/` | Idempotent Hugging Face card pitch/navigation bookender (`bookend_hf_cards.py`, live-verified across 25 public `staccs` repos) |
 | `ergo/hip-local-engine/` | Native AMD ROCm HIP (`gfx1151` wave32 BF16/MXFP4/MXFP8) + pure-NumPy NVMe-mmap `ErgoForCausalLM` & `DSparkDraftModel` local runner and live-weight test receipts (`49.3 GB` real HF weights verified) |
 | `ergo/uat-e2e/` | Exhaustive End-to-End UAT suite (`FULL_E2E_UAT_PASS`: 7/7 turns A–G, 50/50 compact = 145/145 atomic `aichat.fyi` actions, 23/23 live HTTP probes, 252/252 + 142/142 on-weight tensors, `hashlib=None` poison check, real Ergo MXFP4+MXFP8+DSpark HIP forward pass) |
+| `ergo/ethos/` | 6 verified open-lab ethos packs: `lean-guard-bridge` (6 machine-checked conservation laws), `forensics-bot-shield` (`SlotReferenceFee`/EIP-8429 quadratic ratchet), `lecore-openzoo-mesh` (76.9% BM25+VSA prompt compression + x402 gateway), `sovereign-id-collapse` (zero-`hashlib` single-seed BIP-340/E2EE/Tor v3 `.onion`), `candor-hygiene-gate`, and `open-lab-atlas` (zero-CDN research explorer) |
 | `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 50-tool mid-thought template into any open-weights safetensors model |
 | `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 

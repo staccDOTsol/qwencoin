@@ -104,10 +104,20 @@ class RepoProfile:
     release_summary: str
     verify_step: str
     ladder_key: str  # matches canonical ladder row or "dynamic"
+    plain_english: str = ""
     dynamic_tier: str = ""
     dynamic_footprint: str = ""
     dynamic_role: str = ""
     license_reminder: str = ""
+
+
+RESEARCH_CANDOR_NOTICE = (
+    "> **Research & Candor Notice:** Experimental, unaudited open-source research software on a "
+    "small-scale beta network — **not financial or investment advice**, and no promise of price, "
+    "liquidity, or return. **Explicit non-claims:** a valid QWork hash proves the work-function "
+    "output, not which GPU or program ran chat; valid signatures do not prove distinct human "
+    "operators; public addresses do not prove real-world identity."
+)
 
 
 @dataclasses.dataclass
@@ -791,6 +801,55 @@ def _build_quick_links_bar(
     return " · ".join(f"[**{label}**]({url})" for label, url in links)
 
 
+def _plain_english_summary(profile: RepoProfile) -> str:
+    """Return a crisp, accurate 1-sentence plain-English translation for this repo."""
+    if profile.plain_english:
+        return profile.plain_english
+    rid_low = profile.repo_id.lower()
+    if profile.repo_type == "space":
+        return (
+            "This browser web app lets anyone inspect Qwencoin's open-weight verification circuits "
+            "(cryptographic hash and proof-of-work math stored directly inside AI model weight files) "
+            "and live network pages without installing software or trusting a hidden backend."
+        )
+    if profile.repo_type == "dataset":
+        return (
+            "This open dataset provides verified step-by-step training examples (supervised and "
+            "preference pairs) teaching smaller local AI models to check cryptographic hashes, "
+            "proof-of-work math, and live tool lookups inside their own reasoning before answering."
+        )
+    if profile.family == "ergo-dspark":
+        return (
+            "This smaller helper model drafts several words ahead for the 1.1T Amazon Ergo model "
+            "to check in one pass (speculative decoding), and bundles verification math directly "
+            "inside its weight files (a *weight-resident circuit*) so anyone can verify hashes and "
+            "proof-of-work math on a single workstation without trusting a remote API."
+        )
+    if profile.family == "inkling-onnx-v2":
+        return (
+            "This standalone offline AI bundle stores an opt-in proof-of-work verification circuit "
+            "directly inside its model graph (default OFF, with zero network or wallet activity) "
+            "so users can test deterministic verification locally on their own machine."
+        )
+    is_moe = profile.family in ("ergo-mxfp8", "ergo-mxfp4", "ergo-bf16") or any(
+        tok in rid_low
+        for tok in ("a17b", "a3b", "deepseek", "glm-5", "gpt-oss", "moe")
+    )
+    if is_moe:
+        return (
+            "This open-weight AI checkpoint bundles verification math directly inside its weight "
+            "files (a *weight-resident circuit*) alongside a *sparse MoE* model (an AI that "
+            "activates only a small fraction of specialists per word) so anyone can verify hashes "
+            "and proof-of-work math locally without trusting a remote API."
+        )
+    return (
+        "This open-weight local AI release pairs runnable model weights with verification math "
+        "stored directly inside weight files (a *weight-resident circuit*) so anyone can check "
+        "cryptographic hashes and proof-of-work math locally on their own machine without "
+        "trusting a remote API."
+    )
+
+
 def render_top_bookend(
     profile: RepoProfile,
     *,
@@ -804,11 +863,14 @@ def render_top_bookend(
         global_collection_url=global_collection_url,
         extra_links=extra_links,
     )
+    plain_english = _plain_english_summary(profile)
     lines = [
         TOP_START,
         "> ### ⚡ Qwencoin — Autonomous AI Models With Cryptographic Consensus Baked Into Their Weights",
         ">",
         "> **Open Weights · Verifiable Compute · Live Qwencoin Mainnet**",
+        ">",
+        f"> **In Plain English:** {plain_english}",
         ">",
         (
             f"> - **252 Verified Weight-Resident Circuit Tensors (`{UNIFIED_SHARD_NAME}`, "
@@ -986,6 +1048,8 @@ def render_bottom_bookend(
         "### Qwencoin Model Ladder",
         "",
         *_render_model_ladder(profile),
+        "",
+        RESEARCH_CANDOR_NOTICE,
         "",
         f"**License Reminder:** {profile.license_reminder}",
         "",
@@ -1203,6 +1267,12 @@ def validate_bookended_card(
         links_ok = top_links_ok and bot_links_ok
         if "**You are here**" not in bottom_block:
             errors.append("Bottom bookend missing '**You are here**' ladder highlight")
+            links_ok = False
+        if "**In Plain English:**" not in top_block:
+            errors.append("Top bookend missing '**In Plain English:**' plain-language summary")
+            links_ok = False
+        if "**Research & Candor Notice:**" not in bottom_block:
+            errors.append("Bottom bookend missing '**Research & Candor Notice:**' disclosure")
             links_ok = False
         for req_fact in ("164", "72", "16", "252", "55.55", "145", "aichat.fyi"):
             if req_fact not in top_block:

@@ -130,6 +130,10 @@ class TestBookendHFCards(unittest.TestCase):
         self.assertIn("Amazon Ergo Open-Weights License", out1)
         self.assertIn("Flagship 1.1T MoE", out1)
         self.assertIn("**You are here**", out1)
+        self.assertIn("**In Plain English:**", out1)
+        self.assertIn("**Research & Candor Notice:**", out1)
+        self.assertIn("not financial or investment advice", out1)
+        self.assertIn("valid signatures do not prove distinct human operators", out1)
 
         # Double-apply = 0-byte diff
         out2 = b.apply_bookends(out1, "staccs/Ergo-mxfp8-Qwencoin", "model")

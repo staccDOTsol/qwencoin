@@ -264,6 +264,7 @@ OK (123s)
 | `ergo/labs/` | 12 verified Wave-3 research & protocol packs: `bech32m-circuit-forge` (142-tensor GF(32) neural circuit), `clob-perps-mind`, `dspark-nvme-prefetch`, `e2ee-mind-whisper`, `amm-otc-arb-solver`, `thought-chain-auditor`, `mxfp-quant-lab`, `inkling-ergo-distill` ([live HF Dataset](https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo)), `ord-inscribe-studio`, `pow-lottery-arena`, `weight-surgery-diff`, `aichat-live-dashboard` |
 | `ergo/card-bookender/` | Idempotent Hugging Face card pitch/navigation bookender (`bookend_hf_cards.py`, live-verified across 25 public `staccs` repos) |
 | `ergo/hip-local-engine/` | Native AMD ROCm HIP (`gfx1151` wave32 BF16/MXFP4/MXFP8) + pure-NumPy NVMe-mmap `ErgoForCausalLM` & `DSparkDraftModel` local runner and live-weight test receipts (`49.3 GB` real HF weights verified) |
+| `ergo/uat-e2e/` | Exhaustive End-to-End UAT suite (`FULL_E2E_UAT_PASS`: 7/7 turns A–G, 50/50 compact = 145/145 atomic `aichat.fyi` actions, 23/23 live HTTP probes, 252/252 + 142/142 on-weight tensors, `hashlib=None` poison check, real Ergo MXFP4+MXFP8+DSpark HIP forward pass) |
 | `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 50-tool mid-thought template into any open-weights safetensors model |
 | `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 

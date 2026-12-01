@@ -31,9 +31,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -226,6 +224,11 @@ def _default_http_fetcher(
     body: bytes | None,
     timeout: float = 15.0,
 ) -> tuple[int, str, bytes]:
+    # Lazy import: stdlib urllib.request transitively imports hashlib (digest auth),
+    # which must never be pulled into offline / weight-resident execution paths.
+    import urllib.error
+    import urllib.request
+
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

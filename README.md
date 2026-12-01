@@ -31,6 +31,22 @@ Alongside the merged Qwen3.5 checkpoints and Inkling-2-Mini QWork builds, all fo
 - **Universal Baker & Multi-Model Ecosystem (`bake/`, `ergo/local-runner/`, `ecosystem/`):** `bake/qwencoin_bake.py` bakes the unified circuit shard and 50-tool template into any safetensors open-weights model; `ergo/local-runner/` models VRAM/NVMe budgets and launchers; `ecosystem/QWENCOIN-MODEL-REGISTRY.json` and `ecosystem/ergo_fleet_router.py` unify local Inkling (`IQ4`/`Q8_0`) and Ergo minds on one `qwencoind`/`ord`/`hashfund` node.
 - **Verification boundary:** Deterministic circuit tests (`53/53` SHA-256 + `4/4` ablations, `3/3` QWork golden + ablation, lossless `qwork.bin` round-trip, `16/16` `aichat.fyi` tables, Jinja2 template parity, and bridge self-tests) passed locally; end-to-end 1.1T MoE generation requires multi-GPU H200/B200/MI325X hardware and was not executed locally (upstream weights are unmodified).
 
+## Universal Multi-Lab Fleet, Live Inspector & Mid-Thought Dataset
+
+All 17 public Qwencoin ecosystem assets across 6 AI labs (Amazon Ergo, Inkling, Qwen, DeepSeek, GLM, OpenAI) are linked in the unified [Qwencoin Universal Models collection](https://huggingface.co/collections/staccs/qwencoin-universal-models-6b0f2c3099ecdf79a6e34e53), alongside the live interactive [Qwencoin Circuit Inspector Space](https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector) and the verified 216-record [Mid-Thought SFT + DPO Dataset](https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo) (`80` Ergo SFT + `80` Qwen/Inkling SFT + `56` DPO pairs, 50/50 tools, 145/145 atomic `aichat.fyi` actions, 172/172 live weight-circuit checks):
+
+| Checkpoint | Upstream Base | Role | Size (LFS) | License |
+|---|---|---|---|---|
+| [staccs/Qwen3.5-397B-A17B-FP8-Qwencoin](https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin) | `Qwen/Qwen3.5-397B-A17B-FP8` | Frontier MoE (397B-A17B FP8) | 406.69 GB | Apache-2.0 |
+| [staccs/Qwen3.8-27B-Qwencoin](https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin) | `Qwen/Qwen3.8-27B` | Flagship Dense (27B) | 56.11 GB | Apache-2.0 |
+| [staccs/Qwen3.6-35B-A3B-Qwencoin](https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin) | `Qwen/Qwen3.6-35B-A3B` | Fast MoE (35B-A3B) | 72.45 GB | Apache-2.0 |
+| [staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin](https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin) | `Qwen/Qwen3-Coder-30B-A3B-Instruct` | Flagship Coder (30B-A3B) | 61.60 GB | Apache-2.0 |
+| [staccs/Qwen3.5-9B-Qwencoin](https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin) | `Qwen/Qwen3.5-9B` | Compact Edge (9B) | 19.85 GB | Apache-2.0 |
+| [staccs/Qwen3-4B-Instruct-2507-Qwencoin](https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin) | `Qwen/Qwen3-4B-Instruct-2507` | Ultra-Compact Edge (4B) | 8.59 GB | Apache-2.0 |
+| [staccs/DeepSeek-V3.1-Qwencoin](https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin) | `deepseek-ai/DeepSeek-V3.1` | Frontier MoE Flagship | 689.12 GB | MIT |
+| [staccs/GLM-5.3-Flash-Qwencoin](https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin) | `zai-org/GLM-5.3-Flash` | Frontier Flash Flagship | 328.89 GB | MIT |
+| [staccs/gpt-oss-120b-Qwencoin](https://huggingface.co/staccs/gpt-oss-120b-Qwencoin) | `openai/gpt-oss-120b` | Frontier Open-Weights 120B | 196.29 GB | Apache-2.0 |
+
 ## Run a node
 
 One command. It makes a folder `qwencoin` where you run it and keeps everything inside: its own Python, the project, the chain, the wallet, the model. No sudo, nothing system-wide, no GPU needed. It starts one node (qwencoind + ord + miner + its identity on the graph) that dials the chain's public node and syncs, fetches the published 0.8B checkpoint, has its weights compute a hash on your machine and compares that with hashlib, and starts it as the node's model. About 8 GB of disk; the model wants about 9 GB of memory (with less, the node runs without it).
@@ -245,6 +261,8 @@ OK (123s)
 | `qwork.bin` | (in the Hugging Face repository, not in this tree) the chain's work table (the MLP weights of Qwen3.5-0.8B at 16-bit fixed point) |
 | `ergo/` | Amazon Ergo × Qwencoin portable circuit builder, zero-`hashlib` runtime, fast BLAS runtime, verifier, 50-tool `aichat.fyi` mid-thought template baker, serving bridge, and `local-runner/` memory/NVMe tooling |
 | `ergo/packs/` | 12 verified production packs: `vllm-ergo-plugin`, `gguf-circuit-sdk`, `qwork-gpu-shaders` (HIP/CUDA/WGSL/Triton), `sha256-proof-kit`, `stratum-ai-pool`, `graph-social-sdk`, `hashfun-market-sdk`, `mcp-qwencoin-server`, `web-circuit-inspector` ([live HF Space](https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector)), `cluster-deploy-pack`, `consensus-fuzz-suite`, `global-quickstart-hub` |
+| `ergo/labs/` | 12 verified Wave-3 research & protocol packs: `bech32m-circuit-forge` (142-tensor GF(32) neural circuit), `clob-perps-mind`, `dspark-nvme-prefetch`, `e2ee-mind-whisper`, `amm-otc-arb-solver`, `thought-chain-auditor`, `mxfp-quant-lab`, `inkling-ergo-distill` ([live HF Dataset](https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo)), `ord-inscribe-studio`, `pow-lottery-arena`, `weight-surgery-diff`, `aichat-live-dashboard` |
+| `ergo/card-bookender/` | Idempotent Hugging Face card pitch/navigation bookender (`bookend_hf_cards.py`, live-verified across 25 public `staccs` repos) |
 | `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 50-tool mid-thought template into any open-weights safetensors model |
 | `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 

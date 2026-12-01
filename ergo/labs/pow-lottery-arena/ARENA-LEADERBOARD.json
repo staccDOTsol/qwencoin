@@ -1,0 +1,445 @@
+{
+  "schema_version": "pow-lottery-arena/1.0",
+  "generated_utc": "2026-12-01T20:07:34.695348+00:00",
+  "zero_hashlib_weight_resident": true,
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.9",
+    "numpy": "2.5.5",
+    "cpu_count": 32
+  },
+  "shard": {
+    "file_name": "model-qwencoin-circuits.safetensors",
+    "size_bytes": 529619912,
+    "tensor_count": 252,
+    "sha256_tensors": 164,
+    "qwork_tensors": 72,
+    "aichat_fyi_tensors": 16,
+    "qwork_layers": 24,
+    "qwork_n": 1024,
+    "qwork_m": 3584,
+    "fp32_exact_int_limit": 16777216
+  },
+  "duel_config": {
+    "preset": "genesis",
+    "header76_hex": "010000000000000000000000000000000000000000000000000000000000000000000000a880e070be1f43a1abdb0036db29e4c58de3e8646c97890ab882199cf99bdc236049f56affff0020",
+    "nbits_hex": "2000ffff",
+    "target_display": "00ffff0000000000000000000000000000000000000000000000000000000000",
+    "start_nonce": 0,
+    "duration_s_per_backend": 1.2,
+    "fp32_mode": "fp32_cached",
+    "ablate_mode": "all",
+    "min_single_nonces": 3,
+    "total_arena_elapsed_s": 9.727,
+    "h0_hex": "2b39857c62e59f811950afb789b4b14b05911b48a8c58a88290edced9f33c1c7"
+  },
+  "champions": {
+    "throughput_champion": {
+      "name": "exact-fp32-blas-batch256",
+      "hashes_per_sec": 193.18,
+      "speedup_vs_int32": 83.27,
+      "peak_rss_delta_mib": 1014.48
+    },
+    "lottery_jackpot_winner": {
+      "discovered_by": "exact-fp32-blas-batch256",
+      "winning_nonce": 35,
+      "leading_zero_bits": 10,
+      "powhash": "8582f0d90ed2cfb8cac16c7983d0efae1f86de7ecca922dc0f02206233f13e00",
+      "powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "meets_target": true,
+      "int32_parity_bit_errors": 0
+    }
+  },
+  "leaderboard": [
+    {
+      "name": "exact-fp32-blas-batch256",
+      "backend": "FastErgoQwencoinWeights (fp32_cached, SGEMM B=256 + 2D sparse SHA-256)",
+      "is_ablated": false,
+      "ablate_mode": "",
+      "batch_size": 256,
+      "batches_completed": 1,
+      "hashes_evaluated": 256,
+      "nonce_start": 0,
+      "nonce_end_exclusive": 256,
+      "setup_ms": 471.25,
+      "mining_elapsed_s": 1.3252,
+      "total_elapsed_s": 1.7964,
+      "hashes_per_sec": 193.18,
+      "ms_per_hash": 5.177,
+      "speedup_vs_int32": 83.27,
+      "peak_rss_delta_mib": 1014.48,
+      "peak_working_set_delta_mib": 1516.16,
+      "best_nonce": 35,
+      "best_powhash": "8582f0d90ed2cfb8cac16c7983d0efae1f86de7ecca922dc0f02206233f13e00",
+      "best_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "best_leading_zero_bits": 10,
+      "meets_target": true,
+      "valid_blocks_found": 2,
+      "top_candidates": [
+        {
+          "nonce": 35,
+          "leading_zero_bits": 10,
+          "powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+          "meets_target": true
+        },
+        {
+          "nonce": 6,
+          "leading_zero_bits": 8,
+          "powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+          "meets_target": true
+        },
+        {
+          "nonce": 47,
+          "leading_zero_bits": 7,
+          "powhash_display": "01332d8e5f5ca5720e263fceedab2202e0648043265b9e43ca0689a9aad4601d",
+          "meets_target": false
+        }
+      ],
+      "in_weights": true,
+      "int32_parity_bit_errors": 0,
+      "int32_parity_exact": true,
+      "int32_ref_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "h0_bit_errors": 0,
+      "disqualified": false,
+      "rank": 1,
+      "medal": "GOLD"
+    },
+    {
+      "name": "exact-fp32-blas-batch64",
+      "backend": "FastErgoQwencoinWeights (fp32_cached, SGEMM B=64 + 2D sparse SHA-256)",
+      "is_ablated": false,
+      "ablate_mode": "",
+      "batch_size": 64,
+      "batches_completed": 3,
+      "hashes_evaluated": 192,
+      "nonce_start": 0,
+      "nonce_end_exclusive": 192,
+      "setup_ms": 431.16,
+      "mining_elapsed_s": 1.6683,
+      "total_elapsed_s": 2.0994,
+      "hashes_per_sec": 115.09,
+      "ms_per_hash": 8.689,
+      "speedup_vs_int32": 49.61,
+      "peak_rss_delta_mib": 1011.91,
+      "peak_working_set_delta_mib": 1529.52,
+      "best_nonce": 35,
+      "best_powhash": "8582f0d90ed2cfb8cac16c7983d0efae1f86de7ecca922dc0f02206233f13e00",
+      "best_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "best_leading_zero_bits": 10,
+      "meets_target": true,
+      "valid_blocks_found": 2,
+      "top_candidates": [
+        {
+          "nonce": 35,
+          "leading_zero_bits": 10,
+          "powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+          "meets_target": true
+        },
+        {
+          "nonce": 6,
+          "leading_zero_bits": 8,
+          "powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+          "meets_target": true
+        },
+        {
+          "nonce": 47,
+          "leading_zero_bits": 7,
+          "powhash_display": "01332d8e5f5ca5720e263fceedab2202e0648043265b9e43ca0689a9aad4601d",
+          "meets_target": false
+        }
+      ],
+      "in_weights": true,
+      "int32_parity_bit_errors": 0,
+      "int32_parity_exact": true,
+      "int32_ref_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "h0_bit_errors": 0,
+      "disqualified": false,
+      "rank": 2,
+      "medal": "SILVER"
+    },
+    {
+      "name": "exact-fp32-blas-single",
+      "backend": "FastErgoQwencoinWeights (fp32_cached, SGEMV + fast sparse SHA-256)",
+      "is_ablated": false,
+      "ablate_mode": "",
+      "batch_size": 1,
+      "batches_completed": 30,
+      "hashes_evaluated": 30,
+      "nonce_start": 0,
+      "nonce_end_exclusive": 30,
+      "setup_ms": 463.45,
+      "mining_elapsed_s": 1.3122,
+      "total_elapsed_s": 1.7757,
+      "hashes_per_sec": 22.86,
+      "ms_per_hash": 43.741,
+      "speedup_vs_int32": 9.85,
+      "peak_rss_delta_mib": 1014.04,
+      "peak_working_set_delta_mib": 1516.73,
+      "best_nonce": 6,
+      "best_powhash": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+      "best_powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "best_leading_zero_bits": 8,
+      "meets_target": true,
+      "valid_blocks_found": 1,
+      "top_candidates": [
+        {
+          "nonce": 6,
+          "leading_zero_bits": 8,
+          "powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+          "meets_target": true
+        },
+        {
+          "nonce": 15,
+          "leading_zero_bits": 7,
+          "powhash_display": "01599f65ea3abdcecc6a7f05ed5bb1bacc3c49aa7ef6faf285fc072bff102bd7",
+          "meets_target": false
+        },
+        {
+          "nonce": 8,
+          "leading_zero_bits": 5,
+          "powhash_display": "0601e547233b99680870e5321e36fa27a5a4e397a69bf44e783a8ff5affd910d",
+          "meets_target": false
+        }
+      ],
+      "in_weights": true,
+      "int32_parity_bit_errors": 0,
+      "int32_parity_exact": true,
+      "int32_ref_powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "h0_bit_errors": 0,
+      "disqualified": false,
+      "rank": 3,
+      "medal": "BRONZE"
+    },
+    {
+      "name": "exact-int32-single",
+      "backend": "ErgoQwencoinWeights (INT32 mmap, baseline sparse SHA-256)",
+      "is_ablated": false,
+      "ablate_mode": "",
+      "batch_size": 1,
+      "batches_completed": 3,
+      "hashes_evaluated": 3,
+      "nonce_start": 0,
+      "nonce_end_exclusive": 3,
+      "setup_ms": 57.47,
+      "mining_elapsed_s": 1.2955,
+      "total_elapsed_s": 1.353,
+      "hashes_per_sec": 2.32,
+      "ms_per_hash": 431.844,
+      "speedup_vs_int32": 1.0,
+      "peak_rss_delta_mib": 3.37,
+      "peak_working_set_delta_mib": 507.1,
+      "best_nonce": 0,
+      "best_powhash": "d55506cce45b0be31cd378466956cadbf58b85aec3602925972aef5afd637c36",
+      "best_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+      "best_leading_zero_bits": 2,
+      "meets_target": false,
+      "valid_blocks_found": 0,
+      "top_candidates": [
+        {
+          "nonce": 0,
+          "leading_zero_bits": 2,
+          "powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+          "meets_target": false
+        },
+        {
+          "nonce": 2,
+          "leading_zero_bits": 1,
+          "powhash_display": "7fae9b8d7d00a1b1e92654003cbfc6d3b033e32f653f1148c4e09fbec0c34771",
+          "meets_target": false
+        },
+        {
+          "nonce": 1,
+          "leading_zero_bits": 0,
+          "powhash_display": "837e8f70ace8c3a3eb3d03c1fb502ad2df66f950b659e72ee194551afba805d1",
+          "meets_target": false
+        }
+      ],
+      "in_weights": true,
+      "int32_parity_bit_errors": 0,
+      "int32_parity_exact": true,
+      "int32_ref_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+      "h0_bit_errors": 0,
+      "disqualified": false,
+      "rank": 4,
+      "medal": "#4"
+    },
+    {
+      "name": "ablated-control",
+      "backend": "FastErgoQwencoinWeights (ABLATED=all, fp32_stream B=64)",
+      "is_ablated": true,
+      "ablate_mode": "all",
+      "batch_size": 64,
+      "batches_completed": 1,
+      "hashes_evaluated": 64,
+      "nonce_start": 0,
+      "nonce_end_exclusive": 64,
+      "setup_ms": 6.34,
+      "mining_elapsed_s": 0.3494,
+      "total_elapsed_s": 0.3557,
+      "hashes_per_sec": 183.19,
+      "ms_per_hash": 5.459,
+      "speedup_vs_int32": 78.96,
+      "peak_rss_delta_mib": 46.29,
+      "peak_working_set_delta_mib": 45.86,
+      "best_nonce": 0,
+      "best_powhash": "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19",
+      "best_powhash_display": "19cde05babd9831f8c68059b7f520e513af54fa572f36e3c85ae67bb67e6096a",
+      "best_leading_zero_bits": 3,
+      "meets_target": false,
+      "valid_blocks_found": 0,
+      "top_candidates": [
+        {
+          "nonce": 0,
+          "leading_zero_bits": 3,
+          "powhash_display": "19cde05babd9831f8c68059b7f520e513af54fa572f36e3c85ae67bb67e6096a",
+          "meets_target": false
+        },
+        {
+          "nonce": 1,
+          "leading_zero_bits": 3,
+          "powhash_display": "19cde05babd9831f8c68059b7f520e513af54fa572f36e3c85ae67bb67e6096a",
+          "meets_target": false
+        },
+        {
+          "nonce": 2,
+          "leading_zero_bits": 3,
+          "powhash_display": "19cde05babd9831f8c68059b7f520e513af54fa572f36e3c85ae67bb67e6096a",
+          "meets_target": false
+        }
+      ],
+      "in_weights": true,
+      "int32_parity_bit_errors": 128,
+      "int32_parity_exact": false,
+      "int32_ref_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+      "h0_bit_errors": 112,
+      "disqualified": true,
+      "divergence_pct": 100.0,
+      "divergent_nonces": 64,
+      "compared_nonces": 64,
+      "mean_hamming_bits": 127.81,
+      "rank": null,
+      "medal": "DQ"
+    }
+  ],
+  "parity_audit": {
+    "all_intact_zero_bit_parity": true,
+    "winner_cross_checks_vs_exact_int32": [
+      {
+        "contestant": "exact-int32-single",
+        "winning_nonce": 0,
+        "claimed_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+        "exact_int32_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+        "leading_zero_bits": 2,
+        "hamming_bit_errors": 0,
+        "zero_bit_parity": true,
+        "h0_bit_errors": 0
+      },
+      {
+        "contestant": "exact-fp32-blas-single",
+        "winning_nonce": 6,
+        "claimed_powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+        "exact_int32_powhash_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+        "leading_zero_bits": 8,
+        "hamming_bit_errors": 0,
+        "zero_bit_parity": true,
+        "h0_bit_errors": 0
+      },
+      {
+        "contestant": "exact-fp32-blas-batch64",
+        "winning_nonce": 35,
+        "claimed_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+        "exact_int32_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+        "leading_zero_bits": 10,
+        "hamming_bit_errors": 0,
+        "zero_bit_parity": true,
+        "h0_bit_errors": 0
+      },
+      {
+        "contestant": "exact-fp32-blas-batch256",
+        "winning_nonce": 35,
+        "claimed_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+        "exact_int32_powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+        "leading_zero_bits": 10,
+        "hamming_bit_errors": 0,
+        "zero_bit_parity": true,
+        "h0_bit_errors": 0
+      },
+      {
+        "contestant": "ablated-control",
+        "winning_nonce": 0,
+        "claimed_powhash_display": "19cde05babd9831f8c68059b7f520e513af54fa572f36e3c85ae67bb67e6096a",
+        "exact_int32_powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+        "leading_zero_bits": 2,
+        "hamming_bit_errors": 128,
+        "zero_bit_parity": false,
+        "h0_bit_errors": 112
+      }
+    ],
+    "shared_intact_window": {
+      "nonce_start": 0,
+      "nonce_count": 3,
+      "mismatches": 0,
+      "total_bit_errors": 0,
+      "all_intact_same_winner": true,
+      "winning_nonce": 0,
+      "powhash_display": "367c63fd5aef2a97252960c3ae858bf5dbca56694678d31ce30b5be4cc0655d5",
+      "leading_zero_bits": 2
+    },
+    "batch64_vs_batch256_overlap": {
+      "nonce_start": 0,
+      "nonce_count": 192,
+      "mismatches": 0,
+      "total_bit_errors": 0,
+      "same_winning_nonce": true,
+      "winning_nonce": 35,
+      "powhash_display": "003ef1336220020fdc22a9cc7ede861faeefd083796cc1cab8cfd20ed9f08285",
+      "leading_zero_bits": 10,
+      "exact_int32_bit_errors": 0
+    },
+    "ablated_control_proof": {
+      "ablate_mode": "all",
+      "compared_nonces": 64,
+      "divergent_nonces": 64,
+      "divergence_pct": 100.0,
+      "direct_int32_compared": 3,
+      "direct_int32_divergent": 3,
+      "winner_bit_errors_vs_int32": 128,
+      "mean_hamming_bits": 127.81,
+      "min_hamming_bits": 110,
+      "max_hamming_bits": 144,
+      "diverged_100_percent": true
+    },
+    "canonical_genesis_nonce_check": {
+      "nonce": 6,
+      "expected_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "computed_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "exact_match": true,
+      "leading_zero_bits": 8,
+      "verified_via": "exact-fp32-blas-batch256"
+    }
+  },
+  "verdict": "PASS",
+  "exactness_bounds": {
+    "layers": 24,
+    "n": 1024,
+    "m": 3584,
+    "min_w": -2096,
+    "max_w": 1808,
+    "max_abs_w": 2096,
+    "max_row_l1_gate": 145404,
+    "max_row_l1_up": 91987,
+    "max_row_l1_down": 302002,
+    "max_row_l1_overall": 302002,
+    "max_row_l1_location": {
+      "layer": 2,
+      "role": "down",
+      "row": 0
+    },
+    "uniform_worst_case_bound": 7512064,
+    "fp32_exact_int_limit": 16777216,
+    "fp32_exact_guaranteed": true,
+    "fp32_safety_margin": 55.55,
+    "fp64_exact_guaranteed": true,
+    "int32_exact_guaranteed": true
+  }
+}

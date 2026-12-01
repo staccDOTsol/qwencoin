@@ -1,0 +1,471 @@
+{
+  "total_updated": 25,
+  "total_verified_live": 25,
+  "failed": 0,
+  "idempotent_double_apply_max_diff_bytes": 0,
+  "public_urls_verified_http_200": [
+    "https://aichat.fyi",
+    "https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector",
+    "https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo",
+    "https://huggingface.co/collections/staccs/qwencoin-universal-models-6b0f2c3099ecdf79a6e34e53",
+    "https://huggingface.co/collections/staccs/amazon-ergo-x-qwencoin-6b0f27f25200dfedb058ee3b",
+    "https://huggingface.co/collections/staccs/inkling-2-mini-qwork-6b02fea723ae3179f1969a8b",
+    "https://huggingface.co/collections/staccs/qwencoin-6af6b0cf5a03b5dfc26f52d2"
+  ],
+  "github_repo_link": "https://github.com/staccDOTsol/qwencoin",
+  "private_repos_skipped": [
+    "staccs/Inkling-2-Mini-IQ4_NL-SHA256"
+  ],
+  "repos": [
+    {
+      "repo_type": "dataset",
+      "repo_id": "staccs/qwencoin-aichat-midthought-sft-dpo",
+      "commit_oid": "68f8af9efc9674f88883c604702729d10c2def89",
+      "commit_url": "https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo/commit/68f8af9efc9674f88883c604702729d10c2def89",
+      "readme_sha256": "1686c53433ef53ae96cf77ea13af09939f6df6515bdcee9459530fe6344cebad",
+      "readme_bytes": 12757,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/DeepSeek-V3.1-Qwencoin",
+      "commit_oid": "eebee244c1d976f57717324689f2147a2bb9d414",
+      "commit_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin/commit/eebee244c1d976f57717324689f2147a2bb9d414",
+      "readme_sha256": "154f08b988c06fac03f25b493f0a0e4a4657baeb0b1e2a48e2d1412efd9c0b95",
+      "readme_bytes": 11281,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Ergo-bf16-Qwencoin",
+      "commit_oid": "7b092102aada306484f0c31e3d5bcdf21e538004",
+      "commit_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin/commit/7b092102aada306484f0c31e3d5bcdf21e538004",
+      "readme_sha256": "68ff253f5c2b66fd6ae90e08d3ec8c922dff06caf528d8b5020b4c634b6eb313",
+      "readme_bytes": 16251,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Ergo-dspark-Qwencoin",
+      "commit_oid": "f25584946e6499cc8fe5423478f8e1bc3dd1fe07",
+      "commit_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin/commit/f25584946e6499cc8fe5423478f8e1bc3dd1fe07",
+      "readme_sha256": "40dc9c3dc71af093eb7d1eb460e2fc49bfda9062515e240bf9dc2bd3e595b68f",
+      "readme_bytes": 14377,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+      "commit_oid": "3f546a9a22930a500835b79495fbd187d2adf92f",
+      "commit_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin/commit/3f546a9a22930a500835b79495fbd187d2adf92f",
+      "readme_sha256": "d71e4207c134a850e424c06546b81e2c02a132c31b9b59c877f7676ce0c666b4",
+      "readme_bytes": 16729,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Ergo-Qwencoin",
+      "commit_oid": "0a1dd8d12ec40132a7bf6dbc3012f1242dcb8798",
+      "commit_url": "https://huggingface.co/staccs/Ergo-Qwencoin/commit/0a1dd8d12ec40132a7bf6dbc3012f1242dcb8798",
+      "readme_sha256": "4896ef0cfedf7ebe89a1fcd3c99dbdb3d1bb77644b02e362892f15b7f49e2b2a",
+      "readme_bytes": 16288,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/GLM-5.3-Flash-Qwencoin",
+      "commit_oid": "5ee8c4742987bb2e7e8b4cea759f607845985cec",
+      "commit_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin/commit/5ee8c4742987bb2e7e8b4cea759f607845985cec",
+      "readme_sha256": "306dc968844a65a341a7e5a425bdc25cbbb7a72ba92e9e597f28417519919bfa",
+      "readme_bytes": 11333,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/gpt-oss-120b-Qwencoin",
+      "commit_oid": "4654db076f93b527a08a7c7856ba8f226b424dc5",
+      "commit_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin/commit/4654db076f93b527a08a7c7856ba8f226b424dc5",
+      "readme_sha256": "66a89a8c97f90edc1b70d451eea3e5dfb2334d332f7a0b3957e1ebd46c4afec4",
+      "readme_bytes": 11269,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/inkling-2-mini-iq4nl-qwork-v2",
+      "commit_oid": "ac98a73298501abd8b7ae1d4f65770b63500540f",
+      "commit_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2/commit/ac98a73298501abd8b7ae1d4f65770b63500540f",
+      "readme_sha256": "4fa5f64e325ee51ca8abc571a38bc6c6f193a59a2e83c5ee5a40907c496ffe7c",
+      "readme_bytes": 14372,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/inkling-2-mini-q8-qwork-v2",
+      "commit_oid": "ad142d70672dd2167dfb18253a631d737490b723",
+      "commit_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2/commit/ad142d70672dd2167dfb18253a631d737490b723",
+      "readme_sha256": "38df341846a2f88ffb66b9e1a1636a0ef6ccf7146e7e1869f99ab2fe5085299f",
+      "readme_bytes": 14351,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+      "commit_oid": "405fc2153b9fca06b96946017de3fb23ec721ae7",
+      "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4/commit/405fc2153b9fca06b96946017de3fb23ec721ae7",
+      "readme_sha256": "c59290d49507df3b615205f0d5ba23f31bc7da8e20a7ad79e538c7efbc9af568",
+      "readme_bytes": 33274,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+      "commit_oid": "afcd33862d5ed2952ea9f4900c38ef217323fa82",
+      "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8/commit/afcd33862d5ed2952ea9f4900c38ef217323fa82",
+      "readme_sha256": "cb69c75bb45e97f4acb122379c2217c90ec884dfbfc88e977d63148a73b33626",
+      "readme_bytes": 23632,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "commit_oid": "4cdb8257d36a63f5e5a0874e3da39e16a5f5f24d",
+      "commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin/commit/4cdb8257d36a63f5e5a0874e3da39e16a5f5f24d",
+      "readme_sha256": "5fb2ee0a1ba4c1c4321dafc26a34a3143645d591d42a36983397e8ed8ae18c12",
+      "readme_bytes": 11448,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "commit_oid": "2293b1e8f1745b3282154348dae300071bafbe43",
+      "commit_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin/commit/2293b1e8f1745b3282154348dae300071bafbe43",
+      "readme_sha256": "f88c8aae1c112a39328a88ca73b831c6d18660d06b1fa1d4562cf52d47b4d1cf",
+      "readme_bytes": 11575,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.5-0.8B-qwencoin",
+      "commit_oid": "959e02f384946fbad63f4f97d0d85a0582c8dd1a",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin/commit/959e02f384946fbad63f4f97d0d85a0582c8dd1a",
+      "readme_sha256": "9c714966fbd6c4a576854dd418509bab587b36ceafd041210770ef1c70977b53",
+      "readme_bytes": 24843,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.5-2B-qwencoin",
+      "commit_oid": "579e2e32721102af20b9775e4e6222acd94b495a",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin/commit/579e2e32721102af20b9775e4e6222acd94b495a",
+      "readme_sha256": "e79d80f8fb96f1069b5b1b4a90f8eb7df6f51d85c785d1f310667c4329aae624",
+      "readme_bytes": 21401,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "commit_oid": "8eaef3b8d1bed96f20249d576931f409f94bf4ab",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin/commit/8eaef3b8d1bed96f20249d576931f409f94bf4ab",
+      "readme_sha256": "a4a29c1c77e6d378bdee15bcf610f8bd0efb64e88035946cc18e53206114604e",
+      "readme_bytes": 11478,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.5-4B-qwencoin",
+      "commit_oid": "05851b18f0e0277af5cc1aad6691560a3764525f",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin/commit/05851b18f0e0277af5cc1aad6691560a3764525f",
+      "readme_sha256": "d6370d32aee2eb8bded3f17ef4264313d5b42262c85ee77a90e4a7859823bdc4",
+      "readme_bytes": 21403,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.5-9B-Qwencoin",
+      "commit_oid": "985cf0831c26b1650019184ac15d27dc15954741",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin/commit/985cf0831c26b1650019184ac15d27dc15954741",
+      "readme_sha256": "5cf8ef0d69c851de8332ab7cdddc1f6a1e14edb9c9beadc87128e79e2640fe62",
+      "readme_bytes": 11301,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "commit_oid": "2145d0b3016ab8bec0aac60261b8fe7c76b87453",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin/commit/2145d0b3016ab8bec0aac60261b8fe7c76b87453",
+      "readme_sha256": "9791070cdbe10a511a1604623890b954b9a8744a8cd93fa9ac1b94844e5995c8",
+      "readme_bytes": 11390,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/Qwen3.8-27B-Qwencoin",
+      "commit_oid": "e3eb630af83064510a52d238ae2a00618a418203",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin/commit/e3eb630af83064510a52d238ae2a00618a418203",
+      "readme_sha256": "bb3c85bb491c79ddef908a4a89c675eefeb75172bda3d95884f6d8f661739f4b",
+      "readme_bytes": 11297,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "model",
+      "repo_id": "staccs/qwencoin",
+      "commit_oid": "087a7210be9714334cf73105e88938baf7f9f860",
+      "commit_url": "https://huggingface.co/staccs/qwencoin/commit/087a7210be9714334cf73105e88938baf7f9f860",
+      "readme_sha256": "09f67eeb4fcd2ba860cb794583e5de49c6cbbac7b4b0bb8e40932d482e40a2bb",
+      "readme_bytes": 27572,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "space",
+      "repo_id": "staccs/qwencoin-browser",
+      "commit_oid": "47cab8bfab3cf982bd912883ba7537081e09daf4",
+      "commit_url": "https://huggingface.co/spaces/staccs/qwencoin-browser/commit/47cab8bfab3cf982bd912883ba7537081e09daf4",
+      "readme_sha256": "197bdfb44505f0d0d5e6087c37bda4ac8925a6442c5855ac01e061c90efc30fa",
+      "readme_bytes": 7264,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "space",
+      "repo_id": "staccs/qwencoin-circuit-inspector",
+      "commit_oid": "29c217aef2cc9a92c379b25f78805b42595b5e5f",
+      "commit_url": "https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector/commit/29c217aef2cc9a92c379b25f78805b42595b5e5f",
+      "readme_sha256": "9bed75dfd7ebe56f2e2c3d509bc2744575f5e34c30c92e1e019c07a378006b26",
+      "readme_bytes": 11265,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    },
+    {
+      "repo_type": "space",
+      "repo_id": "staccs/qwencoin-mine-preview",
+      "commit_oid": "82193cf060a3604356ea685510dfa8777eb68221",
+      "commit_url": "https://huggingface.co/spaces/staccs/qwencoin-mine-preview/commit/82193cf060a3604356ea685510dfa8777eb68221",
+      "readme_sha256": "4e1e77625c25eb2602e6d7cb4a7410d3ef9b9f7622d5c8ff482501538bf5ad35",
+      "readme_bytes": 7121,
+      "verified_live_ok": true,
+      "idempotent_diff_bytes": 0,
+      "checks": {
+        "valid_yaml_frontmatter_at_line_1": true,
+        "license_and_required_meta_intact": true,
+        "markers_exact_and_placed": true,
+        "links_and_content_valid": true,
+        "zero_secrets_and_local_paths": true,
+        "idempotent_double_apply_zero_diff": true
+      }
+    }
+  ]
+}

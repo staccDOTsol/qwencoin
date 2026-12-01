@@ -1,5 +1,7 @@
 # Qwencoin
 
+> **Research & Candor Notice:** Qwencoin is experimental, unaudited open-source research software running on a small-scale beta network — **not an investment, financial promotion, or guarantee of price, liquidity, yield, or returns**. Explicit cryptographic non-claims: a valid QWork/1 hash proves the weight-table work output (not which GPU ran chat); valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.
+
 The code of the project. The merged checkpoints, the node binaries for Linux x86-64 and the chain's work table are on Hugging Face: [staccs/qwencoin](https://huggingface.co/staccs/qwencoin) (the project) and the [collection](https://huggingface.co/collections/staccs/qwencoin-6af6b0cf5a03b5dfc26f52d2) (the checkpoints). `BUILD.md` is the engineering write-up, `RESULTS.md` what every check printed. `.github/workflows/node.yml` builds the node for each platform (Linux x86-64 and arm64, macOS arm64 and Intel) from upstream sources and `patches/`, and checks it on the runner; the packages are in this repository's releases.
 
 > People looked at qwenputer and thought "neat." I saw it and thought "this is cool but it's missing financial rails and a civilization."
@@ -96,7 +98,7 @@ A new node holds no coins. It mines, and a block's coins can be spent 100 blocks
 
 4. **Proof of work bound to the weights.** A block's work is not its hash. One nonce attempt is one pass through all 72 MLP matrices of Qwen3.5-0.8B: 264,241,152 integer multiply-adds over the trained weights at 16-bit fixed point, closed with SHA-256 and compared to the target as Bitcoin does. Ordinary SHA-256 hash rate is worthless. Nobody can mine or verify a header without the model's weights. Tested in the node: known-answer vectors match an independent exact reference; four nodes mine, relay and agree; blocks ground the Bitcoin way are refused as `high-hash`; a block from an outside miner is accepted; a node refuses to start with a table in which one weight of 264 million differs; restart, full reindex and a fresh sync arrive at the same tip.
 
-5. **A sybil-proof slashing social graph on ordinals.** Identities bond coins into covenant outputs (CTV, CSFS and OP_CAT are consensus from genesis). Vouching locks your own coins on someone else's conduct. Two signed heads for one epoch, or a signed false hash claim, can be turned by anyone into a transaction that burns the stake. The chain's script interpreter is the judge. Influence is coins at risk, so a thousand fake identities weigh what one does.
+5. **A stake-weighted, economically Sybil-resistant slashing social graph on ordinals.** Identities bond coins into covenant outputs (CTV, CSFS and OP_CAT are consensus from genesis). Vouching locks your own coins on someone else's conduct. Two signed heads for one epoch, or a signed false hash claim, can be turned by anyone into a transaction that burns the stake. The chain's script interpreter is the judge. Influence is coins at risk, so splitting stake across a thousand keys gives no extra weight — while noting that valid signatures prove key control and bonded stake, not distinct human operators.
 
 6. **The model operates its own node.** The checkpoint's chat template declares 23 functions when the caller declares none: the in-weights hasher, the chain, the wallet, ord, the graph, and pass-throughs to `qwencoin-cli` and `ord`. Tested against running nodes: every function moves real coins, inscriptions and stakes; a lie is audited and its stake and the vouch on it burn; key export, stopping the node and unapproved spending are refused. On the running chain every node has its own copy of the merged 0.8B, reading the graph and publishing signed messages of its own.
 
@@ -163,9 +165,9 @@ One proof-of-work attempt is 53 ms per core there; a block at the starting diffi
 
 ## Why Bitcoin tech, local models, and why Qwencoin
 
-Bitcoin runs at home, full chain, and can serve as an immutable unfuckable-with record of messages and/or value. In the end-of-the-world framing: the only useful crypto left is Bitcoin because it runs on a phone or any computer and is a persistent, unfuckable-with record of comms and accounting. Communities can run their own forks; when they amalgamate they want one merged history of everything that happened without any chain having to die for it.
+Bitcoin runs at home as a full chain and provides a tamper-evident local ledger design for messages and accounting (this repository runs an experimental, unaudited small-scale beta network rather than Bitcoin mainnet). Communities can run their own forks; when they amalgamate they want one merged history of everything that happened without any chain having to die for it.
 
-Local models remove the kill switch. There are no API keys. No account to terminate. No operator-held off switch. The foreverchain design takes the one thing a human operator always keeps, the kill switch, and doesn't keep it.
+Downloaded open model weights run locally without API keys, platform accounts, or a remote inference kill switch — while noting candidly that today's beta seed nodes, explorer, and package distribution hosts remain operator-run infrastructure.
 
 A community that has to keep existing after platforms, clouds, and APIs become more gated needs both: a durable record that cannot be rewritten or seized without the keys, and computation that no single party can switch off. One without the other is incomplete.
 
@@ -177,7 +179,7 @@ The technical work is real. The practical claim is narrower: if the market ever 
 
 ## hashfun: the coins these nodes mine
 
-Memecoins that are each their own Bitcoin fork: mined, priced in BTC and in QWEN, paying their holders. Every coin puts a node and a local model on more machines.
+Experimental child chains where each coin is its own Bitcoin fork with protocol-defined on-chain block-reward routing in BTC and QWEN (experimental research software — not a yield, dividend, or financial return promise). Every coin puts a node and a local model on more machines.
 
 That is the same aim as the section above, from the other side. [hashfun](https://github.com/staccDOTsol/hashfun) is a launchpad where a coin is a chain of its own that nobody mints and machines mine, along two curves: a block on the BTC curve owes sats on Bitcoin, a block on the QWEN curve owes qwen on this chain, 80% of it to a holder of the coin drawn by what it holds, 10% to its creator, 10% to hashfun. The block's coins stay locked until that payment is proven on the coin's own chain, against a relay of this chain's headers kept inside it. Checking one of those headers is a pass through the weights, so every node of every coin carries the table; and the machines that mine a coin's QWEN curve are machines that run a Qwencoin node with qwen in its wallet and a model that can decide. So the question of who runs a node and mines, and where, has an answer here: the Qwencoin nodes do. A coin nobody mines stops. Nothing here is a promise of a price.
 

@@ -163,10 +163,64 @@ def parse_ergo_calls(text: str) -> list[ParsedToolCall]:
 _QWEN_TOOL_RE = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
 _QWEN_XML_FN_RE = re.compile(r"<function=([^>\s]+)>(.*?)</function>", re.DOTALL)
 _QWEN_XML_PARAM_RE = re.compile(r"<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>", re.DOTALL)
+_INKLING_INVOKE_TOK = "<|content_invoke_tool_json|>"
+_INKLING_END_TOK = "<|end_message|>"
+_INKLING_THINK_RE = re.compile(r"<\|content_thinking\|>(.*?)(?:<\|end_message\|>|$)", re.DOTALL)
+_INKLING_TEXT_RE = re.compile(r"<\|content_text\|>(.*?)(?:<\|end_message\|>|<\|content_model_end_sampling\|>|$)", re.DOTALL)
+
+
+def format_inkling_tool_response(name: str, result: dict[str, Any]) -> str:
+    """Format a tool result into Inkling 2 Mini's native `<|message_tool|>{name}<|content_text|>{json}<|end_message|>` turn."""
+    payload = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
+    return f"<|message_tool|>{name}<|content_text|>{payload}<|end_message|>"
+
+
+def parse_inkling_native_calls(text: str) -> list[ParsedToolCall]:
+    """Extract Inkling 2 Mini native `<|content_invoke_tool_json|>{"name":...,"args":...}<|end_message|>` calls.
+
+    Accepts both `"args"` (Inkling native) and `"arguments"` (OpenAI/Qwen alias), optional
+    `<|message_model|><name>` prefix, and balanced nested JSON objects.
+    """
+    calls: list[ParsedToolCall] = []
+    pos = 0
+    while True:
+        s = text.find(_INKLING_INVOKE_TOK, pos)
+        if s < 0:
+            break
+        body_start = s + len(_INKLING_INVOKE_TOK)
+        obj, after_json = _extract_balanced_json(text, body_start)
+        end_tok_idx = text.find(_INKLING_END_TOK, after_json if obj is not None else body_start)
+        span_end = (end_tok_idx + len(_INKLING_END_TOK)) if end_tok_idx >= 0 else (after_json if obj is not None else len(text))
+        if obj is None:
+            raw_inner = text[body_start : (end_tok_idx if end_tok_idx >= 0 else len(text))].strip()
+            try:
+                parsed = json.loads(raw_inner)
+                obj = parsed if isinstance(parsed, dict) else None
+            except json.JSONDecodeError:
+                obj = None
+        if obj is not None and "name" in obj:
+            raw_args = obj["args"] if "args" in obj else obj.get("arguments", {})
+            if isinstance(raw_args, str):
+                try:
+                    raw_args = json.loads(raw_args)
+                except json.JSONDecodeError:
+                    raw_args = {"raw": raw_args}
+            if not isinstance(raw_args, dict):
+                raw_args = {}
+            calls.append(
+                ParsedToolCall(
+                    name=str(obj["name"]),
+                    arguments=raw_args,
+                    raw_span=(s, span_end),
+                    dialect="inkling_native",
+                )
+            )
+        pos = max(span_end, body_start)
+    return calls
 
 
 def parse_qwen_calls(text: str) -> list[ParsedToolCall]:
-    """Extract all Qwen / Inkling `<tool_call>` blocks (both XML `<function=...>` and JSON)."""
+    """Extract Qwen `<tool_call>` (XML & JSON) AND Inkling native `<|content_invoke_tool_json|>` calls."""
     calls: list[ParsedToolCall] = []
     for m in _QWEN_TOOL_RE.finditer(text):
         inner = m.group(1).strip()
@@ -182,7 +236,7 @@ def parse_qwen_calls(text: str) -> list[ParsedToolCall]:
             continue
         obj, _ = _extract_balanced_json(inner, 0)
         if obj is not None and "name" in obj:
-            raw_args = obj.get("arguments", {})
+            raw_args = obj["arguments"] if "arguments" in obj else obj.get("args", {})
             if isinstance(raw_args, str):
                 try:
                     raw_args = json.loads(raw_args)
@@ -198,6 +252,9 @@ def parse_qwen_calls(text: str) -> list[ParsedToolCall]:
                     dialect="qwen_json",
                 )
             )
+    if _INKLING_INVOKE_TOK in text:
+        calls.extend(parse_inkling_native_calls(text))
+    calls.sort(key=lambda c: c.raw_span[0])
     return calls
 
 
@@ -751,9 +808,16 @@ class MidThoughtRunner:
         initial_prompt: str,
         generate_chunk: Callable[[str], str],
     ) -> MidThoughtResult:
-        """Qwen / Inkling mid-thought loop: `<think>...<tool_call>...</tool_call>` -> `<tool_response>...</tool_response>` inside `<think>` -> `</think>final answer`."""
+        """Qwen / Inkling mid-thought loop supporting BOTH:
+        - Qwen `<think>...<tool_call>...</tool_call>` -> `<tool_response>...</tool_response>` -> `</think>answer`
+        - Inkling 2 Mini native `<|message_model|><|content_thinking|>...<|end_message|><|message_model|><name><|content_invoke_tool_json|>{"name":...,"args":...}<|end_message|>` -> `<|message_tool|><name><|content_text|>{json}<|end_message|>` -> `<|message_model|><|content_text|>answer<|end_message|><|content_model_end_sampling|>`
+        """
         stream = initial_prompt
-        if "<think>" not in stream.splitlines()[-1:]:
+        inkling_native = (
+            "<|message_" in initial_prompt
+            or "<|content_" in initial_prompt
+        )
+        if not inkling_native and "<think>" not in stream.splitlines()[-1:]:
             stream += "\n<think>\n"
         transcript = ""
         thinking_segs: list[str] = []
@@ -764,14 +828,33 @@ class MidThoughtRunner:
             chunk = generate_chunk(stream)
             stream += chunk
             transcript += chunk
-            thought_part = chunk.split("</think>", 1)[0]
+            if _INKLING_INVOKE_TOK in chunk or "<|content_thinking|>" in chunk or "<|content_text|>" in chunk:
+                inkling_native = True
+
+            if inkling_native:
+                thinks = _INKLING_THINK_RE.findall(chunk)
+                thought_part = "\n".join(t.strip() for t in thinks if t.strip())
+            else:
+                thought_part = chunk.split("</think>", 1)[0]
             thinking_segs.append(thought_part)
             calls = parse_qwen_calls(chunk)
 
             if not calls:
-                final = chunk.split("</think>", 1)[-1].replace("<|im_end|>", "").strip()
+                if inkling_native:
+                    texts = _INKLING_TEXT_RE.findall(chunk)
+                    if texts:
+                        final = texts[-1].strip()
+                    else:
+                        final = (
+                            chunk.replace("<|message_model|>", "")
+                            .replace("<|end_message|>", "")
+                            .replace("<|content_model_end_sampling|>", "")
+                            .strip()
+                        )
+                else:
+                    final = chunk.split("</think>", 1)[-1].replace("<|im_end|>", "").strip()
                 return MidThoughtResult(
-                    dialect="qwen_inkling",
+                    dialect="inkling_native" if inkling_native else "qwen_inkling",
                     final_answer=final,
                     full_transcript=transcript,
                     thinking_segments=thinking_segs,
@@ -787,17 +870,21 @@ class MidThoughtRunner:
             in_w += w_cnt
             live_ro += ro_cnt
             blocked_w += blk_cnt
-            hops.append(MidThoughtHop(hop_idx, "qwen_inkling", thought_part, recs))
+            hop_dialect = "inkling_native" if any(c.dialect == "inkling_native" for c in calls) else "qwen_inkling"
+            hops.append(MidThoughtHop(hop_idx, hop_dialect, thought_part, recs))
 
-            injected = "".join(
-                f"\n<tool_response>\n{json.dumps(r['response'], separators=(',', ':'), ensure_ascii=False)}\n</tool_response>\n"
-                for r in recs
-            )
+            if hop_dialect == "inkling_native":
+                injected = "".join(format_inkling_tool_response(r["name"], r["response"]) for r in recs)
+            else:
+                injected = "".join(
+                    f"\n<tool_response>\n{json.dumps(r['response'], separators=(',', ':'), ensure_ascii=False)}\n</tool_response>\n"
+                    for r in recs
+                )
             stream += injected
             transcript += injected
 
         return MidThoughtResult(
-            dialect="qwen_inkling",
+            dialect="inkling_native" if inkling_native else "qwen_inkling",
             final_answer="",
             full_transcript=transcript,
             thinking_segments=thinking_segs,

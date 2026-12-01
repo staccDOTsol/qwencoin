@@ -584,6 +584,52 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
             assert "CodeExecutor<ctrl0>ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad<ctrl100>" in rendered
             checks += 1
 
+    # Regression test (#245): guarantee ZERO llama.cpp `minja`-unsafe \uXXXX / \U / \x escapes
+    # across ALL 8 dialects even when tool descriptions or preface contain non-ASCII Unicode
+    # (en-dash `–`, em-dash `—`, `≤`, curly quotes, CJK) or ASCII control chars (`\x07`).
+    assert qb.find_minja_unsafe_escapes('{%- set x = "2\\u201310" -%}') == ["\\u2013"]
+    assert qb.find_minja_unsafe_escapes('{%- set x = "2\\\\u201310" -%}') == []
+    unicode_tools = qb.ALL_QWENCOIN_TOOLS + [
+        {
+            "type": "function",
+            "function": {
+                "name": "unicode_minja_probe",
+                "description": "A candidate ticker of 2\u201310 chars \u2014 verify \u2264 120 B & \u201cquoted\u201d \u4e2d\u6587\x07",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "ticker": {"type": "string", "description": "Range 2\u201310 uppercase chars"}
+                    },
+                    "required": ["ticker"],
+                },
+            },
+        }
+    ]
+    unicode_preface = qb.QWENCOIN_PREFACE + " Note: range 2\u201310 \u2014 verify \u2264 120 B.\x07"
+    for label, stock_src, _, _, _ in cases:
+        stock_lf = stock_src.replace("\r\n", "\n")
+        baked_uni, info_uni = qb.bake_template(stock_lf, tools=unicode_tools, preface=unicode_preface)
+        assert info_uni["minja_unsafe_escapes"] == [], f"{label}: minja unsafe escapes: {info_uni['minja_unsafe_escapes']}"
+        assert qb.find_minja_unsafe_escapes(baked_uni) == [], f"{label}: found \\u escape in baked template!"
+        assert "2\u201310" in baked_uni, f"{label}: expected literal UTF-8 en-dash in baked template"
+        assert "\\u2013" not in baked_uni and "\\u0007" not in baked_uni, f"{label}: raw \\u escape leaked!"
+        assert qb.strip_qwencoin_baking(baked_uni) == stock_lf, f"{label}: strip(unicode baked) failed!"
+        if HAS_JINJA2:
+            for env_name, env in envs:
+                common_ctx = {
+                    "messages": sample_messages,
+                    "add_generation_prompt": True,
+                    "bos_token": "<bos>",
+                    "eos_token": "<eos>",
+                }
+                r_uni = env.from_string(baked_uni).render(**common_ctx)
+                assert "2\u201310" in r_uni and "unicode_minja_probe" in r_uni, f"{label}/{env_name}: UTF-8 render failed"
+                # Stock parity on explicit tools=[] still holds character-for-character
+                assert env.from_string(baked_uni).render(**common_ctx, tools=[]) == env.from_string(stock_lf).render(
+                    **common_ctx, tools=[]
+                )
+        checks += 1
+
     return checks
 
 

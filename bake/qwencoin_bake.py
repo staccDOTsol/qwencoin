@@ -1216,6 +1216,48 @@ QWENCOIN_PREFACE_OPEN = "{#- qwencoin:preface -#}"
 QWENCOIN_PREFACE_CLOSE = "{#- /qwencoin:preface -#}"
 
 _JINJA_TOOLS_REF_RE = re.compile(r"\{[{%][^{}]*\btools\b[^{}]*[%}]\}", re.S)
+_JINJA_TAG_RE = re.compile(r"\{[{%].*?[%}]\}", re.S)
+# llama.cpp C++ `minja` lexer rejects \uXXXX / \UXXXXXXXX / \xXX escapes inside Jinja string literals.
+# Match only an ODD number of preceding backslashes (actual escape, not an escaped literal \\uXXXX).
+_MINJA_UNSAFE_ESCAPE_RE = re.compile(
+    r"(?<!\\)(?:\\\\)*(\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}|\\x[0-9a-fA-F]{2})"
+)
+
+
+def _sanitize_minja_control_chars(obj: Any) -> Any:
+    """Strip raw ASCII control characters (<0x20 other than \\t/\\n/\\r, plus 0x7f) that would force
+    Python's `json.dumps(..., ensure_ascii=False)` to emit `\\u00XX` escapes rejected by llama.cpp minja."""
+    if isinstance(obj, str):
+        return "".join(ch for ch in obj if (ord(ch) >= 0x20 and ord(ch) != 0x7F) or ch in ("\t", "\n", "\r"))
+    if isinstance(obj, list):
+        return [_sanitize_minja_control_chars(v) for v in obj]
+    if isinstance(obj, dict):
+        return {_sanitize_minja_control_chars(k): _sanitize_minja_control_chars(v) for k, v in obj.items()}
+    return obj
+
+
+def find_minja_unsafe_escapes(template: str) -> list[str]:
+    """Return any `llama.cpp` `minja`-unsafe escape sequences (`\\uXXXX`, `\\UXXXXXXXX`, `\\xXX`)
+    found inside Jinja expression/statement tags (`{{ ... }}` / `{% ... %}`)."""
+    hits: list[str] = []
+    for tag in _JINJA_TAG_RE.findall(template):
+        for m in _MINJA_UNSAFE_ESCAPE_RE.finditer(tag):
+            hits.append(m.group(1))
+    return hits
+
+
+def _dump_minja_safe_jinja_literal(obj: Any, *, compact: bool = True) -> str:
+    """Serialize a Python object into a Jinja2 literal guaranteed free of `\\uXXXX`/`\\U`/`\\x` escapes
+    so `llama.cpp` `minja`, vLLM, SGLang, and HF Transformers all parse it cleanly."""
+    cleaned = _sanitize_minja_control_chars(obj)
+    lit = (
+        json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+        if compact
+        else json.dumps(cleaned, ensure_ascii=False)
+    )
+    bad = [m.group(1) for m in _MINJA_UNSAFE_ESCAPE_RE.finditer(lit)]
+    _require(not bad, f"Generated Jinja literal contains llama.cpp minja-unsafe escapes: {bad[:5]}")
+    return lit
 
 
 def _assert_no_none(obj: Any, path: str = "root") -> None:
@@ -1548,8 +1590,8 @@ def bake_template(
         if directive not in effective_preface:
             effective_preface = f"{effective_preface} {directive}"
 
-    tools_literal = json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
-    preface_literal = json.dumps(effective_preface, ensure_ascii=True)
+    tools_literal = _dump_minja_safe_jinja_literal(catalog, compact=True)
+    preface_literal = _dump_minja_safe_jinja_literal(effective_preface, compact=False)
 
     if chosen == "ergo":
         baked = _bake_ergo(stock, tools_literal, preface_literal)
@@ -1564,6 +1606,7 @@ def bake_template(
     result_info["dialect"] = chosen
     result_info["baked_tool_count"] = len(catalog)
     result_info["mid_thought_enabled"] = include_mid_thought
+    result_info["minja_unsafe_escapes"] = find_minja_unsafe_escapes(baked)
     return baked, result_info
 
 
@@ -2245,6 +2288,11 @@ def bake_repo(
         dialect=dialect,
         include_mid_thought=include_mid_thought,
     )
+    minja_hits = (template_result.get("dialect_info") or {}).get("minja_unsafe_escapes") or []
+    if minja_hits:
+        warnings.append(
+            f"Upstream template contains llama.cpp minja-unsafe escapes in Jinja tags: {minja_hits[:5]}"
+        )
 
     # 5. Write additive `config.json` with `"qwencoin"` descriptor
     baked_cfg = build_baked_config(

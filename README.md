@@ -15,6 +15,22 @@ Lineage: [qwenputer](https://github.com/divagr18/qwenputer) compiled a machine i
 - [staccs/Qwen3.5-4B-qwencoin](https://huggingface.co/staccs/Qwen3.5-4B-qwencoin)
 - `qwensha/` in this repository: the SHA-256 machine alone, a 328M-parameter stock `Qwen3_5ForCausalLM` (the build the node's executor is generated from).
 
+## Amazon Ergo checkpoints (weight-resident circuits)
+
+Alongside the merged Qwen3.5 checkpoints and Inkling-2-Mini QWork builds, all four official Amazon FMR **Amazon Ergo** open-weights releases (1.1T total / 55B active MoE, 1M context, plus the 3.24B DSpark speculative draft) are packaged in the [Amazon Ergo x Qwencoin collection](https://huggingface.co/collections/staccs/amazon-ergo-x-qwencoin-6b0f27f25200dfedb058ee3b) with Qwencoin's unified 252-tensor weight-resident SHA-256, QWork/1, and `aichat.fyi` circuit shard (`model-qwencoin-circuits.safetensors`, `529,619,912` bytes, SHA-256 `140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da`):
+
+| Checkpoint | Base Model | Precision | Base Size | Circuit Shard | Role |
+|---|---|---|---|---|---|
+| [staccs/Ergo-mxfp8-Qwencoin](https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin) | `Amazon-FMR/Ergo-mxfp8` | **MXFP8** + I16/U64/F32/I32/U8 | 1.17 TB (65 shards) | 505.08 MiB (`252` tensors) | **Flagship** 1.1T MoE |
+| [staccs/Ergo-Qwencoin](https://huggingface.co/staccs/Ergo-Qwencoin) | `Amazon-FMR/Ergo` | MXFP4 + I16/U64/F32/I32/U8 | 626 GB (65 shards) | 505.08 MiB (`252` tensors) | Compact 1.1T MoE |
+| [staccs/Ergo-bf16-Qwencoin](https://huggingface.co/staccs/Ergo-bf16-Qwencoin) | `Amazon-FMR/Ergo-bf16` | BF16 + I16/U64/F32/I32/U8 | 2.22 TB (65 shards) | 505.08 MiB (`252` tensors) | Full-precision 1.1T MoE |
+| [staccs/Ergo-dspark-Qwencoin](https://huggingface.co/staccs/Ergo-dspark-Qwencoin) | `Amazon-FMR/Ergo-dspark` | BF16 + I16/U64/F32/I32/U8 | 6.48 GB (1 shard) | 505.08 MiB (`252` tensors) | 3.24B DSpark speculative draft |
+
+- **Zero-bit-loss dual-index packaging (`ergo/`):** Upstream Amazon Ergo shards remain 100% bit-identical (`model.safetensors.index.json` stays strictly scoped to base weights for stock vLLM/SGLang/Transformers) alongside `model-qwencoin-circuits.safetensors` (`72` 64B-aligned `qwork.v1.*` INT16 matrices reconstructing `qwork.bin` `8f53884f...2c03` byte-for-byte, `164` `sha256.*` sparse predicate-step tensors, and `16` `qwencoin.aichat_fyi.*` baked tables).
+- **Native 50-tool mid-thought chat template:** For the three 1.1T MoE variants, omitting `tools` injects the mid-thought active-tool-use preface and all 50 tools covering 100% of all 145 atomic `aichat.fyi` actions (`111` read-only + `34` write) in Ergo's `<ctrl0>`..`<ctrl4>`/`<ctrl100>` syntax, while explicit `tools=[]` or custom `tools=[...]` matches upstream character-for-character.
+- **Universal Baker & Multi-Model Ecosystem (`bake/`, `ergo/local-runner/`, `ecosystem/`):** `bake/qwencoin_bake.py` bakes the unified circuit shard and 50-tool template into any safetensors open-weights model; `ergo/local-runner/` models VRAM/NVMe budgets and launchers; `ecosystem/QWENCOIN-MODEL-REGISTRY.json` and `ecosystem/ergo_fleet_router.py` unify local Inkling (`IQ4`/`Q8_0`) and Ergo minds on one `qwencoind`/`ord`/`hashfund` node.
+- **Verification boundary:** Deterministic circuit tests (`53/53` SHA-256 + `4/4` ablations, `3/3` QWork golden + ablation, lossless `qwork.bin` round-trip, `16/16` `aichat.fyi` tables, Jinja2 template parity, and bridge self-tests) passed locally; end-to-end 1.1T MoE generation requires multi-GPU H200/B200/MI325X hardware and was not executed locally (upstream weights are unmodified).
+
 ## Run a node
 
 One command. It makes a folder `qwencoin` where you run it and keeps everything inside: its own Python, the project, the chain, the wallet, the model. No sudo, nothing system-wide, no GPU needed. It starts one node (qwencoind + ord + miner + its identity on the graph) that dials the chain's public node and syncs, fetches the published 0.8B checkpoint, has its weights compute a hash on your machine and compares that with hashlib, and starts it as the node's model. About 8 GB of disk; the model wants about 9 GB of memory (with less, the node runs without it).
@@ -227,7 +243,10 @@ OK (123s)
 | `bin/`, `libexec/`, `lib/` | (in the Hugging Face repository and the releases, not in this tree) the node, its client and ord for Linux x86-64, with the libraries they were built against |
 | `tests/`, `logs/` | every check named above and what it printed |
 | `qwork.bin` | (in the Hugging Face repository, not in this tree) the chain's work table (the MLP weights of Qwen3.5-0.8B at 16-bit fixed point) |
+| `ergo/` | Amazon Ergo × Qwencoin portable circuit builder, zero-`hashlib` runtime, fast BLAS runtime, verifier, 50-tool `aichat.fyi` mid-thought template baker, serving bridge, and `local-runner/` memory/NVMe tooling |
+| `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 50-tool mid-thought template into any open-weights safetensors model |
+| `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 
 ## License
 
-Apache-2.0 for this project's code and for the weights derived from Qwen3.5 (the Qwen team's license). Bitcoin Inquisition and ord keep their own licenses (MIT, CC0); the patches are in `patches/`.
+Apache-2.0 for this project's code and for the weights derived from Qwen3.5 (the Qwen team's license). Bitcoin Inquisition and ord keep their own licenses (MIT, CC0); the patches are in `patches/`. Amazon Ergo × Qwencoin checkpoints distribute weights derived from `Amazon-FMR/Ergo*` under the [Amazon Ergo Open-Weights License](https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md) (included verbatim with Exhibit A Acceptable Use Policy in each checkpoint repository; Section 3 MaaS terms apply above US$20M aggregate 12-month gross revenue).

@@ -1,0 +1,460 @@
+# Production Docker Compose — Flagship Amazon Ergo MXFP8 x Qwencoin
+# Model: staccs/Ergo-mxfp8-Qwencoin (1.17 TB / 1,087.1 GiB MXFP8, 1.1T total / 55B active MoE)
+# Draft: staccs/Ergo-dspark-Qwencoin (6.48 GB / 6.03 GiB BF16, DSpark block_size=8)
+# Circuits: model-qwencoin-circuits.safetensors (505.08 MiB, 252 tensors, zero-bit-loss SHA-256 + QWork/1 + aichat.fyi)
+# License: Amazon Ergo Open-Weights License (verbatim LICENSE.md + Exhibit A AUP); Qwencoin code Apache-2.0.
+#
+# Usage examples:
+#   NVIDIA 8xB200 (SGLang):    docker compose -f compose/docker-compose.ergo-mxfp8-flagship.yml --profile 8x-b200 up -d
+#   NVIDIA 8xB200 (vLLM):      ERGO_UPSTREAM_URL=http://ergo-inference:8000 docker compose -f compose/docker-compose.ergo-mxfp8-flagship.yml --profile 8x-b200-vllm up -d
+#   AMD 8xMI325X (ROCm):       docker compose -f compose/docker-compose.ergo-mxfp8-flagship.yml --profile 8x-mi325x up -d
+#   NVIDIA 16xH100 (2-node):   NODE_RANK=0 DIST_INIT_ADDR=10.0.0.10:29500 docker compose -f compose/docker-compose.ergo-mxfp8-flagship.yml --profile 16x-h100 up -d
+#
+# Upstream build tag note:
+#   ErgoForCausalLM + OCP MXFP8 + DSparkDraftModel require an Ergo-enabled SGLang or vLLM image.
+#   Pin exact upstream digests/tags from https://docs.sglang.io/cookbook/autoregressive/Amazon/Ergo
+#   or https://recipes.vllm.ai/Amazon-FMR/Ergo before production rollout.
+
+name: ergo-mxfp8-qwencoin-flagship
+
+services:
+  circuits-init:
+    image: ${CIRCUITS_INIT_IMAGE:-python:3.12-slim}
+    restart: "no"
+    environment:
+      ERGO_MXFP8_MODEL: ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BIN_SHA256: ${QWORK_BIN_SHA256:-8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - qwencoin_circuits:/data/circuits
+    command:
+      - python3
+      - -c
+      - |
+        import hashlib, json, os, pathlib, struct, urllib.request
+
+        out_dir = pathlib.Path("/data/circuits")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shard_path = out_dir / "model-qwencoin-circuits.safetensors"
+        qwork_path = out_dir / "qwork.bin"
+        want_shard = os.environ["CIRCUITS_SHARD_SHA256"]
+        want_qwork = os.environ["QWORK_BIN_SHA256"]
+        repo = os.environ["ERGO_MXFP8_MODEL"]
+
+        def sha256_file(path: pathlib.Path) -> str:
+            h = hashlib.sha256()
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+
+        if not shard_path.exists() or sha256_file(shard_path) != want_shard:
+            url = f"https://huggingface.co/{repo}/resolve/main/model-qwencoin-circuits.safetensors"
+            headers = {"User-Agent": "ergo-qwencoin-deploy/1.0"}
+            if os.environ.get("HF_TOKEN"):
+                headers["Authorization"] = f"Bearer {os.environ['HF_TOKEN']}"
+            tmp = shard_path.with_suffix(".safetensors.part")
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as dst:
+                while True:
+                    buf = resp.read(1 << 20)
+                    if not buf:
+                        break
+                    dst.write(buf)
+            got = sha256_file(tmp)
+            if got != want_shard:
+                raise SystemExit(f"circuits shard SHA-256 mismatch: {got} != {want_shard}")
+            tmp.replace(shard_path)
+
+        if not qwork_path.exists() or sha256_file(qwork_path) != want_qwork:
+            with shard_path.open("rb") as src:
+                hdr_len = struct.unpack("<Q", src.read(8))[0]
+                hdr = json.loads(src.read(hdr_len).decode("utf-8"))
+                data_offset = 8 + hdr_len
+                meta = hdr["__metadata__"]
+                layers = int(meta["qwork.layers"])
+                n_dim = int(meta["qwork.n"])
+                m_dim = int(meta["qwork.m"])
+                tmp_q = qwork_path.with_suffix(".bin.part")
+                with tmp_q.open("wb") as dst:
+                    dst.write(struct.pack("<8s4I", b"QWRK1\x00\x00\x00", layers, n_dim, m_dim, 0))
+                    for layer in range(layers):
+                        for role in ("gate", "up", "down"):
+                            start, end = hdr[f"qwork.v1.blk.{layer}.{role}.weight"]["data_offsets"]
+                            src.seek(data_offset + start)
+                            dst.write(src.read(end - start))
+            got_q = sha256_file(tmp_q)
+            if got_q != want_qwork:
+                raise SystemExit(f"qwork.bin SHA-256 mismatch: {got_q} != {want_qwork}")
+            tmp_q.replace(qwork_path)
+
+        print("circuits-init verified:", shard_path, qwork_path)
+    networks:
+      - ergo_net
+
+  # --- Profile 1: Single-Node 8x NVIDIA B200 (180 GB HBM3e each = 1,440 GB / 1,341 GiB usable) ---
+  # Weights: 1,087.1 GiB (MXFP8) + 6.03 GiB (DSpark) = 1,093.1 GiB -> ~248 GiB KV headroom (TP=8, EP=8).
+  ergo-mxfp8-b200:
+    profiles: ["8x-b200"]
+    image: ${SGLANG_CUDA_IMAGE:-lmsysorg/sglang:ergo}
+    restart: unless-stopped
+    ipc: host
+    shm_size: "64gb"
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+      NCCL_DEBUG: ${NCCL_DEBUG:-WARN}
+      CUDA_DEVICE_MAX_CONNECTIONS: "1"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${ERGO_SGLANG_PORT:-30000}:30000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 8
+              capabilities: [gpu]
+    command:
+      - python3
+      - -m
+      - sglang.launch_server
+      - --model-path
+      - ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      - --served-model-name
+      - staccs/Ergo-mxfp8-Qwencoin
+      - --tp-size
+      - "8"
+      - --ep-size
+      - "8"
+      - --trust-remote-code
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-draft-model-path
+      - ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      - --speculative-num-draft-tokens
+      - "8"
+      - --context-length
+      - ${ERGO_MAX_MODEL_LEN:-262144}
+      - --chunked-prefill-size
+      - "32768"
+      - --mem-fraction-static
+      - "0.88"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:30000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 600s
+    networks:
+      ergo_net:
+        aliases:
+          - ergo-inference
+
+  # --- Profile 1b: Single-Node 8x NVIDIA B200 via vLLM (Port 8000) ---
+  ergo-mxfp8-b200-vllm:
+    profiles: ["8x-b200-vllm"]
+    image: ${VLLM_CUDA_IMAGE:-vllm/vllm-openai:latest}
+    restart: unless-stopped
+    ipc: host
+    shm_size: "64gb"
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+      NCCL_DEBUG: ${NCCL_DEBUG:-WARN}
+      VLLM_USE_V1: "1"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${ERGO_VLLM_PORT:-8000}:8000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 8
+              capabilities: [gpu]
+    command:
+      - --model
+      - ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      - --served-model-name
+      - staccs/Ergo-mxfp8-Qwencoin
+      - --tensor-parallel-size
+      - "8"
+      - --enable-expert-parallel
+      - --trust-remote-code
+      - --max-model-len
+      - ${ERGO_MAX_MODEL_LEN:-262144}
+      - --gpu-memory-utilization
+      - "0.90"
+      - --enable-prefix-caching
+      - --speculative-config
+      - '{"method":"dspark","model":"staccs/Ergo-dspark-Qwencoin","num_speculative_tokens":8}'
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 600s
+    networks:
+      ergo_net:
+        aliases:
+          - ergo-inference
+
+  # --- Profile 2: Single-Node 8x AMD Instinct MI325X (256 GB HBM3e each = 2,048 GB / 1,907 GiB usable) ---
+  # Weights: 1,093.1 GiB -> ~814 GiB KV headroom, enabling full 1M context window (TP=8, EP=8).
+  # Requires an Ergo-enabled ROCm SGLang build with CDNA3 OCP MXFP8 dequant/AITER support.
+  ergo-mxfp8-mi325x:
+    profiles: ["8x-mi325x"]
+    image: ${SGLANG_ROCM_IMAGE:-lmsysorg/sglang:ergo-rocm}
+    restart: unless-stopped
+    ipc: host
+    shm_size: "64gb"
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+      - render
+    security_opt:
+      - seccomp:unconfined
+    cap_add:
+      - SYS_PTRACE
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+      ROCR_VISIBLE_DEVICES: "0,1,2,3,4,5,6,7"
+      HIP_VISIBLE_DEVICES: "0,1,2,3,4,5,6,7"
+      NCCL_MIN_NCHANNELS: "16"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${ERGO_SGLANG_PORT:-30000}:30000"
+    command:
+      - python3
+      - -m
+      - sglang.launch_server
+      - --model-path
+      - ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      - --served-model-name
+      - staccs/Ergo-mxfp8-Qwencoin
+      - --tp-size
+      - "8"
+      - --ep-size
+      - "8"
+      - --trust-remote-code
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-draft-model-path
+      - ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      - --speculative-num-draft-tokens
+      - "8"
+      - --context-length
+      - ${ERGO_MI325X_MAX_MODEL_LEN:-1048576}
+      - --chunked-prefill-size
+      - "32768"
+      - --mem-fraction-static
+      - "0.88"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:30000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 600s
+    networks:
+      ergo_net:
+        aliases:
+          - ergo-inference
+
+  # --- Profile 3: 2-Node 16x NVIDIA H100 80GB SXM5 (1,280 GB / 1,192 GiB usable over RDMA/IB) ---
+  # Weights: 1,093.1 GiB -> ~99 GiB total KV headroom (tight: context capped at 131072 by default).
+  # Launch on both nodes with NODE_RANK=0 (master) and NODE_RANK=1 (worker) pointing to the same DIST_INIT_ADDR.
+  # Note: Hopper sm_90 dequantizes MXFP8 block-32 scales in software kernels (native MXFP8 begins on Blackwell).
+  ergo-mxfp8-h100-node:
+    profiles: ["16x-h100"]
+    image: ${SGLANG_CUDA_IMAGE:-lmsysorg/sglang:ergo}
+    restart: unless-stopped
+    ipc: host
+    shm_size: "64gb"
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_ENABLE_HF_TRANSFER: ${HF_HUB_ENABLE_HF_TRANSFER:-1}
+      NODE_RANK: ${NODE_RANK:-0}
+      DIST_INIT_ADDR: ${DIST_INIT_ADDR:-ergo-mxfp8-h100-node:29500}
+      NCCL_IB_DISABLE: ${NCCL_IB_DISABLE:-0}
+      NCCL_DEBUG: ${NCCL_DEBUG:-WARN}
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    ports:
+      - "${ERGO_SGLANG_PORT:-30000}:30000"
+      - "${DIST_INIT_PORT:-29500}:29500"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 8
+              capabilities: [gpu]
+    command:
+      - python3
+      - -m
+      - sglang.launch_server
+      - --model-path
+      - ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      - --served-model-name
+      - staccs/Ergo-mxfp8-Qwencoin
+      - --tp-size
+      - "16"
+      - --ep-size
+      - "16"
+      - --nnodes
+      - "2"
+      - --node-rank
+      - ${NODE_RANK:-0}
+      - --dist-init-addr
+      - ${DIST_INIT_ADDR:-ergo-mxfp8-h100-node:29500}
+      - --trust-remote-code
+      - --speculative-algorithm
+      - DSPARK
+      - --speculative-draft-model-path
+      - ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      - --speculative-num-draft-tokens
+      - "8"
+      - --context-length
+      - ${ERGO_H100_MAX_MODEL_LEN:-131072}
+      - --chunked-prefill-size
+      - "16384"
+      - --mem-fraction-static
+      - "0.92"
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'if [ "$${NODE_RANK:-0}" = "0" ]; then curl -fsS http://127.0.0.1:30000/health; else pgrep -f sglang.launch_server >/dev/null; fi'
+      interval: 30s
+      timeout: 10s
+      retries: 15
+      start_period: 720s
+    networks:
+      ergo_net:
+        aliases:
+          - ergo-inference
+
+  # --- Qwencoin Mainnet Full Node (Bitcoin Inquisition v29.4 + Weight-Resident SHA-256 & QWork/1) ---
+  qwencoind:
+    image: ${QWENCOIND_IMAGE:-ghcr.io/staccdotsol/qwencoind:v29.4-qwencoin}
+    restart: unless-stopped
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+    volumes:
+      - qwencoin_data:/data/qwencoin
+      - qwencoin_circuits:/data/circuits:ro
+    ports:
+      - "${QWENCOIN_P2P_PORT:-8733}:8733"
+      - "127.0.0.1:${QWENCOIN_RPC_PORT:-8732}:8732"
+    command:
+      - qwencoind
+      - -datadir=/data/qwencoin
+      - -server=1
+      - -txindex=1
+      - -listen=1
+      - -port=8733
+      - -rpcport=8732
+      - -bind=0.0.0.0
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=127.0.0.1
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -dnsseed=0
+      - -natpmp=0
+      - -listenonion=0
+      - -dbcache=${QWENCOIN_DBCACHE_MB:-256}
+      - -fallbackfee=0.0001
+      - -minrelaytxfee=0.00001
+      - -datacarriersize=100000
+      - -maxtxfee=1
+      - -qwork=/data/circuits/qwork.bin
+      - -addnode=${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      - -printtoconsole
+    healthcheck:
+      test: ["CMD", "qwencoin-cli", "-datadir=/data/qwencoin", "-rpcport=8732", "getblockcount"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 45s
+    networks:
+      - ergo_net
+
+  # --- Weight-Resident Ergo <-> Qwencoin Tool Bridge (<ctrl3>..<ctrl4>, zero hashlib in circuits) ---
+  ergo_qwencoin_bridge:
+    image: ${ERGO_BRIDGE_IMAGE:-ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest}
+    restart: unless-stopped
+    depends_on:
+      circuits-init:
+        condition: service_completed_successfully
+      qwencoind:
+        condition: service_healthy
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8088"
+      ERGO_UPSTREAM_URL: ${ERGO_UPSTREAM_URL:-http://ergo-inference:30000}
+      ERGO_MODEL_ID: ${ERGO_MXFP8_MODEL:-staccs/Ergo-mxfp8-Qwencoin}
+      CIRCUITS_SHARD_PATH: /data/circuits/model-qwencoin-circuits.safetensors
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWENCOIN_RPC_URL: http://qwencoind:8732
+      QWENCOIN_RPC_COOKIE_FILE: /data/qwencoin/.cookie
+      QWENCOIN_MAINNET_SEED: ${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      QWENCOIN_ENFORCE_IN_WEIGHTS: "1"
+    volumes:
+      - qwencoin_circuits:/data/circuits:ro
+      - qwencoin_data:/data/qwencoin:ro
+    ports:
+      - "${ERGO_BRIDGE_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - ergo_net
+
+volumes:
+  hf_cache:
+  qwencoin_circuits:
+  qwencoin_data:
+
+networks:
+  ergo_net:
+    driver: bridge

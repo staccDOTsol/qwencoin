@@ -1,0 +1,817 @@
+# Production Kubernetes Manifest — Flagship Amazon Ergo MXFP8 x Qwencoin
+# Covers single-node 8x NVIDIA B200 (1,440 GB HBM3e) and 8x AMD Instinct MI325X (2,048 GB HBM3e)
+# inference StatefulSets paired with a co-located qwencoind mainnet sidecar (seed 157.157.221.30:21561)
+# and weight-resident ergo-qwencoin-bridge sidecar (port 8088, zero hashlib in circuit execution).
+#
+# License: Amazon Ergo Open-Weights License (verbatim LICENSE.md + Exhibit A AUP); Qwencoin code Apache-2.0.
+#
+# Usage:
+#   # Optional (models are ungated; create secret only if you want higher HF download rate limits):
+#   #   kubectl -n ergo-qwencoin create secret generic ergo-hf-credentials --from-literal=token="$HF_TOKEN"
+#   kubectl apply -f k8s/ergo-mxfp8-qwencoin-statefulset.yaml
+#   # On AMD Instinct MI325X clusters, switch active StatefulSet:
+#   #   kubectl -n ergo-qwencoin scale sts/ergo-mxfp8-qwencoin-b200 --replicas=0
+#   #   kubectl -n ergo-qwencoin scale sts/ergo-mxfp8-qwencoin-mi325x --replicas=1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ergo-qwencoin
+  labels:
+    app.kubernetes.io/part-of: ergo-qwencoin
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ergo-mxfp8-qwencoin-config
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+data:
+  ERGO_MXFP8_MODEL: "staccs/Ergo-mxfp8-Qwencoin"
+  ERGO_DSPARK_MODEL: "staccs/Ergo-dspark-Qwencoin"
+  CIRCUITS_SHARD_SHA256: "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da"
+  QWORK_BIN_SHA256: "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03"
+  QWENCOIN_MAINNET_SEED: "157.157.221.30:21561"
+  ERGO_SGLANG_PORT: "30000"
+  ERGO_BRIDGE_PORT: "8088"
+  QWENCOIN_RPC_PORT: "8732"
+  QWENCOIN_P2P_PORT: "8733"
+  qwencoin.conf: |
+    server=1
+    txindex=1
+    listen=1
+    port=8733
+    rpcport=8732
+    bind=0.0.0.0
+    rpcbind=127.0.0.1
+    rpcallowip=127.0.0.1
+    dnsseed=0
+    natpmp=0
+    listenonion=0
+    dbcache=256
+    fallbackfee=0.0001
+    minrelaytxfee=0.00001
+    datacarriersize=100000
+    maxtxfee=1
+    qwork=/data/circuits/qwork.bin
+    addnode=157.157.221.30:21561
+    printtoconsole=1
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ergo-mxfp8-model-cache
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+spec:
+  # 1.17 TB MXFP8 + 6.48 GB DSpark + 505 MiB circuits + download staging headroom = 2Ti recommended.
+  # Switch to ReadWriteMany when backed by shared POSIX storage (FSx Lustre / EFS / WEKA / CephFS).
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Ti
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ergo-mxfp8-qwencoin-headless
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+  ports:
+    - name: bridge-http
+      port: 8088
+      targetPort: bridge-http
+      protocol: TCP
+    - name: sglang-http
+      port: 30000
+      targetPort: sglang-http
+      protocol: TCP
+    - name: qwencoin-p2p
+      port: 8733
+      targetPort: qwencoin-p2p
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ergo-mxfp8-qwencoin
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+  ports:
+    # Port 8732 (qwencoind JSON-RPC) is intentionally kept pod-loopback-only for security.
+    - name: bridge-http
+      port: 8088
+      targetPort: bridge-http
+      protocol: TCP
+    - name: sglang-http
+      port: 30000
+      targetPort: sglang-http
+      protocol: TCP
+    - name: qwencoin-p2p
+      port: 8733
+      targetPort: qwencoin-p2p
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ergo-mxfp8-qwencoin-b200
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+    app.kubernetes.io/component: inference-b200
+spec:
+  serviceName: ergo-mxfp8-qwencoin-headless
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ergo-mxfp8-qwencoin
+      app.kubernetes.io/component: inference-b200
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ergo-mxfp8-qwencoin
+        app.kubernetes.io/component: inference-b200
+    spec:
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        accelerator: nvidia-b200
+      initContainers:
+        - name: circuits-init
+          image: python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ergo-hf-credentials
+                  key: token
+                  optional: true
+          command:
+            - python3
+            - -c
+            - |
+              import hashlib, json, os, pathlib, struct, urllib.request
+
+              out_dir = pathlib.Path("/data/circuits")
+              out_dir.mkdir(parents=True, exist_ok=True)
+              shard_path = out_dir / "model-qwencoin-circuits.safetensors"
+              qwork_path = out_dir / "qwork.bin"
+              want_shard = os.environ["CIRCUITS_SHARD_SHA256"]
+              want_qwork = os.environ["QWORK_BIN_SHA256"]
+              repo = os.environ["ERGO_MXFP8_MODEL"]
+
+              def sha256_file(path: pathlib.Path) -> str:
+                  h = hashlib.sha256()
+                  with path.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(1 << 20), b""):
+                          h.update(chunk)
+                  return h.hexdigest()
+
+              if not shard_path.exists() or sha256_file(shard_path) != want_shard:
+                  url = f"https://huggingface.co/{repo}/resolve/main/model-qwencoin-circuits.safetensors"
+                  headers = {"User-Agent": "ergo-qwencoin-k8s/1.0"}
+                  if os.environ.get("HF_TOKEN"):
+                      headers["Authorization"] = f"Bearer {os.environ['HF_TOKEN']}"
+                  tmp = shard_path.with_suffix(".safetensors.part")
+                  req = urllib.request.Request(url, headers=headers)
+                  with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as dst:
+                      while True:
+                          buf = resp.read(1 << 20)
+                          if not buf:
+                              break
+                          dst.write(buf)
+                  got = sha256_file(tmp)
+                  if got != want_shard:
+                      raise SystemExit(f"circuits shard SHA-256 mismatch: {got} != {want_shard}")
+                  tmp.replace(shard_path)
+
+              if not qwork_path.exists() or sha256_file(qwork_path) != want_qwork:
+                  with shard_path.open("rb") as src:
+                      hdr_len = struct.unpack("<Q", src.read(8))[0]
+                      hdr = json.loads(src.read(hdr_len).decode("utf-8"))
+                      data_offset = 8 + hdr_len
+                      meta = hdr["__metadata__"]
+                      layers = int(meta["qwork.layers"])
+                      n_dim = int(meta["qwork.n"])
+                      m_dim = int(meta["qwork.m"])
+                      tmp_q = qwork_path.with_suffix(".bin.part")
+                      with tmp_q.open("wb") as dst:
+                          dst.write(struct.pack("<8s4I", b"QWRK1\x00\x00\x00", layers, n_dim, m_dim, 0))
+                          for layer in range(layers):
+                              for role in ("gate", "up", "down"):
+                                  start, end = hdr[f"qwork.v1.blk.{layer}.{role}.weight"]["data_offsets"]
+                                  src.seek(data_offset + start)
+                                  dst.write(src.read(end - start))
+                  got_q = sha256_file(tmp_q)
+                  if got_q != want_qwork:
+                      raise SystemExit(f"qwork.bin SHA-256 mismatch: {got_q} != {want_qwork}")
+                  tmp_q.replace(qwork_path)
+
+              print("circuits-init verified:", shard_path, qwork_path)
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          volumeMounts:
+            - name: circuits-shared
+              mountPath: /data/circuits
+      containers:
+        - name: ergo-mxfp8-inference
+          # Pin exact upstream Ergo-enabled digest from https://docs.sglang.io/cookbook/autoregressive/Amazon/Ergo
+          image: lmsysorg/sglang:ergo
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ergo-hf-credentials
+                  key: token
+                  optional: true
+            - name: HF_HUB_ENABLE_HF_TRANSFER
+              value: "1"
+            - name: CUDA_DEVICE_MAX_CONNECTIONS
+              value: "1"
+            - name: NCCL_DEBUG
+              value: "WARN"
+          command:
+            - python3
+            - -m
+            - sglang.launch_server
+            - --model-path
+            - $(ERGO_MXFP8_MODEL)
+            - --served-model-name
+            - staccs/Ergo-mxfp8-Qwencoin
+            - --tp-size
+            - "8"
+            - --ep-size
+            - "8"
+            - --trust-remote-code
+            - --speculative-algorithm
+            - DSPARK
+            - --speculative-draft-model-path
+            - $(ERGO_DSPARK_MODEL)
+            - --speculative-num-draft-tokens
+            - "8"
+            - --context-length
+            - "262144"
+            - --chunked-prefill-size
+            - "32768"
+            - --mem-fraction-static
+            - "0.88"
+            - --host
+            - 0.0.0.0
+            - --port
+            - "30000"
+          ports:
+            - name: sglang-http
+              containerPort: 30000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "64"
+              memory: "512Gi"
+              nvidia.com/gpu: "8"
+            limits:
+              cpu: "96"
+              memory: "768Gi"
+              nvidia.com/gpu: "8"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 45
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          volumeMounts:
+            - name: model-cache
+              mountPath: /root/.cache/huggingface
+            - name: dshm
+              mountPath: /dev/shm
+        - name: qwencoind
+          image: ghcr.io/staccdotsol/qwencoind:v29.4-qwencoin
+          imagePullPolicy: IfNotPresent
+          command:
+            - qwencoind
+            - -conf=/etc/qwencoin/qwencoin.conf
+            - -datadir=/data/qwencoin
+          ports:
+            - name: qwencoin-p2p
+              containerPort: 8733
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          startupProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            periodSeconds: 30
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: qwencoin-chain-data
+              mountPath: /data/qwencoin
+            - name: circuits-shared
+              mountPath: /data/circuits
+              readOnly: true
+            - name: qwencoin-conf
+              mountPath: /etc/qwencoin
+              readOnly: true
+        - name: ergo-qwencoin-bridge
+          image: ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: BRIDGE_HOST
+              value: "0.0.0.0"
+            - name: BRIDGE_PORT
+              value: "8088"
+            - name: ERGO_UPSTREAM_URL
+              value: "http://127.0.0.1:30000"
+            - name: CIRCUITS_SHARD_PATH
+              value: "/data/circuits/model-qwencoin-circuits.safetensors"
+            - name: QWENCOIN_RPC_URL
+              value: "http://127.0.0.1:8732"
+            - name: QWENCOIN_RPC_COOKIE_FILE
+              value: "/data/qwencoin/.cookie"
+            - name: QWENCOIN_ENFORCE_IN_WEIGHTS
+              value: "1"
+          ports:
+            - name: bridge-http
+              containerPort: 8088
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "8"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: bridge-http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: bridge-http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: circuits-shared
+              mountPath: /data/circuits
+              readOnly: true
+            - name: qwencoin-chain-data
+              mountPath: /data/qwencoin
+              readOnly: true
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: ergo-mxfp8-model-cache
+        - name: circuits-shared
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: qwencoin-conf
+          configMap:
+            name: ergo-mxfp8-qwencoin-config
+            items:
+              - key: qwencoin.conf
+                path: qwencoin.conf
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: qwencoin-chain-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 200Gi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ergo-mxfp8-qwencoin-mi325x
+  namespace: ergo-qwencoin
+  labels:
+    app.kubernetes.io/name: ergo-mxfp8-qwencoin
+    app.kubernetes.io/component: inference-mi325x
+spec:
+  serviceName: ergo-mxfp8-qwencoin-headless
+  # Opt-in AMD Instinct 8xMI325X StatefulSet (2,048 GB HBM3e -> ~814 GiB KV headroom for 1M context).
+  # Scale to replicas: 1 on ROCm MI325X clusters with the AMD GPU device plugin installed.
+  replicas: 0
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ergo-mxfp8-qwencoin
+      app.kubernetes.io/component: inference-mi325x
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ergo-mxfp8-qwencoin
+        app.kubernetes.io/component: inference-mi325x
+    spec:
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        accelerator: amd-mi325x
+      initContainers:
+        - name: circuits-init
+          image: python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ergo-hf-credentials
+                  key: token
+                  optional: true
+          command:
+            - python3
+            - -c
+            - |
+              import hashlib, json, os, pathlib, struct, urllib.request
+
+              out_dir = pathlib.Path("/data/circuits")
+              out_dir.mkdir(parents=True, exist_ok=True)
+              shard_path = out_dir / "model-qwencoin-circuits.safetensors"
+              qwork_path = out_dir / "qwork.bin"
+              want_shard = os.environ["CIRCUITS_SHARD_SHA256"]
+              want_qwork = os.environ["QWORK_BIN_SHA256"]
+              repo = os.environ["ERGO_MXFP8_MODEL"]
+
+              def sha256_file(path: pathlib.Path) -> str:
+                  h = hashlib.sha256()
+                  with path.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(1 << 20), b""):
+                          h.update(chunk)
+                  return h.hexdigest()
+
+              if not shard_path.exists() or sha256_file(shard_path) != want_shard:
+                  url = f"https://huggingface.co/{repo}/resolve/main/model-qwencoin-circuits.safetensors"
+                  headers = {"User-Agent": "ergo-qwencoin-k8s/1.0"}
+                  if os.environ.get("HF_TOKEN"):
+                      headers["Authorization"] = f"Bearer {os.environ['HF_TOKEN']}"
+                  tmp = shard_path.with_suffix(".safetensors.part")
+                  req = urllib.request.Request(url, headers=headers)
+                  with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as dst:
+                      while True:
+                          buf = resp.read(1 << 20)
+                          if not buf:
+                              break
+                          dst.write(buf)
+                  got = sha256_file(tmp)
+                  if got != want_shard:
+                      raise SystemExit(f"circuits shard SHA-256 mismatch: {got} != {want_shard}")
+                  tmp.replace(shard_path)
+
+              if not qwork_path.exists() or sha256_file(qwork_path) != want_qwork:
+                  with shard_path.open("rb") as src:
+                      hdr_len = struct.unpack("<Q", src.read(8))[0]
+                      hdr = json.loads(src.read(hdr_len).decode("utf-8"))
+                      data_offset = 8 + hdr_len
+                      meta = hdr["__metadata__"]
+                      layers = int(meta["qwork.layers"])
+                      n_dim = int(meta["qwork.n"])
+                      m_dim = int(meta["qwork.m"])
+                      tmp_q = qwork_path.with_suffix(".bin.part")
+                      with tmp_q.open("wb") as dst:
+                          dst.write(struct.pack("<8s4I", b"QWRK1\x00\x00\x00", layers, n_dim, m_dim, 0))
+                          for layer in range(layers):
+                              for role in ("gate", "up", "down"):
+                                  start, end = hdr[f"qwork.v1.blk.{layer}.{role}.weight"]["data_offsets"]
+                                  src.seek(data_offset + start)
+                                  dst.write(src.read(end - start))
+                  got_q = sha256_file(tmp_q)
+                  if got_q != want_qwork:
+                      raise SystemExit(f"qwork.bin SHA-256 mismatch: {got_q} != {want_qwork}")
+                  tmp_q.replace(qwork_path)
+
+              print("circuits-init verified:", shard_path, qwork_path)
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          volumeMounts:
+            - name: circuits-shared
+              mountPath: /data/circuits
+      containers:
+        - name: ergo-mxfp8-inference
+          # Pin exact upstream Ergo-enabled ROCm digest supporting CDNA3 OCP MXFP8 dequant/AITER kernels
+          image: lmsysorg/sglang:ergo-rocm
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            seccompProfile:
+              type: Unconfined
+            capabilities:
+              add:
+                - SYS_PTRACE
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ergo-hf-credentials
+                  key: token
+                  optional: true
+            - name: HF_HUB_ENABLE_HF_TRANSFER
+              value: "1"
+            - name: ROCR_VISIBLE_DEVICES
+              value: "0,1,2,3,4,5,6,7"
+            - name: HIP_VISIBLE_DEVICES
+              value: "0,1,2,3,4,5,6,7"
+            - name: NCCL_MIN_NCHANNELS
+              value: "16"
+          command:
+            - python3
+            - -m
+            - sglang.launch_server
+            - --model-path
+            - $(ERGO_MXFP8_MODEL)
+            - --served-model-name
+            - staccs/Ergo-mxfp8-Qwencoin
+            - --tp-size
+            - "8"
+            - --ep-size
+            - "8"
+            - --trust-remote-code
+            - --speculative-algorithm
+            - DSPARK
+            - --speculative-draft-model-path
+            - $(ERGO_DSPARK_MODEL)
+            - --speculative-num-draft-tokens
+            - "8"
+            - --context-length
+            - "1048576"
+            - --chunked-prefill-size
+            - "32768"
+            - --mem-fraction-static
+            - "0.88"
+            - --host
+            - 0.0.0.0
+            - --port
+            - "30000"
+          ports:
+            - name: sglang-http
+              containerPort: 30000
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "64"
+              memory: "512Gi"
+              amd.com/gpu: "8"
+            limits:
+              cpu: "96"
+              memory: "768Gi"
+              amd.com/gpu: "8"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 45
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: sglang-http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          volumeMounts:
+            - name: model-cache
+              mountPath: /root/.cache/huggingface
+            - name: dshm
+              mountPath: /dev/shm
+        - name: qwencoind
+          image: ghcr.io/staccdotsol/qwencoind:v29.4-qwencoin
+          imagePullPolicy: IfNotPresent
+          command:
+            - qwencoind
+            - -conf=/etc/qwencoin/qwencoin.conf
+            - -datadir=/data/qwencoin
+          ports:
+            - name: qwencoin-p2p
+              containerPort: 8733
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          startupProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - qwencoin-cli
+                - -datadir=/data/qwencoin
+                - -rpcport=8732
+                - getblockcount
+            periodSeconds: 30
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: qwencoin-chain-data
+              mountPath: /data/qwencoin
+            - name: circuits-shared
+              mountPath: /data/circuits
+              readOnly: true
+            - name: qwencoin-conf
+              mountPath: /etc/qwencoin
+              readOnly: true
+        - name: ergo-qwencoin-bridge
+          image: ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: ergo-mxfp8-qwencoin-config
+          env:
+            - name: BRIDGE_HOST
+              value: "0.0.0.0"
+            - name: BRIDGE_PORT
+              value: "8088"
+            - name: ERGO_UPSTREAM_URL
+              value: "http://127.0.0.1:30000"
+            - name: CIRCUITS_SHARD_PATH
+              value: "/data/circuits/model-qwencoin-circuits.safetensors"
+            - name: QWENCOIN_RPC_URL
+              value: "http://127.0.0.1:8732"
+            - name: QWENCOIN_RPC_COOKIE_FILE
+              value: "/data/qwencoin/.cookie"
+            - name: QWENCOIN_ENFORCE_IN_WEIGHTS
+              value: "1"
+          ports:
+            - name: bridge-http
+              containerPort: 8088
+              protocol: TCP
+          resources:
+            requests:
+              cpu: "2"
+              memory: "2Gi"
+            limits:
+              cpu: "8"
+              memory: "4Gi"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: bridge-http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: bridge-http
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: circuits-shared
+              mountPath: /data/circuits
+              readOnly: true
+            - name: qwencoin-chain-data
+              mountPath: /data/qwencoin
+              readOnly: true
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: ergo-mxfp8-model-cache
+        - name: circuits-shared
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: qwencoin-conf
+          configMap:
+            name: ergo-mxfp8-qwencoin-config
+            items:
+              - key: qwencoin.conf
+                path: qwencoin.conf
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: qwencoin-chain-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 200Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ergo-mxfp8-qwencoin-pdb
+  namespace: ergo-qwencoin
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ergo-mxfp8-qwencoin

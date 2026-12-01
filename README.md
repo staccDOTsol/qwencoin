@@ -244,6 +244,7 @@ OK (123s)
 | `tests/`, `logs/` | every check named above and what it printed |
 | `qwork.bin` | (in the Hugging Face repository, not in this tree) the chain's work table (the MLP weights of Qwen3.5-0.8B at 16-bit fixed point) |
 | `ergo/` | Amazon Ergo × Qwencoin portable circuit builder, zero-`hashlib` runtime, fast BLAS runtime, verifier, 50-tool `aichat.fyi` mid-thought template baker, serving bridge, and `local-runner/` memory/NVMe tooling |
+| `ergo/packs/` | 12 verified production packs: `vllm-ergo-plugin`, `gguf-circuit-sdk`, `qwork-gpu-shaders` (HIP/CUDA/WGSL/Triton), `sha256-proof-kit`, `stratum-ai-pool`, `graph-social-sdk`, `hashfun-market-sdk`, `mcp-qwencoin-server`, `web-circuit-inspector` ([live HF Space](https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector)), `cluster-deploy-pack`, `consensus-fuzz-suite`, `global-quickstart-hub` |
 | `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 50-tool mid-thought template into any open-weights safetensors model |
 | `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 

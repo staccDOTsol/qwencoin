@@ -1,0 +1,300 @@
+# Production Docker Compose — Amazon Ergo DSpark x Qwencoin Single-GPU / Unified-Memory APU Edge Stack
+# Checkpoint: staccs/Ergo-dspark-Qwencoin (6.48 GB / 6.03 GiB BF16 DSparkDraftModel + 505.08 MiB 252-tensor circuits shard)
+# Total footprint: ~7.0 GB weights (fits any single 16-24 GB GPU, AMD unified-memory APU, or CPU workstation).
+# License: Amazon Ergo Open-Weights License (verbatim LICENSE.md + Exhibit A AUP); Qwencoin code Apache-2.0.
+#
+# Architectural Honesty Note:
+#   DSparkDraftModel (3.24B, 5 decoder layers, target_layer_ids=[1,16,31,46,61]) is a speculative draft
+#   companion for 1.1T ErgoForCausalLM — NOT a standalone autoregressive chat LLM.
+#   This edge stack:
+#     1. Pulls and SHA-256-verifies staccs/Ergo-dspark-Qwencoin + model-qwencoin-circuits.safetensors
+#     2. Extracts byte-exact qwork.bin (SHA 8f53884f...2c03) and runs a full qwencoind mainnet node
+#     3. Runs ergo_qwencoin_bridge (port 8088) for bit-exact weight-resident SHA-256 & QWork/1 execution
+#        (CUDA / ROCm-APU / CPU-FP32), with optional remote Ergo cluster proxying via ERGO_UPSTREAM_URL.
+#
+# Usage examples:
+#   NVIDIA single GPU (RTX 4090/5090/L4/L40S): docker compose -f compose/docker-compose.ergo-dspark-edge.yml --profile cuda-edge up -d
+#   AMD ROCm / APU (Ryzen AI Max+ 395 8060S):  docker compose -f compose/docker-compose.ergo-dspark-edge.yml --profile rocm-apu up -d
+#   CPU-only workstation (exact FP32/INT32):   docker compose -f compose/docker-compose.ergo-dspark-edge.yml --profile cpu-edge up -d
+
+name: ergo-dspark-qwencoin-edge
+
+services:
+  dspark-circuits-init:
+    image: ${CIRCUITS_INIT_IMAGE:-python:3.12-slim}
+    restart: "no"
+    environment:
+      ERGO_DSPARK_MODEL: ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BIN_SHA256: ${QWORK_BIN_SHA256:-8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03}
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - qwencoin_circuits:/data/circuits
+      - dspark_weights:/data/dspark
+    command:
+      - python3
+      - -c
+      - |
+        import hashlib, json, os, pathlib, struct, urllib.request
+
+        c_dir = pathlib.Path("/data/circuits")
+        d_dir = pathlib.Path("/data/dspark")
+        c_dir.mkdir(parents=True, exist_ok=True)
+        d_dir.mkdir(parents=True, exist_ok=True)
+        shard_path = c_dir / "model-qwencoin-circuits.safetensors"
+        qwork_path = c_dir / "qwork.bin"
+        want_shard = os.environ["CIRCUITS_SHARD_SHA256"]
+        want_qwork = os.environ["QWORK_BIN_SHA256"]
+        repo = os.environ["ERGO_DSPARK_MODEL"]
+
+        def sha256_file(path: pathlib.Path) -> str:
+            h = hashlib.sha256()
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            return h.hexdigest()
+
+        def download(rel_name: str, dest: pathlib.Path) -> None:
+            url = f"https://huggingface.co/{repo}/resolve/main/{rel_name}"
+            headers = {"User-Agent": "ergo-qwencoin-deploy/1.0"}
+            if os.environ.get("HF_TOKEN"):
+                headers["Authorization"] = f"Bearer {os.environ['HF_TOKEN']}"
+            tmp = dest.with_suffix(dest.suffix + ".part")
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as dst:
+                while True:
+                    buf = resp.read(1 << 20)
+                    if not buf:
+                        break
+                    dst.write(buf)
+            tmp.replace(dest)
+
+        for meta_file in ("config.json", "model.safetensors.index.json", "SHA256SUMS", "LICENSE.md"):
+            target = d_dir / meta_file
+            if not target.exists():
+                download(meta_file, target)
+
+        if not shard_path.exists() or sha256_file(shard_path) != want_shard:
+            download("model-qwencoin-circuits.safetensors", shard_path)
+            got = sha256_file(shard_path)
+            if got != want_shard:
+                raise SystemExit(f"circuits shard SHA-256 mismatch: {got} != {want_shard}")
+
+        if not qwork_path.exists() or sha256_file(qwork_path) != want_qwork:
+            with shard_path.open("rb") as src:
+                hdr_len = struct.unpack("<Q", src.read(8))[0]
+                hdr = json.loads(src.read(hdr_len).decode("utf-8"))
+                data_offset = 8 + hdr_len
+                meta = hdr["__metadata__"]
+                layers = int(meta["qwork.layers"])
+                n_dim = int(meta["qwork.n"])
+                m_dim = int(meta["qwork.m"])
+                tmp_q = qwork_path.with_suffix(".bin.part")
+                with tmp_q.open("wb") as dst:
+                    dst.write(struct.pack("<8s4I", b"QWRK1\x00\x00\x00", layers, n_dim, m_dim, 0))
+                    for layer in range(layers):
+                        for role in ("gate", "up", "down"):
+                            start, end = hdr[f"qwork.v1.blk.{layer}.{role}.weight"]["data_offsets"]
+                            src.seek(data_offset + start)
+                            dst.write(src.read(end - start))
+            got_q = sha256_file(tmp_q)
+            if got_q != want_qwork:
+                raise SystemExit(f"qwork.bin SHA-256 mismatch: {got_q} != {want_qwork}")
+            tmp_q.replace(qwork_path)
+
+        print("dspark-circuits-init verified:", shard_path, qwork_path)
+    networks:
+      - ergo_edge_net
+
+  # --- Full Qwencoin Mainnet Node (always enabled across edge profiles) ---
+  qwencoind:
+    image: ${QWENCOIND_IMAGE:-ghcr.io/staccdotsol/qwencoind:v29.4-qwencoin}
+    restart: unless-stopped
+    depends_on:
+      dspark-circuits-init:
+        condition: service_completed_successfully
+    volumes:
+      - qwencoin_data:/data/qwencoin
+      - qwencoin_circuits:/data/circuits:ro
+    ports:
+      - "${QWENCOIN_P2P_PORT:-8733}:8733"
+      - "127.0.0.1:${QWENCOIN_RPC_PORT:-8732}:8732"
+    command:
+      - qwencoind
+      - -datadir=/data/qwencoin
+      - -server=1
+      - -txindex=1
+      - -listen=1
+      - -port=8733
+      - -rpcport=8732
+      - -bind=0.0.0.0
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=127.0.0.1
+      - -rpcallowip=10.0.0.0/8
+      - -rpcallowip=172.16.0.0/12
+      - -rpcallowip=192.168.0.0/16
+      - -dnsseed=0
+      - -natpmp=0
+      - -listenonion=0
+      - -dbcache=${QWENCOIN_DBCACHE_MB:-128}
+      - -fallbackfee=0.0001
+      - -minrelaytxfee=0.00001
+      - -datacarriersize=100000
+      - -maxtxfee=1
+      - -qwork=/data/circuits/qwork.bin
+      - -addnode=${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      - -printtoconsole
+    healthcheck:
+      test: ["CMD", "qwencoin-cli", "-datadir=/data/qwencoin", "-rpcport=8732", "getblockcount"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 45s
+    networks:
+      - ergo_edge_net
+
+  # --- Profile 1: Single NVIDIA GPU Edge Bridge + QWork Exact-FP32/INT32 Runtime ---
+  ergo_qwencoin_bridge_cuda:
+    profiles: ["cuda-edge"]
+    image: ${ERGO_BRIDGE_IMAGE:-ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest}
+    restart: unless-stopped
+    depends_on:
+      dspark-circuits-init:
+        condition: service_completed_successfully
+      qwencoind:
+        condition: service_healthy
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8088"
+      ERGO_UPSTREAM_URL: ${ERGO_UPSTREAM_URL:-}
+      ERGO_MODEL_ID: ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      DSPARK_CHECKPOINT_DIR: /data/dspark
+      CIRCUITS_SHARD_PATH: /data/circuits/model-qwencoin-circuits.safetensors
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BACKEND: cuda-exact-fp32
+      QWORK_ALLOW_TF32: "0"
+      QWENCOIN_RPC_URL: http://qwencoind:8732
+      QWENCOIN_RPC_COOKIE_FILE: /data/qwencoin/.cookie
+      QWENCOIN_MAINNET_SEED: ${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      QWENCOIN_ENFORCE_IN_WEIGHTS: "1"
+    volumes:
+      - qwencoin_circuits:/data/circuits:ro
+      - dspark_weights:/data/dspark:ro
+      - qwencoin_data:/data/qwencoin:ro
+    ports:
+      - "${ERGO_BRIDGE_PORT:-8088}:8088"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      ergo_edge_net:
+        aliases:
+          - ergo_qwencoin_bridge
+
+  # --- Profile 2: AMD ROCm / Unified-Memory APU Edge Stack (e.g. Ryzen AI Max+ 395 / Radeon 8060S gfx1151) ---
+  ergo_qwencoin_bridge_rocm_apu:
+    profiles: ["rocm-apu"]
+    image: ${ERGO_BRIDGE_IMAGE:-ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest}
+    restart: unless-stopped
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+      - render
+    security_opt:
+      - seccomp:unconfined
+    depends_on:
+      dspark-circuits-init:
+        condition: service_completed_successfully
+      qwencoind:
+        condition: service_healthy
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8088"
+      ERGO_UPSTREAM_URL: ${ERGO_UPSTREAM_URL:-}
+      ERGO_MODEL_ID: ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      DSPARK_CHECKPOINT_DIR: /data/dspark
+      CIRCUITS_SHARD_PATH: /data/circuits/model-qwencoin-circuits.safetensors
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BACKEND: rocm-exact-fp32
+      ROCR_VISIBLE_DEVICES: "0"
+      QWENCOIN_RPC_URL: http://qwencoind:8732
+      QWENCOIN_RPC_COOKIE_FILE: /data/qwencoin/.cookie
+      QWENCOIN_MAINNET_SEED: ${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      QWENCOIN_ENFORCE_IN_WEIGHTS: "1"
+    volumes:
+      - qwencoin_circuits:/data/circuits:ro
+      - dspark_weights:/data/dspark:ro
+      - qwencoin_data:/data/qwencoin:ro
+    ports:
+      - "${ERGO_BRIDGE_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      ergo_edge_net:
+        aliases:
+          - ergo_qwencoin_bridge
+
+  # --- Profile 3: Pure CPU Workstation Edge Stack (No GPU Required; Exact INT32 / IEEE-754 FP32) ---
+  ergo_qwencoin_bridge_cpu:
+    profiles: ["cpu-edge"]
+    image: ${ERGO_BRIDGE_IMAGE:-ghcr.io/staccdotsol/ergo-qwencoin-bridge:latest}
+    restart: unless-stopped
+    depends_on:
+      dspark-circuits-init:
+        condition: service_completed_successfully
+      qwencoind:
+        condition: service_healthy
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8088"
+      ERGO_UPSTREAM_URL: ${ERGO_UPSTREAM_URL:-}
+      ERGO_MODEL_ID: ${ERGO_DSPARK_MODEL:-staccs/Ergo-dspark-Qwencoin}
+      DSPARK_CHECKPOINT_DIR: /data/dspark
+      CIRCUITS_SHARD_PATH: /data/circuits/model-qwencoin-circuits.safetensors
+      CIRCUITS_SHARD_SHA256: ${CIRCUITS_SHARD_SHA256:-140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da}
+      QWORK_BACKEND: cpu-int32-fp32
+      QWENCOIN_RPC_URL: http://qwencoind:8732
+      QWENCOIN_RPC_COOKIE_FILE: /data/qwencoin/.cookie
+      QWENCOIN_MAINNET_SEED: ${QWENCOIN_MAINNET_SEED:-157.157.221.30:21561}
+      QWENCOIN_ENFORCE_IN_WEIGHTS: "1"
+    volumes:
+      - qwencoin_circuits:/data/circuits:ro
+      - dspark_weights:/data/dspark:ro
+      - qwencoin_data:/data/qwencoin:ro
+    ports:
+      - "${ERGO_BRIDGE_PORT:-8088}:8088"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      ergo_edge_net:
+        aliases:
+          - ergo_qwencoin_bridge
+
+volumes:
+  dspark_weights:
+  qwencoin_circuits:
+  qwencoin_data:
+
+networks:
+  ergo_edge_net:
+    driver: bridge

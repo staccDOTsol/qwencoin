@@ -12,7 +12,7 @@ Quantizing SHA-256 predicate-step circuits (`F32`/`I32`) or QWork/1 gated-MLP ma
    - `qwencoin-circuits.safetensors.index.json` indexes all unquantized Qwencoin circuit tensors (`164` `sha256.*` F32/I32 + `72` 64-byte-aligned `qwork.v1.*` INT16 matrices, plus any optional `qwencoin.aichat_fyi.*` extension tensors).
    - `model.merged.safetensors.index.json` provides a unified collision-checked inspection index across base + circuits.
    - `config.json` preserves every upstream field verbatim and adds a clean top-level `"qwencoin"` descriptor.
-3. **Auto-detected multi-dialect chat template baking (with full `aichat.fyi` + active mid-thought grounding):** Detects the model's native chat template (`chat_template.jinja` or embedded `tokenizer_config.json["chat_template"]`) across **Amazon Ergo** (`<ctrl3>..<ctrl4>`), **Qwen/Hermes** (`<tool_call>` XML & JSON), **Llama 3/4 & Mistral** (`<|python_tag|>` / `[TOOL_CALLS]`), and **Generic OpenAI-tools Jinja** (DeepSeek, Gemma, GLM, etc.) — injecting all **50 canonical Qwencoin + `aichat.fyi` tools** (the 32 core `rails/tools.py` + weight-resident `sha256`/`qwork_eval` tools verbatim + 18 `aichat.fyi` tools covering **100% of all 145 atomic read-only + write actions**) AND the mandatory active mid-thought grounding directive **only when the caller omits `tools` or passes `tools=None`**. Passing explicit `tools=[]` or custom `tools=[...]` renders **character-for-character identically** to upstream. (Use `--tool-profile core32` for the compact 32-tool profile, or `--extra-tools-catalog` + `--catalog-key atomic_tools` for all 145 atomic schemas.)
+3. **Auto-detected multi-dialect chat template baking (with full `aichat.fyi` + `birth-image-runtime`/`birth-image-agent` active mid-thought grounding):** Detects the model's native chat template (`chat_template.jinja` or embedded `tokenizer_config.json["chat_template"]`) across **Amazon Ergo** (`<ctrl3>..<ctrl4>`), **Qwen/Hermes** (`<tool_call>` XML & JSON), **Llama 3/4 & Mistral** (`<|python_tag|>` / `[TOOL_CALLS]`), and **Generic OpenAI-tools Jinja** (DeepSeek, Gemma, GLM, gpt-oss, etc.) — injecting all **60 canonical Qwencoin Universe tools** (the 32 core `rails/tools.py` + weight-resident `sha256`/`qwork_eval` tools verbatim + 18 `aichat.fyi` tools covering **100% of all 145 atomic `aichat.fyi` actions** + 10 `birth-image` tools covering **100% of all 116 atomic `birth-image-runtime`/`birth-image-agent` & PCR-in-weights actions** = **261 total atomic actions**) AND the mandatory active mid-thought grounding prefaces **only when the caller omits `tools` or passes `tools=None`**. Passing explicit `tools=[]` or custom `tools=[...]` renders **character-for-character identically** to upstream, with zero `llama.cpp` `minja`-unsafe `\uXXXX` escapes. (Use `--tool-profile aichat50` for the 50-tool `aichat.fyi` profile, `--tool-profile core32` for the compact 32-tool profile, or `--extra-tools-catalog` + `--catalog-key atomic_tools` for atomic schemas.)
 4. **Verbatim license preservation & honest model cards:** Automatically copies every upstream `LICENSE*`, `NOTICE*`, and `USE_POLICY*` file byte-for-byte, preserves Hugging Face YAML license frontmatter, and emits an honest model card with exact SHA-256 receipts.
 5. **Under-60-second zero-disk HF publishing:** Uses Hugging Face server-side `CommitOperationCopy` to copy upstream weight shards (and an already-published `model-qwencoin-circuits.safetensors`) directly on Hugging Face servers — **0 bytes of base model weights downloaded locally**.
 
@@ -95,7 +95,7 @@ python qwencoin_bake.py bake-template \
   --detect-only
 ```
 
-Bake Qwencoin's complete **50-tool** catalog (32 core `rails/tools.py` + `qwork_eval` + 18 `aichat.fyi` tools covering 100% of all 145 atomic read-only & write actions) and mandatory active mid-thought directive (`--mid-thought` also appends the dialect-specific mid-thought syntax hint):
+Bake Qwencoin Universe's complete **60-tool** catalog (32 core `rails/tools.py` + `qwork_eval` + 18 `aichat.fyi` tools + 10 `birth-image` tools covering 100% of all 261 atomic read-only & write actions) and mandatory active mid-thought prefaces (`--mid-thought` also appends the dialect-specific mid-thought syntax hint; zero `\uXXXX` `minja`-unsafe escapes guaranteed):
 
 ```bash
 python qwencoin_bake.py bake-template \
@@ -168,3 +168,17 @@ When `jinja2` is installed in the active Python environment, `test_universal_bak
 | `qwork.bin` (72 INT16 matrices, 24-byte `QWRK1` header) | `8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03` |
 | `model-qwencoin-circuits.safetensors` (236-tensor core shard, `529,493,852` B, 64B aligned) | `8d6cf33fe88387bf9a999e7808e31f21e74245c14b8a6ae7e5572867dc255ca4` |
 | `model-qwencoin-circuits.safetensors` (252-tensor unified `+16 aichat.fyi` shard, `529,619,912` B, 64B/8B/4B aligned) | `140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da` |
+
+## Verification Scope, Beta Candor & Explicit Non-Claims
+
+- **Experimental research software (not financial advice):** This toolkit packages open-weights models with deterministic verification circuits and node/exchange/runtime tool schemas for experimental research. Nothing here is an investment solicitation, financial recommendation, or promise of returns.
+- **What is verified locally vs. beta network scope:** Local receipts verify the exact SHA-256/QWork/1 circuit weights, PCR extension parity, chat template rendering, and dual-index layout. Live Qwencoin, `aichat.fyi`, and `birth-image` networks are small-scale, experimental beta systems and remain unaudited unless stated otherwise.
+- **Explicit cryptographic non-claims:** A valid QWork/1 hash proves the work-function output for an 80-byte header; it does not prove which GPU ran chat. Valid signatures do not prove distinct human operators, and public addresses do not prove real-world identity.
+
+### Plain-English Glossary
+
+- **Weight-resident circuit:** Verification math (such as SHA-256 hashing or proof-of-work checks) stored directly as numbers inside a model's weight file rather than computed by external library code.
+- **Dual-index layout:** Keeping the base AI model's weight map separate from the verification shard's map so standard inference engines load the base model without choking on unfamiliar tensor names.
+- **PCR extension:** Chaining a new software measurement into an existing fingerprint (`SHA256(old || new)`) so any single-byte change alters the final fingerprint.
+- **Bonding curve:** An automated token vending machine whose price adjusts deterministically from on-chain supply math.
+

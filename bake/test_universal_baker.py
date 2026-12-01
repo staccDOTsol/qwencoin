@@ -305,22 +305,32 @@ def _simulate_vllm_safetensors_filter(repo_dir: Path, shard_files: list[str]) ->
 # ---------------------------------------------------------------------------
 
 
-def test_tool_catalog(rails_tools_path: Path | None, aichat_catalog_path: Path | None) -> int:
+def test_tool_catalog(
+    rails_tools_path: Path | None,
+    aichat_catalog_path: Path | None,
+    birth_catalog_path: Path | None,
+) -> int:
     checks = 0
     core_names = [t["function"]["name"] for t in qb.CORE_32_TOOLS]
     assert len(core_names) == 32 and len(set(core_names)) == 32
+    aichat50_names = [t["function"]["name"] for t in qb.AICHAT_50_TOOLS]
+    assert len(aichat50_names) == 50 and len(set(aichat50_names)) == 50
     names = [t["function"]["name"] for t in qb.ALL_QWENCOIN_TOOLS]
-    assert len(names) == 50, f"Expected 50 Qwencoin + aichat.fyi tools, got {len(names)}"
-    assert len(set(names)) == 50, "Duplicate tool names in ALL_QWENCOIN_TOOLS"
+    assert len(names) == 60, f"Expected 60 Qwencoin Universe tools, got {len(names)}"
+    assert len(set(names)) == 60, "Duplicate tool names in ALL_QWENCOIN_TOOLS"
     assert names[0] == "sha256" and names[1] == "qwork_eval"
     for req in (
         "chain_status", "wallet_send", "ord_inscribe", "graph_bond", "graph_tip", "draw", "fun_launch",
         "double_sha256", "verify_pow", "aichat_verify_encoding", "aichat_quote_math", "aichat_weight_catalog",
         "aichat_graph_read", "aichat_ord_read", "aichat_fun_read", "aichat_exchange_market_read",
         "aichat_exchange_proof_read", "aichat_markets_read", "aichat_transport_read",
+        "birth_pcr_extend", "birth_verify_attestation", "birth_runtime_read", "birth_agent_read",
+        "birth_brain_read", "birth_policy_read", "birth_runtime_write", "birth_agent_ipc_write",
+        "birth_brain_write", "birth_lifecycle_write",
     ):
         assert req in names, f"Missing expected tool {req}"
     assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in qb.QWENCOIN_PREFACE
+    assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in qb.QWENCOIN_PREFACE
     checks += 1
 
     # Verify optional rails/tools.py parity against CORE_32_TOOLS when provided
@@ -332,14 +342,27 @@ def test_tool_catalog(rails_tools_path: Path | None, aichat_catalog_path: Path |
     # Verify exact 50/50 parity against live aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json when present
     if aichat_catalog_path is not None and aichat_catalog_path.is_file():
         raw_cat = json.loads(aichat_catalog_path.read_text(encoding="utf-8"))
-        assert raw_cat["ergo_baked_template_tools"] == qb.ALL_QWENCOIN_TOOLS, (
-            "ALL_QWENCOIN_TOOLS diverged from AICHAT-FYI-ACTION-CATALOG.json:ergo_baked_template_tools!"
+        assert raw_cat["ergo_baked_template_tools"] == qb.AICHAT_50_TOOLS, (
+            "AICHAT_50_TOOLS diverged from AICHAT-FYI-ACTION-CATALOG.json:ergo_baked_template_tools!"
         )
         assert raw_cat["mid_thought_preface"] == qb.AICHAT_MID_THOUGHT_PREFACE, (
             "AICHAT_MID_THOUGHT_PREFACE diverged from AICHAT-FYI-ACTION-CATALOG.json!"
         )
         atomic_loaded = qb.load_extra_tools_catalog(aichat_catalog_path, catalog_key="atomic_tools")
         assert len(atomic_loaded) == 145, f"Expected 145 atomic tools, got {len(atomic_loaded)}"
+        checks += 1
+
+    # Verify exact 10/10 parity against live birth-image/baker/BIRTH-IMAGE-ACTION-CATALOG.json when present
+    if birth_catalog_path is not None and birth_catalog_path.is_file():
+        raw_birth = json.loads(birth_catalog_path.read_text(encoding="utf-8"))
+        assert raw_birth["birth_image_baked_tools"] == qb.BIRTH_IMAGE_EXTRA_TOOLS, (
+            "BIRTH_IMAGE_EXTRA_TOOLS diverged from BIRTH-IMAGE-ACTION-CATALOG.json:birth_image_baked_tools!"
+        )
+        assert raw_birth["birth_image_mid_thought_preface"] == qb.BIRTH_IMAGE_MID_THOUGHT_PREFACE, (
+            "BIRTH_IMAGE_MID_THOUGHT_PREFACE diverged from BIRTH-IMAGE-ACTION-CATALOG.json!"
+        )
+        birth_atomic = qb.load_extra_tools_catalog(birth_catalog_path, catalog_key="atomic_tools")
+        assert len(birth_atomic) == 116, f"Expected 116 birth-image atomic tools, got {len(birth_atomic)}"
         checks += 1
 
     # Test extra catalog loading & deduplicating merge
@@ -366,7 +389,7 @@ def test_tool_catalog(rails_tools_path: Path | None, aichat_catalog_path: Path |
         )
         extra = qb.load_extra_tools_catalog(cat_path)
         merged = qb.merge_tool_catalogs(qb.ALL_QWENCOIN_TOOLS, extra)
-        assert len(merged) == 51, f"Expected 51 merged tools, got {len(merged)}"
+        assert len(merged) == 61, f"Expected 61 merged tools, got {len(merged)}"
         assert merged[0]["function"]["description"] == qb.SHA256_TOOL["function"]["description"]
         assert merged[-1]["function"]["name"] == "aichat_custom_probe"
         checks += 1
@@ -485,7 +508,7 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
 
         baked, info = qb.bake_template(stock_lf)
         assert info["dialect"] == exp_dialect
-        assert info["baked_tool_count"] == 50
+        assert info["baked_tool_count"] == 60
 
         # Idempotency + lossless strip round-trip
         baked2, _ = qb.bake_template(baked)
@@ -508,17 +531,21 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
                     "bos_token": "<bos>",
                     "eos_token": "<eos>",
                 }
-                # 1) Default: tools omitted AND tools=None -> injects all 50 Qwencoin + aichat.fyi tools + mid-thought preface
+                # 1) Default: tools omitted AND tools=None -> injects all 60 Qwencoin + aichat.fyi + birth-image tools + mid-thought prefaces
                 r_omitted = env.from_string(baked).render(**common_ctx)
                 r_none = env.from_string(baked).render(**common_ctx, tools=None)
                 assert r_omitted == r_none, f"{label}/{env_name}: tools omitted != tools=None"
                 assert qb.QWENCOIN_PREFACE in r_omitted, f"{label}/{env_name}: missing QWENCOIN_PREFACE"
                 assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in r_omitted
+                assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in r_omitted
                 for tname in (
                     "sha256", "qwork_eval", "chain_status", "wallet_send", "graph_bond", "fun_launch",
                     "double_sha256", "verify_pow", "aichat_verify_encoding", "aichat_graph_read",
                     "aichat_ord_read", "aichat_fun_read", "aichat_exchange_market_read",
                     "aichat_markets_read", "aichat_transport_read",
+                    "birth_pcr_extend", "birth_verify_attestation", "birth_runtime_read",
+                    "birth_agent_read", "birth_brain_read", "birth_policy_read",
+                    "birth_runtime_write", "birth_agent_ipc_write", "birth_brain_write", "birth_lifecycle_write",
                 ):
                     assert tname in r_omitted, f"{label}/{env_name}: missing baked tool {tname}"
 
@@ -901,11 +928,16 @@ def main() -> int:
     ap.add_argument("--dspark-header", type=Path, default=WORK_ROOT / "spec-exact" / "dspark_upstream_header.json")
     ap.add_argument("--qual-receipt", type=Path, default=WORK_ROOT / "artifacts" / "ERGO-QWENCOIN-QUALIFICATION-RECEIPT.json")
     ap.add_argument("--aichat-catalog", type=Path, default=WORK_ROOT / "aichat-fyi" / "AICHAT-FYI-ACTION-CATALOG.json")
+    ap.add_argument("--birth-catalog", type=Path, default=WORK_ROOT / "birth-image" / "baker" / "BIRTH-IMAGE-ACTION-CATALOG.json")
     ap.add_argument("--rails-tools", type=Path, default=None, help="Optional path to qwencoin rails/tools.py")
     args = ap.parse_args()
 
     total = 0
-    c1 = test_tool_catalog(args.rails_tools, args.aichat_catalog if args.aichat_catalog.is_file() else None)
+    c1 = test_tool_catalog(
+        args.rails_tools,
+        args.aichat_catalog if args.aichat_catalog.is_file() else None,
+        args.birth_catalog if args.birth_catalog.is_file() else None,
+    )
     print(f"[PASS] tool_catalog: {c1} checks")
     total += c1
 

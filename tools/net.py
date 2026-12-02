@@ -6,7 +6,7 @@
 
 Over the internet the same commands apply with -addnode=<host>:8733 instead of localhost.
 """
-import fcntl, json, os, signal, subprocess, sys, time
+import fcntl, json, os, re, signal, subprocess, sys, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -65,6 +65,10 @@ def cli(i, *args, wallet=None, check=True, timeout=900):
     except subprocess.TimeoutExpired:
         if check:
             raise RuntimeError(f"n{i} {args}: no answer in {timeout}s")
+        return ""
+    except OSError as e:
+        if check:
+            raise RuntimeError(f"n{i} {args}: {e}") from e
         return ""
     if r.returncode and check:
         raise RuntimeError(f"n{i} {args}: {r.stderr.strip()}")
@@ -133,10 +137,284 @@ def settle(n=3, timeout=120):
     raise RuntimeError("tips did not converge")
 
 
-def down():
+def _has_path_prefix(cmd: str, prefix: str) -> bool:
+    """True if `prefix` appears in `cmd` as a bounded path/token prefix (not a substring of a longer name)."""
+    if not prefix or not cmd:
+        return False
+    start = 0
+    plen = len(prefix)
+    while True:
+        idx = cmd.find(prefix, start)
+        if idx < 0:
+            return False
+        end = idx + plen
+        if end == len(cmd) or cmd[end] in ("/", "\\", " ", "\t", "\n", '"', "'", ":", ",", "="):
+            return True
+        start = idx + 1
+
+
+def _matches_qwen_datadir(cmd: str, run_dir: Path | None = None) -> bool:
+    """True if cmdline belongs to a qwencoind using `-datadir=<run_dir>/n<digits>`."""
+    base = str(run_dir if run_dir is not None else RUN)
+    return bool(re.search(re.escape(f"-datadir={base}/n") + r"[0-9]+(?:[/\s\"']|$)", cmd))
+
+
+def _proc_stat_fields(pid: int) -> list | None:
+    """On Linux, return fields after `comm` in `/proc/<pid>/stat` ([state, ppid, pgrp, ...]), else None."""
+    try:
+        raw = Path(f"/proc/{pid}/stat").read_text()
+        return raw.rsplit(")", 1)[1].split()
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def ancestor_pids() -> set:
+    """Return {os.getpid()} plus all ancestor PIDs up to PID 1, so cleanup never kills itself or its caller."""
+    anc = set()
+    cur = os.getpid()
+    for _ in range(64):
+        if cur <= 1 or cur in anc:
+            break
+        anc.add(cur)
+        fields = _proc_stat_fields(cur)
+        if fields is not None and len(fields) >= 2:
+            try:
+                nxt = int(fields[1])
+            except ValueError:
+                break
+        elif os.name == "posix":
+            try:
+                r = subprocess.run(["ps", "-o", "ppid=", "-p", str(cur)], capture_output=True, text=True, timeout=5)
+                nxt = int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else 0
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                break
+        else:
+            break
+        if nxt <= 1 or nxt == cur:
+            break
+        cur = nxt
+    return anc
+
+
+def iter_procs() -> list:
+    """Return live non-zombie `(pid, cmdline)` tuples (Linux `/proc`, macOS/BSD `ps` fallback)."""
+    out = []
+    proc = Path("/proc")
+    if proc.is_dir():
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            try:
+                fields = _proc_stat_fields(pid)
+                if fields is not None and fields[0] == "Z":
+                    continue
+                raw = (entry / "cmdline").read_bytes()
+                if not raw:
+                    continue
+                parts = [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]
+                if parts:
+                    out.append((pid, " ".join(parts)))
+            except OSError:
+                continue
+        return out
+    if os.name == "posix":
+        try:
+            r = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=10)
+            if r.returncode == 0:
+                for line in r.stdout.splitlines():
+                    parts = line.strip().split(None, 2)
+                    if len(parts) < 3 or not parts[0].isdigit():
+                        continue
+                    if "Z" in parts[1]:
+                        continue
+                    out.append((int(parts[0]), parts[2]))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+    return out
+
+
+def proc_env_has(pid: int, kv: str) -> bool:
+    """On Linux, True if `/proc/<pid>/environ` contains exact null-delimited entry `kv`."""
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+        return kv.encode("utf-8", "surrogateescape") in raw.split(b"\0")
+    except OSError:
+        return False
+
+
+def pid_alive(pid: int) -> bool:
+    """True if `pid` is a live non-zombie process."""
+    if pid <= 1:
+        return False
+    fields = _proc_stat_fields(pid)
+    if fields is not None:
+        return fields[0] != "Z"
+    if Path("/proc").is_dir():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    if os.name == "posix":
+        try:
+            r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+            st = r.stdout.strip()
+            if not st or "Z" in st:
+                return False
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return True
+
+
+def pgid_members(pgids: set, exclude: set) -> list:
+    """Return sorted live non-zombie PIDs (not in `exclude`) whose process group is in `pgids`."""
+    if not pgids:
+        return []
+    out = []
+    proc = Path("/proc")
+    if proc.is_dir():
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            if pid <= 1 or pid in exclude:
+                continue
+            fields = _proc_stat_fields(pid)
+            if fields is None or len(fields) < 3 or fields[0] == "Z":
+                continue
+            try:
+                if int(fields[2]) in pgids:
+                    out.append(pid)
+            except ValueError:
+                continue
+        return sorted(out)
+    if os.name == "posix":
+        try:
+            r = subprocess.run(["ps", "-axo", "pid=,pgid=,stat="], capture_output=True, text=True, timeout=10)
+            if r.returncode == 0:
+                for line in r.stdout.splitlines():
+                    parts = line.strip().split()
+                    if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
+                        continue
+                    pid, pgid = int(parts[0]), int(parts[1])
+                    if pid > 1 and pid not in exclude and "Z" not in parts[2] and pgid in pgids:
+                        out.append(pid)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+    return sorted(out)
+
+
+def find_procs(match_fn) -> list:
+    """Return sorted live non-zombie PIDs matching `match_fn(pid, cmd)`, excluding self and ancestors."""
+    anc = ancestor_pids()
+    return sorted(pid for pid, cmd in iter_procs() if pid > 1 and pid not in anc and match_fn(pid, cmd))
+
+
+def kill_pids(pids, grace: float = 5.0, include_pgid: bool = True, extra_pgids=()) -> list:
+    """Terminate `pids` (and optionally their POSIX process groups if distinct from ours/ancestors).
+    Sends SIGTERM, waits up to `grace` seconds for exit, then escalates survivors to SIGKILL.
+    Returns sorted list of any still-surviving PIDs."""
+    anc = ancestor_pids()
+    anc_pgids = set()
+    if os.name == "posix":
+        try:
+            anc_pgids.add(os.getpgrp())
+        except OSError:
+            pass
+        for a in anc:
+            try:
+                anc_pgids.add(os.getpgid(a))
+            except OSError:
+                pass
+    targets = {int(p) for p in pids if int(p) > 1 and int(p) not in anc}
+    pgids = set()
+    if os.name == "posix" and include_pgid:
+        for p in targets:
+            try:
+                g = os.getpgid(p)
+                if g > 1 and g not in anc_pgids:
+                    pgids.add(g)
+            except OSError:
+                pass
+        for g in extra_pgids:
+            g = int(g)
+            if g > 1 and g not in anc_pgids:
+                pgids.add(g)
+
+    def _alive_now() -> list:
+        live = {p for p in targets if pid_alive(p)}
+        if pgids:
+            for m in pgid_members(pgids, anc):
+                if pid_alive(m):
+                    live.add(m)
+        return sorted(live)
+
+    active = _alive_now()
+    if not active:
+        return []
+
+    if os.name == "posix":
+        for g in pgids:
+            try:
+                os.killpg(g, signal.SIGTERM)
+            except OSError:
+                pass
+    for p in active:
+        try:
+            os.kill(p, signal.SIGTERM)
+        except OSError:
+            pass
+
+    deadline = time.monotonic() + max(0.0, float(grace))
+    while True:
+        active = _alive_now()
+        if not active or time.monotonic() >= deadline:
+            break
+        time.sleep(0.1)
+
+    if not active:
+        return []
+
+    sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+    if os.name == "posix":
+        for g in pgids:
+            try:
+                os.killpg(g, sigkill)
+            except OSError:
+                pass
+    for p in active:
+        try:
+            os.kill(p, sigkill)
+        except OSError:
+            pass
+
+    kill_deadline = time.monotonic() + 2.0
+    while True:
+        active = _alive_now()
+        if not active or time.monotonic() >= kill_deadline:
+            break
+        time.sleep(0.05)
+    return active
+
+
+def down(wait_sec: float = 15.0):
     for d in sorted(RUN.glob("n[0-9]*")):
-        i = int(d.name[1:])
-        cli(i, "stop", check=False)
+        if d.name[1:].isdigit():
+            cli(int(d.name[1:]), "stop", check=False, timeout=15)
+    deadline = time.monotonic() + max(0.0, float(wait_sec))
+    live = []
+    while True:
+        live = find_procs(lambda _pid, cmd: "qwencoind" in cmd and _matches_qwen_datadir(cmd, RUN))
+        if not live or time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
+    if live:
+        kill_pids(live, grace=5.0, include_pgid=False)
 
 
 if __name__ == "__main__":
@@ -159,6 +437,8 @@ STARTED = "== ord server started"  # written to the server's log by ord_up, befo
 
 
 def ord_up(i):
+    if (RUN / "STOP").exists():
+        return
     (RUN / f"ord{i}").mkdir(parents=True, exist_ok=True)
     log = open(RUN / f"ord{i}" / "server.log", "a")
     log.write(f"{STARTED} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -171,18 +451,15 @@ def ord_up(i):
 def ord_pids(i) -> list:
     """The ord server processes of node i (answering or not)."""
     pids = set()
+    ord_dir = str(RUN / f"ord{i}")
     try:
         pid = int((RUN / f"ord{i}" / "server.pid").read_text())
         cmd = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-        if b"server" in cmd and str(RUN / f"ord{i}").encode() in cmd and Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z":
+        if b"server" in cmd and ord_dir.encode() in cmd and Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z":
             pids.add(pid)
     except (OSError, ValueError, IndexError):
         pass
-    try:  # one started before there was a pid file
-        r = subprocess.run(["pgrep", "-f", "--", f"--data-dir {RUN}/ord{i} --index-sats server"], capture_output=True, text=True)
-        pids |= {int(x) for x in r.stdout.split()}
-    except (FileNotFoundError, ValueError):
-        pass
+    pids |= set(find_procs(lambda _pid, cmd: "--data-dir" in cmd and "server" in cmd and _has_path_prefix(cmd, ord_dir)))
     return sorted(pids)
 
 
@@ -192,13 +469,15 @@ def ord_running(i) -> bool:
 
 def ord_stop(i, patience=40) -> None:
     """Stop node i's ord server and wait until it is gone (it closes its index first)."""
-    for k in range(patience * 2):
+    steps = max(4, int(patience) * 2)
+    kill_at = max(2, steps - min(20, max(4, int(patience) // 2)))
+    for k in range(steps):
         pids = ord_pids(i)
         if not pids:
             return
         for pid in pids:
             try:
-                os.kill(pid, signal.SIGTERM if k == 0 else signal.SIGKILL if k == patience * 2 - 20 else 0)
+                os.kill(pid, signal.SIGTERM if k == 0 else signal.SIGKILL if k == kill_at else 0)
             except OSError:
                 pass
         time.sleep(0.5)
@@ -336,16 +615,23 @@ def ord_rebuild(i, why: str = "", log=None) -> bool:
     leaves its own chain whole), and the cases of ord_sick. What was wrong with it is written
     next to it (ord_autopsy). An index whose thread died but which holds nothing but the node's
     chain is not rebuilt: its server is started again."""
+    if (RUN / "STOP").exists() or cli(i, "getblockcount", check=False, timeout=5) == "":
+        return False
     d = RUN / f"ord{i}"
+    d.mkdir(parents=True, exist_ok=True)
     with open(d / "rebuild.lock", "w") as lk:
         try:
             fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return False  # another process is at it
         try:
+            if (RUN / "STOP").exists() or cli(i, "getblockcount", check=False, timeout=5) == "":
+                return False
             again = ord_sick(i, 200)
             if again and again.startswith(SURE):  # the same some seconds later: a live indexer moves, and one that is
                 time.sleep(3)                     # undoing a reorganisation by itself is through with it
+                if (RUN / "STOP").exists() or cli(i, "getblockcount", check=False, timeout=5) == "":
+                    return False
                 again = again if ord_sick(i, 200) == again else None
             if not again:
                 return False
@@ -361,9 +647,11 @@ def ord_rebuild(i, why: str = "", log=None) -> bool:
                 except Exception:  # noqa: BLE001
                     at = -1
                 ord_stop(i)
+                if (RUN / "STOP").exists() or cli(i, "getblockcount", check=False, timeout=5) == "":
+                    return False
                 ord_up(i)
                 t0, moved = time.time(), False
-                while time.time() - t0 < 90 and not moved:
+                while time.time() - t0 < 90 and not moved and not (RUN / "STOP").exists():
                     time.sleep(2)
                     try:
                         if ord_panic(i):
@@ -371,6 +659,8 @@ def ord_rebuild(i, why: str = "", log=None) -> bool:
                         moved = ord_height(i) > at
                     except Exception:  # noqa: BLE001  (it is starting)
                         pass
+                if (RUN / "STOP").exists():
+                    return False
                 if moved and not ord_panic(i):
                     say(f"ord {i}: {again}; what it had committed is the node's chain: its server is started again and goes on from height {at}")
                     return True
@@ -379,6 +669,8 @@ def ord_rebuild(i, why: str = "", log=None) -> bool:
             ord_stop(i)
             if (d / "index.redb").exists():
                 (d / "index.redb").rename(d / f"index-set-aside-{stamp}.redb")
+            if (RUN / "STOP").exists() or cli(i, "getblockcount", check=False, timeout=5) == "":
+                return False
             ord_up(i)
             say(f"ord {i}: {again}; its index is set aside and built again from the node's chain")
             for line in notes[1:]:
@@ -391,15 +683,23 @@ def ord_rebuild(i, why: str = "", log=None) -> bool:
 def ord_ensure(i, tries=5) -> None:
     """Node i's ord server answers: started if there is none, and started again if it gave up
     because the one before it was still closing the index."""
+    if (RUN / "STOP").exists():
+        return
     for _ in range(tries):
+        if (RUN / "STOP").exists():
+            return
         try:
             ord_get(i, "/status")
             return
         except Exception:  # noqa: BLE001
             pass
         if not ord_running(i):
+            if (RUN / "STOP").exists():
+                return
             ord_up(i)
         for _ in range(60):
+            if (RUN / "STOP").exists():
+                return
             try:
                 ord_get(i, "/status")
                 return
@@ -407,6 +707,8 @@ def ord_ensure(i, tries=5) -> None:
                 time.sleep(0.5)
             if not ord_running(i):
                 break
+        if (RUN / "STOP").exists():
+            return
         time.sleep(2)
 
 
@@ -531,6 +833,8 @@ def ord_heal(i) -> bool:
     is given a minute of looking (four looks or more, none more than a minute after the one
     before); a stopped indexer or a buried orphan is certain when the next look finds the very
     same. Then the index is rebuilt. True: it is not right at the moment."""
+    if (RUN / "STOP").exists():
+        return False
     st = _fork.setdefault(i, [0.0, 0, 0, 0.0, 0.0, None])
     now = time.time()
     if now - st[0] >= 5:
@@ -558,6 +862,8 @@ def ord_wait(i, height=None, timeout=300):
     on a chain the node has abandoned (ord_rebuild) never gets there by itself: it is built again."""
     t0 = time.time()
     while True:
+        if (RUN / "STOP").exists():
+            raise RuntimeError("stopped")
         want = height if height is not None else cli(i, "getblockcount")
         there = False
         try:
@@ -566,7 +872,9 @@ def ord_wait(i, height=None, timeout=300):
             pass
         built = _fork.get(i, [0, 0, 0])[2]
         off = ord_heal(i)
-        if _fork[i][2] != built:
+        if (RUN / "STOP").exists():
+            raise RuntimeError("stopped")
+        if _fork.get(i, [0, 0, 0])[2] != built:
             t0 = time.time()  # counted from here: the whole chain is indexed again
         if there and not off:
             return

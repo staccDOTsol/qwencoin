@@ -57,6 +57,69 @@ python ergo/verify.py ./ergo-mxfp8-circuits/model-qwencoin-circuits.safetensors
 python ergo/bridge.py --shard ./ergo-mxfp8-circuits/model-qwencoin-circuits.safetensors --self-test
 ```
 
+## Stop / Killswitch (by OS)
+
+Detached `tools/chain.py` and `tools/fun.py` helpers (or the Windows `QwencoinFamilyFleet` scheduled supervisor) watch `run/STOP` and supervise child daemons (`qwencoind`, `ord`, `hashfund`, `hashfun`). Killing only a single child process without creating `run/STOP` and stopping the supervisor first causes the helper to respawn it.
+
+**Linux (Arch, Ubuntu, Debian, Fedora)**
+
+```bash
+# Clean stop:
+cd ~/qwencoin && bash tools/pipeline.sh down   # aliases: stop, kill
+
+# Immediate nuclear killswitch:
+mkdir -p ~/qwencoin/run && touch ~/qwencoin/run/STOP
+pkill -9 -f '[t]ools/(chain|fun)\.py' || true
+pkill -9 -f '[q]wencoind|[h]ashfund|[h]ashfun|/[o]rd ' || true
+pgrep -af '[q]wencoind|[t]ools/(chain|fun)\.py|[h]ashfun|/[o]rd ' || echo "All Qwencoin processes stopped"
+
+# Optional: disable CPU mining, hashfun, or local mind loops in local.env:
+printf 'MINERS=0\nFUN=0\nMINDS=0\n' >> ~/qwencoin/local.env
+```
+
+**macOS (Apple Silicon & Intel)**
+
+```bash
+# Clean stop:
+cd ~/qwencoin && bash tools/pipeline.sh down   # aliases: stop, kill
+
+# Immediate killswitch:
+mkdir -p ~/qwencoin/run && touch ~/qwencoin/run/STOP
+pkill -9 -f '[t]ools/(chain|fun)\.py' || true
+pkill -9 -f '[q]wencoind|[h]ashfund|[h]ashfun|/[o]rd ' || true
+pgrep -lf '[q]wencoind|[t]ools/(chain|fun)\.py|[h]ashfun|/[o]rd ' || echo "All Qwencoin processes stopped"
+```
+
+**Windows (WSL2 node + native `QwencoinFamilyFleet` PowerShell service)**
+
+```powershell
+# WSL2 node clean stop + fallback killswitch:
+wsl -e bash -c "cd ~/qwencoin && bash tools/pipeline.sh down"
+wsl -e bash -c "mkdir -p ~/qwencoin/run && touch ~/qwencoin/run/STOP; pkill -9 -f '[t]ools/(chain|fun)\.py' || true; pkill -9 -f '[q]wencoind|[h]ashfund|[h]ashfun|/[o]rd ' || true; pgrep -af '[q]wencoind|[t]ools/(chain|fun)\.py|[h]ashfun|/[o]rd ' || echo 'All Qwencoin processes stopped'"
+wsl --terminate Ubuntu-24.04
+
+# Native Windows QwencoinFamilyFleet supervisor (ergo/local-fleet/):
+powershell -ExecutionPolicy Bypass -File .\ergo\local-fleet\stop_qwencoin_fleet.ps1
+schtasks /End /TN QwencoinFamilyFleet
+schtasks /Delete /TN QwencoinFamilyFleet /F
+```
+
+## Verification Scope & Beta Candor
+
+> **Research & Candor Notice:** Experimental, unaudited open-source research software — not financial or investment advice, and no promise of price, liquidity, or return.
+
+- **Machine-checked local receipts:** SHA-256 NIST/boundary/random vectors, 4/4 stage ablations, QWork/1 golden vectors, and `qwork.bin` round-trips are verified locally via `ergo/verify.py`.
+- **Small-scale unaudited beta network:** Public Qwencoin and `/fun` networks are experimental, small-scale research deployments carrying full loss risk.
+- **Explicit non-claims:** A valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.
+
+## Plain-English Glossary
+
+- **QWork/1**: a proof-of-work puzzle computed by running fixed neural-network weight matrices on a block header.
+- **Weight-resident circuit**: verification math stored directly inside a `safetensors` weight shard (array-only format with no runnable code).
+- **MXFP4 / MXFP8 / BF16**: compact number formats trading numeric precision for lower GPU memory use.
+- **DSpark (speculative decoding)**: a smaller helper model that drafts several tokens ahead for a larger model to check in one pass.
+- **Ablation**: intentionally corrupting one tensor or stage to prove the output truly depends on it.
+
 ## License
 
 The code in `ergo/` follows this repository's license. The published Amazon Ergo model

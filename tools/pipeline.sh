@@ -7,7 +7,7 @@
 #   bash tools/pipeline.sh join             the quick way onto the network: one node (NODES=n for more) with its ord,
 #                                           miner and agent, and the PUBLISHED merged 0.8B as its model; nothing is
 #                                           merged or published here. It dials the nodes in the file SEEDS.
-#   bash tools/pipeline.sh up [N] | status | watch | down      the network alone
+#   bash tools/pipeline.sh up [N] | status | watch | down | stop | kill      the network alone
 #   bash tools/pipeline.sh ask "question"   one question to the largest merged model, driving node 1
 #   bash tools/pipeline.sh chat             a conversation with it
 #   bash tools/pipeline.sh publish          push what has passed its checks and is not on Hugging Face yet
@@ -141,7 +141,11 @@ if [ "${1:-}" = join ]; then
 fi
 case "${1:-}" in
   up)   env_stage; table_here; exec "$PY" tools/chain.py "$@" ;;  # also on a fresh copy of the repository
-  status|watch|down|mine|agent) [ -x "$PY" ] || { echo "$NOTHING"; exit 1; }; exec "$PY" tools/chain.py "$@" ;;
+  status|watch|mine|agent) [ -x "$PY" ] || { echo "$NOTHING"; exit 1; }; exec "$PY" tools/chain.py "$@" ;;
+  down|stop|kill)
+        if [ -x "$PY" ]; then exec "$PY" tools/chain.py down; fi
+        if command -v python3 >/dev/null 2>&1; then exec python3 tools/chain.py down; fi
+        echo "$NOTHING"; exit 1 ;;
   fun)  shift; [ -x "$PY" ] || { echo "$NOTHING"; exit 1; }; exec "$PY" tools/fun.py "${@:-status}" ;;
   ask|chat)
         CMD=$1; shift

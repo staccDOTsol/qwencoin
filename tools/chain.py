@@ -6,7 +6,7 @@ model's weights, with its own ord, its own miner and its own identity on the gra
     python3 tools/chain.py minds [N]   wait until every node's model has spoken on the graph
     python3 tools/chain.py status
     python3 tools/chain.py watch       follow the chain, one line per block (Ctrl-C leaves it running)
-    python3 tools/chain.py down        stop miners, agents, ords and nodes
+    python3 tools/chain.py down        stop miners, agents, ords and nodes (aliases: stop, kill)
 
 Node 1 listens on the chain's port (8733) on every interface: another machine joins with
 `qwencoind -addnode=<this host>:8733`. To reach nodes elsewhere, QWEN_SEEDS=host:port,.. before up.
@@ -42,7 +42,7 @@ curve with FUN_CPU of one core and pays what its blocks owe out of a wallet of i
 fills within FUN_LIMIT (MIND_LIMIT unless set). The node's model is then also offered, in its turn, to
 mine a block of such a coin or to make a coin of its own.
 """
-import json, os, signal, subprocess, sys, time
+import json, os, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +54,34 @@ import net  # noqa: E402
 RUN = net.RUN
 PIDS = RUN / "pids"
 STOP = RUN / "STOP"
+_STOP_EVENT = threading.Event()
+
+
+def _install_stop_signals() -> None:
+    """Install SIGTERM/SIGINT handlers so long-running helper loops exit promptly."""
+    def _on_stop(_signum, _frame):
+        _STOP_EVENT.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _on_stop)
+        except (OSError, ValueError):
+            pass
+
+
+def _should_stop() -> bool:
+    return _STOP_EVENT.is_set() or STOP.exists()
+
+
+def _sleep_stop(seconds: float, step: float = 0.5) -> bool:
+    """Sleep up to `seconds`, waking early on STOP or signal. Returns True if stopping."""
+    deadline = time.monotonic() + max(0.0, float(seconds))
+    while not _should_stop():
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            return False
+        _STOP_EVENT.wait(min(step, rem))
+    return True
 TRIES = int(os.environ.get("QWEN_TRIES", "24"))  # nonces per burst: short bursts so RPC stays responsive
 MINE_PAUSE = float(os.environ.get("QWEN_MINE_PAUSE", "0"))  # optional breather between bursts on small CPU seeds
 BOND, DELAY = 100_000_000, 144  # sats an identity locks, blocks it stays slashable after leaving
@@ -480,17 +508,54 @@ def up(n):
 FLUSH_EVERY = int(os.environ.get("QWEN_FLUSH_EVERY", "600"))  # seconds between a node's writes of its chain state to disk
 
 
+def _mine_burst(i, addr: str, tries: int, timeout: float = 900.0) -> None:
+    """Run one generatetoaddress burst via Popen, polling every 0.5s so STOP/SIGTERM terminates it cleanly."""
+    cmd = [str(net.BIN / "qwencoin-cli"), f"-datadir={net.datadir(i)}", f"-rpcclienttimeout={int(timeout)}",
+           "generatetoaddress", "1", str(addr), str(tries)]
+    kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "stdin": subprocess.DEVNULL}
+    if os.name == "posix":
+        kw["start_new_session"] = True
+    p = subprocess.Popen(cmd, **kw)
+    deadline = time.monotonic() + timeout + 30.0
+    try:
+        while p.poll() is None:
+            if _should_stop():
+                net.kill_pids([p.pid], grace=2.0, include_pgid=True)
+                return
+            if time.monotonic() > deadline:
+                net.kill_pids([p.pid], grace=2.0, include_pgid=True)
+                raise RuntimeError(f"n{i} generatetoaddress: no answer in {int(timeout)}s")
+            _STOP_EVENT.wait(0.5)
+        _out, err = p.communicate(timeout=5)
+        if p.returncode and not _should_stop():
+            raise RuntimeError(f"n{i} generatetoaddress: {(err or '').strip()}")
+    finally:
+        if p.poll() is None:
+            net.kill_pids([p.pid], grace=1.0, include_pgid=True)
+            try:
+                p.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+        for stream in (p.stdout, p.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+
+
 def mine(i):
     """Bursts of nonces on the node's current tip. Two cases in which a block would only be thrown
     away are waited out (for a bounded time, then it mines regardless): a node with no block yet
     that knows of nodes elsewhere (SEEDS, or QWEN_MINE_WAIT=seconds on a node that is dialed
     instead of dialing) and is not connected to anyone, and a node whose peers are further along
     than it is (it is still fetching their chain)."""
+    _install_stop_signals()
     addr = addrs()[i]
     patience = int(os.environ.get("QWEN_MINE_WAIT") or (600 if net.seeds() else 0))
     t0, looked, behind, ord_behind, hold, said = time.time(), 0.0, None, None, None, None
     flushed, lonely, reseeded = time.time(), None, 0.0
-    while not STOP.exists():
+    while not _should_stop():
         try:
             if hold or time.time() - looked > 5:
                 looked = time.time()
@@ -516,6 +581,8 @@ def mine(i):
                 elif said and not hold:
                     print(time.strftime("%H:%M:%S"), f"mining on height {info['blocks']}", flush=True)
                 said = hold
+            if _should_stop():
+                break
             if time.time() - flushed > FLUSH_EVERY:
                 # The node writes its chain state to disk once a day (Bitcoin's interval) and when it is stopped.
                 # A machine that goes down hard comes back on the state of that last write: four nodes came back
@@ -525,14 +592,16 @@ def mine(i):
                 flushed = time.time()
                 net.cli(i, "gettxoutsetinfo", "none", check=False, timeout=300)
             if hold:
-                time.sleep(3)
+                _sleep_stop(3)
                 continue
-            net.cli(i, "generatetoaddress", 1, addr, TRIES)
+            _mine_burst(i, addr, TRIES)
             if MINE_PAUSE > 0:
-                time.sleep(MINE_PAUSE)
+                _sleep_stop(MINE_PAUSE)
         except Exception as e:  # the node is restarting, or busy
+            if _should_stop():
+                break
             print(time.strftime("%H:%M:%S"), str(e)[:200], flush=True)
-            time.sleep(3)
+            _sleep_stop(3)
 
 
 def sweep(i):
@@ -540,13 +609,14 @@ def sweep(i):
     of what it mines to an address elsewhere: QWEN_SWEEP_TO=address, QWEN_SWEEP_KEEP=coins (5)."""
     from graph.identity import node_lock
 
+    _install_stop_signals()
     to, keep = os.environ["QWEN_SWEEP_TO"], int(float(os.environ.get("QWEN_SWEEP_KEEP", "5")) * 10**8)
 
     def say(*x):
         print(time.strftime("%H:%M:%S"), f"n{i}", *x, flush=True)
 
     say(f"what this node holds beyond {keep / 1e8:g} coins goes to {to}")
-    while not STOP.exists():
+    while not _should_stop():
         try:
             net.ord_wait(i, net.cli(i, "getblockcount"), timeout=120)
             have = net.ord_wallet(i, "balance").get("cardinal", 0)
@@ -555,11 +625,10 @@ def sweep(i):
                     r = net.ord_wallet(i, "send", "--fee-rate", "2", to, f"{have - keep}sat")
                 say(f"sent {(have - keep) / 1e8:.2f} coins on: {r.get('txid', r) if isinstance(r, dict) else r}")
         except Exception as e:
-            say("retry:", str(e).strip().splitlines()[-1][:200] if str(e).strip() else type(e).__name__)
-        for _ in range(60):
-            if STOP.exists():
+            if _should_stop():
                 break
-            time.sleep(5)
+            say("retry:", str(e).strip().splitlines()[-1][:200] if str(e).strip() else type(e).__name__)
+        _sleep_stop(300)
 
 
 # mined outputs a wallet may hold before they are put together; how many go into one transaction; how many of the newest stay
@@ -614,6 +683,7 @@ def agent(i):
     from graph import protocol as P
     from graph.identity import Identity
 
+    _install_stop_signals()
     ident = Identity(i)
     with ident.use() as (a, st):
         name, pid = a.name, a.pid.hex()
@@ -625,7 +695,7 @@ def agent(i):
     from graph import index as _index
     _index.NOTE = say  # a long reading of the chain says how far it is, here
     last, swept, tidied = 0.0, 0.0, 0.0
-    while not STOP.exists():
+    while not _should_stop():
         try:
             h = net.cli(i, "getblockcount")
             net.ord_wait(i, h, timeout=120)
@@ -676,8 +746,10 @@ def agent(i):
                         say(f"took a stake back out of its covenant after its delay: {sats:,d} sats, onto the identity's own key ({iid[:16]}.., in {txid})" if step == "withdrawn"
                             else f"collected a stake it took back: {sats:,d} sats into the wallet ({iid[:16]}.., in {txid})")
         except Exception as e:
+            if _should_stop():
+                break
             say("retry:", str(e).strip().splitlines()[-1][:200])
-        time.sleep(15)
+        _sleep_stop(15)
 
 
 def mind(i):
@@ -689,6 +761,7 @@ def mind(i):
     epoch, the audit) stay with the agent."""
     import random
 
+    _install_stop_signals()
     import torch
     torch.set_num_threads(int(os.environ.get("MIND_THREADS") or max(2, (os.cpu_count() or 4) // 8)))
     from graph.identity import read as identity
@@ -724,8 +797,8 @@ def mind(i):
     except Exception as e:  # noqa: BLE001
         say("its wallet could not be timed:", str(e).strip().splitlines()[-1][:160] if str(e).strip() else type(e).__name__)
     index_said = False
-    time.sleep(random.uniform(0, 20) * (i - 1))  # the minds of one machine do not all speak at once
-    while not STOP.exists():
+    _sleep_stop(random.uniform(0, 20) * (i - 1))  # the minds of one machine do not all speak at once
+    while not _should_stop():
         try:
             h = net.cli(i, "getblockcount")
             t_ord = time.time()
@@ -733,7 +806,7 @@ def mind(i):
             t_ord = time.time() - t_ord  # how long this node's ord took to have the block the node has
             if node.coins() < 50_000:
                 say(f"height {h}: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)")
-                time.sleep(30)
+                _sleep_stop(30)
                 continue
             me = (identity(i) or {}).get("name", f"node {i}")
             if talk_again(say):  # its words and its pacing, if the file has changed (the model stays loaded)
@@ -750,7 +823,7 @@ def mind(i):
                     write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
                 else:
                     say(f"height {h}: session write budget reached ({write_budget.posts_used}/{write_budget.max_posts}); waiting for TTL reset")
-                    time.sleep(60)
+                    _sleep_stop(60)
                     continue
             r = mind_round(s, node, me, h, st.get("passed", []), address=addrs().get(i, ""), act=offer, pending=[p[0] for p in pend], angle=angle,
                            own=talk.MIND_OWN > 0 and st.get("since_own", 0) >= talk.MIND_OWN)
@@ -799,6 +872,8 @@ def mind(i):
                 say(f"   {'published' if spoke else 'not published (' + r['why'] + ')'}: {r['answer'][:400]!r}"
                     + (f" with {len(r['posted'].get('att', []))} inscription(s) attached" if spoke and r["posted"].get("att") else ""))
         except Exception as e:
+            if _should_stop():
+                break
             spoke, r = False, {"kind": "error"}
             say("retry:", str(e).strip().splitlines()[-1][:200] if str(e).strip() else type(e).__name__)
         gap = talk.MIND_GAP if st["posts"] else min(talk.MIND_GAP, 90)  # until it has spoken once, it tries again soon
@@ -807,13 +882,11 @@ def mind(i):
         elif r["kind"] != "error" and not spoke:
             gap = min(gap, 120)  # it declined, or what it wrote was not published: another conversation may be waiting
         t_round, t_next = time.time(), time.time() + gap * random.uniform(0.8, 1.2)
-        while time.time() < t_next and not STOP.exists():
-            for _ in range(6):
-                if STOP.exists():
-                    break
-                time.sleep(5)
+        while time.time() < t_next and not _should_stop():
+            if _sleep_stop(30):
+                break
             # written to in the meantime: its turn comes sooner
-            if time.time() - t_round >= talk.MIND_QUICK:
+            if time.time() - t_round >= talk.MIND_QUICK and not _should_stop():
                 try:
                     if mind_pick(node.threads(), node.height_of, net.cli(i, "getblockcount"), st.get("passed", []))[0] == "answer":
                         break
@@ -941,22 +1014,89 @@ def stop_helpers():
 
 
 def down():
-    RUN.mkdir(exist_ok=True)
-    STOP.write_text("stop")
-    for f in sorted(PIDS.glob("*.pid")):
+    """Deterministically stop every helper, hashfun node, ord server, and qwencoind scoped to RUN/ROOT."""
+    # a. Create RUN / STOP first so no loop or watchdog spawns anything new
+    RUN.mkdir(parents=True, exist_ok=True)
+    STOP.write_text("stop\n")
+
+    # b. Terminate all PIDs in PIDS/*.pid (and their POSIX process groups), wait up to 8s,
+    #    escalate survivors to SIGKILL, THEN unlink .pid files
+    pid_files = sorted(PIDS.glob("*.pid")) if PIDS.exists() else []
+    anc = net.ancestor_pids()
+    tracked_pids = []
+    orphan_pgids = []
+    for f in pid_files:
         try:
-            os.kill(int(f.read_text()), signal.SIGTERM)
+            pid = int(f.read_text().strip())
         except (OSError, ValueError):
+            continue
+        if pid <= 1 or pid in anc:
+            continue
+        tracked_pids.append(pid)
+        if not net.pid_alive(pid) and net.pgid_members({pid}, anc):
+            orphan_pgids.append(pid)
+    pid_survivors = net.kill_pids(tracked_pids, grace=8.0, include_pgid=True, extra_pgids=orphan_pgids) if (tracked_pids or orphan_pgids) else []
+    for f in pid_files:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:
             pass
-        f.unlink()
-    subprocess.run(["pkill", "-f", "--", f"--data-dir {RUN}/ord"], capture_output=True)
-    try:  # the nodes of the hashfun launches this folder follows, before the node whose chain they read
+
+    # c. Sweep any remaining helper processes referencing ROOT or RUN for tools/chain.py or tools/fun.py
+    run_s = str(RUN)
+    root_s = str(ROOT)
+    default_run = (RUN.resolve() == (ROOT / "run").resolve())
+
+    def _match_helper(pid: int, cmd: str) -> bool:
+        if "tools/chain.py" not in cmd and "tools/fun.py" not in cmd:
+            return False
+        if net._has_path_prefix(cmd, run_s) or net.proc_env_has(pid, f"QWEN_RUN={run_s}"):
+            return True
+        if default_run and net._has_path_prefix(cmd, root_s):
+            return True
+        return False
+
+    helpers = net.find_procs(_match_helper)
+    if helpers:
+        net.kill_pids(helpers, grace=4.0, include_pgid=True)
+
+    # d. Stop hashfun nodes and scoped hashfun stragglers
+    try:
         import fun
         fun.down()
     except Exception as e:  # noqa: BLE001
-        print(f"fun: {str(e)[:120]}")
+        print(f"fun: {str(e)[:120]}", flush=True)
+
+    # e. Stop all ord servers for RUN via ord_stop + fallback scoped cleanup
+    for d in sorted(RUN.glob("ord[0-9]*")):
+        if d.name[3:].isdigit():
+            net.ord_stop(int(d.name[3:]), patience=12)
+    ord_needle = f"--data-dir {RUN}/ord"
+    ord_rem = net.find_procs(lambda _pid, cmd: ord_needle in cmd)
+    if ord_rem:
+        net.kill_pids(ord_rem, grace=4.0, include_pgid=True)
+
+    # f. Stop qwencoind nodes for RUN (wait up to 15s + SIGTERM 5s -> SIGKILL)
     net.down()
-    print("stopped; the chain and the wallets are in", RUN)
+
+    # g. Verify and report remaining scoped processes
+    fun_home = str(RUN / "fun")
+
+    def _match_any_remaining(pid: int, cmd: str) -> bool:
+        if _match_helper(pid, cmd):
+            return True
+        if ord_needle in cmd:
+            return True
+        if "qwencoind" in cmd and net._matches_qwen_datadir(cmd, RUN):
+            return True
+        low = cmd.lower()
+        if ("hashfund" in low or "hashfun" in low) and (net._has_path_prefix(cmd, fun_home) or net.proc_env_has(pid, f"HASHFUN_HOME={fun_home}")):
+            return True
+        return False
+
+    remaining = sorted(set(net.find_procs(_match_any_remaining)) | {p for p in pid_survivors if net.pid_alive(p)})
+    print(f"stopped ({len(remaining)} remaining); the chain and the wallets are in {RUN}", flush=True)
+    return remaining
 
 
 if __name__ == "__main__":
@@ -995,7 +1135,7 @@ if __name__ == "__main__":
         status()
     elif cmd == "watch":
         watch()
-    elif cmd == "down":
+    elif cmd in ("down", "stop", "kill"):
         down()
     else:
         sys.exit(__doc__)

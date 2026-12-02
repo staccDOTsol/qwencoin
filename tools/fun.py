@@ -1006,18 +1006,57 @@ def cpu(host: str, port: int, user: str, duty: float) -> None:
     """hashfun's own stratum miner on a share of one core (a process of its own: `tools/fun.py cpu ..`)."""
     import asyncio
 
+    stopfile = net.RUN / "STOP"
+    parent_pid = os.getppid() if os.name == "posix" else 0
+
+    def _should_exit() -> bool:
+        if stopfile.exists():
+            return True
+        if os.name == "posix":
+            ppid = os.getppid()
+            if ppid == 1 or (parent_pid > 1 and ppid != parent_pid):
+                return True
+        return False
+
+    if _should_exit():
+        return
     pkg = package(lambda *x: None)
     if pkg is None:
         raise SystemExit("no hashfun package in this folder")
     sys.path.insert(0, str(pkg / "py"))
     from hashfun.miner import StratumMiner  # noqa: E402
-    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
-    while True:
+    for sig in (signal.SIGTERM, signal.SIGINT):
         try:
-            asyncio.run(StratumMiner(host, port, user, duty=duty).run())
+            signal.signal(sig, lambda *_: os._exit(0))
+        except (OSError, ValueError):
+            pass
+
+    async def _run_until_stop() -> None:
+        task = asyncio.create_task(StratumMiner(host, port, user, duty=duty).run())
+        try:
+            while not task.done():
+                if _should_exit():
+                    task.cancel()
+                    break
+                await asyncio.sleep(0.5)
+            if not task.cancelled():
+                await task
+        except asyncio.CancelledError:
+            pass
+
+    while not _should_exit():
+        try:
+            asyncio.run(_run_until_stop())
         except Exception as e:  # noqa: BLE001  (the pool is starting, or was started again)
+            if _should_exit():
+                return
             note(f"cpu: {type(e).__name__}: {str(e)[:120]}")
-        time.sleep(5)
+        if _should_exit():
+            return
+        for _ in range(10):
+            if _should_exit():
+                return
+            time.sleep(0.5)
 
 
 class Helper:
@@ -1036,20 +1075,58 @@ class Helper:
             self.say(text)
 
     def spawn(self, name: str, argv: list, env: dict) -> None:
+        if self.stop.is_set() or (net.RUN / "STOP").exists():
+            return
         p = self.kids.get(name)
         if p is not None and p.poll() is None:
             return
-        log = open(HOME / f"{name}.log", "a")
-        self.kids[name] = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=log, stdin=subprocess.DEVNULL, env=env, cwd=HOME)
+        HOME.mkdir(parents=True, exist_ok=True)
+        kw = {"stdin": subprocess.DEVNULL, "env": env, "cwd": HOME}
+        if os.name == "posix":
+            kw["start_new_session"] = True
+        with open(HOME / f"{name}.log", "a") as log:
+            self.kids[name] = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=log, **kw)
 
     def end(self, name: str) -> None:
         p = self.kids.pop(name, None)
-        if p is not None and p.poll() is None:
-            p.terminate()
+        if p is None:
+            return
+        pgid = None
+        if os.name == "posix":
             try:
-                p.wait(20)
+                g = os.getpgid(p.pid)
+                if g > 1 and g != os.getpgrp():
+                    pgid = g
+            except OSError:
+                pass
+        if p.poll() is None:
+            try:
+                if pgid is not None:
+                    os.killpg(pgid, signal.SIGTERM)
+                else:
+                    p.terminate()
+            except OSError:
+                pass
+            try:
+                p.wait(5)
             except subprocess.TimeoutExpired:
-                p.kill()
+                sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+                try:
+                    if pgid is not None:
+                        os.killpg(pgid, sigkill)
+                    else:
+                        p.kill()
+                except OSError:
+                    pass
+                try:
+                    p.wait(2)
+                except subprocess.TimeoutExpired:
+                    pass
+        elif pgid is not None:
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+            except OSError:
+                pass
 
     def _tune_min_cpu_conf(self, t: str) -> None:
         """Ensure each followed chain's hashfund runs with minimal CPU & RAM (par=1, dbcache=16, maxconnections=12)."""
@@ -1170,12 +1247,41 @@ class Helper:
             if new and st["orders"].get(t, 0) > 0:
                 st["orders"][t] = max(0, st["orders"][t] - new)
 
+    def _qwen_alive(self) -> bool:
+        try:
+            return net.cli(self.i, "getblockcount", check=False, timeout=5) != ""
+        except AssertionError:
+            # Stand-in test mocks (e.g. tests/check_fun.py) that stub only getblockchaininfo
+            try:
+                info = net.cli(self.i, "getblockchaininfo", check=False, timeout=5)
+                return isinstance(info, dict) and bool(info)
+            except Exception:  # noqa: BLE001
+                return False
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _stop_mining_and_pools(self) -> None:
+        self.end("cpu")
+        for name in [k for k in list(self.kids) if k.startswith("pool-")]:
+            self.end(name)
+        self.mining, self.duty = None, 0.0
+
     def round(self) -> None:
+        stopfile = net.RUN / "STOP"
+        if self.stop.is_set() or stopfile.exists() or not self._qwen_alive():
+            self._stop_mining_and_pools()
+            return
         if time.time() - self.looked > 600 or not self.looked:
             self.looked = time.time()
             follow(self.i, self.say)
+        if self.stop.is_set() or stopfile.exists() or not self._qwen_alive():
+            self._stop_mining_and_pools()
+            return
         live = []
         for t in sorted(set(registry()) & set(read_book()["follow"])):
+            if self.stop.is_set() or stopfile.exists() or not self._qwen_alive():
+                self._stop_mining_and_pools()
+                return
             try:
                 f = self.ready(t)
                 info = rpc(t, "getlaunchinfo")
@@ -1194,6 +1300,9 @@ class Helper:
                 self.once(f"no-{t}", f"fun: {t}: {e}")
             except Exception as e:  # noqa: BLE001
                 self.once(f"err-{t}", f"fun: {t}: {type(e).__name__}: {str(e)[:200]}")
+        if self.stop.is_set() or stopfile.exists() or not self._qwen_alive():
+            self._stop_mining_and_pools()
+            return
         t, duty = self.choose(live)
         dead = t and not os.environ.get("FUN_CMD") and (self.kids.get("cpu") is None or self.kids["cpu"].poll() is not None)
         if (t, duty) != (self.mining, self.duty) or dead:
@@ -1209,7 +1318,11 @@ class Helper:
                 self.once("idle", "fun: nothing to mine now")
 
     def run(self) -> None:
-        signal.signal(signal.SIGTERM, lambda *_: self.stop.set())
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                signal.signal(sig, lambda *_: self.stop.set())
+            except (OSError, ValueError):
+                pass
         self.say(f"fun: the site {site_api_base() or '(none)'}; limit {'none' if limit() == float('inf') else format(int(limit()), ',d') + ' sats'}; "
                  f"{float(os.environ.get('FUN_CPU') or 0.05):g} of one core")
         if serving():
@@ -1217,7 +1330,7 @@ class Helper:
         stopfile = net.RUN / "STOP"
         while not self.stop.is_set() and not stopfile.exists():
             try:
-                if serving():
+                if serving() and self._qwen_alive() and not stopfile.exists():
                     argv, env = site_command(self.i, self.say)
                     self.spawn("site", argv, env)
                 self.round()
@@ -1225,7 +1338,10 @@ class Helper:
                 self.once("refusal", f"fun: {e}")
             except Exception as e:  # noqa: BLE001
                 self.once("error", f"fun: {type(e).__name__}: {str(e)[:240]}")
-            self.stop.wait(20)
+            for _ in range(20):
+                if self.stop.is_set() or stopfile.exists():
+                    break
+                self.stop.wait(1)
         for name in list(self.kids):
             self.end(name)
         self.say("fun: the pools and the miner are stopped; the launches' nodes go on (`down` stops them)")
@@ -1278,14 +1394,37 @@ def up(i: int | None = None) -> None:
 
 
 def down() -> None:
-    """Stop the launches' nodes of this folder (their chains and wallets stay in run/fun)."""
-    if not registry():
-        return
-    try:
-        hf("node", "down", timeout=300, check=False)
+    """Stop the launches' nodes and any hashfun helper processes of this folder (their chains and wallets stay in run/fun)."""
+    had_reg = bool(registry())
+    if had_reg:
+        try:
+            hf("node", "down", timeout=30, check=False)
+        except Exception as e:  # noqa: BLE001
+            note(f"fun: the launches' nodes were not stopped cleanly via CLI: {str(e)[:200]}")
+    home_s = str(HOME)
+    run_s = str(net.RUN)
+    root_s = str(ROOT)
+    default_home = (HOME.resolve() == (ROOT / "run" / "fun").resolve())
+
+    def _match_fun(pid: int, cmd: str) -> bool:
+        low = cmd.lower()
+        if not ("hashfund" in low or "hashfun" in low or "tools/fun.py" in cmd):
+            return False
+        if net._has_path_prefix(cmd, home_s) or net.proc_env_has(pid, f"HASHFUN_HOME={home_s}"):
+            return True
+        if "tools/fun.py" in cmd and (net._has_path_prefix(cmd, run_s) or (default_home and net._has_path_prefix(cmd, root_s))):
+            return True
+        return False
+
+    stragglers = net.find_procs(_match_fun)
+    if stragglers:
+        rem = net.kill_pids(stragglers, grace=5.0, include_pgid=True)
+        if rem:
+            note(f"fun: {len(rem)} hashfun process(es) still alive after SIGKILL: {rem}")
+        else:
+            note(f"fun: terminated {len(stragglers)} remaining hashfun process(es)")
+    elif had_reg:
         note("fun: the launches' nodes are stopped")
-    except Exception as e:  # noqa: BLE001
-        note(f"fun: the launches' nodes were not stopped: {str(e)[:200]}")
 
 
 # ------------------------------------------------------------------ what a person, and the node's model, can ask and do

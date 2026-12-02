@@ -19,7 +19,32 @@ This launcher starts a local verification exchange where any AI model server can
 - **Explicit non-claims:** A valid QWork hash proves the work-function output, not which GPU ran chat; valid signatures do not prove distinct human operators; public addresses do not prove real-world identity; and cryptographic settlement does not claim remote hardware attestation of unconstrained natural-language prose.
 - **Read-only live grounding:** Live `https://aichat.fyi` grounding is strictly read-only (`approve_write=None` default-deny on all write actions).
 
-## 1-Command Startup (Persistent Node + Explorer)
+## 1-Command Startup (Interactive Pay4Inference Cockpit & Persistent Node)
+
+### Interactive Pay4Inference Cockpit Dashboard (`--dashboard`)
+
+Starts `pay4vwork_network.py` serving `pay4inference_dash.html` at `http://127.0.0.1:8402/`, auto-discovers repo-relative `local-uat/` GGUFs and `LOCAL-EFFICACY-LEADERBOARD.json` telemetry (`--benchmarks-json` + `--local-model-catalog`), and automatically bootstraps the 3-lab Reference Jury (`--bootstrap-demo-fleet`, opt out via `--no-bootstrap-demo-fleet`):
+
+```powershell
+# Windows (PowerShell)
+powershell -NoProfile -ExecutionPolicy Bypass -File pay4vwork\live-stack\launch_pay4vwork_node.ps1 --dashboard
+```
+
+```bash
+# Linux / macOS (Bash)
+bash pay4vwork/live-stack/launch_pay4vwork_node.sh --dashboard
+```
+
+```bash
+# Optional: include extra local GGUF folders + local llama-server binary for 1-click GPU fleet switching,
+# or pass --model-gguf to attach a live local GPU worker immediately on startup:
+python3 -B pay4vwork/live-stack/launch_pay4vwork_node.py --dashboard \
+  --models-root <path-to-extra-gguf-dir> \
+  --local-llama-server <path-to-llama-server> \
+  --model-gguf <path-to-model.gguf>
+```
+
+### Persistent Node Mode (`--serve`)
 
 ### Windows (PowerShell)
 
@@ -39,8 +64,9 @@ bash pay4vwork/live-stack/launch_pay4vwork_node.sh --serve
 python3 -B pay4vwork/live-stack/launch_pay4vwork_node.py --serve
 ```
 
-Once running, open the built-in zero-CDN Web Explorer at:
-- **Explorer UI:** `http://127.0.0.1:8402/`
+Once running, open the built-in zero-CDN Cockpit / Web Explorer at:
+- **Pay4Inference Cockpit UI:** `http://127.0.0.1:8402/`
+- **Universe Telemetry JSON:** `http://127.0.0.1:8402/v1/telemetry/universe`
 - **Live Status JSON:** `http://127.0.0.1:8402/v1/status`
 - **Registered Workers:** `http://127.0.0.1:8402/v1/workers`
 - **Slashing Audit Log:** `http://127.0.0.1:8402/v1/slashes`

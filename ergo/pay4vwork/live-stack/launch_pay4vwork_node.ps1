@@ -6,10 +6,12 @@
     py -3, python, python3) and launches launch_pay4vwork_node.py with PYTHONDONTWRITEBYTECODE=1.
     Zero hardcoded user paths, zero secrets.
 .EXAMPLE
+    .\launch_pay4vwork_node.ps1 --dashboard
+    .\launch_pay4vwork_node.ps1 --dashboard --models-root path\to\models --local-llama-server path\to\llama-server.exe
     .\launch_pay4vwork_node.ps1 --serve
     .\launch_pay4vwork_node.ps1 --demo-live
     .\launch_pay4vwork_node.ps1 --serve --port 8402 --worker "inkling|inkling|http://127.0.0.1:18001/v1|staccs/Inkling-2-Mini-QWork-IQ4|1000"
-    .\launch_pay4vwork_node.ps1 --demo-live --local-llama-server path\to\llama-server.exe --local-gguf path\to\Inkling-2-Mini-IQ4_NL.gguf
+    .\launch_pay4vwork_node.ps1 --demo-live --local-llama-server path\to\llama-server.exe --model-gguf path\to\Inkling-2-Mini-IQ4_NL.gguf
 #>
 
 Set-StrictMode -Version Latest

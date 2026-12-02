@@ -5,6 +5,8 @@
 # Zero hardcoded user paths, zero secrets.
 #
 # Examples:
+#   ./launch_pay4vwork_node.sh --dashboard
+#   ./launch_pay4vwork_node.sh --dashboard --models-root /path/to/models --local-llama-server /path/to/llama-server
 #   ./launch_pay4vwork_node.sh --serve
 #   ./launch_pay4vwork_node.sh --demo-live
 #   ./launch_pay4vwork_node.sh --serve --port 8402 \

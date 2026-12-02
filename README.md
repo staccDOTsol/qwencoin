@@ -50,6 +50,9 @@ All 17 public Qwencoin ecosystem assets across 6 AI labs (Amazon Ergo, Inkling, 
 | [staccs/gpt-oss-120b-Qwencoin](https://huggingface.co/staccs/gpt-oss-120b-Qwencoin) | `openai/gpt-oss-120b` | Frontier Open-Weights 120B | 196.29 GB | Apache-2.0 |
 
 - **Live Local Hardware Scoreboard (`ergo/local-uat/`):** Six full open-weight models (`Qwen3-4B`, `Inkling-2-Mini-IQ4/Q8`, `Qwen3.5-9B`, `Qwen3-Coder-30B-A3B`, `Qwen3.6-35B-A3B`) passed **42/42 (100%)** live 7-scenario end-to-end generative UAT on a single AMD Radeon 8060S workstation (`0` unauthorized writes, `0` `hashlib`, `6/6` stock-loader PASS, `4/6` zero-config `tool_mode=baked`), alongside 3 real-weight native `gfx1151` HIP Ergo receipts — see [LOCAL-EFFICACY-LEADERBOARD.md](ergo/local-uat/scoreboard/LOCAL-EFFICACY-LEADERBOARD.md) for measured speeds, VRAM footprints, and explicit benchmark scope limits.
+- **Pay4Inference Cockpit Dashboard (`ergo/pay4vwork/`):** Launch the self-contained zero-CDN, zero-`innerHTML` local verification cockpit (`http://127.0.0.1:8402/`, served from `ergo/pay4vwork/protocol/pay4inference_dash.html`) with live weight-circuit mining (`x402-qwork`), `x402-qwc` escrow, `zkapi` vouchers, 3-lab Byzantine jury, `SlotReferenceFee` burst curve, `birth-image` PCR-extend lab, and local GPU fleet switching:
+  - Windows PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File ergo\pay4vwork\live-stack\launch_pay4vwork_node.ps1 --dashboard`
+  - Linux / macOS: `bash ergo/pay4vwork/live-stack/launch_pay4vwork_node.sh --dashboard`
 
 ## Run a node
 
@@ -274,7 +277,7 @@ OK (123s)
 | `ergo/wave4/` | 12 verified Wave-4 protocol & weight-circuit packs (`38` files): `token-wrap-floor-sim`, `pol-60-40-crank-sim`, `curve-shape-scanner`, `stale-quote-shield`, `zeroknows-egress-proxy`, `zkapi-credit-ledger`, `good-vibes-classifier`, `ripemd160-circuit-forge` (244-tensor neural RIPEMD-160 + `HASH160`), `secp256k1-schnorr-audit`, `compact-tx-codec`, `plain-english-explainer`, `repro-receipt-bundler` |
 | `ergo/wave5/` | 12 verified Wave-5 cross-pollination packs (`38` files): `epistemic-lane-engine`, `authority-truth-auditor`, `qwork-x402-barter`, `quadratic-ai-ratelimit`, `lecore-forensic-index`, `lean-to-runtime-compiler`, `slashable-oracle-court`, `multi-lab-jury`, `pinocchio-compact-spec`, `merkle-solvency-proof`, `towersync-batch-econ`, `cross-lab-nexus` |
 | `ergo/birth-image/` | Full 116-action `birth-image-runtime` & `birth-image-agent` catalog + zero-`hashlib` weight-resident PCR-extend/attestation mid-thought engine (`BIRTH-IMAGE-ACTION-CATALOG.json`, `birth_image_midthought.py`) |
-| `ergo/pay4vwork/` | Turnkey zero-`hashlib` `Pay4VerifiableWork` stack (`protocol/`: `x402-qwc`, `x402-qwork`, `zkapi`, `SlotReferenceFee`, PoGT/BIP-340 settlement, zero-CDN web explorer; `live-stack/`: `.ps1`/`.sh`/Python/Docker Compose multi-lab launchers & captured local Radeon 8060S live proof `LIVE-PAY4VWORK-RECEIPT.json`, `supply_drift=0`) |
+| `ergo/pay4vwork/` | Turnkey zero-`hashlib` `Pay4VerifiableWork` stack (`protocol/`: `pay4vwork_network.py`, zero-CDN/zero-`innerHTML` `pay4inference_dash.html` 5-tab cockpit + telemetry/UI APIs, `test_pay4vwork.py`, `test_pay4inference_dash.py`; `live-stack/`: `.ps1`/`.sh`/Python `--dashboard`/`--serve` & Docker Compose multi-lab launchers + captured local Radeon 8060S proof `LIVE-PAY4VWORK-RECEIPT.json`, `supply_drift=0`) |
 | `bake/` | Universal Qwencoin Baker (`qwencoin_bake.py`): bakes the 252-tensor circuit shard + 60-tool `minja`-safe Qwencoin Universe mid-thought template across 8 dialects |
 | `ecosystem/` | Global multi-model registry (`QWENCOIN-MODEL-REGISTRY.json`), heterogeneous fleet spec (`MULTI-MODEL-FLEET-SPEC.md`), and stdlib multi-backend router (`ergo_fleet_router.py`) |
 

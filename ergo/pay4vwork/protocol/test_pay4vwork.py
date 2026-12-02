@@ -35,6 +35,7 @@ import re
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from typing import Any
@@ -466,6 +467,28 @@ st_obj = json.loads(raw.decode("utf-8"))
 assert st_obj["hashlib_loaded"] is False
 assert st_obj["shard_attestation"]["canonical_verified"] is True
 assert st_obj["ledger"]["supply_drift"] == 0
+
+st_html, hdrs_html, _ = p4v.stdlib_http_request("GET", f"http://{{h}}:{{p}}/")
+assert st_html == 200 and "no-store" in hdrs_html.get("cache-control", "")
+
+st_u, _, raw_u = p4v.stdlib_http_request("GET", f"http://{{h}}:{{p}}/v1/telemetry/universe")
+assert st_u == 200
+u_obj = json.loads(raw_u.decode("utf-8"))
+assert u_obj["shard"]["tensors"] == 252 and u_obj["shard"]["universe_tools"] == 60
+assert u_obj["birth_image"]["pcr_in_weights"] is True
+
+pcr_body = json.dumps({{"pcr_hex": "00" * 32, "measurement_hex": "00" * 32, "ablate": True}}).encode("utf-8")
+st_pcr, _, raw_pcr = p4v.stdlib_http_request(
+    "POST",
+    f"http://{{h}}:{{p}}/v1/ui/birth-pcr-extend",
+    headers={{"Content-Type": "application/json"}},
+    body=pcr_body,
+)
+assert st_pcr == 200
+pcr_obj = json.loads(raw_pcr.decode("utf-8"))
+assert pcr_obj["pcr_new"] == "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+assert pcr_obj["ablation_diverges"] is True
+
 srv.shutdown()
 srv.server_close()
 ex.close()
@@ -1161,15 +1184,20 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         st, hdrs, html = _http_json(self.base_url, "GET", "/")
         self.assertEqual(st, 200)
         self.assertIn("text/html", hdrs.get("content-type", ""))
-        self.assertIn("Pay4VerifiableWork", html)
-        self.assertIn("Explicit Non-Claims", html)
+        self.assertIn("no-store", hdrs.get("cache-control", ""))
+        self.assertTrue("Pay4VerifiableWork" in html or "Pay4Inference" in html)
+        self.assertIn("Non-Claims", html)
         self.assertIn("textContent", html)
         # Strict XSS & Zero-CDN hygiene!
         self.assertNotIn("innerHTML", html)
         self.assertNotIn("outerHTML", html)
+        self.assertNotIn("insertAdjacentHTML", html)
         self.assertNotIn("document.write", html)
-        self.assertNotIn("http://", html)
-        self.assertNotIn("https://", html)
+        ext_cdn_re = re.compile(
+            r"(?:<script[^>]+src=|<link[^>]+href=|@import\s+url\()['\"]?https?://",
+            re.IGNORECASE,
+        )
+        self.assertIsNone(ext_cdn_re.search(html), "External CDN resource reference found in served HTML")
 
         st, _, status_json = _http_json(self.base_url, "GET", "/v1/status")
         self.assertEqual(st, 200)
@@ -1185,6 +1213,380 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertEqual(st, 200)
         self.assertEqual(ledger_json["supply_drift"], 0)
         self.assertTrue(ledger_json["zero_sum_conserved"])
+
+    # ------------------------------------------------------------------
+    # Test 11: `GET /v1/telemetry/universe` + `pay4inference_dash.html` Serving & Fallback
+    # ------------------------------------------------------------------
+    def test_11_telemetry_universe_and_dashboard_serving(self) -> None:
+        st, _, uni = _http_json(self.base_url, "GET", "/v1/telemetry/universe")
+        self.assertEqual(st, 200)
+        self.assertEqual(uni["shard"]["sha256"], p4v.CANONICAL_SHARD_SHA256)
+        self.assertEqual(uni["shard"]["tensors"], 252)
+        self.assertTrue(uni["shard"]["loaded"])
+        self.assertEqual(uni["shard"]["universe_tools"], 60)
+        self.assertEqual(uni["shard"]["atomic_actions"], 261)
+        self.assertEqual(uni["birth_image"]["actions"], 116)
+        self.assertEqual(uni["birth_image"]["compact_tools"], 10)
+        self.assertTrue(uni["birth_image"]["pcr_in_weights"])
+        self.assertFalse(uni["aichat"]["live"])
+        self.assertFalse(uni["local_gpu"]["enabled"])
+        self.assertEqual(uni["local_gpu"]["status"], "disabled")
+        # Leaderboard auto-loaded with zero local user paths
+        self.assertIsInstance(uni["local_benchmarks"], list)
+        if p4v.DEFAULT_BENCHMARKS_JSON_PATH.is_file():
+            self.assertGreaterEqual(len(uni["local_benchmarks"]), 6)
+
+        # Verify live-aichat telemetry fetcher + 30s cache + graceful offline fallback
+        calls = {"n": 0}
+
+        def _mock_aichat_fetch(method: str, url: str, hdrs: dict[str, str], body: bytes | None) -> tuple[int, str, bytes]:
+            calls["n"] += 1
+            if url.endswith("/graph/status.json"):
+                return 200, "application/json", json.dumps({"height": 14420, "peers": 9, "posts": 128, "bonded_identities": 17}).encode("utf-8")
+            return 404, "text/plain", b"not found"
+
+        live_ex = p4v.Pay4VWorkExchange(allow_live_aichat=True, aichat_http_fetcher=_mock_aichat_fetch)
+        try:
+            u1 = live_ex.telemetry_universe()
+            self.assertTrue(u1["aichat"]["live"])
+            self.assertEqual(u1["aichat"]["height"], 14420)
+            self.assertEqual(u1["aichat"]["peers"], 9)
+            self.assertEqual(u1["aichat"]["posts"], 128)
+            self.assertEqual(u1["aichat"]["bonded_identities"], 17)
+            self.assertFalse(u1["aichat"]["cached"])
+            u2 = live_ex.telemetry_universe()
+            self.assertTrue(u2["aichat"]["cached"])
+            self.assertEqual(calls["n"], 1)  # Cached for 30s!
+        finally:
+            live_ex.close()
+
+        # Verify GET / serves custom pay4inference_dash.html when present AND falls back cleanly when absent
+        orig_dash = p4v.DASHBOARD_HTML_PATH
+        with tempfile.TemporaryDirectory() as td:
+            custom_dash = Path(td) / "pay4inference_dash.html"
+            custom_dash.write_text("<!DOCTYPE html><html><body>CUSTOM_COCKPIT_DASH_MARKER</body></html>", encoding="utf-8")
+            try:
+                p4v.DASHBOARD_HTML_PATH = custom_dash
+                st_c, hdrs_c, html_c = _http_json(self.base_url, "GET", "/")
+                self.assertEqual(st_c, 200)
+                self.assertIn("no-store", hdrs_c.get("cache-control", ""))
+                self.assertIn("CUSTOM_COCKPIT_DASH_MARKER", html_c)
+
+                p4v.DASHBOARD_HTML_PATH = Path(td) / "nonexistent_dash.html"
+                st_f, hdrs_f, html_f = _http_json(self.base_url, "GET", "/")
+                self.assertEqual(st_f, 200)
+                self.assertIn("no-store", hdrs_f.get("cache-control", ""))
+                self.assertIn("Qwencoin Pay4VerifiableWork Exchange Explorer", html_f)
+            finally:
+                p4v.DASHBOARD_HTML_PATH = orig_dash
+
+    # ------------------------------------------------------------------
+    # Test 12: `POST /v1/ui/mine-qwork` Roundtrip & Browser `zkapi` Mint
+    # ------------------------------------------------------------------
+    def test_12_ui_mine_qwork_and_browser_zkapi_roundtrip(self) -> None:
+        prompt_text = "UI mined QWork/1 roundtrip verify sha256(0x616263)"
+        # Request absurd work_factor=999 -> capped cleanly at <= 16 for UI responsiveness!
+        st, _, mined = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/mine-qwork",
+            {
+                "prompt": prompt_text,
+                "worker_id": "ergo-honest",
+                "caller_id": "ui-miner-1",
+                "work_factor": 999,
+            },
+        )
+        self.assertEqual(st, 200, msg=mined)
+        self.assertTrue(mined["in_weights"])
+        self.assertLessEqual(mined["work_factor"], p4v.UI_QWORK_MAX_WORK_FACTOR)
+        self.assertIn("challenge", mined)
+        self.assertEqual(mined["stamp"]["rail"], "x402-qwork")
+        self.assertGreaterEqual(mined["attempts"], 1)
+
+        # Immediately submit that exact stamp to /v1/work/submit -> 1:1 canonical_request_digest parity!
+        st2, _, rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-ui-mined-qwork-1",
+                "worker_id": "ergo-honest",
+                "prompt": prompt_text,
+                "payment": mined["stamp"],
+            },
+            headers={"X-Caller-Id": "ui-miner-1"},
+        )
+        self.assertEqual(st2, 200, msg=rec)
+        self.assertEqual(rec["verdict"], "VERIFIED_SETTLED")
+        self.assertTrue(rec["settled"])
+        self.assertEqual(rec["escrow_accounting"]["supply_drift"], 0)
+
+        # Browser-friendly POST /v1/zkapi/mint without secret_commit_hex returns client_voucher in weights!
+        st_m, _, m_rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/zkapi/mint",
+            {"total_credits": 3, "sat_per_credit": 250},
+        )
+        self.assertEqual(st_m, 201, msg=m_rec)
+        self.assertIn("client_voucher", m_rec)
+        cv = m_rec["client_voucher"]
+        self.assertEqual(len(cv["chain_hex"]), 4)  # h0..h3
+        zk_proof = {
+            "rail": "zkapi",
+            "blinding_secret_hex": cv["blinding_secret_hex"],
+            "h0_hex": cv["h0_hex"],
+            "total_credits": 3,
+            "sat_per_credit": 250,
+            "epoch": m_rec["epoch"],
+            "leaf_index": m_rec["leaf_index"],
+            "leaf_count": m_rec["leaf_count"],
+            "merkle_root_hex": m_rec["merkle_root_hex"],
+            "merkle_proof": m_rec["merkle_proof"],
+            "prev_spent": 0,
+            "steps": 1,
+            "token_hex": cv["chain_hex"][1],
+        }
+        st_z, _, z_rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-ui-zkapi-browser-1",
+                "worker_id": "qwen-honest",
+                "prompt": "Browser minted ZKAPI voucher verification",
+                "payment": zk_proof,
+            },
+            headers={"X-Caller-Id": "ui-zkapi-browser-1"},
+        )
+        self.assertEqual(st_z, 200, msg=z_rec)
+        self.assertEqual(z_rec["verdict"], "VERIFIED_SETTLED")
+        self.assertEqual(z_rec["escrow_accounting"]["supply_drift"], 0)
+
+    # ------------------------------------------------------------------
+    # Test 13: `POST /v1/ui/birth-pcr-extend` Weight-Resident PCR + Ablation
+    # ------------------------------------------------------------------
+    def test_13_ui_birth_pcr_extend_and_ablation(self) -> None:
+        # Canonical 0^32 || 0^32 PCR extend + --ablate=round live divergence
+        st, _, res = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/birth-pcr-extend",
+            {"pcr_hex": "00" * 32, "measurement_hex": "00" * 32, "ablate": True},
+        )
+        self.assertEqual(st, 200, msg=res)
+        self.assertEqual(res["pcr_new"], "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b")
+        self.assertEqual(res["preimage_bytes"], 64)
+        self.assertTrue(res["in_weights"])
+        self.assertTrue(res["ablation_diverges"])
+        self.assertNotEqual(res["pcr_ablated"], res["pcr_new"])
+
+        # Text measurement extension
+        st2, _, res2 = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/birth-pcr-extend",
+            {"pcr_hex": res["pcr_new"], "measurement_text": "birth-image-manifest-v1", "ablate": False},
+        )
+        self.assertEqual(st2, 200, msg=res2)
+        self.assertEqual(len(res2["pcr_new"]), 64)
+        self.assertIsNone(res2["pcr_ablated"])
+
+        # Invalid hex rejected cleanly (400)
+        st3, _, err3 = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/birth-pcr-extend",
+            {"pcr_hex": "not-valid-hex"},
+        )
+        self.assertEqual(st3, 400)
+        self.assertEqual(err3["error"], "INVALID_PCR_HEX")
+
+    # ------------------------------------------------------------------
+    # Test 14: Live Cockpit Demos (`demo-slash`, `demo-burst`, `demo-jury`, `register-quick`)
+    # ------------------------------------------------------------------
+    def test_14_ui_demos_slash_burst_jury_and_register_quick(self) -> None:
+        # 14a. POST /v1/ui/demo-slash -> real adversarial lie slashed + 100% refunded + drift 0
+        st, _, sl = _http_json(self.base_url, "POST", "/v1/ui/demo-slash", {})
+        self.assertEqual(st, 200, msg=sl)
+        self.assertGreaterEqual(sl["slashed_sats"], p4v.MIN_WORKER_BOND_SATS)
+        self.assertEqual(sl["refunded_sats"], p4v.DEFAULT_BASE_QUOTE_SATS)
+        self.assertEqual(sl["supply_drift"], 0)
+        self.assertIsNotNone(sl["slash_proof"])
+        self.assertEqual(sl["receipt"]["verdict"], "SLASHED_FRAUD_REFUNDED")
+
+        # 14b. POST /v1/ui/demo-burst -> isolated quadratic curve without penalizing real caller
+        st_b, _, burst = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/demo-burst",
+            {"caller_id": "human-alice", "base_sats": 1_000},
+        )
+        self.assertEqual(st_b, 200, msg=burst)
+        self.assertEqual(burst["human_k1_surcharge"], 0)
+        self.assertEqual([s["surcharge_sats"] for s in burst["steps"]], [0, 100, 400, 900])
+        self.assertEqual([s["total_sats"] for s in burst["steps"]], [1000, 1100, 1400, 1900])
+        self.assertEqual([s["work_factor"] for s in burst["steps"]], [4, 8, 20, 40])
+        # Verify real caller "human-alice" is STILL untouched at k=1!
+        self.assertEqual(self.exchange.spam_shield.quote_for("human-alice")["k"], 1)
+
+        # 14c. POST /v1/ui/demo-jury (3/3 honest + 2/3 Byzantine!)
+        st_j1, _, j1 = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/demo-jury",
+            {"prompt": "3-lab honest demo sha256(0x616263)", "include_byzantine": False},
+        )
+        self.assertEqual(st_j1, 200, msg=j1)
+        self.assertEqual(j1["quorum_verdict"], "VERIFIED_SETTLED")
+        self.assertEqual(j1["agreeing"], 3)
+        self.assertEqual(j1["total"], 3)
+        self.assertEqual(j1["supply_drift"], 0)
+
+        st_j2, _, j2 = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/demo-jury",
+            {"prompt": "Byzantine 2/3 demo sha256(0x616263)", "include_byzantine": True},
+        )
+        self.assertEqual(st_j2, 200, msg=j2)
+        self.assertEqual(j2["quorum_verdict"], "VERIFIED_SETTLED")
+        self.assertEqual(j2["agreeing"], 2)
+        self.assertEqual(j2["total"], 3)
+        self.assertEqual(j2["slashed"], 1)
+        self.assertEqual(j2["supply_drift"], 0)
+
+        # 14d. POST /v1/ui/register-quick (reference + openai + jury3)
+        st_r1, _, r1 = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/register-quick",
+            {"mode": "reference", "model_name": "quick-ref-model", "dialect": "ergo", "quote_sats": 500},
+        )
+        self.assertEqual(st_r1, 201, msg=r1)
+        self.assertEqual(len(r1["registered"]), 1)
+        ref_wid = r1["registered"][0]["worker_id"]
+
+        # Exercise Genesis QWork/1 preset on the newly registered reference worker!
+        st_f, _, _ = _http_json(self.base_url, "POST", "/v1/escrow/fund", {"payer_id": "quick-payer", "amount_sats": 5_000})
+        self.assertEqual(st_f, 200)
+        st_q, _, q_rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-quick-ref-genesis",
+                "worker_id": ref_wid,
+                "prompt": "Verify Genesis QWork/1 PoW in weights",
+                "payment": {"rail": "x402-qwc", "payer_id": "quick-payer", "escrow_sats": 500},
+            },
+            headers={"X-Caller-Id": "quick-caller-1"},
+        )
+        self.assertEqual(st_q, 200, msg=q_rec)
+        self.assertEqual(q_rec["verdict"], "VERIFIED_SETTLED")
+        self.assertTrue(q_rec["worker_signature_verified"])
+
+        # Exercise mode="openai" pointing at our loopback mock Ergo OpenAI server!
+        st_ro, _, ro = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/register-quick",
+            {
+                "mode": "openai",
+                "model_name": "quick-openai-ergo",
+                "dialect": "ergo",
+                "endpoint_url": self.mock_servers["ergo-honest"].base_url,
+                "quote_sats": 750,
+            },
+        )
+        self.assertEqual(st_ro, 201, msg=ro)
+        self.assertEqual(len(ro["registered"]), 1)
+        self.assertTrue(ro["registered"][0]["sign_url"].startswith("http://127.0.0.1:"))
+
+    # ------------------------------------------------------------------
+    # Test 15: `POST /v1/workers/local-switch` Allowlist, Loopback & Zero Path Leak
+    # ------------------------------------------------------------------
+    def test_15_local_gpu_switch_security_and_catalog(self) -> None:
+        # Disabled by default when --local-model-catalog is omitted
+        st_dis, _, dis_resp = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/workers/local-switch",
+            {"action": "start", "model_id": "qwen3-4b"},
+        )
+        self.assertEqual(st_dis, 403)
+        self.assertFalse(dis_resp["ok"])
+        self.assertEqual(dis_resp["status"], "disabled")
+
+        # Boot an isolated exchange with an explicit allowlisted catalog JSON
+        with tempfile.TemporaryDirectory() as td:
+            cat_path = Path(td) / "local_catalog.json"
+            fake_gguf = str(Path(td) / "secret-host-path" / "model.gguf")
+            fake_bin = str(Path(td) / "secret-host-bin" / "llama-server.exe")
+            cat_path.write_text(
+                json.dumps(
+                    {
+                        "llama_server_bin": fake_bin,
+                        "port": 18999,
+                        "models": [
+                            {
+                                "model_id": "qwen3-4b-allowlisted",
+                                "display_name": "Qwen3-4B (Allowlisted)",
+                                "lab": "Qwen",
+                                "dialect": "qwen",
+                                "gguf_path": fake_gguf,
+                                "ctx_size": 16384,
+                                "quote_sats": 1000,
+                                "bond_sats": 100000,
+                                "quant": "BF16",
+                                "vram_gib": 9.83,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cat_ex = p4v.Pay4VWorkExchange(local_model_catalog_path=cat_path)
+            try:
+                uni = cat_ex.telemetry_universe()
+                lg = uni["local_gpu"]
+                self.assertTrue(lg["enabled"])
+                self.assertEqual(lg["status"], "idle")
+                self.assertEqual(len(lg["models"]), 1)
+                self.assertEqual(lg["models"][0]["model_id"], "qwen3-4b-allowlisted")
+                # Verify ZERO host filesystem paths leaked in public telemetry!
+                uni_str = json.dumps(uni)
+                self.assertNotIn("secret-host-path", uni_str)
+                self.assertNotIn("secret-host-bin", uni_str)
+                self.assertNotIn("gguf_path", uni_str)
+
+                # Non-allowlisted model_id rejected!
+                st_bad, bad_res = cat_ex.local_gpu_switch(
+                    {"action": "start", "model_id": "../../evil-model"},
+                    remote_ip="127.0.0.1",
+                )
+                self.assertEqual(st_bad, 400)
+                self.assertFalse(bad_res["ok"])
+                self.assertIn("model_id_not_in_allowlist", bad_res["error"])
+
+                # Non-loopback client IP rejected!
+                st_rem, rem_res = cat_ex.local_gpu_switch(
+                    {"action": "status"},
+                    remote_ip="203.0.113.42",
+                )
+                self.assertEqual(st_rem, 403)
+                self.assertEqual(rem_res["error"], "local_switch_loopback_only")
+
+                # Status & stop succeed cleanly on loopback
+                st_ok, ok_res = cat_ex.local_gpu_switch({"action": "status"}, remote_ip="127.0.0.1")
+                self.assertEqual(st_ok, 200)
+                self.assertTrue(ok_res["ok"])
+                st_stop, stop_res = cat_ex.local_gpu_switch({"action": "stop"}, remote_ip="127.0.0.1")
+                self.assertEqual(st_stop, 200)
+                self.assertTrue(stop_res["ok"])
+            finally:
+                cat_ex.close()
 
     # ------------------------------------------------------------------
     # Test 10: OPSEC, Zero-Local-Paths, Zero-Hashlib & Zero-Pycache Hygiene

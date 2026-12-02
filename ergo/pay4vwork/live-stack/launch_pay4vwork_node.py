@@ -17,6 +17,8 @@ Capabilities:
   - Optionally spawns and cleanly manages a local `llama-server` under
     `local-uat/scoreboard/gpu_lock.py` (`local-uat/.gpu.lock`) with guaranteed cleanup.
   - Exposes:
+      * `--dashboard` : Interactive Pay4Inference Cockpit (`http://127.0.0.1:8402/`) with auto-discovered
+                        local GGUF fleet switching, UAT leaderboard telemetry, and 3-lab Reference Jury bootstrap
       * `--serve`     : Long-running node + zero-CDN Web Explorer (`http://127.0.0.1:8402/`)
       * `--demo-live` : End-to-end live `x402-qwork` + `x402-qwc` verifiable work proof & receipt capture
       * `--dry-run`   : Print resolved deployment plan without touching GPUs or sockets
@@ -35,9 +37,11 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import http.client
+import inspect
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import ssl
@@ -57,9 +61,23 @@ PAY4VWORK_DIR = HERE.parent
 REPO_ROOT = PAY4VWORK_DIR.parent
 PROTOCOL_DIR = PAY4VWORK_DIR / "protocol"
 PROTOCOL_SCRIPT = PROTOCOL_DIR / "pay4vwork_network.py"
-SCOREBOARD_DIR = REPO_ROOT / "local-uat" / "scoreboard"
+LOCAL_UAT_DIR = REPO_ROOT / "local-uat"
+SCOREBOARD_DIR = LOCAL_UAT_DIR / "scoreboard"
+DEFAULT_BENCHMARKS_JSON = SCOREBOARD_DIR / "LOCAL-EFFICACY-LEADERBOARD.json"
+DEFAULT_GPU_LOCK_PATH = LOCAL_UAT_DIR / ".gpu.lock"
 AICHAT_DIR = REPO_ROOT / "aichat-fyi"
 DEFAULT_CATALOG_PATH = AICHAT_DIR / "AICHAT-FYI-ACTION-CATALOG.json"
+MIN_MODEL_GGUF_BYTES = 256 * 1024 * 1024  # 256 MiB filters out tiny circuit-only GGUFs
+
+_EXCLUDED_GGUF_SUBSTRINGS = (
+    "sha256-plan",
+    "qwencoin-qwork-v1",
+    "qwork-expander",
+    "qwork-target",
+    ".candidate.",
+    "mmproj",
+    "-sha256.gguf",
+)
 
 EXPECTED_SHARD_SHA256 = "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da"
 DEFAULT_AICHAT_SITE = "https://aichat.fyi"
@@ -481,6 +499,409 @@ def sanitize_obj_for_receipt(obj: Any) -> Any:
     return obj
 
 
+# ---------------------------------------------------------------------------
+# Portable Local GGUF Fleet & UAT Leaderboard Discovery (Zero Hardcoded Paths)
+# ---------------------------------------------------------------------------
+
+def resolve_benchmarks_json_path(explicit: str | None = None) -> Path | None:
+    """Resolve `LOCAL-EFFICACY-LEADERBOARD.json` via CLI, env, or repo-relative `local-uat/`."""
+    for raw in (explicit or "", os.environ.get("PAY4VWORK_BENCHMARKS_JSON", "")):
+        if raw.strip():
+            p = Path(raw.strip()).expanduser().resolve()
+            if p.is_file():
+                return p
+            raise FileNotFoundError(f"Configured benchmarks JSON not found: {p.name}")
+    if DEFAULT_BENCHMARKS_JSON.is_file():
+        return DEFAULT_BENCHMARKS_JSON.resolve()
+    return None
+
+
+def _load_leaderboard_by_slug(benchmarks_path: Path | None) -> dict[str, dict[str, Any]]:
+    """Index live UAT leaderboard entries by `model_slug` for catalog metadata enrichment."""
+    if benchmarks_path is None or not benchmarks_path.is_file():
+        return {}
+    try:
+        data = json.loads(benchmarks_path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for item in data.get("live_generative_e2e_models") or []:
+        if isinstance(item, dict) and item.get("model_slug"):
+            out[str(item["model_slug"]).strip().lower()] = item
+    return out
+
+
+def _binary_candidates_in_dir(directory: Path) -> list[Path]:
+    exe_names = ("llama-server.exe", "llama-server") if os.name == "nt" else ("llama-server",)
+    found: list[Path] = []
+    for sub in (directory, directory / "runner", directory / "bin"):
+        for name in exe_names:
+            cand = sub / name
+            if cand.is_file():
+                found.append(cand.resolve())
+    return found
+
+
+def discover_llama_server_bin(
+    *,
+    explicit: str = "",
+    inkling_explicit: str = "",
+    gguf_path: Path | None = None,
+    dialect: str = "",
+    extra_roots: list[Path] | None = None,
+) -> str:
+    """Resolve a `llama-server` binary portably without hardcoded user paths."""
+    is_inkling = dialect.lower() == "inkling" or (gguf_path is not None and "inkling" in gguf_path.name.lower())
+    if is_inkling:
+        if inkling_explicit.strip():
+            p = Path(inkling_explicit.strip()).expanduser().resolve()
+            if p.is_file():
+                return str(p)
+        if gguf_path is not None:
+            for base in (gguf_path.parent, gguf_path.parent.parent):
+                cands = _binary_candidates_in_dir(base)
+                if cands:
+                    return str(cands[0])
+
+    if explicit.strip():
+        p = Path(explicit.strip()).expanduser().resolve()
+        if p.is_file():
+            return str(p)
+
+    for env_key in ("PAY4VWORK_LLAMA_SERVER", "LLAMA_SERVER_BIN"):
+        ev = os.environ.get(env_key, "").strip()
+        if ev:
+            p = Path(ev).expanduser().resolve()
+            if p.is_file():
+                return str(p)
+
+    if gguf_path is not None:
+        for base in (gguf_path.parent, gguf_path.parent.parent):
+            cands = _binary_candidates_in_dir(base)
+            if cands:
+                return str(cands[0])
+
+    for root in extra_roots or []:
+        cands = _binary_candidates_in_dir(root)
+        if cands:
+            return str(cands[0])
+
+    which_hit = shutil.which("llama-server") or (shutil.which("llama-server.exe") if os.name == "nt" else None)
+    return str(Path(which_hit).resolve()) if which_hit else ""
+
+
+def _infer_quant_from_filename(name: str) -> str:
+    low = name.lower()
+    for token, label in (
+        ("iq4_nl", "IQ4_NL"),
+        ("iq4_xs", "IQ4_XS"),
+        ("q8_0", "Q8_0"),
+        ("q6_k", "Q6_K"),
+        ("q5_k_m", "Q5_K_M"),
+        ("q4_k_m", "Q4_K_M"),
+        ("bf16", "BF16"),
+        ("f16", "F16"),
+        ("fp16", "F16"),
+        ("mxfp8", "MXFP8"),
+        ("mxfp4", "MXFP4"),
+    ):
+        if token in low:
+            return label
+    return "GGUF"
+
+
+def classify_gguf_model(
+    gguf_path: Path,
+    *,
+    leaderboard_by_slug: dict[str, dict[str, Any]] | None = None,
+    default_device: str = "Vulkan0",
+    default_port: int = DEFAULT_LOCAL_PORT,
+    default_llama_server: str = "",
+    inkling_llama_server: str = "",
+    extra_roots: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Build a canonical `#295` local-model-catalog entry for a discovered `.gguf` file."""
+    fname = gguf_path.name
+    low = fname.lower()
+    quant = _infer_quant_from_filename(fname)
+
+    # Canonical Qwencoin Radeon 8060S fleet recognition + generic fallback
+    reasoning_budget: int | None = None
+    reasoning_effort = "low"
+    ctx_size = 16384
+    quote_sats = 1000
+    bond_sats = 100_000
+    startup_timeout_sec = 240
+
+    if "qwen3-4b" in low or "qwen3_4b" in low:
+        model_id = "qwen3-4b-instruct-2507-qwencoin"
+        display_name = f"Qwen3-4B-Instruct-2507-Qwencoin ({quant})"
+        lab, dialect = "Qwen", "qwen"
+        quote_sats = 1000
+    elif "qwen3.5-9b" in low or "qwen35-9b" in low or "qwen3_5-9b" in low:
+        model_id = "qwen35-9b-qwencoin"
+        display_name = f"Qwen3.5-9B-Qwencoin ({quant})"
+        lab, dialect = "Qwen", "qwen"
+        quote_sats = 1500
+    elif "qwen3-coder-30b" in low or "qwen3_coder_30b" in low:
+        model_id = "qwen3-coder-30b-a3b"
+        display_name = f"Qwen3-Coder-30B-A3B-Instruct-Qwencoin ({quant})"
+        lab, dialect = "Qwen", "qwen"
+        quote_sats = 2500
+        startup_timeout_sec = 300
+    elif "qwen3.6-35b" in low or "qwen36-35b" in low or "qwen3_6-35b" in low:
+        model_id = "qwen36-35b-a3b"
+        display_name = f"Qwen3.6-35B-A3B-Qwencoin ({quant})"
+        lab, dialect = "Qwen", "qwen"
+        quote_sats = 3000
+        reasoning_budget = 512
+        startup_timeout_sec = 300
+    elif "inkling" in low and ("iq4" in low or "4bit" in low):
+        model_id = "inkling-iq4"
+        display_name = "Inkling-2-Mini-QWork-IQ4"
+        lab, dialect = "Inkling", "inkling"
+        quote_sats = 1000
+    elif "inkling" in low and "q8" in low:
+        model_id = "inkling-q8"
+        display_name = "Inkling-2-Mini-QWork-Q8"
+        lab, dialect = "Inkling", "inkling"
+        quote_sats = 1500
+    else:
+        slug = re.sub(r"[^a-z0-9]+", "-", gguf_path.stem.lower()).strip("-")[:48] or "local-gguf"
+        model_id = slug
+        display_name = gguf_path.stem
+        if "ergo" in low:
+            dialect = "ergo"
+        elif "inkling" in low:
+            dialect = "inkling"
+        elif "qwen" in low:
+            dialect = "qwen"
+        else:
+            dialect = "openai"
+        lab = infer_lab_from_model(display_name, dialect)
+
+    lb = (leaderboard_by_slug or {}).get(model_id)
+    vram_gib: float | None = None
+    decode_tok_s: float | None = None
+    if lb:
+        display_name = str(lb.get("display_name") or display_name)
+        if lb.get("vram_gib") is not None:
+            vram_gib = float(lb["vram_gib"])
+        if lb.get("avg_decode_tok_s") is not None:
+            decode_tok_s = float(lb["avg_decode_tok_s"])
+        if lb.get("quant"):
+            quant = str(lb["quant"])
+
+    llama_bin = discover_llama_server_bin(
+        explicit=default_llama_server,
+        inkling_explicit=inkling_llama_server,
+        gguf_path=gguf_path,
+        dialect=dialect,
+        extra_roots=extra_roots,
+    )
+
+    entry: dict[str, Any] = {
+        "model_id": model_id,
+        "display_name": display_name,
+        "lab": lab,
+        "dialect": dialect,
+        "gguf_path": str(gguf_path.resolve()),
+        "device": default_device,
+        "ctx_size": ctx_size,
+        "n_gpu_layers": 999,
+        "reasoning": "on",
+        "reasoning_effort": reasoning_effort,
+        "quote_sats": int(quote_sats),
+        "bond_sats": int(bond_sats),
+        "quant": quant,
+        "port": int(default_port),
+        "startup_timeout_sec": int(startup_timeout_sec),
+    }
+    if reasoning_budget is not None:
+        entry["reasoning_budget"] = int(reasoning_budget)
+    if llama_bin:
+        entry["llama_server_bin"] = llama_bin
+    if vram_gib is not None:
+        entry["vram_gib"] = vram_gib
+    if decode_tok_s is not None:
+        entry["decode_tok_s"] = decode_tok_s
+    return entry
+
+
+def _is_excluded_gguf(path: Path, *, min_bytes: int) -> bool:
+    low = path.name.lower()
+    if any(tok in low for tok in _EXCLUDED_GGUF_SUBSTRINGS):
+        return True
+    try:
+        if min_bytes > 0 and path.stat().st_size < min_bytes:
+            return True
+    except OSError:
+        return True
+    return False
+
+
+def _scan_ggufs_in_root(root: Path, *, max_depth: int = 3) -> list[Path]:
+    """Bounded-depth `.gguf` directory walk skipping Python virtualenvs and VCS metadata."""
+    found: list[Path] = []
+    if not root.is_dir():
+        return found
+    skip_dirs = {".git", "__pycache__", ".venv", ".venv-conv", ".wsl-pylibs", "node_modules", "site-packages"}
+    root_resolved = root.resolve()
+    base_depth = len(root_resolved.parts)
+    for cur_dir, dirnames, filenames in os.walk(root_resolved):
+        cur_path = Path(cur_dir)
+        depth = len(cur_path.parts) - base_depth
+        dirnames[:] = [d for d in sorted(dirnames) if d not in skip_dirs and not d.startswith(".venv")]
+        if depth >= max_depth:
+            dirnames[:] = []
+        for fn in sorted(filenames):
+            if fn.lower().endswith(".gguf"):
+                found.append(cur_path / fn)
+    return found
+
+
+def build_local_model_catalog(
+    *,
+    models_roots: list[Path] | None = None,
+    explicit_catalog_path: Path | None = None,
+    explicit_gguf_path: Path | None = None,
+    benchmarks_json_path: Path | None = None,
+    include_repo_local_uat: bool = True,
+    default_device: str = "Vulkan0",
+    default_port: int = DEFAULT_LOCAL_PORT,
+    default_llama_server: str = "",
+    inkling_llama_server: str = "",
+    min_gguf_bytes: int = MIN_MODEL_GGUF_BYTES,
+) -> dict[str, Any]:
+    """Assemble a `#295`-compatible local GPU model catalog from explicit catalog + `--models-root`."""
+    lb_map = _load_leaderboard_by_slug(benchmarks_json_path)
+    roots: list[Path] = []
+    seen_roots: set[str] = set()
+
+    def _add_root(p: Path) -> None:
+        if p.is_dir():
+            key = str(p.resolve()).lower()
+            if key not in seen_roots:
+                seen_roots.add(key)
+                roots.append(p.resolve())
+
+    for r in models_roots or []:
+        _add_root(r)
+    if include_repo_local_uat and LOCAL_UAT_DIR.is_dir():
+        _add_root(LOCAL_UAT_DIR)
+
+    models_by_id: dict[str, dict[str, Any]] = {}
+    top_llama_bin = discover_llama_server_bin(
+        explicit=default_llama_server,
+        inkling_explicit="",
+        extra_roots=roots,
+    )
+    gpu_lock_str = str(DEFAULT_GPU_LOCK_PATH.resolve()) if DEFAULT_GPU_LOCK_PATH.parent.is_dir() else ""
+
+    # 1. Load explicit `--local-catalog` entries first (highest priority)
+    if explicit_catalog_path is not None:
+        raw_cat = json.loads(explicit_catalog_path.read_text(encoding="utf-8"))
+        if isinstance(raw_cat, dict):
+            if raw_cat.get("llama_server_bin") and not top_llama_bin:
+                top_llama_bin = str(raw_cat["llama_server_bin"])
+            if raw_cat.get("gpu_lock_path"):
+                gpu_lock_str = str(raw_cat["gpu_lock_path"])
+            if raw_cat.get("port"):
+                default_port = int(raw_cat["port"])
+            raw_models = raw_cat.get("models") or []
+        elif isinstance(raw_cat, list):
+            raw_models = raw_cat
+        else:
+            raise ValueError("Local model catalog JSON must be a dict with 'models' or a list")
+        for m in raw_models:
+            if isinstance(m, dict) and m.get("model_id") and m.get("gguf_path"):
+                mid = str(m["model_id"]).strip()
+                models_by_id[mid] = dict(m)
+
+    # 2. Ensure explicit `--model-gguf` / `--local-gguf` is allowlisted in catalog
+    if explicit_gguf_path is not None and explicit_gguf_path.is_file():
+        entry = classify_gguf_model(
+            explicit_gguf_path,
+            leaderboard_by_slug=lb_map,
+            default_device=default_device,
+            default_port=default_port,
+            default_llama_server=default_llama_server,
+            inkling_llama_server=inkling_llama_server,
+            extra_roots=roots,
+        )
+        models_by_id.setdefault(entry["model_id"], entry)
+
+    # 3. Auto-discover local GGUF models from `--models-root` and repo-relative `local-uat/`
+    for root in roots:
+        for gguf in _scan_ggufs_in_root(root, max_depth=3):
+            if _is_excluded_gguf(gguf, min_bytes=min_gguf_bytes):
+                continue
+            entry = classify_gguf_model(
+                gguf,
+                leaderboard_by_slug=lb_map,
+                default_device=default_device,
+                default_port=default_port,
+                default_llama_server=default_llama_server,
+                inkling_llama_server=inkling_llama_server,
+                extra_roots=roots,
+            )
+            models_by_id.setdefault(entry["model_id"], entry)
+
+    # Deterministic ordering: ranked UAT models first (fastest daily driver first), then alpha
+    preferred_order = (
+        "qwen3-4b-instruct-2507-qwencoin",
+        "inkling-iq4",
+        "qwen35-9b-qwencoin",
+        "inkling-q8",
+        "qwen3-coder-30b-a3b",
+        "qwen36-35b-a3b",
+    )
+    order_rank = {mid: idx for idx, mid in enumerate(preferred_order)}
+    ordered_models = sorted(
+        models_by_id.values(),
+        key=lambda m: (order_rank.get(str(m["model_id"]), 999), str(m["model_id"])),
+    )
+
+    catalog: dict[str, Any] = {
+        "schema": "pay4vwork-local-model-catalog/1",
+        "port": int(default_port),
+        "models": ordered_models,
+    }
+    if top_llama_bin:
+        catalog["llama_server_bin"] = top_llama_bin
+    if gpu_lock_str:
+        catalog["gpu_lock_path"] = gpu_lock_str
+    return catalog
+
+
+def sanitize_catalog_for_display(catalog: dict[str, Any]) -> dict[str, Any]:
+    """Return a path-sanitized public summary of a local model catalog (zero local home paths)."""
+    safe_models: list[dict[str, Any]] = []
+    for m in catalog.get("models") or []:
+        item = {
+            "model_id": m.get("model_id"),
+            "display_name": m.get("display_name"),
+            "lab": m.get("lab"),
+            "dialect": m.get("dialect"),
+            "quant": m.get("quant"),
+            "vram_gib": m.get("vram_gib"),
+            "decode_tok_s": m.get("decode_tok_s"),
+            "ctx_size": m.get("ctx_size"),
+            "reasoning_budget": m.get("reasoning_budget"),
+            "quote_sats": m.get("quote_sats"),
+            "gguf_file": sanitize_display_path(m.get("gguf_path")),
+            "llama_server_configured": bool(m.get("llama_server_bin") or catalog.get("llama_server_bin")),
+        }
+        safe_models.append(item)
+    return {
+        "schema": catalog.get("schema", "pay4vwork-local-model-catalog/1"),
+        "port": catalog.get("port", DEFAULT_LOCAL_PORT),
+        "llama_server_configured": bool(catalog.get("llama_server_bin")),
+        "count": len(safe_models),
+        "models": safe_models,
+    }
+
+
 def load_compact_demo_tools(catalog_path: Path = DEFAULT_CATALOG_PATH) -> tuple[str, list[dict[str, Any]]]:
     """Load concise mid-thought preface + compact OpenAI tool subset from the canonical catalog."""
     cat = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -570,6 +991,7 @@ class ManagedLocalLlamaServer:
         device: str = "Vulkan0",
         ctx_size: int = 16384,
         reasoning_effort: str = "low",
+        reasoning_budget: int | None = None,
         chat_template_file: Path | None = None,
         api_key: str = "pay4vwork-local",
         use_gpu_lock: bool = True,
@@ -585,6 +1007,7 @@ class ManagedLocalLlamaServer:
         self.device = device
         self.ctx_size = int(ctx_size)
         self.reasoning_effort = reasoning_effort
+        self.reasoning_budget = int(reasoning_budget) if reasoning_budget is not None else None
         self.chat_template_file = Path(chat_template_file).expanduser().resolve() if chat_template_file else None
         self.api_key = api_key
         self.use_gpu_lock = bool(use_gpu_lock)
@@ -613,6 +1036,8 @@ class ManagedLocalLlamaServer:
             "--reasoning", "on",
             "--reasoning-effort", self.reasoning_effort,
         ]
+        if self.reasoning_budget is not None:
+            cmd.extend(["--reasoning-budget", str(self.reasoning_budget)])
         if self.device:
             cmd.extend(["--device", self.device])
         if self.chat_template_file is not None and self.chat_template_file.is_file():
@@ -763,7 +1188,7 @@ def import_protocol_module() -> Any:
 
 class LivePay4VWorkStack:
     """Manages `Pay4VWorkExchange`, `Pay4VWorkHTTPServer`, per-worker `WorkerReceiptSignerServer`
-    sidecars, and optional `ManagedLocalLlamaServer` with deterministic cleanup."""
+    sidecars, optional `ManagedLocalLlamaServer`, and ephemeral local-model catalog cleanup."""
 
     def __init__(
         self,
@@ -775,6 +1200,9 @@ class LivePay4VWorkStack:
         allow_live_aichat: bool = True,
         qwork_mode: str = "fp32_cached",
         local_llama: ManagedLocalLlamaServer | None = None,
+        benchmarks_json_path: Path | None = None,
+        local_model_catalog: dict[str, Any] | None = None,
+        local_model_catalog_path: Path | None = None,
     ):
         self.host = host
         self.port = int(port)
@@ -783,14 +1211,20 @@ class LivePay4VWorkStack:
         self.allow_live_aichat = bool(allow_live_aichat)
         self.qwork_mode = qwork_mode
         self.local_llama = local_llama
+        self.benchmarks_json_path = benchmarks_json_path
+        self.local_model_catalog = local_model_catalog
+        self.local_model_catalog_path = local_model_catalog_path
 
         self.p4v: Any = None
         self.exchange: Any = None
         self.http_server: Any = None
         self._server_thread: threading.Thread | None = None
         self._signer_servers: list[Any] = []
+        self._temp_catalog_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._effective_catalog_path: Path | None = None
         self.registered_workers: list[dict[str, Any]] = []
         self.skipped_workers: list[dict[str, Any]] = []
+        self.bootstrapped_jury_workers: list[dict[str, Any]] = []
         self.bound_host: str = host
         self.bound_port: int = int(port)
         self.local_llama_load_ms: float | None = None
@@ -800,19 +1234,41 @@ class LivePay4VWorkStack:
         connect_host = "127.0.0.1" if self.bound_host in ("0.0.0.0", "::", "") else self.bound_host
         return f"http://{connect_host}:{self.bound_port}"
 
+    def _prepare_runtime_catalog_path(self) -> Path | None:
+        if self.local_model_catalog_path is not None and self.local_model_catalog is None:
+            return self.local_model_catalog_path
+        if self.local_model_catalog and (self.local_model_catalog.get("models") or []):
+            self._temp_catalog_dir = tempfile.TemporaryDirectory(prefix="pay4vwork-cat-")
+            cat_file = Path(self._temp_catalog_dir.name) / "local-model-catalog.json"
+            cat_file.write_text(
+                json.dumps(self.local_model_catalog, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            return cat_file
+        return self.local_model_catalog_path
+
     def start(self) -> None:
         self.p4v = import_protocol_module()
         if self.local_llama is not None:
             self.local_llama_load_ms = self.local_llama.start()
 
         try:
-            self.exchange = self.p4v.Pay4VWorkExchange(
-                shard_path=self.shard_path,
-                catalog_path=DEFAULT_CATALOG_PATH if DEFAULT_CATALOG_PATH.is_file() else None,
-                qwork_mode=self.qwork_mode,
-                aichat_site=self.aichat_site,
-                allow_live_aichat=self.allow_live_aichat,
-            )
+            self._effective_catalog_path = self._prepare_runtime_catalog_path()
+            ex_kwargs: dict[str, Any] = {
+                "shard_path": self.shard_path,
+                "catalog_path": DEFAULT_CATALOG_PATH if DEFAULT_CATALOG_PATH.is_file() else None,
+                "qwork_mode": self.qwork_mode,
+                "aichat_site": self.aichat_site,
+                "allow_live_aichat": self.allow_live_aichat,
+            }
+            # Wire #295 cockpit kwargs cleanly if supported by the loaded pay4vwork_network.py
+            sig_params = inspect.signature(self.p4v.Pay4VWorkExchange.__init__).parameters
+            if "benchmarks_json_path" in sig_params and self.benchmarks_json_path is not None:
+                ex_kwargs["benchmarks_json_path"] = self.benchmarks_json_path
+            if "local_model_catalog_path" in sig_params and self._effective_catalog_path is not None:
+                ex_kwargs["local_model_catalog_path"] = self._effective_catalog_path
+
+            self.exchange = self.p4v.Pay4VWorkExchange(**ex_kwargs)
             self.http_server = self.p4v.Pay4VWorkHTTPServer((self.host, self.port), self.exchange)
             self.bound_host, self.bound_port = self.http_server.server_address
             self._server_thread = threading.Thread(
@@ -825,6 +1281,27 @@ class LivePay4VWorkStack:
         except Exception:
             self.stop()
             raise
+
+    def bootstrap_demo_fleet(self) -> list[dict[str, Any]]:
+        """Auto-register the 3-lab Reference Jury via `POST /v1/ui/register-quick` (`mode='jury3'`)."""
+        st, _, resp = http_json(
+            "POST",
+            f"{self.base_url}/v1/ui/register-quick",
+            payload={"mode": "jury3"},
+            timeout=30.0,
+        )
+        if st not in (200, 201) or not isinstance(resp, dict):
+            raise RuntimeError(f"Failed to bootstrap 3-lab Reference Jury: HTTP {st} {resp}")
+        reg_list = resp.get("registered") or []
+        if not isinstance(reg_list, list):
+            reg_list = []
+        self.bootstrapped_jury_workers = list(reg_list)
+        for item in reg_list:
+            if isinstance(item, dict):
+                wid = item.get("worker_id")
+                if wid and not any(w.get("worker_id") == wid for w in self.registered_workers):
+                    self.registered_workers.append(item)
+        return self.bootstrapped_jury_workers
 
     def register_worker_spec(self, spec: WorkerSpec) -> dict[str, Any] | None:
         """Probe (if `probe_only`), launch isolated BIP-340 signer sidecar, and register via HTTP."""
@@ -915,6 +1392,12 @@ class LivePay4VWorkStack:
                     pass
                 self.exchange = None
         finally:
+            if self._temp_catalog_dir is not None:
+                try:
+                    self._temp_catalog_dir.cleanup()
+                except Exception:
+                    pass
+                self._temp_catalog_dir = None
             if self.local_llama is not None:
                 self.local_llama.stop()
 
@@ -1279,6 +1762,81 @@ def run_self_test() -> dict[str, Any]:
         "detail": {"missing": missing, "protocol_ready": PROTOCOL_SCRIPT.is_file()},
     })
 
+    # Check 6: Portable local GGUF model discovery + exclusion filtering + fleet metadata
+    with tempfile.TemporaryDirectory(prefix="pay4vwork-selftest-") as td:
+        troot = Path(td)
+        (troot / "qwen-fast").mkdir()
+        (troot / "qwen-heavy").mkdir()
+        (troot / "inkling" / "runner").mkdir(parents=True)
+        (troot / "qwen-fast" / "Qwen3-4B-Instruct-2507-Qwencoin-bf16.gguf").write_bytes(b"GGUF")
+        (troot / "qwen-fast" / "Qwen3.5-9B-Qwencoin-bf16.gguf").write_bytes(b"GGUF")
+        (troot / "qwen-heavy" / "Qwen3-Coder-30B-A3B-Instruct-Qwencoin-BF16.gguf").write_bytes(b"GGUF")
+        (troot / "qwen-heavy" / "Qwen3.6-35B-A3B-Qwencoin-BF16.gguf").write_bytes(b"GGUF")
+        (troot / "inkling" / "Inkling-2-Mini-IQ4_NL.gguf").write_bytes(b"GGUF")
+        (troot / "inkling" / "sha256-plan.gguf").write_bytes(b"GGUF")
+        (troot / "inkling" / "Inkling-2-Mini-IQ4_NL-QWork.candidate.gguf").write_bytes(b"GGUF")
+        fake_bin = troot / "inkling" / "runner" / ("llama-server.exe" if os.name == "nt" else "llama-server")
+        fake_bin.write_bytes(b"MZ")
+        cat = build_local_model_catalog(
+            models_roots=[troot],
+            include_repo_local_uat=False,
+            benchmarks_json_path=resolve_benchmarks_json_path(),
+            min_gguf_bytes=0,
+        )
+        mids = [m["model_id"] for m in cat["models"]]
+        q36 = next((m for m in cat["models"] if m["model_id"] == "qwen36-35b-a3b"), {})
+        ink = next((m for m in cat["models"] if m["model_id"] == "inkling-iq4"), {})
+        disp_cat = sanitize_catalog_for_display(cat)
+        checks.append({
+            "name": "local_gguf_discovery_and_filtering",
+            "ok": (
+                mids == [
+                    "qwen3-4b-instruct-2507-qwencoin",
+                    "inkling-iq4",
+                    "qwen35-9b-qwencoin",
+                    "qwen3-coder-30b-a3b",
+                    "qwen36-35b-a3b",
+                ]
+                and q36.get("reasoning_budget") == 512
+                and bool(ink.get("llama_server_bin"))
+                and disp_cat["count"] == 5
+            ),
+            "detail": {"discovered_ids": mids, "qwen36_reasoning_budget": q36.get("reasoning_budget")},
+        })
+
+    # Check 7: Repo-relative UAT leaderboard discovery
+    lb_path = resolve_benchmarks_json_path()
+    lb_entries = _load_leaderboard_by_slug(lb_path)
+    checks.append({
+        "name": "benchmarks_json_discovery",
+        "ok": (lb_path is None) or (len(lb_entries) >= 1),
+        "detail": {
+            "benchmarks_file": sanitize_display_path(lb_path) if lb_path else None,
+            "indexed_models": len(lb_entries),
+        },
+    })
+
+    # Check 8: Dashboard mode CLI defaults (`--bootstrap-demo-fleet` auto-on, `--model-gguf` alias)
+    ap_test = build_arg_parser()
+    a_dash = ap_test.parse_args(["--dashboard", "--model-gguf", "sample.gguf"])
+    a_dash_no = ap_test.parse_args(["--dashboard", "--no-bootstrap-demo-fleet"])
+    a_serve = ap_test.parse_args(["--serve"])
+    checks.append({
+        "name": "dashboard_cli_defaults",
+        "ok": (
+            a_dash.dashboard is True
+            and resolve_bootstrap_demo_fleet(a_dash) is True
+            and resolve_bootstrap_demo_fleet(a_dash_no) is False
+            and resolve_bootstrap_demo_fleet(a_serve) is False
+            and resolve_explicit_gguf(a_dash) == "sample.gguf"
+        ),
+        "detail": {
+            "dashboard_bootstrap_default": resolve_bootstrap_demo_fleet(a_dash),
+            "dashboard_bootstrap_opt_out": resolve_bootstrap_demo_fleet(a_dash_no),
+            "serve_bootstrap_default": resolve_bootstrap_demo_fleet(a_serve),
+        },
+    })
+
     passed = sum(1 for c in checks if c["ok"])
     return {
         "schema": "pay4vwork-live-stack-selftest/1",
@@ -1303,11 +1861,39 @@ def collect_workers(args: argparse.Namespace) -> list[WorkerSpec]:
     return workers
 
 
+def collect_models_roots(args: argparse.Namespace) -> list[Path]:
+    roots: list[Path] = []
+    env_roots = os.environ.get("PAY4VWORK_MODELS_ROOTS", "").strip()
+    if env_roots:
+        for chunk in env_roots.split(os.pathsep):
+            if chunk.strip():
+                roots.append(Path(chunk.strip()).expanduser())
+    for raw in args.models_root or []:
+        if raw.strip():
+            roots.append(Path(raw.strip()).expanduser())
+    return roots
+
+
+def resolve_explicit_gguf(args: argparse.Namespace) -> str:
+    return (getattr(args, "model_gguf", "") or getattr(args, "local_gguf", "") or "").strip()
+
+
+def resolve_bootstrap_demo_fleet(args: argparse.Namespace) -> bool:
+    if getattr(args, "bootstrap_demo_fleet", None) is not None:
+        return bool(args.bootstrap_demo_fleet)
+    return bool(getattr(args, "dashboard", False))
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="Turnkey Multi-Model Node Orchestrator for Qwencoin Pay4VerifiableWork-By-Whatever-Model(s)."
     )
     mode = ap.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--dashboard",
+        action="store_true",
+        help="Launch interactive Pay4Inference Cockpit Dashboard (defaults --bootstrap-demo-fleet ON)",
+    )
     mode.add_argument("--serve", action="store_true", help="Run persistent Pay4VerifiableWork exchange + Explorer")
     mode.add_argument("--demo-live", action="store_true", help="Run end-to-end live x402-qwork + escrow proof")
     mode.add_argument("--dry-run", action="store_true", help="Print resolved launch plan without starting servers")
@@ -1327,6 +1913,50 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--qwencoind-rpc", type=str, default=os.environ.get("QWENCOIN_RPC_URL", ""))
     ap.add_argument("--mainnet-seed", type=str, default=os.environ.get("QWENCOIN_MAINNET_SEED", DEFAULT_MAINNET_SEED))
 
+    # Pay4Inference Cockpit: Local GPU Fleet Discovery & UAT Leaderboard Telemetry
+    ap.add_argument(
+        "--models-root",
+        action="append",
+        default=[],
+        help="Directory to scan recursively (depth<=3) for local .gguf models (repeatable; env PAY4VWORK_MODELS_ROOTS)",
+    )
+    ap.add_argument(
+        "--no-auto-discover-local-uat",
+        action="store_true",
+        help="Do not automatically scan repo-relative local-uat/ for local GGUF models",
+    )
+    ap.add_argument(
+        "--local-catalog",
+        type=str,
+        default=os.environ.get("PAY4VWORK_LOCAL_CATALOG", ""),
+        help="Explicit allowlisted local-model-catalog JSON passed to pay4vwork_network.py",
+    )
+    ap.add_argument(
+        "--emit-local-catalog",
+        type=str,
+        default="",
+        help="Optional output path to write the discovered local-model-catalog JSON",
+    )
+    ap.add_argument(
+        "--benchmarks-json",
+        type=str,
+        default=os.environ.get("PAY4VWORK_BENCHMARKS_JSON", ""),
+        help="Path to LOCAL-EFFICACY-LEADERBOARD.json (auto-discovered from local-uat/scoreboard/ if omitted)",
+    )
+    ap.add_argument(
+        "--bootstrap-demo-fleet",
+        dest="bootstrap_demo_fleet",
+        action="store_true",
+        default=None,
+        help="Auto-register 3-lab Reference Jury via POST /v1/ui/register-quick (default ON in --dashboard mode)",
+    )
+    ap.add_argument(
+        "--no-bootstrap-demo-fleet",
+        dest="bootstrap_demo_fleet",
+        action="store_false",
+        help="Disable automatic 3-lab Reference Jury bootstrap in --dashboard mode",
+    )
+
     ap.add_argument(
         "--worker",
         action="append",
@@ -1343,16 +1973,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     # Optional managed local llama-server flags (zero hardcoded local paths!)
     ap.add_argument("--local-llama-server", type=str, default=os.environ.get("PAY4VWORK_LLAMA_SERVER", ""))
+    ap.add_argument(
+        "--inkling-llama-server",
+        type=str,
+        default=os.environ.get("PAY4VWORK_INKLING_LLAMA_SERVER", ""),
+        help="Optional dedicated llama-server binary for inkling2_loop GGUFs (falls back to --local-llama-server / sibling runner/)",
+    )
     ap.add_argument("--local-gguf", type=str, default=os.environ.get("PAY4VWORK_LOCAL_GGUF", ""))
+    ap.add_argument("--model-gguf", type=str, default="", help="Alias for --local-gguf: attach a live local GPU worker on startup")
     ap.add_argument("--local-chat-template", type=str, default=os.environ.get("PAY4VWORK_LOCAL_CHAT_TEMPLATE", ""))
-    ap.add_argument("--local-worker-id", type=str, default=os.environ.get("PAY4VWORK_LOCAL_WORKER_ID", "inkling-2-mini-iq4-local"))
-    ap.add_argument("--local-model-name", type=str, default=os.environ.get("PAY4VWORK_LOCAL_MODEL_NAME", "Inkling-2-Mini-QWork-IQ4"))
-    ap.add_argument("--local-dialect", type=str, default=os.environ.get("PAY4VWORK_LOCAL_DIALECT", "inkling"), choices=sorted(VALID_DIALECTS))
+    ap.add_argument("--local-worker-id", type=str, default=os.environ.get("PAY4VWORK_LOCAL_WORKER_ID", ""))
+    ap.add_argument("--local-model-name", type=str, default=os.environ.get("PAY4VWORK_LOCAL_MODEL_NAME", ""))
+    ap.add_argument("--local-dialect", type=str, default=os.environ.get("PAY4VWORK_LOCAL_DIALECT", ""), choices=("", *sorted(VALID_DIALECTS)))
     ap.add_argument("--local-port", type=int, default=int(os.environ.get("PAY4VWORK_LOCAL_PORT", str(DEFAULT_LOCAL_PORT))))
     ap.add_argument("--local-device", type=str, default=os.environ.get("PAY4VWORK_LOCAL_DEVICE", "Vulkan0"))
     ap.add_argument("--local-ctx-size", type=int, default=int(os.environ.get("PAY4VWORK_LOCAL_CTX_SIZE", "16384")))
     ap.add_argument("--local-reasoning-effort", type=str, default=os.environ.get("PAY4VWORK_LOCAL_REASONING_EFFORT", "low"))
-    ap.add_argument("--local-quote-sats", type=int, default=1000)
+    ap.add_argument("--local-quote-sats", type=int, default=0, help="Override quote_sats for local GPU worker (0 = auto from model)")
     ap.add_argument("--local-bond-sats", type=int, default=100_000)
     ap.add_argument("--no-gpu-lock", action="store_true", help="Disable local-uat/.gpu.lock acquisition for local llama-server")
     ap.add_argument("--gpu-lock-timeout", type=float, default=3600.0)
@@ -1366,24 +2003,54 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _build_local_llama(args: argparse.Namespace) -> ManagedLocalLlamaServer | None:
-    if not (args.local_llama_server and args.local_gguf):
-        return None
+def _build_local_llama(
+    args: argparse.Namespace,
+    *,
+    models_roots: list[Path] | None = None,
+    benchmarks_json_path: Path | None = None,
+) -> tuple[ManagedLocalLlamaServer | None, dict[str, Any]]:
+    gguf_str = resolve_explicit_gguf(args)
+    if not gguf_str:
+        return None, {}
+    gguf_path = Path(gguf_str).expanduser().resolve()
+    lb_map = _load_leaderboard_by_slug(benchmarks_json_path)
+    meta = classify_gguf_model(
+        gguf_path,
+        leaderboard_by_slug=lb_map,
+        default_device=args.local_device,
+        default_port=args.local_port,
+        default_llama_server=args.local_llama_server,
+        inkling_llama_server=args.inkling_llama_server,
+        extra_roots=models_roots,
+    )
+    exe_str = str(meta.get("llama_server_bin") or args.local_llama_server or "").strip()
+    if not exe_str:
+        raise FileNotFoundError(
+            f"Could not locate `llama-server` for {gguf_path.name}. "
+            "Pass `--local-llama-server <path>` (or `--inkling-llama-server <path>`) or add `llama-server` to PATH."
+        )
     tpl = Path(args.local_chat_template) if args.local_chat_template else None
-    return ManagedLocalLlamaServer(
-        executable=Path(args.local_llama_server),
-        gguf_path=Path(args.local_gguf),
-        model_alias=args.local_model_name,
-        dialect=args.local_dialect,
+    model_alias = args.local_model_name or str(meta["display_name"])
+    dialect = args.local_dialect or str(meta["dialect"])
+    worker_id = args.local_worker_id or f"{meta['model_id']}-local"
+    quote_sats = int(args.local_quote_sats) if int(args.local_quote_sats) > 0 else int(meta["quote_sats"])
+
+    mgr = ManagedLocalLlamaServer(
+        executable=Path(exe_str),
+        gguf_path=gguf_path,
+        model_alias=model_alias,
+        dialect=dialect,
         host="127.0.0.1",
         port=args.local_port,
         device=args.local_device,
         ctx_size=args.local_ctx_size,
         reasoning_effort=args.local_reasoning_effort,
+        reasoning_budget=meta.get("reasoning_budget"),
         chat_template_file=tpl,
         use_gpu_lock=not args.no_gpu_lock,
         gpu_lock_timeout_sec=args.gpu_lock_timeout,
     )
+    return mgr, {"worker_id": worker_id, "quote_sats": quote_sats, "bond_sats": args.local_bond_sats}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1400,8 +2067,30 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res["all_ok"] else 1
 
     workers = collect_workers(args)
+    models_roots = collect_models_roots(args)
+    benchmarks_path = resolve_benchmarks_json_path(args.benchmarks_json or None)
+    explicit_catalog_path = Path(args.local_catalog).expanduser().resolve() if args.local_catalog else None
+    explicit_gguf_str = resolve_explicit_gguf(args)
+    explicit_gguf_path = Path(explicit_gguf_str).expanduser().resolve() if explicit_gguf_str else None
+    bootstrap_demo = resolve_bootstrap_demo_fleet(args)
 
-    if args.dry_run or (not args.serve and not args.demo_live):
+    local_catalog = build_local_model_catalog(
+        models_roots=models_roots,
+        explicit_catalog_path=explicit_catalog_path,
+        explicit_gguf_path=explicit_gguf_path,
+        benchmarks_json_path=benchmarks_path,
+        include_repo_local_uat=not args.no_auto_discover_local_uat,
+        default_device=args.local_device,
+        default_port=args.local_port,
+        default_llama_server=args.local_llama_server,
+        inkling_llama_server=args.inkling_llama_server,
+    )
+    if args.emit_local_catalog:
+        emit_p = Path(args.emit_local_catalog).expanduser().resolve()
+        emit_p.parent.mkdir(parents=True, exist_ok=True)
+        emit_p.write_text(json.dumps(local_catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if args.dry_run or (not args.serve and not args.demo_live and not args.dashboard):
         try:
             shard_disp = sanitize_display_path(resolve_shard_path(args.shard or None))
         except FileNotFoundError:
@@ -1411,16 +2100,20 @@ def main(argv: list[str] | None = None) -> int:
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "exchange_bind": f"http://{args.host}:{args.port}",
             "explorer_url": f"http://{args.host}:{args.port}/",
+            "telemetry_url": f"http://{args.host}:{args.port}/v1/telemetry/universe",
             "protocol_script": sanitize_display_path(PROTOCOL_SCRIPT),
             "protocol_ready": PROTOCOL_SCRIPT.is_file(),
             "circuits_shard": shard_disp,
             "expected_shard_sha256": EXPECTED_SHARD_SHA256,
+            "benchmarks_json": sanitize_display_path(benchmarks_path) if benchmarks_path else None,
+            "local_model_catalog": sanitize_catalog_for_display(local_catalog),
+            "bootstrap_demo_fleet": bootstrap_demo,
             "aichat_site_readonly": args.aichat_site,
             "allow_live_aichat": not args.no_live_aichat,
             "qwencoind_rpc": args.qwencoind_rpc or "(standalone / optional)",
             "mainnet_seed": args.mainnet_seed,
             "configured_workers": [w.to_public_dict() for w in workers],
-            "local_llama_server_configured": bool(args.local_llama_server and args.local_gguf),
+            "local_llama_server_configured": bool(explicit_gguf_path is not None),
             "gpu_lock_enabled": not args.no_gpu_lock,
             "verification_scope_notice": (
                 "Cryptographic settlement proves deterministic weight-circuit outputs (SHA-256, QWork/1, Bech32m), "
@@ -1432,15 +2125,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     shard_path = resolve_shard_path(args.shard or None)
-    local_llama = _build_local_llama(args)
+    local_llama, local_meta = _build_local_llama(
+        args,
+        models_roots=models_roots,
+        benchmarks_json_path=benchmarks_path,
+    )
     all_workers = list(workers)
     if local_llama is not None:
         all_workers.insert(
             0,
             local_llama.to_worker_spec(
-                worker_id=args.local_worker_id,
-                quote_sats=args.local_quote_sats,
-                bond_sats=args.local_bond_sats,
+                worker_id=str(local_meta["worker_id"]),
+                quote_sats=int(local_meta["quote_sats"]),
+                bond_sats=int(local_meta["bond_sats"]),
             ),
         )
 
@@ -1452,11 +2149,17 @@ def main(argv: list[str] | None = None) -> int:
         allow_live_aichat=not args.no_live_aichat,
         qwork_mode=args.qwork_mode,
         local_llama=local_llama,
+        benchmarks_json_path=benchmarks_path,
+        local_model_catalog=local_catalog if local_catalog.get("models") else None,
+        local_model_catalog_path=explicit_catalog_path,
     ) as stack:
         for spec in all_workers:
             stack.register_worker_spec(spec)
 
-        if args.serve:
+        if bootstrap_demo:
+            stack.bootstrap_demo_fleet()
+
+        if args.serve or args.dashboard:
             stop_event = threading.Event()
 
             def _on_signal(_signum: int, _frame: Any) -> None:
@@ -1468,13 +2171,18 @@ def main(argv: list[str] | None = None) -> int:
 
             banner = {
                 "event": "pay4vwork_node_ready",
-                "mode": "serve",
+                "mode": "dashboard" if args.dashboard else "serve",
                 "exchange_url": stack.base_url,
+                "dashboard_url": f"{stack.base_url}/",
                 "explorer_url": f"{stack.base_url}/",
+                "telemetry_url": f"{stack.base_url}/v1/telemetry/universe",
                 "status_url": f"{stack.base_url}/v1/status",
                 "workers_url": f"{stack.base_url}/v1/workers",
                 "slashes_url": f"{stack.base_url}/v1/slashes",
                 "circuits_shard": sanitize_display_path(shard_path),
+                "benchmarks_json": sanitize_display_path(benchmarks_path) if benchmarks_path else None,
+                "local_model_catalog": sanitize_catalog_for_display(local_catalog),
+                "bootstrap_demo_fleet": bootstrap_demo,
                 "aichat_site_readonly": args.aichat_site,
                 "mainnet_seed": args.mainnet_seed,
                 "registered_workers": [w["worker_id"] for w in stack.registered_workers],

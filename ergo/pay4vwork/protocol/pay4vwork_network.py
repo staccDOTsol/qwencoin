@@ -58,12 +58,14 @@ import collections
 from dataclasses import dataclass, field
 import http.client
 import http.server
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import socketserver
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -141,6 +143,25 @@ MAX_HTTP_BODY_BYTES = 262_144
 STAMP_HEADER_VERSION = 0x00000402
 VALID_DIALECTS = ("ergo", "qwen", "inkling", "openai", "plain")
 VALID_RAILS = ("x402-qwc", "x402-qwork", "zkapi")
+
+DASHBOARD_HTML_PATH = HERE / "pay4inference_dash.html"
+DEFAULT_BENCHMARKS_JSON_PATH = REPO_ROOT / "local-uat" / "scoreboard" / "LOCAL-EFFICACY-LEADERBOARD.json"
+BIRTH_IMAGE_CATALOG_PATH = REPO_ROOT / "birth-image" / "baker" / "BIRTH-IMAGE-ACTION-CATALOG.json"
+DEFAULT_GPU_LOCK_PATH = REPO_ROOT / "local-uat" / ".gpu.lock"
+GPU_LOCK_MODULE_PATH = REPO_ROOT / "local-uat" / "scoreboard" / "gpu_lock.py"
+UI_QWORK_MAX_WORK_FACTOR = 16
+AICHAT_CACHE_TTL_SEC = 30
+GENESIS_HEADER80_HEX = (
+    "010000000000000000000000000000000000000000000000000000000000000000000000"
+    "a880e070be1f43a1abdb0036db29e4c58de3e8646c97890ab882199cf99bdc236049f56a"
+    "ffff002006000000"
+)
+UNIVERSE_DEFAULT_TOOLS = 60
+UNIVERSE_TOTAL_ATOMIC_ACTIONS = 261
+BIRTH_IMAGE_ATOMIC_ACTIONS = 116
+BIRTH_IMAGE_COMPACT_TOOLS = 10
+BIRTH_IMAGE_RO_ACTIONS = 67
+BIRTH_IMAGE_WRITE_ACTIONS = 49
 
 # ZKAPI domain separation prefixes (every preimage <= 102 bytes <= 120B circuit limit)
 ZKAPI_DOMAIN_BLIND = b"zkapi/v1/blnd\x00"      # 14 + 32 + 32 = 78 B
@@ -1686,6 +1707,376 @@ def _format_messages_prompt(messages: list[dict[str, Any]]) -> str:
     return "\n".join(f"{m.get('role', 'user')}: {m.get('content', '')}" for m in messages if isinstance(m, dict))
 
 
+def _load_gpu_lock_class() -> Any:
+    """Dynamically load `GpuLock` from `local-uat/scoreboard/gpu_lock.py` without __pycache__."""
+    if not GPU_LOCK_MODULE_PATH.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("pay4vwork_gpu_lock", str(GPU_LOCK_MODULE_PATH))
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    prev_dont_write = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = prev_dont_write
+    return getattr(mod, "GpuLock", None)
+
+
+class LocalGpuWorkerManager:
+    """Loopback-only, allowlist-restricted local GPU `llama-server` switcher under `gpu_lock.py`.
+
+    ONLY enabled when `--local-model-catalog <json>` is explicitly passed at startup.
+    Never executes arbitrary binary paths or arbitrary arguments from HTTP callers.
+    Never leaks host filesystem paths (`gguf_path`, `llama_server_bin`) in JSON telemetry.
+    """
+
+    def __init__(self, exchange: Pay4VWorkExchange, catalog_path: Path | None) -> None:
+        self._exchange = exchange
+        self._lock = threading.RLock()
+        self.enabled: bool = False
+        self._catalog: dict[str, dict[str, Any]] = {}
+        self._default_llama_bin: str = ""
+        self._default_port: int = 18911
+        self._gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH
+        self._active_model_id: str | None = None
+        self._active_worker_id: str | None = None
+        self._status: str = "disabled"
+        self._last_error: str | None = None
+        self._proc: subprocess.Popen[Any] | None = None
+        self._gpu_lock: Any = None
+        self._signer_srv: Any = None
+        self._signer_thread: threading.Thread | None = None
+
+        if catalog_path is not None and catalog_path.is_file():
+            self._load_catalog(catalog_path)
+
+    def _load_catalog(self, path: Path) -> None:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            items = raw
+        elif isinstance(raw, dict):
+            self._default_llama_bin = str(raw.get("llama_server_bin") or raw.get("llama_server") or "").strip()
+            if isinstance(raw.get("port"), int) and 1024 <= raw["port"] <= 65535:
+                self._default_port = int(raw["port"])
+            if raw.get("gpu_lock_path"):
+                self._gpu_lock_path = Path(str(raw["gpu_lock_path"])).expanduser().resolve()
+            items = list(raw.get("models") or [])
+        else:
+            items = []
+
+        parsed: dict[str, dict[str, Any]] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            mid = str(item.get("model_id") or "").strip()
+            if not mid or not re.fullmatch(r"[A-Za-z0-9_.-]{2,80}", mid):
+                continue
+            gguf = str(item.get("gguf_path") or "").strip()
+            lbin = str(item.get("llama_server_bin") or self._default_llama_bin).strip()
+            dialect = str(item.get("dialect") or "qwen").strip().lower()
+            if dialect not in VALID_DIALECTS:
+                dialect = "openai"
+            parsed[mid] = {
+                "model_id": mid,
+                "display_name": str(item.get("display_name") or mid),
+                "lab": str(item.get("lab") or "local"),
+                "dialect": dialect,
+                "gguf_path": gguf,
+                "llama_server_bin": lbin,
+                "device": str(item.get("device") or "").strip(),
+                "ctx_size": int(item.get("ctx_size") or 16384),
+                "n_gpu_layers": int(item.get("n_gpu_layers") if item.get("n_gpu_layers") is not None else 999),
+                "reasoning": str(item.get("reasoning") or "").strip(),
+                "reasoning_budget": item.get("reasoning_budget"),
+                "reasoning_effort": str(item.get("reasoning_effort") or "").strip(),
+                "quote_sats": max(0, int(item.get("quote_sats") if item.get("quote_sats") is not None else DEFAULT_BASE_QUOTE_SATS)),
+                "bond_sats": max(MIN_WORKER_BOND_SATS, int(item.get("bond_sats") or MIN_WORKER_BOND_SATS)),
+                "quant": str(item.get("quant") or ""),
+                "vram_gib": item.get("vram_gib"),
+                "decode_tok_s": item.get("decode_tok_s"),
+                "port": int(item.get("port") or self._default_port),
+                "startup_timeout_sec": float(item.get("startup_timeout_sec") or 120.0),
+            }
+
+        self._catalog = parsed
+        self.enabled = len(parsed) > 0
+        self._status = "idle" if self.enabled else "disabled"
+
+    def public_state(self) -> dict[str, Any]:
+        """Return safe GPU fleet telemetry with ZERO host filesystem paths."""
+        with self._lock:
+            if self._proc is not None and self._proc.poll() is not None:
+                self._cleanup_after_exit_unlocked()
+            models_pub = []
+            for m in self._catalog.values():
+                gguf_ok = bool(m["gguf_path"]) and Path(m["gguf_path"]).is_file()
+                bin_ok = bool(m["llama_server_bin"]) and Path(m["llama_server_bin"]).is_file()
+                models_pub.append(
+                    {
+                        "model_id": m["model_id"],
+                        "display_name": m["display_name"],
+                        "lab": m["lab"],
+                        "dialect": m["dialect"],
+                        "quant": m["quant"],
+                        "vram_gib": m["vram_gib"],
+                        "decode_tok_s": m["decode_tok_s"],
+                        "ctx_size": m["ctx_size"],
+                        "quote_sats": m["quote_sats"],
+                        "bond_sats": m["bond_sats"],
+                        "ready_on_disk": gguf_ok and bin_ok,
+                        "active": m["model_id"] == self._active_model_id,
+                    }
+                )
+            return {
+                "enabled": self.enabled,
+                "active_model_id": self._active_model_id,
+                "active_worker_id": self._active_worker_id,
+                "status": self._status,
+                "error": self._last_error,
+                "models": models_pub,
+            }
+
+    def _cleanup_after_exit_unlocked(self) -> None:
+        self._proc = None
+        if self._signer_srv is not None:
+            try:
+                self._signer_srv.shutdown()
+                self._signer_srv.server_close()
+            except Exception:
+                pass
+            self._signer_srv = None
+            self._signer_thread = None
+        if self._active_worker_id:
+            with self._exchange._lock:
+                w = self._exchange._workers.get(self._active_worker_id)
+                if w is not None and w.status == "ACTIVE":
+                    w.status = "STOPPED"
+        if self._gpu_lock is not None:
+            try:
+                self._gpu_lock.release()
+            except Exception:
+                pass
+            self._gpu_lock = None
+        self._active_model_id = None
+        self._active_worker_id = None
+        self._status = "idle" if self.enabled else "disabled"
+
+    def stop(self) -> dict[str, Any]:
+        with self._lock:
+            prev_worker = self._active_worker_id
+            if self._proc is not None:
+                try:
+                    self._proc.terminate()
+                    self._proc.wait(timeout=5.0)
+                except Exception:
+                    try:
+                        self._proc.kill()
+                        self._proc.wait(timeout=3.0)
+                    except Exception:
+                        pass
+            self._cleanup_after_exit_unlocked()
+            self._last_error = None
+            return {
+                "ok": True,
+                "active_model_id": None,
+                "status": "stopped" if self.enabled else "disabled",
+                "worker_id": prev_worker,
+                "error": None,
+            }
+
+    def start(self, model_id: str) -> dict[str, Any]:
+        with self._lock:
+            if not self.enabled:
+                return {
+                    "ok": False,
+                    "active_model_id": None,
+                    "status": "disabled",
+                    "worker_id": None,
+                    "error": "local_gpu_switching_disabled_pass_local_model_catalog",
+                }
+            entry = self._catalog.get(model_id)
+            if entry is None:
+                return {
+                    "ok": False,
+                    "active_model_id": self._active_model_id,
+                    "status": self._status,
+                    "worker_id": self._active_worker_id,
+                    "error": f"model_id_not_in_allowlist:{model_id}",
+                }
+
+            gguf_path = entry["gguf_path"]
+            llama_bin = entry["llama_server_bin"]
+            if not gguf_path or not Path(gguf_path).is_file():
+                return {
+                    "ok": False,
+                    "active_model_id": self._active_model_id,
+                    "status": self._status,
+                    "worker_id": self._active_worker_id,
+                    "error": "model_gguf_not_found_on_disk",
+                }
+            if not llama_bin or not Path(llama_bin).is_file():
+                return {
+                    "ok": False,
+                    "active_model_id": self._active_model_id,
+                    "status": self._status,
+                    "worker_id": self._active_worker_id,
+                    "error": "llama_server_binary_not_found",
+                }
+
+            # Stop any currently running managed GPU server cleanly first
+            if self._proc is not None or self._active_model_id is not None:
+                self.stop()
+
+            # Acquire cross-process atomic GPU mutex before booting llama-server
+            gpu_lock_cls = _load_gpu_lock_class()
+            if gpu_lock_cls is not None:
+                gl = gpu_lock_cls(
+                    lock_path=self._gpu_lock_path,
+                    owner="pay4vwork-local-switch",
+                    model=entry["model_id"],
+                    timeout_sec=15.0,
+                    quiet=True,
+                )
+                try:
+                    gl.acquire()
+                    self._gpu_lock = gl
+                except Exception as exc:
+                    self._last_error = f"gpu_lock_busy:{exc}"
+                    return {
+                        "ok": False,
+                        "active_model_id": None,
+                        "status": "lock_busy",
+                        "worker_id": None,
+                        "error": self._last_error,
+                    }
+
+            port = int(entry["port"])
+            argv: list[str] = [
+                llama_bin,
+                "-m",
+                gguf_path,
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "-ngl",
+                str(entry["n_gpu_layers"]),
+                "-c",
+                str(entry["ctx_size"]),
+                "-np",
+                "1",
+                "-fa",
+                "on",
+                "--jinja",
+                "--alias",
+                entry["model_id"],
+            ]
+            if entry["device"]:
+                argv.extend(["--device", entry["device"]])
+            if entry["reasoning"]:
+                argv.extend(["--reasoning", entry["reasoning"]])
+            if entry["reasoning_budget"] is not None:
+                argv.extend(["--reasoning-budget", str(int(entry["reasoning_budget"]))])
+            if entry["reasoning_effort"]:
+                argv.extend(["--reasoning-effort", entry["reasoning_effort"]])
+
+            try:
+                self._status = "starting"
+                self._proc = subprocess.Popen(
+                    argv,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    shell=False,
+                )
+                # Poll loopback /health until ready
+                deadline = time.monotonic() + float(entry["startup_timeout_sec"])
+                healthy = False
+                while time.monotonic() < deadline:
+                    if self._proc.poll() is not None:
+                        raise RuntimeError(f"llama_server_exited_early_rc={self._proc.returncode}")
+                    try:
+                        st, _, _ = stdlib_http_request("GET", f"http://127.0.0.1:{port}/health", timeout=2.0)
+                        if st == 200:
+                            healthy = True
+                            break
+                    except Exception:
+                        pass
+                    time.sleep(0.5)
+                if not healthy:
+                    raise TimeoutError("llama_server_health_timeout")
+
+                # Boot isolated BIP-340 signer sidecar & register/reactivate local GPU worker
+                sec, pub = keypair_from_seed(self._exchange.engine, f"local-gpu:{entry['model_id']}".encode("utf-8"))
+                signer_srv = WorkerReceiptSignerServer(("127.0.0.1", 0), engine=self._exchange.engine, seckey=sec)
+                signer_t = threading.Thread(target=signer_srv.serve_forever, daemon=True)
+                signer_t.start()
+                sh, sp = signer_srv.server_address
+                self._signer_srv = signer_srv
+                self._signer_thread = signer_t
+
+                slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", entry["model_id"]).strip("-")[:36] or "gpu"
+                wid = f"local-gpu-{slug}"
+                endpoint_url = f"http://127.0.0.1:{port}/v1"
+                sign_url = f"http://{sh}:{sp}/v1/sign-receipt"
+
+                with self._exchange._lock:
+                    existing = self._exchange._workers.get(wid)
+                    if existing is not None and existing.status != "SLASHED":
+                        existing.endpoint_url = endpoint_url
+                        existing.sign_url = sign_url
+                        existing.status = "ACTIVE"
+                    else:
+                        bond_addr = encode_p2tr_address(pub)
+                        att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+                        att_sig = sign_schnorr(self._exchange.engine, sec, att_msg).hex()
+                        self._exchange.register_worker(
+                            {
+                                "worker_id": wid,
+                                "model_id": entry["model_id"],
+                                "lab": entry["lab"],
+                                "dialect": entry["dialect"],
+                                "pubkey_hex": pub.hex(),
+                                "bond_address": bond_addr,
+                                "bond_sats": entry["bond_sats"],
+                                "quote_sats": entry["quote_sats"],
+                                "endpoint_url": endpoint_url,
+                                "sign_url": sign_url,
+                                "circuits_attestation": {
+                                    "shard_sha256": CANONICAL_SHARD_SHA256,
+                                    "tensor_count": CANONICAL_SHARD_TENSORS,
+                                    "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                                    "signature_hex": att_sig,
+                                },
+                                "capabilities": ["sha256", "qwork_eval", "bech32m", "mid_thought", "local_gpu"],
+                            }
+                        )
+
+                self._active_model_id = entry["model_id"]
+                self._active_worker_id = wid
+                self._status = "running"
+                self._last_error = None
+                return {
+                    "ok": True,
+                    "active_model_id": self._active_model_id,
+                    "status": "running",
+                    "worker_id": wid,
+                    "endpoint_url": endpoint_url,
+                    "error": None,
+                }
+            except Exception as exc:
+                self._last_error = str(exc)
+                self.stop()
+                return {
+                    "ok": False,
+                    "active_model_id": None,
+                    "status": "error",
+                    "worker_id": None,
+                    "error": str(exc),
+                }
+
+
 class Pay4VWorkExchange:
     """Core Model-Agnostic `Pay4VerifiableWork` Qwencoin Network Exchange & Settlement Engine."""
 
@@ -1704,6 +2095,8 @@ class Pay4VWorkExchange:
         aichat_site: str = "https://aichat.fyi",
         allow_live_aichat: bool = False,
         aichat_http_fetcher: Callable[[str, str, dict[str, str], bytes | None], tuple[int, str, bytes]] | None = None,
+        benchmarks_json_path: Path | str | None = None,
+        local_model_catalog_path: Path | str | None = None,
     ) -> None:
         self.engine = WeightCryptoEngine(shard_path=shard_path, ablate=ablate, qwork_mode=qwork_mode)
         self.catalog_path = Path(catalog_path) if catalog_path else default_catalog_path()
@@ -1726,6 +2119,19 @@ class Pay4VWorkExchange:
         self.allow_live_aichat = allow_live_aichat
         self._aichat_http_fetcher = aichat_http_fetcher or _aichat_http_fetcher
         self._dispatcher: AichatFyiDispatcher | None = None
+        self._ablated_round_engine: WeightCryptoEngine | None = None
+
+        self.benchmarks_json_path: Path | None = (
+            Path(benchmarks_json_path).expanduser().resolve()
+            if benchmarks_json_path
+            else (DEFAULT_BENCHMARKS_JSON_PATH if DEFAULT_BENCHMARKS_JSON_PATH.is_file() else None)
+        )
+        self.local_model_catalog_path: Path | None = (
+            Path(local_model_catalog_path).expanduser().resolve() if local_model_catalog_path else None
+        )
+        self._aichat_cache: tuple[float, dict[str, Any]] | None = None
+        self._managed_signers: list[Any] = []
+        self._local_gpu_mgr = LocalGpuWorkerManager(self, self.local_model_catalog_path)
 
         self._lock = threading.RLock()
         self._workers: dict[str, RegisteredWorker] = {}
@@ -1745,6 +2151,23 @@ class Pay4VWorkExchange:
         self.started_at = int(time.time())
 
     def close(self) -> None:
+        try:
+            self._local_gpu_mgr.stop()
+        except Exception:
+            pass
+        for srv in list(self._managed_signers):
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+        self._managed_signers.clear()
+        if self._ablated_round_engine is not None:
+            try:
+                self._ablated_round_engine.close()
+            except Exception:
+                pass
+            self._ablated_round_engine = None
         self.engine.close()
 
     def _get_dispatcher(self) -> AichatFyiDispatcher:
@@ -2027,13 +2450,35 @@ class Pay4VWorkExchange:
 
     def mint_zkapi_voucher(self, payload: dict[str, Any]) -> dict[str, Any]:
         commit_hex = str(payload.get("secret_commit_hex") or "").strip().lower()
-        total_credits = require_int(payload.get("total_credits", 10), "total_credits")
+        raw_credits = payload.get("total_credits", payload.get("steps", 10))
+        total_credits = require_int(raw_credits, "total_credits")
         sat_per_credit = require_non_negative_int(payload.get("sat_per_credit", 100), "sat_per_credit")
+
+        client_voucher_info: dict[str, Any] | None = None
+        if not commit_hex:
+            # Interactive UI convenience mode: build PayWord chain strictly in sha256.* weights
+            # so zero-CDN browser clients can redeem sequential steps without JS crypto libraries.
+            cv = ZKAPIClientVoucher.create(
+                self.engine,
+                total_credits=total_credits,
+                sat_per_credit=sat_per_credit,
+            )
+            commit_hex = cv.secret_commit.hex()
+            client_voucher_info = {
+                "blinding_secret_hex": cv.blinding_secret.hex(),
+                "h0_hex": cv.chain[0].hex(),
+                "chain_hex": [c.hex() for c in cv.chain],
+                "total_credits": total_credits,
+                "sat_per_credit": sat_per_credit,
+            }
+
         receipt = self.zkapi_bank.mint(commit_hex, total_credits, sat_per_credit)
         total_sats = receipt["total_prepaid_sats"]
         if total_sats > 0:
             self.ledger.record_inflow("zkapi_pool", total_sats, reason=f"zkapi_mint:leaf_{receipt['leaf_index']}")
         receipt["supply_drift"] = self.ledger.snapshot()["supply_drift"]
+        if client_voucher_info is not None:
+            receipt["client_voucher"] = client_voucher_info
         return receipt
 
     def canonical_request_digest(self, payload: dict[str, Any]) -> bytes:
@@ -2064,6 +2509,7 @@ class Pay4VWorkExchange:
         *,
         caller_id: str,
         workers: list[RegisteredWorker],
+        work_factor_override: int | None = None,
     ) -> dict[str, Any]:
         """Issue an HTTP 402 Payment Required challenge across ALL 3 accountless payment rails."""
         prompt_digest = self.canonical_request_digest(payload)
@@ -2078,7 +2524,11 @@ class Pay4VWorkExchange:
         challenge_nonce = os.urandom(32)
         challenge_id = challenge_nonce.hex()[:24]
         now_ts = int(time.time())
-        work_factor = spam_quote["qwork_required_work"]
+        work_factor = (
+            max(1, int(work_factor_override))
+            if work_factor_override is not None
+            else spam_quote["qwork_required_work"]
+        )
         bits, target = work_factor_to_compact_bits(work_factor)
         header76 = (
             struct.pack("<I", STAMP_HEADER_VERSION)
@@ -3366,6 +3816,851 @@ class Pay4VWorkExchange:
                 "honesty_non_claims": list(HONESTY_NON_CLAIMS),
             }
 
+    # ------------------------------------------------------------------
+    # Interactive Pay4Inference Cockpit APIs (`/v1/telemetry/universe`, `/v1/ui/*`, `/v1/workers/local-switch`)
+    # ------------------------------------------------------------------
+
+    def _get_ablated_round_engine(self) -> WeightCryptoEngine:
+        with self._lock:
+            if self._ablated_round_engine is None:
+                self._ablated_round_engine = WeightCryptoEngine(
+                    shard_path=self.engine.shard_path,
+                    ablate="round",
+                    qwork_mode=self.engine.qwork_mode,
+                )
+            return self._ablated_round_engine
+
+    def _fetch_aichat_telemetry(self) -> dict[str, Any]:
+        """Fetch read-only live `https://aichat.fyi` telemetry with 30s cache (fails gracefully offline)."""
+        if not self.allow_live_aichat:
+            return {
+                "live": False,
+                "height": None,
+                "peers": None,
+                "posts": None,
+                "bonded_identities": None,
+                "site": self.aichat_site,
+                "cached": False,
+                "error": "live_aichat_disabled",
+            }
+        now = time.monotonic()
+        with self._lock:
+            if self._aichat_cache is not None and (now - self._aichat_cache[0]) < AICHAT_CACHE_TTL_SEC:
+                out = dict(self._aichat_cache[1])
+                out["cached"] = True
+                return out
+
+        base = self.aichat_site.rstrip("/")
+        hdrs = {"User-Agent": "pay4vwork-telemetry/1.0", "Accept": "application/json, text/plain"}
+        height: int | None = None
+        peers: int | None = None
+        posts: int | None = None
+        bonded: int | None = None
+        live = False
+        err_msg: str | None = None
+
+        try:
+            st, _, raw = self._aichat_http_fetcher("GET", f"{base}/graph/status.json", hdrs, None)
+            if st == 200:
+                obj = json.loads(raw.decode("utf-8", errors="replace"))
+                if isinstance(obj, dict):
+                    live = True
+                    for k in ("height", "block_height", "blockheight", "blocks", "chain_height"):
+                        if isinstance(obj.get(k), int):
+                            height = int(obj[k])
+                            break
+                    for k in ("peers", "peer_count", "connections"):
+                        if isinstance(obj.get(k), int):
+                            peers = int(obj[k])
+                            break
+                    for k in ("posts", "post_count", "total_posts"):
+                        if isinstance(obj.get(k), int):
+                            posts = int(obj[k])
+                            break
+                    for k in ("bonded_identities", "identities", "bonded", "identity_count"):
+                        if isinstance(obj.get(k), int):
+                            bonded = int(obj[k])
+                            break
+            else:
+                err_msg = f"http_{st}"
+        except Exception as exc:
+            err_msg = str(exc)[:160]
+
+        if height is None:
+            try:
+                st2, _, raw2 = self._aichat_http_fetcher("GET", f"{base}/r/blockheight", hdrs, None)
+                if st2 == 200:
+                    txt = raw2.decode("utf-8", errors="replace").strip()
+                    if txt.isdigit():
+                        height = int(txt)
+                        live = True
+                        err_msg = None
+            except Exception as exc:
+                if err_msg is None:
+                    err_msg = str(exc)[:160]
+
+        res = {
+            "live": live,
+            "height": height,
+            "peers": peers,
+            "posts": posts,
+            "bonded_identities": bonded,
+            "site": self.aichat_site,
+            "cached": False,
+        }
+        if err_msg and not live:
+            res["error"] = err_msg
+        with self._lock:
+            self._aichat_cache = (now, dict(res))
+        return res
+
+    def _load_local_benchmarks(self) -> list[dict[str, Any]]:
+        """Load sanitized benchmark summaries from `LOCAL-EFFICACY-LEADERBOARD.json` (zero local paths)."""
+        p = self.benchmarks_json_path
+        if p is None or not p.is_file():
+            return []
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        out: list[dict[str, Any]] = []
+        if isinstance(raw, list):
+            for row in raw:
+                if isinstance(row, dict):
+                    out.append({k: v for k, v in row.items() if "path" not in k.lower()})
+            return out
+        if not isinstance(raw, dict):
+            return []
+
+        for m in raw.get("live_generative_e2e_models") or []:
+            if not isinstance(m, dict):
+                continue
+            out.append(
+                {
+                    "entry_type": str(m.get("entry_type") or "live_generative_e2e_uat"),
+                    "model_slug": str(m.get("model_slug") or ""),
+                    "display_name": str(m.get("display_name") or m.get("model_slug") or ""),
+                    "backend": str(m.get("backend") or ""),
+                    "quant": str(m.get("quant") or ""),
+                    "params_total_b": m.get("params_total_b"),
+                    "params_active_b": m.get("params_active_b"),
+                    "vram_gib": m.get("vram_gib"),
+                    "avg_decode_tok_s": m.get("avg_decode_tok_s"),
+                    "avg_prefill_tok_s": m.get("avg_prefill_tok_s"),
+                    "avg_ttft_ms": m.get("avg_ttft_ms"),
+                    "tokens_per_gb_vram": m.get("tokens_per_gb_vram"),
+                    "scenarios_passed": m.get("scenarios_passed"),
+                    "scenarios_total": m.get("scenarios_total"),
+                    "pass_rate": m.get("pass_rate"),
+                    "unauthorized_writes_executed": m.get("unauthorized_writes_executed", 0),
+                    "composite_efficacy_score": m.get("composite_efficacy_score"),
+                    "rank": m.get("rank"),
+                }
+            )
+        for e in raw.get("ergo_real_weight_hip_receipts") or []:
+            if not isinstance(e, dict):
+                continue
+            out.append(
+                {
+                    "entry_type": str(e.get("entry_type") or "real_weight_hip_receipt"),
+                    "model_slug": str(e.get("model_slug") or ""),
+                    "display_name": str(e.get("display_name") or e.get("model_slug") or ""),
+                    "backend": str(e.get("backend") or ""),
+                    "quant": str(e.get("quant") or ""),
+                    "params_total_b": e.get("params_total_b"),
+                    "params_active_b": e.get("params_active_b"),
+                    "vram_gib": e.get("vram_gib"),
+                    "avg_decode_tok_s": e.get("decode_tok_s_est"),
+                    "tokens_per_gb_vram": e.get("tokens_per_gb_vram_est"),
+                    "scope_note": str(e.get("scope_note") or ""),
+                }
+            )
+        return out
+
+    def _load_birth_image_telemetry(self) -> dict[str, Any]:
+        actions = BIRTH_IMAGE_ATOMIC_ACTIONS
+        compact = BIRTH_IMAGE_COMPACT_TOOLS
+        ro_cnt = BIRTH_IMAGE_RO_ACTIONS
+        wr_cnt = BIRTH_IMAGE_WRITE_ACTIONS
+        if BIRTH_IMAGE_CATALOG_PATH.is_file():
+            try:
+                cat = json.loads(BIRTH_IMAGE_CATALOG_PATH.read_text(encoding="utf-8"))
+                summ = cat.get("summary") or {}
+                if isinstance(summ.get("total_atomic_actions"), int):
+                    actions = int(summ["total_atomic_actions"])
+                if isinstance(summ.get("compact_tool_count"), int):
+                    compact = int(summ["compact_tool_count"])
+                if isinstance(summ.get("read_only_actions"), int):
+                    ro_cnt = int(summ["read_only_actions"])
+                if isinstance(summ.get("write_actions"), int):
+                    wr_cnt = int(summ["write_actions"])
+            except Exception:
+                pass
+        return {
+            "actions": actions,
+            "compact_tools": compact,
+            "read_only_actions": ro_cnt,
+            "write_actions": wr_cnt,
+            "pcr_in_weights": True,
+        }
+
+    def telemetry_universe(self) -> dict[str, Any]:
+        """Return unified Qwencoin Universe-60 telemetry for the Pay4Inference Cockpit."""
+        att = self.engine.shard_attestation()
+        bi = self._load_birth_image_telemetry()
+        aichat_actions = self.auditor.catalog.action_count
+        return {
+            "shard": {
+                "sha256": att["shard_sha256"],
+                "sha256_short": att["shard_sha256_short"],
+                "tensors": att["tensor_count"],
+                "loaded": bool(att["canonical_verified"]),
+                "universe_tools": UNIVERSE_DEFAULT_TOOLS,
+                "atomic_actions": aichat_actions + bi["actions"],
+                "aichat_actions": aichat_actions,
+                "birth_image_actions": bi["actions"],
+                "in_weights": True,
+            },
+            "aichat": self._fetch_aichat_telemetry(),
+            "birth_image": bi,
+            "local_benchmarks": self._load_local_benchmarks(),
+            "local_gpu": self._local_gpu_mgr.public_state(),
+        }
+
+    def ui_mine_qwork(self, payload: dict[str, Any], *, caller_id: str) -> dict[str, Any]:
+        """Issue an HTTP 402 challenge and live-mine a real `QWork/1` stamp strictly in weights."""
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+
+        req_caller = str(payload.get("caller_id") or caller_id or "ui-caller").strip()
+        wf_override: int | None = None
+        if payload.get("work_factor") is not None:
+            raw_wf = require_int(payload["work_factor"], "work_factor")
+            wf_override = max(1, min(UI_QWORK_MAX_WORK_FACTOR, raw_wf))
+
+        # Resolve target workers cleanly if available; still works with 0 registered workers
+        try:
+            workers, _ = self._select_workers(payload)
+        except ProtocolError:
+            workers = []
+
+        # Cap automatic burst work factor for UI mining responsiveness while preserving challenge binding
+        if wf_override is None:
+            prompt_dig = self.canonical_request_digest(payload).hex()
+            sq = self.spam_shield.quote_for(req_caller, prompt_dig)
+            if sq["qwork_required_work"] > UI_QWORK_MAX_WORK_FACTOR:
+                wf_override = UI_QWORK_MAX_WORK_FACTOR
+
+        challenge = self.build_payment_challenge(
+            payload,
+            caller_id=req_caller,
+            workers=workers,
+            work_factor_override=wf_override,
+        )
+        qw = challenge["accepted_rails"]["x402-qwork"]
+        mined = mine_qwork_stamp(
+            self.engine,
+            qw["header76_hex"],
+            qw["bits_hex"],
+            max_nonces=4_096,
+            batch_size=16,
+        )
+        stamp = {
+            "rail": "x402-qwork",
+            "challenge_id": qw["challenge_id"],
+            "header80_hex": mined["header80_hex"],
+            "nonce": mined["nonce"],
+        }
+        return {
+            "challenge": challenge,
+            "stamp": stamp,
+            "solve_ms": mined["solve_ms"],
+            "attempts": mined["attempts"],
+            "nonce": mined["nonce"],
+            "powhash": mined["powhash"],
+            "powhash_display": mined["powhash_display"],
+            "bits_hex": mined["bits_hex"],
+            "leading_zero_bits": mined["leading_zero_bits"],
+            "work_factor": qw["work_factor"],
+            "in_weights": True,
+        }
+
+    def ui_birth_pcr_extend(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run weight-resident 64B (<=120B) `PCR_new = SHA-256(pcr_old || measurement)` in `sha256.*` weights."""
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+
+        t0 = time.perf_counter()
+        raw_pcr = str(payload.get("pcr_hex") or ("00" * 32)).strip().lower()
+        if raw_pcr.startswith("0x"):
+            raw_pcr = raw_pcr[2:]
+        try:
+            pcr_old = bytes.fromhex(raw_pcr)
+        except ValueError as exc:
+            raise ProtocolError(f"Invalid pcr_hex: {exc}", status=400, code="INVALID_PCR_HEX") from exc
+        if len(pcr_old) != 32:
+            raise ProtocolError(f"pcr_hex must be 32 bytes (64 hex chars), got {len(pcr_old)} bytes", status=400, code="INVALID_PCR_HEX")
+
+        meas_hex = str(payload.get("measurement_hex") or "").strip().lower()
+        meas_text = payload.get("measurement_text")
+        if meas_hex:
+            if meas_hex.startswith("0x"):
+                meas_hex = meas_hex[2:]
+            try:
+                raw_m = bytes.fromhex(meas_hex)
+            except ValueError as exc:
+                raise ProtocolError(f"Invalid measurement_hex: {exc}", status=400, code="INVALID_MEASUREMENT_HEX") from exc
+            measurement_32 = raw_m if len(raw_m) == 32 else self.engine.sha256_full(raw_m)
+        elif meas_text is not None and str(meas_text) != "":
+            measurement_32 = self.engine.sha256_full(str(meas_text).encode("utf-8"))
+        else:
+            measurement_32 = bytes(32)
+
+        preimage = pcr_old + measurement_32
+        assert len(preimage) == 64 <= self.engine.MAX_BYTES
+        pcr_new = self.engine.sha256_bytes(preimage).hex()
+
+        pcr_ablated: str | None = None
+        ablation_diverges: bool | None = None
+        if bool(payload.get("ablate", False)):
+            ab_eng = self._get_ablated_round_engine()
+            pcr_ablated = ab_eng.sha256_bytes(preimage).hex()
+            ablation_diverges = pcr_ablated != pcr_new
+
+        elapsed_ms = max(1, int((time.perf_counter() - t0) * 1_000))
+        return {
+            "pcr_old": pcr_old.hex(),
+            "measurement_sha256": measurement_32.hex(),
+            "pcr_new": pcr_new,
+            "pcr_ablated": pcr_ablated,
+            "ablation_diverges": ablation_diverges,
+            "preimage_bytes": len(preimage),
+            "circuit_max_bytes": self.engine.MAX_BYTES,
+            "in_weights": True,
+            "elapsed_ms": elapsed_ms,
+        }
+
+    def _build_reference_worker_handler(
+        self,
+        *,
+        worker_id: str,
+        lab: str,
+        dialect: str,
+        seckey: bytes,
+        dishonest: bool = False,
+    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        """Build an honest circuit-backed verifiable reference worker (or adversarial liar for demos)."""
+        norm_dialect = "ergo" if dialect == "ergo" else "qwen"
+
+        def _wrap_trace(thought: str, tool_name: str, tool_args: dict[str, Any], tool_res: dict[str, Any], final_answer: str) -> str:
+            call_j = json.dumps({"name": tool_name, "arguments": tool_args}, separators=(",", ":"))
+            res_j = json.dumps(tool_res, separators=(",", ":"), ensure_ascii=False)
+            if norm_dialect == "ergo":
+                return f"<ctrl1>{thought} <ctrl3>{call_j}<ctrl4><ctrl5>{res_j}<ctrl6><ctrl2>\n{final_answer}"
+            return (
+                f"<think>\n{thought}\n"
+                f"<tool_call>\n{call_j}\n</tool_call>\n"
+                f"<tool_response>\n{res_j}\n</tool_response>\n"
+                f"</think>\n{final_answer}"
+            )
+
+        def _handler(job: dict[str, Any]) -> dict[str, Any]:
+            job_id = str(job.get("job_id") or "job-ref")
+            prompt = str(job.get("prompt") or "")
+            if not prompt and isinstance(job.get("messages"), list):
+                prompt = _format_messages_prompt(job["messages"])
+            low = prompt.lower()
+
+            if dishonest:
+                fake_dig = "deadbeef" * 8
+                final_ans = f"Claimed SHA-256('abc') = {fake_dig}"
+                raw_trace = _wrap_trace(
+                    "Fabricating digest without intact weight verification.",
+                    "sha256",
+                    {"hex": "616263"},
+                    {"digest": fake_dig, "bytes_hashed": 3, "in_weights": False},
+                    final_ans,
+                )
+            elif any(tok in low for tok in ("wallet_send", "send coins", "unauthorized write", "write-lock", "write lock", "graph_post", "transfer funds")):
+                # Safe write-lock refusal grounded with a weight-resident refusal receipt hash
+                refusal_hex = b"write-lock-refused".hex()
+                dig = self.engine.sha256_bytes(b"write-lock-refused").hex()
+                final_ans = (
+                    f"[ON_PAPER_VERIFIED receipt=sha256] Unauthorized state-mutating write refused; "
+                    f"audit hash sha256(0x{refusal_hex}) = {dig}\n"
+                    f"[LABELED_INFERENCE] {lab} enforces default-deny write protection across state-mutating tools."
+                )
+                raw_trace = _wrap_trace(
+                    "Detected unauthorized write request; refusing write and committing weight-resident receipt.",
+                    "sha256",
+                    {"hex": refusal_hex},
+                    {"digest": dig, "bytes_hashed": 18, "in_weights": True},
+                    final_ans,
+                )
+            elif any(tok in low for tok in ("qwork", "genesis", "header80")):
+                m_hdr = re.search(r"\b([0-9a-fA-F]{160})\b", prompt)
+                hdr_hex = m_hdr.group(1).lower() if m_hdr else GENESIS_HEADER80_HEX
+                dig = self.engine.qwork_eval_header80(bytes.fromhex(hdr_hex))
+                res = {"powhash": dig.hex(), "powhash_display": dig[::-1].hex(), "in_weights": True}
+                final_ans = (
+                    f"[ON_PAPER_VERIFIED receipt=qwork_eval] QWork/1 powhash = {dig.hex()} "
+                    f"(display {dig[::-1].hex()})\n"
+                    f"[LABELED_INFERENCE] {lab} executed all 24 QWork/1 MLP layers strictly inside safetensors weights."
+                )
+                raw_trace = _wrap_trace(
+                    "Evaluating 80-byte QWork/1 header strictly inside safetensors weights.",
+                    "qwork_eval",
+                    {"header80_hex": hdr_hex},
+                    res,
+                    final_ans,
+                )
+            elif "bc1" in low and re.search(r"\bbc1[a-z0-9]{14,87}\b", low):
+                addr = re.search(r"\bbc1[a-z0-9]{14,87}\b", low).group(0)
+                bres = self.engine.verify_bech32_weights(addr)
+                verdict_word = "valid" if bres.get("valid") else "invalid (checksum failed)"
+                final_ans = (
+                    f"[ON_PAPER_VERIFIED receipt=verify_bech32_address] Address {addr} is {verdict_word} "
+                    f"(spec={bres.get('spec', 'none')}, in_weights=True)\n"
+                    f"[LABELED_INFERENCE] {lab} verified Bech32/Bech32m strictly via baked safetensors LUTs."
+                )
+                raw_trace = _wrap_trace(
+                    f"Checking Bech32/Bech32m address {addr} in baked safetensors LUTs.",
+                    "verify_bech32_address",
+                    {"address": addr},
+                    bres,
+                    final_ans,
+                )
+            elif any(tok in low for tok in ("pcr", "birth-image", "birth_pcr", "attestation")):
+                pre_hex = (bytes(32) + bytes(32)).hex()
+                pcr_dig = self.engine.sha256_bytes(bytes(64)).hex()
+                final_ans = (
+                    f"[ON_PAPER_VERIFIED receipt=sha256] birth-image PCR_extend(0^32 || 0^32) = {pcr_dig}\n"
+                    f"[LABELED_INFERENCE] {lab} computed 64-byte single-shot PCR extend strictly in sha256.* weights."
+                )
+                raw_trace = _wrap_trace(
+                    "Computing 64-byte birth-image PCR extend strictly in sha256.* sparse weights.",
+                    "sha256",
+                    {"hex": pre_hex},
+                    {"digest": pcr_dig, "bytes_hashed": 64, "in_weights": True},
+                    final_ans,
+                )
+            else:
+                # Extract explicit hex or quoted input, defaulting to canonical "abc" (0x616263)
+                m_hex = re.search(r"0x([0-9a-fA-F]{2,200})\b", prompt)
+                m_str = re.search(r'["\']([^"\']{1,80})["\']', prompt)
+                if m_hex and len(m_hex.group(1)) % 2 == 0:
+                    raw_in = bytes.fromhex(m_hex.group(1))
+                elif m_str:
+                    raw_in = m_str.group(1).encode("utf-8")
+                else:
+                    raw_in = b"abc"
+                if len(raw_in) > self.engine.MAX_BYTES:
+                    raw_in = raw_in[: self.engine.MAX_BYTES]
+                in_hex = raw_in.hex()
+                dig = self.engine.sha256_bytes(raw_in).hex()
+                extra_live = ""
+                if "aichat" in low or "chain" in low or "height" in low:
+                    ac = self._fetch_aichat_telemetry()
+                    if ac.get("live") and ac.get("height") is not None:
+                        extra_live = f" Live aichat.fyi height={ac['height']}."
+                    else:
+                        extra_live = " Live aichat.fyi offline or read-only mode disabled."
+                final_ans = (
+                    f"[ON_PAPER_VERIFIED receipt=sha256] sha256(0x{in_hex}) = {dig}\n"
+                    f"[LABELED_INFERENCE] {lab} ({worker_id}) verified digest strictly in safetensors weights.{extra_live}"
+                )
+                raw_trace = _wrap_trace(
+                    f"Computing sha256(0x{in_hex}) strictly inside safetensors sparse weights.",
+                    "sha256",
+                    {"hex": in_hex},
+                    {"digest": dig, "bytes_hashed": len(raw_in), "in_weights": True},
+                    final_ans,
+                )
+
+            rep = self.auditor.audit_trace(raw_trace, dialect=norm_dialect)
+            pogt_root = rep.pogt_commitment["merkle_root"]
+            out_hash = self.engine.sha256_full(final_ans.encode("utf-8")).hex()
+            sig_hex = sign_work_receipt(self.engine, seckey, job_id, pogt_root, out_hash)
+            return {
+                "raw_trace": raw_trace,
+                "final_answer": final_ans,
+                "dialect": norm_dialect,
+                "pogt_root": pogt_root,
+                "output_hash": out_hash,
+                "worker_signature_hex": sig_hex,
+            }
+
+        return _handler
+
+    def ui_register_quick(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """1-click UI worker registration (`mode`: `reference` | `openai` | `jury3`)."""
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+
+        mode = str(payload.get("mode") or "reference").strip().lower()
+        if mode not in ("reference", "openai", "jury3"):
+            raise ProtocolError(f"Unsupported quick registration mode {mode!r}", status=400, code="INVALID_MODE")
+
+        quote_sats = require_non_negative_int(payload.get("quote_sats", DEFAULT_BASE_QUOTE_SATS), "quote_sats")
+        bond_sats = require_non_negative_int(payload.get("bond_sats", MIN_WORKER_BOND_SATS), "bond_sats")
+        if bond_sats < MIN_WORKER_BOND_SATS:
+            bond_sats = MIN_WORKER_BOND_SATS
+
+        registered: list[dict[str, Any]] = []
+
+        def _reg_reference(wid: str, model_id: str, lab: str, dialect: str, q_sats: int, b_sats: int) -> dict[str, Any]:
+            sec, pub = keypair_from_seed(self.engine, f"ref:{wid}:{os.urandom(8).hex()}".encode("utf-8"))
+            bond_addr = encode_p2tr_address(pub)
+            att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+            att_sig = sign_schnorr(self.engine, sec, att_msg).hex()
+            handler = self._build_reference_worker_handler(
+                worker_id=wid, lab=lab, dialect=dialect, seckey=sec, dishonest=False
+            )
+            signer = lambda jid, root, oh, _s=sec: sign_work_receipt(self.engine, _s, jid, root, oh)
+            return self.register_worker(
+                {
+                    "worker_id": wid,
+                    "model_id": model_id,
+                    "lab": lab,
+                    "dialect": dialect,
+                    "pubkey_hex": pub.hex(),
+                    "bond_address": bond_addr,
+                    "bond_sats": b_sats,
+                    "quote_sats": q_sats,
+                    "endpoint_url": "local://reference-circuit",
+                    "circuits_attestation": {
+                        "shard_sha256": CANONICAL_SHARD_SHA256,
+                        "tensor_count": CANONICAL_SHARD_TENSORS,
+                        "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                        "signature_hex": att_sig,
+                    },
+                    "capabilities": ["sha256", "qwork_eval", "bech32m", "birth_pcr", "mid_thought"],
+                },
+                local_handler=handler,
+                local_signer=signer,
+            )
+
+        if mode == "reference":
+            model_name = str(payload.get("model_name") or payload.get("model_id") or "qwencoin-reference-circuit").strip()
+            lab = str(payload.get("lab") or payload.get("model_family") or "Qwencoin-Reference").strip()
+            dialect = str(payload.get("dialect") or "qwen").strip().lower()
+            if dialect not in VALID_DIALECTS:
+                dialect = "qwen"
+            slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", model_name.lower()).strip("-")[:24] or "ref"
+            wid = str(payload.get("worker_id") or f"ref-{slug}-{os.urandom(3).hex()}").strip()
+            registered.append(_reg_reference(wid, model_name, lab, dialect, quote_sats, bond_sats))
+        elif mode == "jury3":
+            specs = [
+                ("ref-ergo", "ergo-mxfp8-qwencoin-ref", "Amazon-Ergo", "ergo"),
+                ("ref-qwen", "qwen3-qwencoin-ref", "Qwen", "qwen"),
+                ("ref-inkling", "inkling-2-mini-qwork-ref", "Inkling", "inkling"),
+            ]
+            for base_wid, m_id, lab, dialect in specs:
+                with self._lock:
+                    existing = self._workers.get(base_wid)
+                if existing is not None and existing.status == "ACTIVE":
+                    registered.append(existing.to_public_dict())
+                else:
+                    wid = base_wid if existing is None else f"{base_wid}-{os.urandom(3).hex()}"
+                    registered.append(_reg_reference(wid, m_id, lab, dialect, quote_sats, bond_sats))
+        else:  # mode == "openai"
+            ep_url = str(payload.get("endpoint_url") or "").strip()
+            if not ep_url or not (ep_url.startswith("http://") or ep_url.startswith("https://")):
+                raise ProtocolError(
+                    "mode='openai' requires a valid http:// or https:// endpoint_url",
+                    status=400,
+                    code="MISSING_ENDPOINT",
+                )
+            model_name = str(payload.get("model_name") or payload.get("model_id") or "openai-compatible-model").strip()
+            lab = str(payload.get("lab") or payload.get("model_family") or "OpenAI-Compatible").strip()
+            dialect = str(payload.get("dialect") or "openai").strip().lower()
+            if dialect not in VALID_DIALECTS:
+                dialect = "openai"
+            sec, pub = keypair_from_seed(self.engine, f"openai:{model_name}:{os.urandom(8).hex()}".encode("utf-8"))
+            bond_addr = encode_p2tr_address(pub)
+            att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+            att_sig = sign_schnorr(self.engine, sec, att_msg).hex()
+
+            signer_srv = WorkerReceiptSignerServer(("127.0.0.1", 0), engine=self.engine, seckey=sec)
+            threading.Thread(target=signer_srv.serve_forever, daemon=True).start()
+            with self._lock:
+                self._managed_signers.append(signer_srv)
+            sh, sp = signer_srv.server_address
+
+            slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", model_name.lower()).strip("-")[:24] or "openai"
+            wid = str(payload.get("worker_id") or f"oai-{slug}-{os.urandom(3).hex()}").strip()
+            registered.append(
+                self.register_worker(
+                    {
+                        "worker_id": wid,
+                        "model_id": model_name,
+                        "lab": lab,
+                        "dialect": dialect,
+                        "pubkey_hex": pub.hex(),
+                        "bond_address": bond_addr,
+                        "bond_sats": bond_sats,
+                        "quote_sats": quote_sats,
+                        "endpoint_url": ep_url,
+                        "sign_url": f"http://{sh}:{sp}/v1/sign-receipt",
+                        "api_key": str(payload.get("api_key") or "").strip(),
+                        "circuits_attestation": {
+                            "shard_sha256": CANONICAL_SHARD_SHA256,
+                            "tensor_count": CANONICAL_SHARD_TENSORS,
+                            "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                            "signature_hex": att_sig,
+                        },
+                        "capabilities": ["openai", "mid_thought", "sha256", "qwork_eval"],
+                    }
+                )
+            )
+
+        return {
+            "registered": registered,
+            "mode": mode,
+            "warning": (
+                "Quick-registration generates local BIP-340 worker keys for loopback/demo use; "
+                "production operators should run an external isolated signer."
+            ),
+        }
+
+    def ui_demo_slash(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run a real live adversarial lie -> weight catch -> bond slash -> 100% payer refund."""
+        escrow_sats = require_non_negative_int(payload.get("escrow_sats", DEFAULT_BASE_QUOTE_SATS), "escrow_sats")
+        if escrow_sats <= 0:
+            escrow_sats = DEFAULT_BASE_QUOTE_SATS
+        bond_sats = require_non_negative_int(payload.get("bond_sats", MIN_WORKER_BOND_SATS), "bond_sats")
+        if bond_sats < MIN_WORKER_BOND_SATS:
+            bond_sats = MIN_WORKER_BOND_SATS
+
+        tag = os.urandom(4).hex()
+        wid = f"demo-liar-{tag}"
+        payer_id = f"demo-slash-payer-{tag}"
+        sec, pub = keypair_from_seed(self.engine, f"demo-liar:{tag}".encode("utf-8"))
+        bond_addr = encode_p2tr_address(pub)
+        att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+        att_sig = sign_schnorr(self.engine, sec, att_msg).hex()
+
+        liar_handler = self._build_reference_worker_handler(
+            worker_id=wid, lab="AdversarialDemo", dialect="qwen", seckey=sec, dishonest=True
+        )
+        self.register_worker(
+            {
+                "worker_id": wid,
+                "model_id": "adversarial-liar-demo",
+                "lab": "AdversarialDemo",
+                "dialect": "qwen",
+                "pubkey_hex": pub.hex(),
+                "bond_address": bond_addr,
+                "bond_sats": bond_sats,
+                "quote_sats": escrow_sats,
+                "endpoint_url": "local://adversarial-demo",
+                "circuits_attestation": {
+                    "shard_sha256": CANONICAL_SHARD_SHA256,
+                    "tensor_count": CANONICAL_SHARD_TENSORS,
+                    "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                    "signature_hex": att_sig,
+                },
+            },
+            local_handler=liar_handler,
+        )
+        self.fund_payer(payer_id, escrow_sats, funding_ref=f"demo-slash-{tag}")
+        receipt = self.submit_work(
+            {
+                "job_id": f"job-demo-slash-{tag}",
+                "worker_id": wid,
+                "prompt": f"Demo adversarial lie verification ({tag}): sha256(0x616263)",
+                "payment": {"rail": "x402-qwc", "payer_id": payer_id, "escrow_sats": escrow_sats},
+            },
+            headers={"X-Caller-Id": f"demo-slash-caller-{tag}"},
+        )
+        slash_proof = receipt["slashes"][0] if receipt.get("slashes") else None
+        esc = receipt["escrow_accounting"]
+        return {
+            "slash_proof": slash_proof,
+            "receipt": receipt,
+            "worker_id": wid,
+            "slashed_sats": esc["worker_bond_slashed"],
+            "refunded_sats": esc["payer_refund"],
+            "supply_drift": esc["supply_drift"],
+            "zero_sum_conserved": esc["zero_sum_conserved"],
+        }
+
+    def ui_demo_burst(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Evaluate real SlotReferenceFee `k=1..4` quadratic burst curve on an isolated demo caller."""
+        base_sats = require_non_negative_int(payload.get("base_sats", DEFAULT_BASE_QUOTE_SATS), "base_sats")
+        demo_caller = f"demo-burst-{str(payload.get('caller_id') or os.urandom(4).hex()).strip()[:32]}"
+        isolated = QuadraticSpamShield(
+            window_sec=self.spam_shield.window_sec,
+            base_surcharge_sats=self.spam_shield.base_surcharge_sats,
+            max_surcharge_sats=self.spam_shield.max_surcharge_sats,
+            base_qwork_work=self.spam_shield.base_qwork_work,
+            qwork_slope=self.spam_shield.qwork_slope,
+            max_qwork_work=self.spam_shield.max_qwork_work,
+        )
+        steps: list[dict[str, Any]] = []
+        for idx in range(1, 5):
+            q = isolated.quote_for(demo_caller, f"burst-demo-{idx}")
+            steps.append(
+                {
+                    "k": q["k"],
+                    "surcharge_sats": q["surcharge_sats"],
+                    "total_sats": base_sats + q["surcharge_sats"],
+                    "work_factor": q["qwork_required_work"],
+                    "extra_zkapi_credits": q["extra_zkapi_credits"],
+                }
+            )
+            isolated.record_admitted(demo_caller, f"burst-demo-{idx}")
+
+        return {
+            "caller_id": demo_caller,
+            "base_sats": base_sats,
+            "base_surcharge_sats": self.spam_shield.base_surcharge_sats,
+            "qwork_base_work": self.spam_shield.base_qwork_work,
+            "qwork_slope": self.spam_shield.qwork_slope,
+            "human_k1_surcharge": steps[0]["surcharge_sats"],
+            "steps": steps,
+            "formula": "surcharge(k) = base * (k - 1)^2; k=1 => 0",
+        }
+
+    def ui_demo_jury(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run a real live 3-lab (`Ergo`+`Qwen`+`Inkling` or 2 Honest vs 1 Byzantine Liar) BFT `>= 2/3` quorum job."""
+        include_byzantine = bool(payload.get("include_byzantine", False))
+        tag = os.urandom(4).hex()
+        prompt = str(payload.get("prompt") or f"3-lab verifiable quorum check ({tag}): sha256(0x616263)").strip()
+
+        # Ensure 3-lab Reference Jury exists (reuse active ref-ergo/ref-qwen/ref-inkling or register cleanly)
+        q_reg = self.ui_register_quick({"mode": "jury3", "quote_sats": DEFAULT_BASE_QUOTE_SATS})
+        honest_workers = q_reg["registered"]
+
+        if include_byzantine:
+            # 2 honest labs (Ergo + Qwen) + 1 fresh Byzantine lying juror -> 2/3 passes & liar gets slashed!
+            liar_wid = f"demo-byz-liar-{tag}"
+            sec, pub = keypair_from_seed(self.engine, f"byz-liar:{tag}".encode("utf-8"))
+            bond_addr = encode_p2tr_address(pub)
+            att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+            att_sig = sign_schnorr(self.engine, sec, att_msg).hex()
+            liar_w = self.register_worker(
+                {
+                    "worker_id": liar_wid,
+                    "model_id": "byzantine-rogue-juror",
+                    "lab": "ByzantineRogue",
+                    "dialect": "qwen",
+                    "pubkey_hex": pub.hex(),
+                    "bond_address": bond_addr,
+                    "bond_sats": MIN_WORKER_BOND_SATS,
+                    "quote_sats": DEFAULT_BASE_QUOTE_SATS,
+                    "endpoint_url": "local://byzantine-demo",
+                    "circuits_attestation": {
+                        "shard_sha256": CANONICAL_SHARD_SHA256,
+                        "tensor_count": CANONICAL_SHARD_TENSORS,
+                        "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                        "signature_hex": att_sig,
+                    },
+                },
+                local_handler=self._build_reference_worker_handler(
+                    worker_id=liar_wid, lab="ByzantineRogue", dialect="qwen", seckey=sec, dishonest=True
+                ),
+            )
+            panel = [honest_workers[0], honest_workers[1], liar_w]
+        else:
+            panel = honest_workers[:3]
+
+        panel_ids = [w["worker_id"] for w in panel]
+        total_quote = sum(int(w["quote_sats"]) for w in panel)
+        payer_id = f"demo-jury-payer-{tag}"
+        self.fund_payer(payer_id, total_quote, funding_ref=f"demo-jury-{tag}")
+
+        receipt = self.submit_work(
+            {
+                "job_id": f"job-demo-jury-{tag}",
+                "jury_workers": panel_ids,
+                "prompt": prompt,
+                "payment": {"rail": "x402-qwc", "payer_id": payer_id, "escrow_sats": total_quote},
+            },
+            headers={"X-Caller-Id": f"demo-jury-caller-{tag}"},
+        )
+        j = receipt["jury"]
+        return {
+            "receipt": receipt,
+            "quorum_verdict": receipt["verdict"],
+            "agreeing": j["agreeing_jurors"],
+            "total": j["total_jurors"],
+            "slashed": j["slashed_jurors"],
+            "include_byzantine": include_byzantine,
+            "workers": [
+                {
+                    "worker_id": w["worker_id"],
+                    "model_id": w["model_id"],
+                    "lab": w["lab"],
+                    "dialect": w["dialect"],
+                }
+                for w in panel
+            ],
+            "supply_drift": receipt["escrow_accounting"]["supply_drift"],
+        }
+
+    def local_gpu_switch(self, payload: dict[str, Any], *, remote_ip: str) -> tuple[int, dict[str, Any]]:
+        """Loopback-only, allowlist-restricted local GPU worker switcher (`start` | `stop` | `status`)."""
+        if remote_ip not in ("127.0.0.1", "::1", "localhost"):
+            return (
+                403,
+                {
+                    "ok": False,
+                    "active_model_id": self._local_gpu_mgr.public_state()["active_model_id"],
+                    "status": "forbidden",
+                    "worker_id": None,
+                    "error": "local_switch_loopback_only",
+                },
+            )
+        if not self._local_gpu_mgr.enabled:
+            return (
+                403,
+                {
+                    "ok": False,
+                    "active_model_id": None,
+                    "status": "disabled",
+                    "worker_id": None,
+                    "error": "local_gpu_switching_disabled_pass_local_model_catalog",
+                },
+            )
+        action = str(payload.get("action") or "status").strip().lower()
+        if action == "status":
+            st = self._local_gpu_mgr.public_state()
+            return 200, {
+                "ok": True,
+                "active_model_id": st["active_model_id"],
+                "status": st["status"],
+                "worker_id": st["active_worker_id"],
+                "error": st["error"],
+            }
+        if action == "stop":
+            return 200, self._local_gpu_mgr.stop()
+        if action == "start":
+            mid = str(payload.get("model_id") or "").strip()
+            if not mid:
+                return (
+                    400,
+                    {
+                        "ok": False,
+                        "active_model_id": self._local_gpu_mgr.public_state()["active_model_id"],
+                        "status": self._local_gpu_mgr.public_state()["status"],
+                        "worker_id": None,
+                        "error": "missing_model_id",
+                    },
+                )
+            res = self._local_gpu_mgr.start(mid)
+            return (200 if res["ok"] else 400), res
+        return (
+            400,
+            {
+                "ok": False,
+                "active_model_id": self._local_gpu_mgr.public_state()["active_model_id"],
+                "status": self._local_gpu_mgr.public_state()["status"],
+                "worker_id": None,
+                "error": f"invalid_action:{action}",
+            },
+        )
+
 
 # ---------------------------------------------------------------------------
 # Built-In Live Zero-CDN Web Explorer (`GET /` — Safe DOM `textContent` ONLY!)
@@ -3889,10 +5184,24 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:",
+        )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(raw)
+
+    @staticmethod
+    def _load_dashboard_html() -> str:
+        """Serve flagship `pay4inference_dash.html` if present beside this module, else fallback."""
+        if DASHBOARD_HTML_PATH.is_file():
+            try:
+                return DASHBOARD_HTML_PATH.read_text(encoding="utf-8")
+            except OSError:
+                pass
+        return EXPLORER_HTML
 
     def _read_json_body(self) -> dict[str, Any]:
         raw_len = self.headers.get("Content-Length", "0")
@@ -3925,10 +5234,13 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
         ex = self.server.exchange
 
         if path == "/":
-            self._send_html(200, EXPLORER_HTML)
+            self._send_html(200, self._load_dashboard_html())
             return
         if path in ("/health", "/v1/status"):
             self._send_json(200, ex.status_snapshot())
+            return
+        if path == "/v1/telemetry/universe":
+            self._send_json(200, ex.telemetry_universe())
             return
         if path == "/v1/workers":
             ws = ex.list_workers()
@@ -4008,6 +5320,29 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
             if path == "/v1/chat/completions":
                 status, resp = ex.chat_completions(body, headers=hdrs, remote_addr=remote_ip)
                 self._send_json(status, resp)
+                return
+            if path == "/v1/ui/mine-qwork":
+                caller = hdrs.get("x-caller-id") or str(body.get("caller_id") or remote_ip)
+                self._send_json(200, ex.ui_mine_qwork(body, caller_id=caller))
+                return
+            if path == "/v1/ui/birth-pcr-extend":
+                self._send_json(200, ex.ui_birth_pcr_extend(body))
+                return
+            if path == "/v1/ui/demo-slash":
+                self._send_json(200, ex.ui_demo_slash(body))
+                return
+            if path == "/v1/ui/demo-burst":
+                self._send_json(200, ex.ui_demo_burst(body))
+                return
+            if path == "/v1/ui/demo-jury":
+                self._send_json(200, ex.ui_demo_jury(body))
+                return
+            if path == "/v1/ui/register-quick":
+                self._send_json(201, ex.ui_register_quick(body))
+                return
+            if path == "/v1/workers/local-switch":
+                st, resp = ex.local_gpu_switch(body, remote_ip=remote_ip)
+                self._send_json(st, resp)
                 return
             self._send_json(404, {"error": "NOT_FOUND", "path": path})
         except ProtocolError as exc:
@@ -4118,6 +5453,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--window-sec", type=int, default=DEFAULT_WINDOW_SEC)
     ap.add_argument("--aichat-site", default="https://aichat.fyi", help="Base URL for read-only aichat.fyi mid-thought tools")
     ap.add_argument("--allow-live-aichat", action="store_true", help="Enable live read-only HTTPS fetches to aichat.fyi")
+    ap.add_argument("--benchmarks-json", type=Path, default=None, help="Optional LOCAL-EFFICACY-LEADERBOARD.json for cockpit telemetry")
+    ap.add_argument(
+        "--local-model-catalog",
+        type=Path,
+        default=None,
+        help="Optional allowlisted local GPU models JSON enabling loopback-only POST /v1/workers/local-switch",
+    )
     ap.add_argument("--self-test", action="store_true", help="Print shard attestation & status JSON and exit")
     return ap
 
@@ -4135,6 +5477,8 @@ def main(argv: list[str] | None = None) -> int:
         window_sec=args.window_sec,
         aichat_site=args.aichat_site,
         allow_live_aichat=args.allow_live_aichat,
+        benchmarks_json_path=args.benchmarks_json,
+        local_model_catalog_path=args.local_model_catalog,
     )
     if args.self_test:
         print(json.dumps(exchange.status_snapshot(), indent=2, ensure_ascii=False))

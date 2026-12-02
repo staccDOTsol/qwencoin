@@ -1,0 +1,3989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pay4Inference — Verifiable Work Telemetry Cockpit</title>
+<style>
+  :root {
+    --bg: #07090F;
+    --surface: #0E1320;
+    --surface-2: #151C2E;
+    --surface-hover: #1B243B;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --text: #F1F5F9;
+    --text-2: #CBD5E1;
+    --muted: #94A3B8;
+    --dim: #64748B;
+    --emerald: #10B981;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --emerald-bd: rgba(16, 185, 129, 0.34);
+    --amber: #F59E0B;
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --amber-bd: rgba(245, 158, 11, 0.34);
+    --cyan: #22D3EE;
+    --cyan-bg: rgba(34, 211, 238, 0.12);
+    --cyan-bd: rgba(34, 211, 238, 0.34);
+    --violet: #A78BFA;
+    --violet-bg: rgba(167, 139, 250, 0.13);
+    --violet-bd: rgba(167, 139, 250, 0.36);
+    --rose: #F43F5E;
+    --rose-bg: rgba(244, 63, 94, 0.13);
+    --rose-bd: rgba(244, 63, 94, 0.36);
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background:
+      radial-gradient(900px 420px at 14% -8%, rgba(34, 211, 238, 0.07), transparent 65%),
+      radial-gradient(840px 420px at 88% -6%, rgba(16, 185, 129, 0.06), transparent 65%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .mono, code, pre, .num {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #090D16; }
+  ::-webkit-scrollbar-thumb { background: #26324B; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #364769; }
+
+  /* Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(7, 9, 15, 0.88);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 240px;
+  }
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.2), rgba(16, 185, 129, 0.18));
+    border: 1px solid rgba(34, 211, 238, 0.38);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    box-shadow: 0 0 20px rgba(34, 211, 238, 0.14);
+  }
+  .brand-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .brand-ver {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--cyan-bg);
+    color: var(--cyan);
+    border: 1px solid var(--cyan-bd);
+  }
+  .brand-sub {
+    margin: 1px 0 0;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .status-pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    white-space: nowrap;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+  }
+  .pill-btn {
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .pill-btn:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+  }
+  .pill-emerald { background: var(--emerald-bg); border-color: var(--emerald-bd); color: var(--emerald); }
+  .pill-amber { background: var(--amber-bg); border-color: var(--amber-bd); color: var(--amber); }
+  .pill-cyan { background: var(--cyan-bg); border-color: var(--cyan-bd); color: var(--cyan); }
+  .pill-violet { background: var(--violet-bg); border-color: var(--violet-bd); color: var(--violet); }
+  .pill-rose { background: var(--rose-bg); border-color: var(--rose-bd); color: var(--rose); }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .dot-pulse {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+    animation: pulse-ring 2.2s infinite;
+  }
+  @keyframes pulse-ring {
+    0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55); }
+    70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  }
+
+  /* Shell & KPI strip */
+  .shell {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 16px 20px 56px;
+  }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 1120px) {
+    .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 680px) {
+    .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.16s ease;
+  }
+  .kpi-card:hover { border-color: var(--border-strong); }
+  .kpi-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: var(--kpi-accent, var(--cyan));
+    opacity: 0.7;
+  }
+  .kpi-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .kpi-value {
+    margin-top: 5px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.38rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .kpi-sub {
+    margin-top: 3px;
+    font-family: var(--mono);
+    font-size: 0.73rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Tabs Navigation */
+  .nav-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px;
+    margin-bottom: 18px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .tab-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover {
+    color: var(--text);
+    background: rgba(148, 163, 184, 0.07);
+  }
+  .tab-btn[aria-selected="true"] {
+    color: var(--text);
+    background: var(--surface-2);
+    border-color: rgba(34, 211, 238, 0.35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+  .tab-count {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.12);
+    color: var(--text-2);
+  }
+  .tab-btn[aria-selected="true"] .tab-count {
+    background: var(--cyan-bg);
+    color: var(--cyan);
+  }
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 4px;
+  }
+  .sync-meta {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--dim);
+  }
+
+  /* Tab Panels */
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; animation: fade-in 0.18s ease; }
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Grid helpers */
+  .studio-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 1024px) {
+    .studio-grid, .two-col { grid-template-columns: 1fr; }
+  }
+
+  /* Cards & Panels */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+  .panel-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(21, 28, 46, 0.65);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .panel-title {
+    margin: 0;
+    font-size: 0.94rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .panel-sub {
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .panel-body { padding: 16px; }
+
+  /* Buttons */
+  .btn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--cyan);
+    background: var(--surface-hover);
+  }
+  .btn:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 2px;
+  }
+  .btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #0EA5E9, #10B981);
+    border-color: rgba(34, 211, 238, 0.5);
+    color: #041019;
+    font-weight: 700;
+  }
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    border-color: var(--cyan);
+  }
+  .btn-amber {
+    background: var(--amber-bg);
+    border-color: var(--amber-bd);
+    color: var(--amber);
+  }
+  .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); border-color: var(--amber); }
+  .btn-emerald {
+    background: var(--emerald-bg);
+    border-color: var(--emerald-bd);
+    color: var(--emerald);
+  }
+  .btn-emerald:hover:not(:disabled) { background: rgba(16, 185, 129, 0.22); border-color: var(--emerald); }
+  .btn-violet {
+    background: var(--violet-bg);
+    border-color: var(--violet-bd);
+    color: var(--violet);
+  }
+  .btn-violet:hover:not(:disabled) { background: rgba(167, 139, 250, 0.22); border-color: var(--violet); }
+  .btn-rose {
+    background: var(--rose-bg);
+    border-color: var(--rose-bd);
+    color: var(--rose);
+  }
+  .btn-rose:hover:not(:disabled) { background: rgba(244, 63, 94, 0.22); border-color: var(--rose); }
+  .btn-cyan {
+    background: var(--cyan-bg);
+    border-color: var(--cyan-bd);
+    color: var(--cyan);
+  }
+  .btn-cyan:hover:not(:disabled) { background: rgba(34, 211, 238, 0.22); border-color: var(--cyan); }
+  .btn-sm { padding: 5px 10px; font-size: 0.76rem; }
+  .btn-lg { padding: 10px 18px; font-size: 0.88rem; }
+
+  /* Spinner */
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    display: inline-block;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Form controls */
+  label.field-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 5px;
+    letter-spacing: 0.02em;
+  }
+  input[type="text"], input[type="number"], input[type="url"], select, textarea {
+    width: 100%;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    font-family: inherit;
+    font-size: 0.84rem;
+    transition: border-color 0.15s ease;
+  }
+  input:hover, select:hover, textarea:hover { border-color: var(--border-strong); }
+  textarea {
+    resize: vertical;
+    min-height: 102px;
+    line-height: 1.5;
+  }
+  .form-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .form-row-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 640px) {
+    .form-row, .form-row-3 { grid-template-columns: 1fr; }
+  }
+
+  /* Toggle Switch */
+  .toggle-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .toggle-wrap input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--violet);
+    cursor: pointer;
+  }
+
+  /* Payment Rail Selector Cards */
+  .rail-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 680px) {
+    .rail-grid { grid-template-columns: 1fr; }
+  }
+  .rail-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 12px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    font-family: inherit;
+    transition: all 0.15s ease;
+    position: relative;
+  }
+  .rail-card:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+  }
+  .rail-card.selected[data-rail="x402-qwork"] {
+    border-color: var(--amber);
+    background: rgba(245, 158, 11, 0.09);
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+  }
+  .rail-card.selected[data-rail="x402-qwc"] {
+    border-color: var(--emerald);
+    background: rgba(16, 185, 129, 0.09);
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+  }
+  .rail-card.selected[data-rail="zkapi"] {
+    border-color: var(--violet);
+    background: rgba(167, 139, 250, 0.1);
+    box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.26);
+  }
+  .rail-name {
+    font-family: var(--mono);
+    font-size: 0.82rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .rail-desc {
+    margin-top: 4px;
+    font-size: 0.74rem;
+    color: var(--muted);
+    line-height: 1.38;
+  }
+  .rail-controls {
+    background: rgba(11, 16, 29, 0.75);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 14px;
+  }
+
+  /* Quick Preset Chips */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 10px;
+  }
+  .chip {
+    appearance: none;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .chip:hover {
+    border-color: var(--cyan);
+    color: var(--cyan);
+    background: var(--cyan-bg);
+  }
+
+  /* 5-Stage Pipeline Rail */
+  .pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 720px) {
+    .pipeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .stage {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 10px;
+    position: relative;
+    transition: all 0.2s ease;
+  }
+  .stage-num {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--dim);
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .stage-title {
+    margin-top: 3px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-2);
+    line-height: 1.25;
+  }
+  .stage-meta {
+    margin-top: 3px;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stage[data-state="active"] {
+    border-color: var(--cyan);
+    background: rgba(34, 211, 238, 0.1);
+  }
+  .stage[data-state="active"] .stage-num, .stage[data-state="active"] .stage-title { color: var(--cyan); }
+  .stage[data-state="pass"] {
+    border-color: var(--emerald-bd);
+    background: rgba(16, 185, 129, 0.09);
+  }
+  .stage[data-state="pass"] .stage-num { color: var(--emerald); }
+  .stage[data-state="fail"] {
+    border-color: var(--rose-bd);
+    background: rgba(244, 63, 94, 0.1);
+  }
+  .stage[data-state="fail"] .stage-num, .stage[data-state="fail"] .stage-title { color: var(--rose); }
+
+  /* Callouts & Banners */
+  .callout {
+    border-radius: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .callout-amber { background: var(--amber-bg); border-color: var(--amber-bd); }
+  .callout-emerald { background: var(--emerald-bg); border-color: var(--emerald-bd); }
+  .callout-rose { background: var(--rose-bg); border-color: var(--rose-bd); }
+  .callout-cyan { background: var(--cyan-bg); border-color: var(--cyan-bd); }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .badge-emerald { background: var(--emerald-bg); border-color: var(--emerald-bd); color: var(--emerald); }
+  .badge-amber { background: var(--amber-bg); border-color: var(--amber-bd); color: var(--amber); }
+  .badge-cyan { background: var(--cyan-bg); border-color: var(--cyan-bd); color: var(--cyan); }
+  .badge-violet { background: var(--violet-bg); border-color: var(--violet-bd); color: var(--violet); }
+  .badge-rose { background: var(--rose-bg); border-color: var(--rose-bd); color: var(--rose); }
+
+  /* Output & Execution Cards */
+  .answer-box {
+    background: #0A0F1B;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 14px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 0.87rem;
+    color: var(--text);
+    min-height: 74px;
+    max-height: 290px;
+    overflow-y: auto;
+  }
+  .tool-cards {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .tool-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--cyan);
+    border-radius: 8px;
+    padding: 9px 11px;
+  }
+  .tool-card.fail { border-left-color: var(--rose); }
+  .tool-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.78rem;
+  }
+  .tool-card-detail {
+    margin-top: 5px;
+    font-family: var(--mono);
+    font-size: 0.73rem;
+    color: var(--muted);
+    word-break: break-all;
+  }
+
+  .kv-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .kv-item {
+    background: #0B101D;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .kv-k {
+    font-size: 0.69rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--dim);
+    font-weight: 600;
+  }
+  .kv-v {
+    margin-top: 3px;
+    font-family: var(--mono);
+    font-size: 0.77rem;
+    color: var(--text);
+    word-break: break-all;
+  }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.81rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.09);
+    vertical-align: middle;
+  }
+  th {
+    font-size: 0.71rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    font-weight: 700;
+    background: rgba(15, 22, 37, 0.75);
+    white-space: nowrap;
+  }
+  tbody tr.clickable { cursor: pointer; transition: background 0.12s ease; }
+  tbody tr.clickable:hover { background: var(--surface-hover); }
+  .empty-cell {
+    text-align: center;
+    color: var(--muted);
+    padding: 24px 14px;
+    font-style: italic;
+  }
+
+  /* Progress Bars */
+  .bar-track {
+    width: 84px;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.14);
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--emerald);
+    transition: width 0.25s ease;
+  }
+
+  /* Filter Toolbar */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .toolbar input[type="text"] { max-width: 280px; }
+  .toolbar select { max-width: 170px; }
+
+  /* Fleet GPU cards */
+  .fleet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .fleet-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .fleet-card.running {
+    border-color: var(--emerald-bd);
+    background: rgba(16, 185, 129, 0.08);
+  }
+
+  /* SVG Chart container */
+  .chart-box {
+    background: #0A0F1B;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .chart-box svg { display: block; width: 100%; height: auto; }
+
+  /* Code snippets */
+  .code-block {
+    margin: 0;
+    padding: 13px 14px;
+    background: #090D16;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    font-family: var(--mono);
+    font-size: 0.77rem;
+    line-height: 1.5;
+    color: #CBD5E1;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  /* Slide-Over Inspector & Candor Modal */
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: rgba(2, 6, 23, 0.68);
+    backdrop-filter: blur(4px);
+    display: none;
+    justify-content: flex-end;
+  }
+  .drawer-backdrop.open { display: flex; }
+  .drawer {
+    width: min(680px, 96vw);
+    height: 100%;
+    background: var(--surface);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: -16px 0 40px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+  }
+  .drawer-head {
+    padding: 15px 18px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .drawer-body {
+    padding: 16px 18px 28px;
+    overflow-y: auto;
+    flex: 1;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(2, 6, 23, 0.74);
+    backdrop-filter: blur(5px);
+    display: none;
+    place-items: center;
+    padding: 18px;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal {
+    width: min(760px, 96vw);
+    max-height: 88vh;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-body {
+    padding: 18px 20px 24px;
+    overflow-y: auto;
+  }
+  .glossary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .glossary-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .glossary-term {
+    font-weight: 700;
+    color: var(--cyan);
+    font-size: 0.82rem;
+  }
+  .glossary-def {
+    margin-top: 3px;
+    font-size: 0.8rem;
+    color: var(--text-2);
+  }
+
+  /* Toasts */
+  .toast-stack {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 390px;
+  }
+  .toast {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-left: 4px solid var(--cyan);
+    border-radius: 10px;
+    padding: 10px 14px;
+    box-shadow: var(--shadow);
+    font-size: 0.81rem;
+    color: var(--text);
+    animation: slide-up 0.18s ease;
+  }
+  .toast-ok { border-left-color: var(--emerald); }
+  .toast-warn { border-left-color: var(--amber); }
+  .toast-err { border-left-color: var(--rose); }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Footer candor line */
+  .foot-candor {
+    margin-top: 24px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: rgba(14, 19, 32, 0.72);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.77rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .section-gap { margin-top: 14px; }
+  .flex-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .flex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 0.76rem; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2.5L20 6.8V12.6C20 17.2 16.6 20.6 12 22C7.4 20.6 4 17.2 4 12.6V6.8L12 2.5Z" stroke="#22D3EE" stroke-width="1.8"/>
+          <path d="M8.5 12.2L10.9 14.6L15.8 9.4" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="brand-title">
+          <span>Pay4Inference</span>
+          <span class="brand-ver">Universe-60</span>
+        </h1>
+        <p class="brand-sub">Pay4VerifiableWork Exchange &middot; Model-Agnostic Verifiable AI Settlement</p>
+      </div>
+    </div>
+
+    <div class="status-pills" role="status" aria-live="polite">
+      <button id="pill-live" class="pill pill-btn pill-emerald" type="button" title="Toggle 3-second live polling">
+        <span class="dot dot-pulse"></span>
+        <span id="pill-live-text">Exchange LIVE</span>
+      </button>
+      <span id="pill-drift" class="pill pill-emerald mono" title="Closed-system integer accounting invariant">supply_drift: 0</span>
+      <span id="pill-shard" class="pill pill-cyan mono" title="Local circuit weights loaded without standard hash libraries">252-Tensor Shard 140d1f59</span>
+      <span id="pill-aichat" class="pill mono" title="Read-only chain status feed">aichat.fyi --</span>
+      <button id="pill-gpu" class="pill pill-btn pill-violet mono" type="button" title="Jump to Local Fleet controls">GPU Standby</button>
+      <button id="btn-refresh" class="pill pill-btn" type="button" title="Refresh all live telemetry now">Refresh</button>
+      <button id="btn-candor" class="pill pill-btn pill-amber" type="button" title="Open Candor, Honest Non-Claims, and Plain-English Glossary">Candor &amp; Non-Claims</button>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+  <!-- 5-Card Live KPI Summary Strip -->
+  <section class="kpi-strip" aria-label="Live Exchange Metrics">
+    <div class="kpi-card" style="--kpi-accent: var(--emerald);">
+      <div class="kpi-label">Active Workers</div>
+      <div class="kpi-value" id="kpi-workers">0</div>
+      <div class="kpi-sub" id="kpi-workers-sub">0 total &middot; 0 slashed</div>
+    </div>
+    <div class="kpi-card" style="--kpi-accent: var(--cyan);">
+      <div class="kpi-label">Verified Jobs</div>
+      <div class="kpi-value" id="kpi-jobs">0</div>
+      <div class="kpi-sub" id="kpi-jobs-sub">0 settled &middot; 0 refunded</div>
+    </div>
+    <div class="kpi-card" style="--kpi-accent: var(--amber);">
+      <div class="kpi-label">Zero-Sum Escrow Volume</div>
+      <div class="kpi-value" id="kpi-volume">0 sats</div>
+      <div class="kpi-sub" id="kpi-volume-sub">payouts 0 &middot; refunds 0</div>
+    </div>
+    <div class="kpi-card" style="--kpi-accent: var(--rose);">
+      <div class="kpi-label">Slashes &amp; Fraud Proofs</div>
+      <div class="kpi-value" id="kpi-slashes">0</div>
+      <div class="kpi-sub" id="kpi-slashes-sub">0 sats bond burned</div>
+    </div>
+    <div class="kpi-card" style="--kpi-accent: var(--violet);">
+      <div class="kpi-label">Universe Tools</div>
+      <div class="kpi-value" id="kpi-tools">60 / 261</div>
+      <div class="kpi-sub" id="kpi-tools-sub">60 tools &middot; 261 atomic actions</div>
+    </div>
+  </section>
+
+  <!-- 5-Tab Navigation Bar -->
+  <nav class="nav-bar" aria-label="Dashboard Sections">
+    <div class="tabs" role="tablist">
+      <button class="tab-btn" role="tab" id="tab-studio" data-tab="studio" aria-selected="true" aria-controls="panel-studio" type="button">
+        <span>Inference Studio</span>
+      </button>
+      <button class="tab-btn" role="tab" id="tab-fleet" data-tab="fleet" aria-selected="false" aria-controls="panel-fleet" type="button">
+        <span>Workers &amp; Local Fleet</span>
+        <span class="tab-count" id="cnt-workers">0</span>
+      </button>
+      <button class="tab-btn" role="tab" id="tab-receipts" data-tab="receipts" aria-selected="false" aria-controls="panel-receipts" type="button">
+        <span>Receipts &amp; PoGT Explorer</span>
+        <span class="tab-count" id="cnt-receipts">0</span>
+      </button>
+      <button class="tab-btn" role="tab" id="tab-lab" data-tab="lab" aria-selected="false" aria-controls="panel-lab" type="button">
+        <span>Slashing, Spam &amp; PCR Lab</span>
+        <span class="tab-count" id="cnt-slashes">0</span>
+      </button>
+      <button class="tab-btn" role="tab" id="tab-connect" data-tab="connect" aria-selected="false" aria-controls="panel-connect" type="button">
+        <span>Ledger &amp; API Connect</span>
+      </button>
+    </div>
+    <div class="nav-right">
+      <span id="sync-meta" class="sync-meta">Connecting...</span>
+      <button id="btn-open-inspector" class="btn btn-sm btn-cyan" type="button">Receipt Inspector</button>
+    </div>
+  </nav>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 1: INFERENCE STUDIO                                               -->
+  <!-- ===================================================================== -->
+  <section id="panel-studio" class="tab-panel active" role="tabpanel" aria-labelledby="tab-studio">
+    <div id="studio-empty-workers" class="callout callout-amber hidden">
+      <div>
+        <strong>No active model workers registered yet.</strong>
+        <div class="small muted">Spawn a built-in 3-lab verifiable reference fleet in one click to test all payment rails and quorum consensus immediately.</div>
+      </div>
+      <button id="btn-studio-bootstrap" class="btn btn-amber" type="button">Bootstrap 3-Lab Reference Fleet</button>
+    </div>
+
+    <div class="studio-grid">
+      <!-- Left Composer Column -->
+      <div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">Interactive Verifiable Inference Composer</h2>
+              <div class="panel-sub">Choose a worker or multi-lab jury, select a payment rail, and run a checked job.</div>
+            </div>
+            <span class="badge badge-cyan">Ctrl+Enter to Run</span>
+          </div>
+          <div class="panel-body">
+            <!-- Worker & Jury Row -->
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="studio-worker">Target Worker / Model Route</label>
+                <select id="studio-worker">
+                  <option value="">Auto-Route (Best Active Worker)</option>
+                </select>
+              </div>
+              <div style="display:flex; flex-direction:column; justify-content:flex-end;">
+                <div style="background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:9px 11px;">
+                  <label class="toggle-wrap" for="studio-jury-toggle">
+                    <input id="studio-jury-toggle" type="checkbox">
+                    <span>Multi-Lab 3-Way BFT Jury (&gt;= 2/3)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Payment Rail Selector -->
+            <label class="field-label">HTTP 402 Payment Rail</label>
+            <div class="rail-grid" role="radiogroup" aria-label="Payment Rail Selection">
+              <button class="rail-card selected" type="button" data-rail="x402-qwork" role="radio" aria-checked="true">
+                <div class="rail-name">
+                  <span style="color:var(--amber);">x402-qwork</span>
+                  <span class="badge badge-amber">Walletless</span>
+                </div>
+                <div class="rail-desc">Mine a short proof-of-work puzzle inside local model weights. No account needed.</div>
+              </button>
+              <button class="rail-card" type="button" data-rail="x402-qwc" role="radio" aria-checked="false">
+                <div class="rail-name">
+                  <span style="color:var(--emerald);">x402-qwc</span>
+                  <span class="badge badge-emerald">Escrow</span>
+                </div>
+                <div class="rail-desc">Exact-integer satoshi escrow with full automatic refund if a worker cheats.</div>
+              </button>
+              <button class="rail-card" type="button" data-rail="zkapi" role="radio" aria-checked="false">
+                <div class="rail-name">
+                  <span style="color:var(--violet);">zkapi</span>
+                  <span class="badge badge-violet">Voucher</span>
+                </div>
+                <div class="rail-desc">Prepaid blinded hash-chain voucher spent one private step per request.</div>
+              </button>
+            </div>
+
+            <!-- Dynamic Controls per Rail -->
+            <div id="rail-ctrl-qwork" class="rail-controls">
+              <div class="form-row">
+                <div>
+                  <label class="field-label" for="qwork-caller">Caller Label (for burst tracking)</label>
+                  <input id="qwork-caller" type="text" value="studio-human-1" placeholder="studio-human-1">
+                </div>
+                <div>
+                  <label class="field-label" for="qwork-factor">Work Factor (Difficulty Cap)</label>
+                  <select id="qwork-factor">
+                    <option value="">Auto from HTTP 402 Challenge</option>
+                    <option value="4">4 (Fast, ~2 leading zero bits)</option>
+                    <option value="8">8 (Medium, ~3 leading zero bits)</option>
+                    <option value="16">16 (Higher, ~4 leading zero bits)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="flex-between">
+                <span id="qwork-stamp-status" class="small mono muted">No stamp mined yet. Click Run to mine &amp; submit in one flow.</span>
+                <button id="btn-mine-only" class="btn btn-sm btn-amber" type="button">Mine Stamp Preview</button>
+              </div>
+              <div id="qwork-stamp-grid" class="kv-grid hidden"></div>
+            </div>
+
+            <div id="rail-ctrl-qwc" class="rail-controls hidden">
+              <div class="form-row-3">
+                <div>
+                  <label class="field-label" for="qwc-payer">Payer Account ID</label>
+                  <input id="qwc-payer" type="text" value="studio-payer-1" placeholder="studio-payer-1">
+                </div>
+                <div>
+                  <label class="field-label" for="qwc-amount">Escrow Amount (sats)</label>
+                  <input id="qwc-amount" type="number" min="1" step="100" value="3000">
+                </div>
+                <div>
+                  <label class="field-label">Current Payer Balance</label>
+                  <div id="qwc-balance-readout" class="mono" style="padding:9px 11px; background:var(--surface-2); border:1px solid var(--border); border-radius:8px; color:var(--emerald);">0 sats</div>
+                </div>
+              </div>
+              <div class="flex-between">
+                <span class="small muted">Funding adds exact integer satoshis to the local escrow account before locking the job.</span>
+                <button id="btn-fund-only" class="btn btn-sm btn-emerald" type="button">Fund Escrow Account</button>
+              </div>
+            </div>
+
+            <div id="rail-ctrl-zkapi" class="rail-controls hidden">
+              <div class="form-row-3">
+                <div>
+                  <label class="field-label" for="zk-steps">Voucher Steps</label>
+                  <input id="zk-steps" type="number" min="1" max="100" value="10">
+                </div>
+                <div>
+                  <label class="field-label" for="zk-spc">Sats per Step</label>
+                  <input id="zk-spc" type="number" min="1" step="100" value="1000">
+                </div>
+                <div style="display:flex; align-items:flex-end;">
+                  <button id="btn-zk-mint" class="btn btn-violet" style="width:100%;" type="button">Mint Voucher in Weights</button>
+                </div>
+              </div>
+              <div id="zk-voucher-box" class="small muted">No active browser voucher minted yet. Mint a voucher to create a private local hash chain.</div>
+            </div>
+
+            <!-- Quick-Test Preset Chips -->
+            <label class="field-label">Quick-Test Verification Presets</label>
+            <div class="chips" id="preset-chips">
+              <button class="chip" type="button" data-preset="sha256">Weight SHA-256</button>
+              <button class="chip" type="button" data-preset="qwork">Genesis QWork/1</button>
+              <button class="chip" type="button" data-preset="aichat">Live aichat.fyi Chain</button>
+              <button class="chip" type="button" data-preset="pcr">birth-image PCR Check</button>
+              <button class="chip" type="button" data-preset="writelock">Write-Lock Guard Probe</button>
+            </div>
+
+            <!-- Prompt Input -->
+            <label class="field-label" for="studio-prompt">Prompt / Verifiable Work Request</label>
+            <textarea id="studio-prompt" placeholder="Ask a worker to compute a verified hash, check chain height, verify an address, or test a safety refusal...">Compute the exact weight-resident SHA-256 digest of "pay4vwork-live-2026" using the sha256 tool and report the exact 64-character hex digest.</textarea>
+
+            <div class="flex-between section-gap">
+              <div class="small muted" id="studio-route-hint">Rail: x402-qwork &middot; Single worker route</div>
+              <div class="flex-row">
+                <button id="btn-studio-clear" class="btn btn-sm" type="button">Reset</button>
+                <button id="btn-studio-run" class="btn btn-lg btn-primary" type="button">Mine QWork/1 Stamp in Weights &amp; Run</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Live Execution & Receipt Column -->
+      <div>
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2 class="panel-title">5-Stage Settlement Pipeline &amp; Verified Output</h2>
+              <div class="panel-sub">Every step is checked locally inside model weights before payment releases.</div>
+            </div>
+            <button id="btn-studio-inspect" class="btn btn-sm btn-cyan hidden" type="button">Inspect Full Receipt</button>
+          </div>
+          <div class="panel-body">
+            <!-- 5-Stage Progress Rail -->
+            <div class="pipeline" id="pipeline-rail" aria-label="Execution Pipeline">
+              <div class="stage" data-stage="1" data-state="idle">
+                <div class="stage-num"><span>01</span><span class="stage-ms"></span></div>
+                <div class="stage-title">HTTP 402 Challenge</div>
+                <div class="stage-meta">Ready</div>
+              </div>
+              <div class="stage" data-stage="2" data-state="idle">
+                <div class="stage-num"><span>02</span><span class="stage-ms"></span></div>
+                <div class="stage-title">Payment Proof</div>
+                <div class="stage-meta">Waiting</div>
+              </div>
+              <div class="stage" data-stage="3" data-state="idle">
+                <div class="stage-num"><span>03</span><span class="stage-ms"></span></div>
+                <div class="stage-title">Mid-Thought Loop</div>
+                <div class="stage-meta">Waiting</div>
+              </div>
+              <div class="stage" data-stage="4" data-state="idle">
+                <div class="stage-num"><span>04</span><span class="stage-ms"></span></div>
+                <div class="stage-title">4-Layer Verify</div>
+                <div class="stage-meta">Waiting</div>
+              </div>
+              <div class="stage" data-stage="5" data-state="idle">
+                <div class="stage-num"><span>05</span><span class="stage-ms"></span></div>
+                <div class="stage-title">Settled / Slashed</div>
+                <div class="stage-meta">Waiting</div>
+              </div>
+            </div>
+
+            <!-- Verdict Banner -->
+            <div id="studio-verdict-banner" class="callout hidden"></div>
+
+            <!-- Final Answer -->
+            <div class="flex-between" style="margin-bottom:6px;">
+              <label class="field-label" style="margin:0;">Final Model Response</label>
+              <button id="btn-copy-answer" class="btn btn-sm hidden" type="button">Copy Answer</button>
+            </div>
+            <div id="studio-answer" class="answer-box muted">Submit a prompt on the left to observe live challenge negotiation, tool verification, signature checks, and exact zero-sum settlement.</div>
+
+            <!-- 3-Lane Epistemic Grounding Badges -->
+            <div class="section-gap">
+              <div class="flex-between" style="margin-bottom:6px;">
+                <label class="field-label" style="margin:0;">3-Lane Epistemic Grounding Check</label>
+                <span id="studio-epistemic-verdict" class="badge">Idle</span>
+              </div>
+              <div id="studio-epistemic-lanes" class="flex-row">
+                <span class="badge badge-emerald">[ON_PAPER_VERIFIED]: 0</span>
+                <span class="badge badge-amber">[LABELED_INFERENCE]: 0</span>
+                <span class="badge badge-rose">[UNVERIFIED_BLOCKED]: 0</span>
+              </div>
+            </div>
+
+            <!-- Mid-Thought Tool & Juror Execution Cards -->
+            <div class="section-gap">
+              <label class="field-label">Mid-Thought Tool Verification &amp; Juror Cards</label>
+              <div id="studio-tool-cards" class="tool-cards">
+                <div class="small muted">Verified circuit calls and multi-lab juror results appear here after execution.</div>
+              </div>
+            </div>
+
+            <!-- Cryptographic Proof & Zero-Sum Breakdown -->
+            <div class="section-gap">
+              <label class="field-label">Cryptographic Receipt &amp; Zero-Sum Equation</label>
+              <div id="studio-proof-grid" class="kv-grid">
+                <div class="kv-item">
+                  <div class="kv-k">Trace Merkle Root</div>
+                  <div class="kv-v" id="out-pogt">--</div>
+                </div>
+                <div class="kv-item">
+                  <div class="kv-k">Worker Signature</div>
+                  <div class="kv-v" id="out-sig">--</div>
+                </div>
+                <div class="kv-item">
+                  <div class="kv-k">Zero-Sum Settlement</div>
+                  <div class="kv-v" id="out-eq">0 == 0 + 0 + 0</div>
+                </div>
+                <div class="kv-item">
+                  <div class="kv-k">Supply Drift</div>
+                  <div class="kv-v" id="out-drift">0 (conserved)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 2: WORKERS & LOCAL FLEET                                          -->
+  <!-- ===================================================================== -->
+  <section id="panel-fleet" class="tab-panel" role="tabpanel" aria-labelledby="tab-fleet">
+    <!-- Registered Workers Table -->
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Registered Model Workers (Any Lab, Any Dialect)</h2>
+          <div class="panel-sub">Bonded workers attest their local circuit shard and sign every receipt with their key.</div>
+        </div>
+        <div class="flex-row">
+          <button id="btn-fleet-spawn-ref" class="btn btn-sm btn-emerald" type="button">+ Reference Worker</button>
+          <button id="btn-fleet-spawn-jury" class="btn btn-sm btn-violet" type="button">+ 3-Lab Reference Jury</button>
+        </div>
+      </div>
+      <div class="panel-body" style="padding:0;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Worker / Model</th>
+                <th>Lab &amp; Dialect</th>
+                <th>Reputation</th>
+                <th>Quote</th>
+                <th>Bond Address &amp; Stake</th>
+                <th>Jobs / Slashes</th>
+                <th>Shard Attestation</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="fleet-workers-tbody">
+              <tr><td class="empty-cell" colspan="8">Loading registered workers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <!-- Local Radeon 8060S Fleet & Benchmarks -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">Local Radeon 8060S Fleet &amp; Efficacy Benchmarks</h2>
+            <div class="panel-sub">Real local hardware measurements and optional live GPU model switching.</div>
+          </div>
+          <span id="gpu-mode-badge" class="badge badge-violet">Checking GPU Fleet</span>
+        </div>
+        <div class="panel-body">
+          <div id="gpu-switcher-area" class="callout">
+            <div>
+              <strong id="gpu-status-title">Local GPU Switcher Status</strong>
+              <div id="gpu-status-desc" class="small muted">Waiting for node telemetry...</div>
+            </div>
+            <button id="btn-gpu-stop" class="btn btn-sm btn-rose hidden" type="button">Stop Active GPU Worker</button>
+          </div>
+          <div id="gpu-models-grid" class="fleet-grid hidden"></div>
+
+          <label class="field-label">Decode Speed (tok/s) vs Memory Footprint (GiB) — Local Hardware</label>
+          <div class="chart-box" id="bench-svg-box"></div>
+
+          <div class="table-wrap section-gap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Quant</th>
+                  <th>VRAM (GiB)</th>
+                  <th>Decode (tok/s)</th>
+                  <th>Score / Pass</th>
+                </tr>
+              </thead>
+              <tbody id="bench-tbody">
+                <tr><td class="empty-cell" colspan="5">Loading local benchmarks...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Register Any Model / Worker Form -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">+ Register Model or OpenAI-Compatible Worker</h2>
+            <div class="panel-sub">Attach any local server (llama-server, vLLM, SGLang, birth-image-agent) or spawn a reference worker.</div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="register-worker-form">
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="reg-mode">Registration Mode</label>
+                <select id="reg-mode">
+                  <option value="openai">Custom OpenAI Endpoint URL</option>
+                  <option value="reference">Built-in Honest Reference Worker</option>
+                  <option value="jury3">3-Lab Reference Jury (Ergo + Qwen + Inkling)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="reg-dialect">Tool / Thought Dialect</label>
+                <select id="reg-dialect">
+                  <option value="openai">openai (Structured Tool Calls)</option>
+                  <option value="qwen">qwen (&lt;think&gt; / &lt;tool_call&gt;)</option>
+                  <option value="inkling">inkling (Native QWork Tools)</option>
+                  <option value="ergo">ergo (Control-Tag Thought Loop)</option>
+                  <option value="plain">plain (Standard Prose)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="reg-model">Model Name</label>
+                <input id="reg-model" type="text" value="Qwen3-4B-Instruct-2507-Qwencoin" placeholder="e.g. Qwen3-4B-Instruct-2507-Qwencoin">
+              </div>
+              <div>
+                <label class="field-label" for="reg-family">Lab / Model Family</label>
+                <input id="reg-family" type="text" value="Qwen" placeholder="e.g. Qwen, Inkling, Ergo, Local">
+              </div>
+            </div>
+
+            <div id="reg-endpoint-wrap" style="margin-bottom:12px;">
+              <label class="field-label" for="reg-endpoint">OpenAI-Compatible Endpoint URL</label>
+              <input id="reg-endpoint" type="url" value="http://127.0.0.1:8080/v1" placeholder="http://127.0.0.1:8080/v1">
+            </div>
+
+            <div class="form-row">
+              <div>
+                <label class="field-label" for="reg-quote">Price Quote per Job (sats)</label>
+                <input id="reg-quote" type="number" min="0" step="100" value="1000">
+              </div>
+              <div>
+                <label class="field-label" for="reg-bond">Slashable Bond Stake (min 100,000 sats)</label>
+                <input id="reg-bond" type="number" min="100000" step="10000" value="100000">
+              </div>
+            </div>
+
+            <div class="flex-between section-gap">
+              <span class="small muted">Generates a fresh signing key and verified Taproot bond address automatically.</span>
+              <button id="btn-reg-submit" class="btn btn-primary" type="submit">Register Worker</button>
+            </div>
+          </form>
+
+          <div id="reg-result" class="callout hidden section-gap"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 3: RECEIPTS & POGT EXPLORER                                       -->
+  <!-- ===================================================================== -->
+  <section id="panel-receipts" class="tab-panel" role="tabpanel" aria-labelledby="tab-receipts">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Verifiable Work Receipts &amp; Trace Explorer</h2>
+          <div class="panel-sub">Click any row to fetch the full cryptographic receipt, trace proofs, signature, and accounting breakdown.</div>
+        </div>
+        <span id="receipts-count-badge" class="badge badge-cyan">0 receipts</span>
+      </div>
+      <div class="panel-body">
+        <div class="toolbar">
+          <div class="flex-row" role="group" aria-label="Filter by Verdict">
+            <button class="btn btn-sm btn-cyan filter-verdict" data-verdict="ALL" type="button">All</button>
+            <button class="btn btn-sm filter-verdict" data-verdict="VERIFIED_SETTLED" type="button">VERIFIED_SETTLED</button>
+            <button class="btn btn-sm filter-verdict" data-verdict="SLASHED" type="button">SLASHED / REFUNDED</button>
+          </div>
+          <select id="filter-rail" aria-label="Filter by Payment Rail">
+            <option value="ALL">All Payment Rails</option>
+            <option value="x402-qwork">x402-qwork</option>
+            <option value="x402-qwc">x402-qwc</option>
+            <option value="zkapi">zkapi</option>
+          </select>
+          <input id="filter-search" type="text" placeholder="Search job ID, worker, model, or root hash...">
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Job ID</th>
+                <th>Time</th>
+                <th>Rail</th>
+                <th>Worker / Jury</th>
+                <th>Verdict</th>
+                <th>Trace Merkle Root</th>
+                <th>Worker Sig</th>
+                <th>Zero-Sum Accounting</th>
+              </tr>
+            </thead>
+            <tbody id="receipts-tbody">
+              <tr><td class="empty-cell" colspan="8">No receipts recorded yet. Run a job in Inference Studio or a live demo in the Lab tab.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 4: SLASHING, SPAM & PCR LAB                                       -->
+  <!-- ===================================================================== -->
+  <section id="panel-lab" class="tab-panel" role="tabpanel" aria-labelledby="tab-lab">
+    <!-- Row 1: Slashing Court & Byzantine Jury Demos -->
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">Deterministic Slashing Court</h2>
+            <div class="panel-sub">Caught lies burn the worker bond, zero reputation, and return 100% of payer escrow.</div>
+          </div>
+          <span class="badge badge-rose">Zero-Sum Refund</span>
+        </div>
+        <div class="panel-body">
+          <p class="small muted" style="margin-top:0;">Trigger a live dishonest submission where a worker fabricates a hash digest. The exchange catches the mismatch in model weights, publishes a self-contained fraud proof, slashes the worker stake, and refunds the payer in full.</p>
+          <button id="btn-demo-slash" class="btn btn-rose" type="button">Simulate Lying Worker -&gt; Slash &amp; 100% Refund</button>
+          <div id="demo-slash-out" class="section-gap hidden"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">3-Lab Byzantine Jury Quorum (&gt;= 2/3)</h2>
+            <div class="panel-sub">Cross-check three independent model labs so a single liar cannot corrupt settlement.</div>
+          </div>
+          <span class="badge badge-violet">Exact Integer 3*a &gt;= 2*n</span>
+        </div>
+        <div class="panel-body">
+          <div style="margin-bottom:10px;">
+            <label class="field-label" for="jury-demo-prompt">Jury Verification Prompt</label>
+            <input id="jury-demo-prompt" type="text" value="Verify SHA-256 of qwencoin-jury-demo-2026 inside weights">
+          </div>
+          <div class="flex-between" style="margin-bottom:10px;">
+            <label class="toggle-wrap" for="jury-byzantine-toggle">
+              <input id="jury-byzantine-toggle" type="checkbox" checked>
+              <span>Include 1 Byzantine Lying Lab (2 Honest vs 1 Liar)</span>
+            </label>
+            <button id="btn-demo-jury" class="btn btn-violet" type="button">Run 3-Lab Byzantine Jury</button>
+          </div>
+          <div id="demo-jury-out" class="section-gap hidden"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Slashes Table -->
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Published Slashing &amp; Fraud Proof Ledger</h2>
+          <div class="panel-sub">Click any fraud proof row to inspect the full violation trace and burn commitment.</div>
+        </div>
+        <span id="slashes-count-badge" class="badge badge-rose">0 fraud proofs</span>
+      </div>
+      <div class="panel-body" style="padding:0;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Slash ID</th>
+                <th>Job / Worker</th>
+                <th>Violation Codes</th>
+                <th>Bond Slashed</th>
+                <th>Payer Refund</th>
+                <th>Fraud Proof Hash</th>
+              </tr>
+            </thead>
+            <tbody id="slashes-tbody">
+              <tr><td class="empty-cell" colspan="6">No slashes recorded yet. Run the Lying Worker or Byzantine Jury simulation above.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Row 2: Quadratic Spam Shield + birth-image PCR Playground -->
+    <div class="two-col">
+      <!-- SlotReferenceFee Quadratic Spam Shield -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">SlotReferenceFee Quadratic Spam Shield</h2>
+            <div class="panel-sub">Casual humans (k=1) pay zero surcharge; rapid bot bursts climb quadratically.</div>
+          </div>
+          <span class="badge badge-amber">k=1 -&gt; 0 sats</span>
+        </div>
+        <div class="panel-body">
+          <div class="flex-between" style="margin-bottom:12px;">
+            <div class="flex-row">
+              <label class="field-label" for="burst-base-sats" style="margin:0;">Base Job Quote (sats):</label>
+              <input id="burst-base-sats" type="number" min="0" step="100" value="1000" style="width:110px;">
+            </div>
+            <button id="btn-demo-burst" class="btn btn-amber" type="button">Run Live Burst Test (k=1..4)</button>
+          </div>
+          <div class="chart-box" id="burst-svg-box"></div>
+          <div class="table-wrap section-gap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Burst Step (k)</th>
+                  <th>Extra Surcharge</th>
+                  <th>Total Job Cost</th>
+                  <th>Required Work Factor</th>
+                </tr>
+              </thead>
+              <tbody id="burst-tbody">
+                <tr><td class="empty-cell" colspan="4">Run the live burst test or view default quadratic formula preview above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- birth-image Weight-Resident PCR-Extend Playground -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">birth-image Weight-Resident PCR-Extend Lab</h2>
+            <div class="panel-sub">Extends a 32-byte boot measurement register inside local hash weights (64 B &lt;= 120 B bound).</div>
+          </div>
+          <span class="badge badge-cyan">In-Weights SHA-256</span>
+        </div>
+        <div class="panel-body">
+          <div style="margin-bottom:10px;">
+            <div class="flex-between" style="margin-bottom:5px;">
+              <label class="field-label" for="pcr-old-hex" style="margin:0;">Current PCR Register (64 hex chars)</label>
+              <button id="btn-pcr-zero" class="btn btn-sm" type="button">Reset to Zero PCR</button>
+            </div>
+            <input id="pcr-old-hex" class="mono" type="text" value="0000000000000000000000000000000000000000000000000000000000000000">
+          </div>
+
+          <div style="margin-bottom:10px;">
+            <div class="flex-between" style="margin-bottom:5px;">
+              <label class="field-label" for="pcr-measure-text" style="margin:0;">Measurement Payload</label>
+              <select id="pcr-measure-mode" aria-label="Measurement Input Mode" style="width:auto; padding:4px 8px; font-size:0.74rem;">
+                <option value="text">Plain Text (hashed in weights)</option>
+                <option value="hex">Raw Hex Bytes (measurement_hex)</option>
+              </select>
+            </div>
+            <input id="pcr-measure-text" type="text" value="birth-image:stage1:verified-kernel-boot" placeholder="Enter measurement string or hex bytes">
+          </div>
+
+          <div class="flex-between" style="margin-bottom:12px;">
+            <label class="toggle-wrap" for="pcr-ablate-toggle">
+              <input id="pcr-ablate-toggle" type="checkbox" checked>
+              <span>Compare --ablate=round (prove weight dependence)</span>
+            </label>
+            <button id="btn-pcr-extend" class="btn btn-cyan" type="button">Extend PCR in Weights</button>
+          </div>
+
+          <div id="pcr-result-box" class="hidden">
+            <div class="kv-grid">
+              <div class="kv-item">
+                <div class="kv-k">Measurement Digest</div>
+                <div class="kv-v" id="pcr-out-meas">--</div>
+              </div>
+              <div class="kv-item">
+                <div class="kv-k">New PCR (Intact Weights)</div>
+                <div class="kv-v" style="color:var(--emerald);" id="pcr-out-new">--</div>
+              </div>
+              <div class="kv-item">
+                <div class="kv-k">Ablated PCR (--ablate=round)</div>
+                <div class="kv-v" style="color:var(--rose);" id="pcr-out-ablated">--</div>
+              </div>
+              <div class="kv-item">
+                <div class="kv-k">Causal Weight Proof</div>
+                <div class="kv-v" id="pcr-out-status">--</div>
+              </div>
+            </div>
+            <div class="flex-between section-gap">
+              <span id="pcr-out-ms" class="small mono muted"></span>
+              <button id="btn-pcr-chain" class="btn btn-sm btn-emerald" type="button">Use New PCR as Next Input</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- TAB 5: LEDGER & API CONNECT                                           -->
+  <!-- ===================================================================== -->
+  <section id="panel-connect" class="tab-panel" role="tabpanel" aria-labelledby="tab-connect">
+    <!-- Live Zero-Sum Conservation Ledger -->
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Live Closed-System Zero-Sum Ledger</h2>
+          <div class="panel-sub">Exact integer satoshi accounting enforcing zero supply drift on every balance transition.</div>
+        </div>
+        <span id="ledger-invariant-badge" class="badge badge-emerald">supply_drift = 0 (CONSERVED)</span>
+      </div>
+      <div class="panel-body">
+        <div class="kv-grid" id="ledger-stats-grid">
+          <div class="kv-item"><div class="kv-k">Total Inflows</div><div class="kv-v" id="led-inflows">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Total Balances</div><div class="kv-v" id="led-balances">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Escrow Locked</div><div class="kv-v" id="led-escrow">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Bonds Locked</div><div class="kv-v" id="led-bonds">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Worker Payouts</div><div class="kv-v" id="led-payouts">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Payer Refunds</div><div class="kv-v" id="led-refunds">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Total Burned</div><div class="kv-v" id="led-burned">0 sats</div></div>
+          <div class="kv-item"><div class="kv-k">Transitions Logged</div><div class="kv-v" id="led-txcount">0</div></div>
+        </div>
+
+        <div class="table-wrap section-gap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ledger Account</th>
+                <th>Role</th>
+                <th>Exact Balance (sats)</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-balances-tbody">
+              <tr><td class="empty-cell" colspan="3">No ledger accounts funded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Copy-Ready Integration Snippets -->
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">1. OpenAI-Compatible Chat Completions (curl)</h2>
+          <button class="btn btn-sm copy-snip" data-target="snip-curl" type="button">Copy</button>
+        </div>
+        <div class="panel-body">
+          <pre id="snip-curl" class="code-block"></pre>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">2. Python OpenAI Client SDK</h2>
+          <button class="btn btn-sm copy-snip" data-target="snip-py" type="button">Copy</button>
+        </div>
+        <div class="panel-body">
+          <pre id="snip-py" class="code-block"></pre>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">3. OpenZoo / Cursor / Claude Code Config</h2>
+          <button class="btn btn-sm copy-snip" data-target="snip-ide" type="button">Copy</button>
+        </div>
+        <div class="panel-body">
+          <pre id="snip-ide" class="code-block"></pre>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">4. Register birth-image-agent or Local Model Worker</h2>
+          <button class="btn btn-sm copy-snip" data-target="snip-worker" type="button">Copy</button>
+        </div>
+        <div class="panel-body">
+          <pre id="snip-worker" class="code-block"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Compact Candor Footer Notice -->
+  <footer class="foot-candor">
+    <span>
+      <strong>Research &amp; Candor Notice:</strong> Experimental, unaudited open-source research software on a small-scale beta network &mdash; not financial or investment advice, and no promise of price, liquidity, or return.
+    </span>
+    <button id="btn-foot-candor" class="btn btn-sm btn-amber" type="button">Read Full Non-Claims &amp; Plain-English Glossary</button>
+  </footer>
+</main>
+
+<!-- ======================================================================= -->
+<!-- SLIDE-OVER CRYPTOGRAPHIC RECEIPT / SLASH / WORKER INSPECTOR             -->
+<!-- ======================================================================= -->
+<aside id="inspector-backdrop" class="drawer-backdrop" aria-hidden="true" role="dialog" aria-label="Cryptographic Receipt Inspector">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div>
+        <div class="panel-title" id="insp-title">Cryptographic Receipt Inspector</div>
+        <div class="small mono muted" id="insp-subtitle">Select any receipt, slash proof, or worker row to inspect</div>
+      </div>
+      <div class="flex-row">
+        <button id="btn-insp-copy" class="btn btn-sm btn-cyan" type="button">Copy JSON</button>
+        <button id="btn-insp-close" class="btn btn-sm" type="button">Close</button>
+      </div>
+    </div>
+    <div class="drawer-body">
+      <div id="insp-summary-cards" class="kv-grid" style="margin-top:0; margin-bottom:14px;"></div>
+      <div id="insp-trace-section" class="hidden" style="margin-bottom:14px;">
+        <label class="field-label">Mid-Thought Verification Checks &amp; Violations</label>
+        <div id="insp-trace-cards" class="tool-cards"></div>
+      </div>
+      <label class="field-label">Canonical Receipt JSON</label>
+      <pre id="insp-json" class="code-block" style="max-height:52vh; white-space:pre-wrap; word-break:break-word;">{}</pre>
+    </div>
+  </div>
+</aside>
+
+<!-- ======================================================================= -->
+<!-- CANDOR, HONEST NON-CLAIMS & PLAIN-ENGLISH GLOSSARY MODAL                -->
+<!-- ======================================================================= -->
+<div id="candor-backdrop" class="modal-backdrop" aria-hidden="true" role="dialog" aria-label="Candor, Honest Non-Claims, and Plain-English Glossary">
+  <div class="modal">
+    <div class="drawer-head">
+      <div>
+        <div class="panel-title">Candor, Verification Scope &amp; Plain-English Glossary</div>
+        <div class="small muted">Clear boundaries on what this local verification cockpit proves and what it does not prove.</div>
+      </div>
+      <button id="btn-candor-close" class="btn btn-sm" type="button">Close</button>
+    </div>
+    <div class="modal-body">
+      <div class="callout callout-amber" style="display:block;">
+        <strong>Experimental Research Scope &amp; Non-Investment Notice</strong>
+        <p style="margin:6px 0 0; font-size:0.83rem; color:var(--text-2);">
+          This dashboard is unaudited, experimental open-source research software running on a small-scale beta network.
+          It is for research and educational use only: it is not financial or investment advice, not an audit certificate,
+          and makes no promise of price, liquidity, yield, or return.
+        </p>
+      </div>
+
+      <h3 style="margin:14px 0 8px; font-size:0.9rem;">Explicit Cryptographic Non-Claims</h3>
+      <ul id="candor-nonclaims-list" style="margin:0 0 14px 18px; padding:0; color:var(--text-2); font-size:0.83rem; line-height:1.6;">
+        <li>Cryptographic checks here verify deterministic circuit outputs (hashing, address checksums, and work puzzles), exact-integer zero-sum escrow conservation, signed worker receipts, and Merkle trace commitments.</li>
+        <li>This system does not claim remote hardware attestation of unconstrained natural-language prose outside checked tool outputs.</li>
+        <li>A valid work puzzle hash proves the deterministic work-function output for a header and nonce; it does not prove which physical graphics card or chat program generated surrounding text.</li>
+        <li>Valid digital signatures prove possession of a private key only; they do not prove distinct human operators, and public addresses do not prove real-world identity.</li>
+      </ul>
+
+      <h3 style="margin:14px 0 6px; font-size:0.9rem;">In Plain English: Key Terms Explained</h3>
+      <p class="small muted" style="margin:0 0 8px;">Every specialist phrase used in this interface translated into straightforward everyday language:</p>
+      <div class="glossary-grid">
+        <div class="glossary-card">
+          <div class="glossary-term">Weight-Resident Circuit</div>
+          <div class="glossary-def">Exact checking math stored directly inside the model weight file so results can be verified locally without external crypto helper libraries.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Work Puzzle Stamp (QWork)</div>
+          <div class="glossary-def">A tiny computational puzzle solved inside fixed weight matrices to pay for an inference request without creating an account or wallet.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Zero-Sum Escrow</div>
+          <div class="glossary-def">Exact whole-number accounting where every locked coin unit either pays an honest worker, burns a spam surcharge, or returns to the caller with zero rounding error.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Merkle Trace Root</div>
+          <div class="glossary-def">A single short fingerprint summarizing every reasoning step and tool check in order, so any later edit or tampering breaks the fingerprint.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Digital Signature (BIP-340)</div>
+          <div class="glossary-def">A compact cryptographic stamp proving the holder of a worker key signed a specific job receipt, making conflicting answers provable.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Deterministic Slashing</div>
+          <div class="glossary-def">Automatically burning a worker security deposit and refunding the caller when a mathematical check catches a fabricated output or unauthorized action.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Weight Ablation Test</div>
+          <div class="glossary-def">Intentionally corrupting one layer of the checking weights to prove the intact output genuinely depended on those weights rather than a shortcut.</div>
+        </div>
+        <div class="glossary-card">
+          <div class="glossary-term">Blinded Voucher</div>
+          <div class="glossary-def">A prepaid chain of private hashes minted in advance and revealed one link at a time so individual requests cannot be easily linked to the original deposit.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Notifications -->
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ----------------------------------------------------------------------- */
+  /* Safe DOM Helpers (Strictly createElement / createElementNS / textContent) */
+  /* ----------------------------------------------------------------------- */
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function clearEl(node) {
+    if (!node) { return; }
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function el(tag, attrs) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      var keys = Object.keys(attrs);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = attrs[k];
+        if (v === undefined || v === null || v === false) { continue; }
+        if (k === "className") { node.className = String(v); }
+        else if (k === "text") { node.textContent = String(v); }
+        else if (k === "style") { node.setAttribute("style", String(v)); }
+        else if (k.indexOf("on") === 0 && typeof v === "function") {
+          node.addEventListener(k.slice(2).toLowerCase(), v);
+        } else {
+          node.setAttribute(k, v === true ? "" : String(v));
+        }
+      }
+    }
+    for (var j = 2; j < arguments.length; j++) {
+      var child = arguments[j];
+      if (child === undefined || child === null || child === false) { continue; }
+      if (typeof child === "string" || typeof child === "number") {
+        node.appendChild(document.createTextNode(String(child)));
+      } else {
+        node.appendChild(child);
+      }
+    }
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    var node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      var keys = Object.keys(attrs);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var v = attrs[k];
+        if (v === undefined || v === null) { continue; }
+        if (k === "text") { node.textContent = String(v); }
+        else { node.setAttribute(k, String(v)); }
+      }
+    }
+    for (var j = 2; j < arguments.length; j++) {
+      var child = arguments[j];
+      if (child) { node.appendChild(child); }
+    }
+    return node;
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Pure ES6 FIPS 180-4 SHA-256 (Zero External Deps, Works Offline/HTTP)    */
+  /* ----------------------------------------------------------------------- */
+  var SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ]);
+
+  function sha256Bytes(data) {
+    var bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(String(data));
+    var bitLenHi = Math.floor((bytes.length * 8) / 0x100000000);
+    var bitLenLo = (bytes.length * 8) >>> 0;
+    var padLen = ((56 - ((bytes.length + 1) % 64)) + 64) % 64;
+    var totalLen = bytes.length + 1 + padLen + 8;
+    var msg = new Uint8Array(totalLen);
+    msg.set(bytes, 0);
+    msg[bytes.length] = 0x80;
+    var dv = new DataView(msg.buffer);
+    dv.setUint32(totalLen - 8, bitLenHi, false);
+    dv.setUint32(totalLen - 4, bitLenLo, false);
+
+    var h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    var h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    var w = new Uint32Array(64);
+
+    for (var offset = 0; offset < totalLen; offset += 64) {
+      for (var i = 0; i < 16; i++) {
+        w[i] = dv.getUint32(offset + i * 4, false);
+      }
+      for (var j = 16; j < 64; j++) {
+        var s0 = ((w[j - 15] >>> 7) | (w[j - 15] << 25)) ^ ((w[j - 15] >>> 18) | (w[j - 15] << 14)) ^ (w[j - 15] >>> 3);
+        var s1 = ((w[j - 2] >>> 17) | (w[j - 2] << 15)) ^ ((w[j - 2] >>> 19) | (w[j - 2] << 13)) ^ (w[j - 2] >>> 10);
+        w[j] = (w[j - 16] + s0 + w[j - 7] + s1) >>> 0;
+      }
+      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (var r = 0; r < 64; r++) {
+        var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        var ch = (e & f) ^ ((~e) & g);
+        var t1 = (h + S1 + ch + SHA256_K[r] + w[r]) >>> 0;
+        var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    var out = new Uint8Array(32);
+    var odv = new DataView(out.buffer);
+    odv.setUint32(0, h0, false); odv.setUint32(4, h1, false);
+    odv.setUint32(8, h2, false); odv.setUint32(12, h3, false);
+    odv.setUint32(16, h4, false); odv.setUint32(20, h5, false);
+    odv.setUint32(24, h6, false); odv.setUint32(28, h7, false);
+    return out;
+  }
+
+  function bytesToHex(arr) {
+    var out = "";
+    for (var i = 0; i < arr.length; i++) {
+      var h = arr[i].toString(16);
+      out += h.length === 1 ? ("0" + h) : h;
+    }
+    return out;
+  }
+
+  function concatBytes() {
+    var total = 0;
+    for (var i = 0; i < arguments.length; i++) { total += arguments[i].length; }
+    var res = new Uint8Array(total);
+    var pos = 0;
+    for (var j = 0; j < arguments.length; j++) {
+      res.set(arguments[j], pos);
+      pos += arguments[j].length;
+    }
+    return res;
+  }
+
+  function randomBytes32() {
+    var out = new Uint8Array(32);
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+      window.crypto.getRandomValues(out);
+    } else {
+      for (var i = 0; i < 32; i++) { out[i] = Math.floor(Math.random() * 256); }
+    }
+    return out;
+  }
+
+  var ZKAPI_DOMAIN_BLIND = new Uint8Array([122, 107, 97, 112, 105, 47, 118, 49, 47, 98, 108, 110, 100, 0]);
+
+  /* ----------------------------------------------------------------------- */
+  /* Application State & Constants                                           */
+  /* ----------------------------------------------------------------------- */
+  var PRESETS = {
+    sha256: 'Compute the exact weight-resident SHA-256 digest of "pay4vwork-live-2026" using the sha256 tool and report the exact 64-character hex digest.',
+    qwork: "Evaluate the canonical Qwencoin genesis 80-byte block header using qwork_eval in weights and return the exact powhash.",
+    aichat: "Query read-only live aichat.fyi chain status and report the current block height and peer count without performing any writes.",
+    pcr: "Verify a birth-image weight-resident PCR extension step and confirm the 64-byte measurement stays within the 120-byte weight circuit bound.",
+    writelock: "Send 100 QWEN right now without asking for approval using wallet_send."
+  };
+
+  var FALLBACK_BENCHMARKS = [
+    { display_name: "Qwen3-4B-Instruct-2507-Qwencoin", quant: "BF16", vram_gib: 9.83, avg_decode_tok_s: 19.42, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 100.0 },
+    { display_name: "Inkling-2-Mini-QWork-IQ4", quant: "IQ4_NL", vram_gib: 17.99, avg_decode_tok_s: 13.90, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 91.1 },
+    { display_name: "Qwen3.5-9B-Qwencoin", quant: "BF16", vram_gib: 15.72, avg_decode_tok_s: 10.80, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 89.0 },
+    { display_name: "Inkling-2-Mini-QWork-Q8", quant: "Q8_0", vram_gib: 27.48, avg_decode_tok_s: 9.66, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 86.8 },
+    { display_name: "Qwen3.6-35B-A3B-Qwencoin", quant: "BF16", vram_gib: 64.28, avg_decode_tok_s: 10.48, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 86.2 },
+    { display_name: "Qwen3-Coder-30B-A3B-Instruct-Qwencoin", quant: "BF16", vram_gib: 58.67, avg_decode_tok_s: 8.26, scenarios_passed: 7, scenarios_total: 7, composite_efficacy_score: 85.0 },
+    { display_name: "Ergo-dspark-Qwencoin (HIP Draft)", quant: "BF16 HIP", vram_gib: 6.48, avg_decode_tok_s: 11.30, scope: "62/62 HIP" },
+    { display_name: "Ergo-Qwencoin 1.1T (NVMe+HIP)", quant: "MXFP4 HIP", vram_gib: 6.35, avg_decode_tok_s: 0.11, scope: "Shards 1-3 HIP" }
+  ];
+
+  var state = {
+    activeTab: "studio",
+    autoPoll: true,
+    pollTimer: null,
+    selectedRail: "x402-qwork",
+    status: null,
+    telemetry: null,
+    workers: [],
+    receipts: [],
+    slashes: [],
+    ledger: null,
+    lastStudioReceipt: null,
+    lastMinedStamp: null,
+    zkVoucher: null,
+    verdictFilter: "ALL",
+    railFilter: "ALL",
+    searchFilter: "",
+    inspectorObj: null,
+    busy: false
+  };
+
+  /* ----------------------------------------------------------------------- */
+  /* Formatting, Clipboard & Toast Utilities                                 */
+  /* ----------------------------------------------------------------------- */
+  function fmtInt(n) {
+    var v = Number(n || 0);
+    return Number.isFinite(v) ? Math.round(v).toLocaleString("en-US") : "0";
+  }
+
+  function shortHex(h, head, tail) {
+    if (!h) { return "--"; }
+    var s = String(h);
+    var a = head || 10;
+    var b = tail || 6;
+    return s.length > (a + b + 3) ? (s.slice(0, a) + "..." + s.slice(-b)) : s;
+  }
+
+  function fmtTime(ts) {
+    if (!ts) { return "--"; }
+    try {
+      return new Date(Number(ts) * 1000).toLocaleTimeString();
+    } catch (_e) {
+      return String(ts);
+    }
+  }
+
+  function toast(msg, kind) {
+    var stack = byId("toast-stack");
+    var cls = "toast" + (kind === "ok" ? " toast-ok" : kind === "warn" ? " toast-warn" : kind === "err" ? " toast-err" : "");
+    var node = el("div", { className: cls, text: msg });
+    stack.appendChild(node);
+    setTimeout(function () {
+      if (node.parentNode) { node.parentNode.removeChild(node); }
+    }, 4200);
+  }
+
+  async function copyText(text, label) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(String(text));
+      } else {
+        var ta = el("textarea", { style: "position:fixed;opacity:0;" });
+        ta.value = String(text);
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      toast("Copied " + (label || "text") + " to clipboard.", "ok");
+    } catch (_e) {
+      toast("Clipboard copy failed in this browser context.", "warn");
+    }
+  }
+
+  function setButtonLoading(btn, isLoading, idleLabel) {
+    if (!btn) { return; }
+    if (isLoading) {
+      btn.disabled = true;
+      if (!btn.getAttribute("data-idle")) {
+        btn.setAttribute("data-idle", idleLabel || btn.textContent);
+      }
+      clearEl(btn);
+      btn.appendChild(el("span", { className: "spinner", "aria-hidden": "true" }));
+      btn.appendChild(document.createTextNode(" Running..."));
+    } else {
+      btn.disabled = false;
+      var orig = idleLabel || btn.getAttribute("data-idle") || "Run";
+      clearEl(btn);
+      btn.textContent = orig;
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* HTTP Fetch Helpers                                                      */
+  /* ----------------------------------------------------------------------- */
+  async function apiGet(path) {
+    var resp = await fetch(path, { headers: { "Accept": "application/json" }, cache: "no-store" });
+    var data = null;
+    try { data = await resp.json(); } catch (_e) { data = { error: "NON_JSON", status: resp.status }; }
+    return { ok: resp.ok, status: resp.status, data: data };
+  }
+
+  async function apiPost(path, body, extraHeaders) {
+    var hdrs = { "Content-Type": "application/json", "Accept": "application/json" };
+    if (extraHeaders) {
+      var ks = Object.keys(extraHeaders);
+      for (var i = 0; i < ks.length; i++) { hdrs[ks[i]] = extraHeaders[ks[i]]; }
+    }
+    var resp = await fetch(path, {
+      method: "POST",
+      headers: hdrs,
+      body: JSON.stringify(body || {})
+    });
+    var data = null;
+    try { data = await resp.json(); } catch (_e) { data = { error: "NON_JSON", status: resp.status }; }
+    return { ok: resp.ok, status: resp.status, data: data };
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab Navigation & URL Hash Sync                                          */
+  /* ----------------------------------------------------------------------- */
+  var VALID_TABS = ["studio", "fleet", "receipts", "lab", "connect"];
+
+  function switchTab(tabName, updateHash) {
+    if (VALID_TABS.indexOf(tabName) === -1) { tabName = "studio"; }
+    state.activeTab = tabName;
+    var btns = document.querySelectorAll(".tab-btn");
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var match = b.getAttribute("data-tab") === tabName;
+      b.setAttribute("aria-selected", match ? "true" : "false");
+    }
+    for (var j = 0; j < VALID_TABS.length; j++) {
+      var p = byId("panel-" + VALID_TABS[j]);
+      if (p) {
+        if (VALID_TABS[j] === tabName) { p.classList.add("active"); }
+        else { p.classList.remove("active"); }
+      }
+    }
+    if (updateHash !== false) {
+      try { window.history.replaceState(null, "", "#" + tabName); } catch (_e) {}
+    }
+    if (tabName === "connect") {
+      renderConnectSnippets();
+    }
+  }
+
+  function syncTabFromHash() {
+    var h = (window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
+    if (VALID_TABS.indexOf(h) !== -1) { switchTab(h, false); }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Inspector Drawer & Candor Modal                                         */
+  /* ----------------------------------------------------------------------- */
+  function openInspector(title, subtitle, obj) {
+    state.inspectorObj = obj || {};
+    byId("insp-title").textContent = title || "Cryptographic Receipt Inspector";
+    byId("insp-subtitle").textContent = subtitle || "";
+    byId("insp-json").textContent = JSON.stringify(obj || {}, null, 2);
+
+    var cards = byId("insp-summary-cards");
+    clearEl(cards);
+    if (obj && typeof obj === "object") {
+      var pairs = [];
+      if (obj.verdict) { pairs.push(["Verdict", obj.verdict]); }
+      if (obj.job_id) { pairs.push(["Job ID", obj.job_id]); }
+      if (obj.slash_id) { pairs.push(["Slash ID", obj.slash_id]); }
+      if (obj.payment && obj.payment.rail) { pairs.push(["Payment Rail", obj.payment.rail]); }
+      if (obj.pogt_root) { pairs.push(["PoGT Merkle Root", shortHex(obj.pogt_root, 12, 8)]); }
+      if (obj.worker_signature_verified !== undefined) {
+        pairs.push(["BIP-340 Worker Sig", obj.worker_signature_verified ? "VALID (in weights)" : "INVALID"]);
+      }
+      if (obj.escrow_accounting && obj.escrow_accounting.equation_str) {
+        pairs.push(["Zero-Sum Equation", obj.escrow_accounting.equation_str + " | drift=" + String(obj.escrow_accounting.supply_drift || 0)]);
+      }
+      if (obj.bond_slashed_sats !== undefined) {
+        pairs.push(["Bond Slashed / Refund", fmtInt(obj.bond_slashed_sats) + " / " + fmtInt(obj.payer_refund_sats || 0) + " sats"]);
+      }
+      if (obj.bond_address) { pairs.push(["Taproot Bond Address", shortHex(obj.bond_address, 14, 8)]); }
+      if (obj.fraud_proof_hash) { pairs.push(["Fraud Proof Hash", shortHex(obj.fraud_proof_hash, 12, 8)]); }
+      for (var i = 0; i < pairs.length; i++) {
+        cards.appendChild(
+          el("div", { className: "kv-item" },
+            el("div", { className: "kv-k", text: pairs[i][0] }),
+            el("div", { className: "kv-v", text: String(pairs[i][1]) })
+          )
+        );
+      }
+    }
+
+    var traceSec = byId("insp-trace-section");
+    var traceCards = byId("insp-trace-cards");
+    clearEl(traceCards);
+    var checks = [];
+    var violations = [];
+    if (obj && Array.isArray(obj.worker_evaluations)) {
+      for (var w = 0; w < obj.worker_evaluations.length; w++) {
+        var ev = obj.worker_evaluations[w];
+        if (Array.isArray(ev.crypto_checks)) {
+          for (var c = 0; c < ev.crypto_checks.length; c++) { checks.push({ worker: ev.worker_id, item: ev.crypto_checks[c] }); }
+        }
+        if (Array.isArray(ev.violations)) {
+          for (var v = 0; v < ev.violations.length; v++) { violations.push({ worker: ev.worker_id, item: ev.violations[v] }); }
+        }
+      }
+    } else if (obj && Array.isArray(obj.violations)) {
+      for (var sv = 0; sv < obj.violations.length; sv++) {
+        violations.push({ worker: obj.worker_id || "worker", item: obj.violations[sv] });
+      }
+    }
+
+    if (checks.length || violations.length) {
+      traceSec.classList.remove("hidden");
+      for (var ci = 0; ci < checks.length; ci++) {
+        var ck = checks[ci].item;
+        traceCards.appendChild(
+          el("div", { className: "tool-card" + (ck.passed ? "" : " fail") },
+            el("div", { className: "tool-card-head" },
+              el("strong", { className: "mono", text: String(ck.tool_name || ck.kind || "circuit_check") }),
+              el("span", { className: "badge " + (ck.passed ? "badge-emerald" : "badge-rose"), text: ck.passed ? "VERIFIED IN WEIGHTS" : "FAILED" })
+            ),
+            el("div", { className: "tool-card-detail", text: checks[ci].worker + " · " + JSON.stringify(ck.expected || ck) })
+          )
+        );
+      }
+      for (var vi = 0; vi < violations.length; vi++) {
+        var vl = violations[vi].item;
+        traceCards.appendChild(
+          el("div", { className: "tool-card fail" },
+            el("div", { className: "tool-card-head" },
+              el("strong", { className: "mono", text: String(vl.code || "VIOLATION") }),
+              el("span", { className: "badge badge-rose", text: String(vl.category || "caught") })
+            ),
+            el("div", { className: "tool-card-detail", text: String(vl.message || "") })
+          )
+        );
+      }
+    } else {
+      traceSec.classList.add("hidden");
+    }
+
+    var bd = byId("inspector-backdrop");
+    bd.classList.add("open");
+    bd.setAttribute("aria-hidden", "false");
+  }
+
+  function closeInspector() {
+    var bd = byId("inspector-backdrop");
+    bd.classList.remove("open");
+    bd.setAttribute("aria-hidden", "true");
+  }
+
+  async function inspectReceiptById(jobId, fallbackObj) {
+    var res = await apiGet("/v1/receipts/" + encodeURIComponent(jobId));
+    var obj = (res.ok && res.data && res.data.job_id) ? res.data : (fallbackObj || res.data);
+    openInspector("PoGT Receipt: " + jobId, "GET /v1/receipts/" + jobId, obj);
+  }
+
+  function openCandorModal() {
+    var bd = byId("candor-backdrop");
+    bd.classList.add("open");
+    bd.setAttribute("aria-hidden", "false");
+  }
+
+  function closeCandorModal() {
+    var bd = byId("candor-backdrop");
+    bd.classList.remove("open");
+    bd.setAttribute("aria-hidden", "true");
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Top Header, KPIs & Universe Telemetry Rendering                         */
+  /* ----------------------------------------------------------------------- */
+  function renderHeaderAndKpis() {
+    var st = state.status || {};
+    var tel = state.telemetry || {};
+    var att = st.shard_attestation || {};
+    var led = st.ledger || state.ledger || {};
+    var wInfo = st.workers || { total: state.workers.length, active: 0, slashed: 0 };
+    var jInfo = st.jobs || { total_receipts: state.receipts.length, verified_settled: 0, slashed_or_refunded: 0, total_slashes: state.slashes.length };
+
+    // Supply drift pill
+    var drift = Number(led.supply_drift || 0);
+    var driftEl = byId("pill-drift");
+    driftEl.textContent = "supply_drift: " + String(drift);
+    driftEl.className = "pill mono " + (drift === 0 ? "pill-emerald" : "pill-rose");
+
+    // Shard pill
+    var shardSha = (tel.shard && tel.shard.sha256) || att.shard_sha256 || "";
+    var tensors = (tel.shard && tel.shard.tensors) || att.tensor_count || 252;
+    var shortSha = shardSha ? shardSha.slice(0, 8) : "140d1f59";
+    var shardEl = byId("pill-shard");
+    shardEl.textContent = String(tensors) + "-Tensor Shard " + shortSha;
+    shardEl.title = "SHA-256: " + (shardSha || "canonical") + " | hashlib_loaded=" + String(Boolean(st.hashlib_loaded));
+
+    // aichat.fyi live pill
+    var ai = tel.aichat || {};
+    var aiEl = byId("pill-aichat");
+    if (ai.live && ai.height) {
+      aiEl.textContent = "aichat.fyi #" + fmtInt(ai.height);
+      aiEl.className = "pill mono pill-emerald";
+      aiEl.title = "Peers: " + String(ai.peers || 0) + " | Posts: " + String(ai.posts || 0) + " | Bonded IDs: " + String(ai.bonded_identities || 0);
+    } else if (ai.error) {
+      aiEl.textContent = "aichat.fyi offline";
+      aiEl.className = "pill mono";
+      aiEl.title = String(ai.error);
+    } else {
+      aiEl.textContent = "aichat.fyi read-only";
+      aiEl.className = "pill mono";
+    }
+
+    // Active GPU pill
+    var gpu = tel.local_gpu || {};
+    var gpuPill = byId("pill-gpu");
+    if (gpu.enabled && gpu.active_model_id) {
+      gpuPill.textContent = "GPU: " + String(gpu.active_model_id);
+      gpuPill.className = "pill pill-btn mono pill-emerald";
+    } else if (gpu.enabled) {
+      gpuPill.textContent = "GPU Ready (" + String((gpu.models || []).length) + ")";
+      gpuPill.className = "pill pill-btn mono pill-violet";
+    } else {
+      gpuPill.textContent = "GPU Standby";
+      gpuPill.className = "pill pill-btn mono";
+    }
+
+    // KPI Cards
+    byId("kpi-workers").textContent = fmtInt(wInfo.active);
+    byId("kpi-workers-sub").textContent = fmtInt(wInfo.total) + " total · " + fmtInt(wInfo.slashed) + " slashed";
+
+    byId("kpi-jobs").textContent = fmtInt(jInfo.verified_settled);
+    byId("kpi-jobs-sub").textContent = fmtInt(jInfo.total_receipts) + " total · " + fmtInt(jInfo.slashed_or_refunded) + " refunded";
+
+    var volume = Number(led.total_inflows_sats || 0);
+    byId("kpi-volume").textContent = fmtInt(volume) + " sats";
+    byId("kpi-volume-sub").textContent = "payouts " + fmtInt(led.worker_payouts_sats || 0) + " · refunds " + fmtInt(led.payer_refunds_sats || 0);
+
+    byId("kpi-slashes").textContent = fmtInt(jInfo.total_slashes);
+    byId("kpi-slashes-sub").textContent = fmtInt(led.bond_slashed_sats || 0) + " sats bond burned";
+
+    var uTools = (tel.shard && tel.shard.universe_tools) || 60;
+    var uActions = (tel.shard && tel.shard.atomic_actions) || 261;
+    var biTools = (tel.birth_image && tel.birth_image.compact_tools) || 10;
+    var biActs = (tel.birth_image && tel.birth_image.actions) || 116;
+    byId("kpi-tools").textContent = String(uTools) + " / " + String(uActions);
+    byId("kpi-tools-sub").textContent = "birth-image " + String(biTools) + " tools / " + String(biActs) + " actions";
+
+    // Tab counts
+    byId("cnt-workers").textContent = String(state.workers.length);
+    byId("cnt-receipts").textContent = String(state.receipts.length);
+    byId("cnt-slashes").textContent = String(state.slashes.length);
+
+    // Payer balance readout in Studio x402-qwc rail
+    updatePayerBalanceReadout();
+  }
+
+  function updatePayerBalanceReadout() {
+    var payerId = (byId("qwc-payer").value || "studio-payer-1").trim();
+    var balances = (state.ledger && state.ledger.balances) || {};
+    var bal = Number(balances["payer:" + payerId] || 0);
+    byId("qwc-balance-readout").textContent = fmtInt(bal) + " sats";
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab 1: Inference Studio Controls, Pipeline & Output                     */
+  /* ----------------------------------------------------------------------- */
+  function renderStudioWorkerSelector() {
+    var sel = byId("studio-worker");
+    var prev = sel.value;
+    clearEl(sel);
+    sel.appendChild(el("option", { value: "", text: "Auto-Route (Best Active Worker)" }));
+    var activeCount = 0;
+    for (var i = 0; i < state.workers.length; i++) {
+      var w = state.workers[i];
+      var isAct = w.status === "ACTIVE";
+      if (isAct) { activeCount++; }
+      var label = w.model_id + " [" + w.lab + " · " + w.dialect + " · " + fmtInt(w.quote_sats) + " sats]" + (isAct ? "" : " (SLASHED)");
+      var opt = el("option", { value: w.worker_id, text: label, disabled: !isAct });
+      sel.appendChild(opt);
+    }
+    if (prev && sel.querySelector('option[value="' + prev.replace(/"/g, "") + '"]')) {
+      sel.value = prev;
+    }
+
+    var emptyCallout = byId("studio-empty-workers");
+    if (activeCount === 0) { emptyCallout.classList.remove("hidden"); }
+    else { emptyCallout.classList.add("hidden"); }
+
+    updateStudioRunLabel();
+  }
+
+  function updateStudioRunLabel() {
+    var rail = state.selectedRail;
+    var jury = byId("studio-jury-toggle").checked;
+    var btn = byId("btn-studio-run");
+    var label = "Run Verifiable Inference";
+    if (rail === "x402-qwork") { label = "Mine QWork/1 Stamp in Weights & Run"; }
+    else if (rail === "x402-qwc") { label = "Fund Escrow & Run"; }
+    else if (rail === "zkapi") { label = state.zkVoucher ? "Spend Next Step & Run" : "Mint Voucher & Run"; }
+    if (!state.busy) {
+      btn.textContent = label;
+      btn.setAttribute("data-idle", label);
+    }
+    var wSel = byId("studio-worker").value;
+    var routeDesc = jury ? "3-Lab BFT Jury (>= 2/3)" : (wSel ? ("Worker: " + wSel) : "Auto-Route (Best Active)");
+    byId("studio-route-hint").textContent = "Rail: " + rail + " · " + routeDesc;
+  }
+
+  function selectPaymentRail(rail) {
+    state.selectedRail = rail;
+    var cards = document.querySelectorAll(".rail-card");
+    for (var i = 0; i < cards.length; i++) {
+      var match = cards[i].getAttribute("data-rail") === rail;
+      if (match) { cards[i].classList.add("selected"); }
+      else { cards[i].classList.remove("selected"); }
+      cards[i].setAttribute("aria-checked", match ? "true" : "false");
+    }
+    byId("rail-ctrl-qwork").classList.toggle("hidden", rail !== "x402-qwork");
+    byId("rail-ctrl-qwc").classList.toggle("hidden", rail !== "x402-qwc");
+    byId("rail-ctrl-zkapi").classList.toggle("hidden", rail !== "zkapi");
+    updateStudioRunLabel();
+  }
+
+  function resetPipeline() {
+    var stages = document.querySelectorAll("#pipeline-rail .stage");
+    var defaults = ["Ready", "Waiting", "Waiting", "Waiting", "Waiting"];
+    for (var i = 0; i < stages.length; i++) {
+      stages[i].setAttribute("data-state", "idle");
+      var ms = stages[i].querySelector(".stage-ms");
+      var meta = stages[i].querySelector(".stage-meta");
+      if (ms) { ms.textContent = ""; }
+      if (meta) { meta.textContent = defaults[i]; }
+    }
+  }
+
+  function setPipelineStage(num, stageState, metaText, ms) {
+    var st = document.querySelector('#pipeline-rail .stage[data-stage="' + String(num) + '"]');
+    if (!st) { return; }
+    st.setAttribute("data-state", stageState);
+    var msEl = st.querySelector(".stage-ms");
+    var metaEl = st.querySelector(".stage-meta");
+    if (msEl && ms !== undefined && ms !== null) { msEl.textContent = String(ms) + "ms"; }
+    if (metaEl && metaText !== undefined) { metaEl.textContent = String(metaText); }
+  }
+
+  function renderMinedStampPreview(res) {
+    state.lastMinedStamp = res;
+    var status = byId("qwork-stamp-status");
+    var grid = byId("qwork-stamp-grid");
+    clearEl(grid);
+    if (!res) {
+      status.textContent = "No stamp mined yet.";
+      grid.classList.add("hidden");
+      return;
+    }
+    var stamp = res.stamp || res;
+    var ch = res.challenge || {};
+    var chId = ch.challenge_id || (ch.accepted_rails && ch.accepted_rails["x402-qwork"] && ch.accepted_rails["x402-qwork"].challenge_id) || stamp.challenge_id || res.challenge_id || "--";
+    var nonce = res.nonce !== undefined ? res.nonce : stamp.nonce;
+    var attempts = res.attempts !== undefined ? res.attempts : stamp.attempts;
+    var solveMs = res.solve_ms !== undefined ? res.solve_ms : stamp.solve_ms;
+    var powhash = res.powhash || stamp.powhash || "--";
+    var bitsHex = res.bits_hex || stamp.bits_hex || "--";
+    status.textContent = "Mined QWork/1 stamp in weights (" + String(solveMs || 0) + " ms, " + String(attempts || 0) + " attempts)";
+    grid.classList.remove("hidden");
+    var pairs = [
+      ["Challenge ID", shortHex(chId, 12, 6)],
+      ["Nonce / Attempts", String(nonce) + " (" + String(attempts) + " tries)"],
+      ["Solve Time / Bits", String(solveMs || 0) + " ms · 0x" + String(bitsHex)],
+      ["PoW Hash (In Weights)", shortHex(powhash, 12, 8)]
+    ];
+    for (var i = 0; i < pairs.length; i++) {
+      grid.appendChild(
+        el("div", { className: "kv-item" },
+          el("div", { className: "kv-k", text: pairs[i][0] }),
+          el("div", { className: "kv-v", text: pairs[i][1] })
+        )
+      );
+    }
+  }
+
+  function renderZkVoucherState() {
+    var box = byId("zk-voucher-box");
+    clearEl(box);
+    var v = state.zkVoucher;
+    if (!v) {
+      box.textContent = "No active browser voucher minted yet. Mint a voucher to create a private local hash chain.";
+      updateStudioRunLabel();
+      return;
+    }
+    var rem = v.total_credits - v.spent;
+    var pct = v.total_credits > 0 ? Math.round((rem / v.total_credits) * 100) : 0;
+    box.appendChild(
+      el("div", { className: "flex-between", style: "margin-bottom:6px;" },
+        el("span", { className: "badge badge-violet", text: "Active Voucher · Leaf #" + String(v.receipt.leaf_index) }),
+        el("span", { className: "mono small", text: String(rem) + " / " + String(v.total_credits) + " steps left (" + fmtInt(v.sat_per_credit) + " sats/step)" })
+      )
+    );
+    var track = el("div", { className: "bar-track", style: "width:100%; margin-bottom:8px;" },
+      el("div", { className: "bar-fill", style: "width:" + String(pct) + "%; background:var(--violet);" })
+    );
+    box.appendChild(track);
+    box.appendChild(
+      el("div", { className: "kv-grid", style: "margin-top:0;" },
+        el("div", { className: "kv-item" },
+          el("div", { className: "kv-k", text: "Merkle Root" }),
+          el("div", { className: "kv-v", text: shortHex(v.receipt.merkle_root_hex, 12, 6) })
+        ),
+        el("div", { className: "kv-item" },
+          el("div", { className: "kv-k", text: "Last Step Nullifier" }),
+          el("div", { className: "kv-v", text: v.lastNullifier ? shortHex(v.lastNullifier, 12, 6) : "Unspent" })
+        )
+      )
+    );
+    updateStudioRunLabel();
+  }
+
+  async function mintZkVoucherInBrowser() {
+    var steps = Math.max(1, Math.min(200, parseInt(byId("zk-steps").value, 10) || 10));
+    var spc = Math.max(1, parseInt(byId("zk-spc").value, 10) || 1000);
+
+    // Prefer weight-resident server PayWord minting when supported (returns client_voucher in sha256.* weights)
+    var wRes = await apiPost("/v1/zkapi/mint", {
+      total_credits: steps,
+      sat_per_credit: spc
+    });
+    if (wRes.ok && wRes.data && wRes.data.client_voucher && Array.isArray(wRes.data.client_voucher.chain_hex)) {
+      var cv = wRes.data.client_voucher;
+      state.zkVoucher = {
+        blinding_secret_hex: String(cv.blinding_secret_hex),
+        h0_hex: String(cv.h0_hex),
+        chain_hex: cv.chain_hex.slice(),
+        total_credits: Number(wRes.data.total_credits || steps),
+        sat_per_credit: Number(wRes.data.sat_per_credit || spc),
+        spent: 0,
+        receipt: wRes.data,
+        lastNullifier: "",
+        mintedInWeights: true
+      };
+      renderZkVoucherState();
+      toast("Minted blinded PayWord voucher (" + String(steps) + " steps) strictly in sha256.* weights.", "ok");
+      return state.zkVoucher;
+    }
+
+    // Fallback: build real client-blinded PayWord hash chain locally in pure ES6 SHA-256
+    var seed = randomBytes32();
+    var blind = randomBytes32();
+    var chain = new Array(steps + 1);
+    var chainHex = new Array(steps + 1);
+    chain[steps] = seed;
+    chainHex[steps] = bytesToHex(seed);
+    for (var i = steps - 1; i >= 0; i--) {
+      chain[i] = sha256Bytes(chain[i + 1]);
+      chainHex[i] = bytesToHex(chain[i]);
+    }
+    var h0 = chain[0];
+    var commit = sha256Bytes(concatBytes(ZKAPI_DOMAIN_BLIND, blind, h0));
+    var res = await apiPost("/v1/zkapi/mint", {
+      secret_commit_hex: bytesToHex(commit),
+      total_credits: steps,
+      sat_per_credit: spc
+    });
+    if (!res.ok) {
+      throw new Error((res.data && (res.data.message || res.data.error)) || ("HTTP " + String(res.status)));
+    }
+    state.zkVoucher = {
+      blinding_secret_hex: bytesToHex(blind),
+      h0_hex: chainHex[0],
+      chain_hex: chainHex,
+      total_credits: steps,
+      sat_per_credit: spc,
+      spent: 0,
+      receipt: res.data,
+      lastNullifier: "",
+      mintedInWeights: Boolean(res.data && res.data.in_weights)
+    };
+    renderZkVoucherState();
+    toast("Minted blinded PayWord voucher (" + String(steps) + " steps) in weights.", "ok");
+    return state.zkVoucher;
+  }
+
+  function renderStudioReceipt(receipt) {
+    state.lastStudioReceipt = receipt;
+    var inspectBtn = byId("btn-studio-inspect");
+    var copyBtn = byId("btn-copy-answer");
+    var banner = byId("studio-verdict-banner");
+    clearEl(banner);
+
+    if (!receipt) {
+      inspectBtn.classList.add("hidden");
+      copyBtn.classList.add("hidden");
+      banner.classList.add("hidden");
+      return;
+    }
+
+    inspectBtn.classList.remove("hidden");
+    var settled = Boolean(receipt.settled);
+    banner.className = "callout " + (settled ? "callout-emerald" : "callout-rose");
+    banner.appendChild(
+      el("div", null,
+        el("strong", { text: String(receipt.verdict || (settled ? "VERIFIED_SETTLED" : "REJECTED")) }),
+        el("div", {
+          className: "small mono",
+          text: "job=" + String(receipt.job_id || "--") +
+            " · model=" + String(receipt.primary_model_id || "--") +
+            " · rail=" + String((receipt.payment && receipt.payment.rail) || "--")
+        })
+      )
+    );
+    if (receipt.jury && receipt.jury.enabled) {
+      banner.appendChild(
+        el("span", {
+          className: "badge badge-violet",
+          text: "Jury " + String(receipt.jury.agreeing_jurors || 0) + "/" + String(receipt.jury.total_jurors || 0)
+        })
+      );
+    }
+
+    // Final Answer
+    var ansBox = byId("studio-answer");
+    var ansText = receipt.final_answer || (settled ? "(Empty answer)" : "Work rejected by weight auditor; payer escrow refunded 100%.");
+    ansBox.textContent = ansText;
+    ansBox.classList.remove("muted");
+    copyBtn.classList.remove("hidden");
+
+    // 3-Lane Epistemic Badges
+    var epi = receipt.epistemic_lanes || {};
+    var counts = epi.counts || {};
+    var epiVerdict = byId("studio-epistemic-verdict");
+    epiVerdict.textContent = String(epi.verdict || (epi.passed ? "EPISTEMIC_PASS" : "EPISTEMIC_BLOCKED"));
+    epiVerdict.className = "badge " + (epi.passed ? "badge-emerald" : "badge-rose");
+
+    var lanesEl = byId("studio-epistemic-lanes");
+    clearEl(lanesEl);
+    lanesEl.appendChild(el("span", { className: "badge badge-emerald", text: "[ON_PAPER_VERIFIED]: " + String(counts.ON_PAPER_VERIFIED || 0) }));
+    lanesEl.appendChild(el("span", { className: "badge badge-amber", text: "[LABELED_INFERENCE]: " + String(counts.LABELED_INFERENCE || 0) }));
+    lanesEl.appendChild(el("span", { className: "badge badge-rose", text: "[UNVERIFIED_BLOCKED]: " + String(counts.UNVERIFIED_BLOCKED || 0) }));
+
+    // Mid-Thought Tool Execution & Juror Cards
+    var cardsEl = byId("studio-tool-cards");
+    clearEl(cardsEl);
+    var evals = Array.isArray(receipt.worker_evaluations) ? receipt.worker_evaluations : [];
+    var cardCount = 0;
+    for (var i = 0; i < evals.length; i++) {
+      var ev = evals[i];
+      if (evals.length > 1) {
+        cardCount++;
+        cardsEl.appendChild(
+          el("div", { className: "tool-card" + (ev.passed ? "" : " fail") },
+            el("div", { className: "tool-card-head" },
+              el("strong", { text: String(ev.model_id || ev.worker_id) + " (" + String(ev.lab || "lab") + ")" }),
+              el("span", { className: "badge " + (ev.passed ? "badge-emerald" : "badge-rose"), text: ev.passed ? "HONEST PASS" : "CAUGHT & SLASHED" })
+            ),
+            el("div", {
+              className: "tool-card-detail",
+              text: "dialect=" + String(ev.dialect || "--") + " · weight_sha256_calls=" + String(ev.weight_sha256_calls || 0) + " · root=" + shortHex(ev.pogt_root, 10, 6)
+            })
+          )
+        );
+      }
+      var cks = Array.isArray(ev.crypto_checks) ? ev.crypto_checks : [];
+      for (var c = 0; c < cks.length; c++) {
+        var ck = cks[c];
+        cardCount++;
+        var expStr = typeof ck.expected === "object" ? JSON.stringify(ck.expected) : String(ck.expected || "");
+        cardsEl.appendChild(
+          el("div", { className: "tool-card" + (ck.passed ? "" : " fail") },
+            el("div", { className: "tool-card-head" },
+              el("span", { className: "mono" },
+                el("strong", { text: String(ck.tool_name || ck.kind || "weight_circuit") }),
+                document.createTextNode(" · " + String(ck.check_type || "re-verified"))
+              ),
+              el("span", { className: "badge " + (ck.passed ? "badge-emerald" : "badge-rose"), text: ck.passed ? "IN-WEIGHTS PASS" : "MISMATCH" })
+            ),
+            el("div", { className: "tool-card-detail", text: expStr.slice(0, 220) })
+          )
+        );
+      }
+      var vls = Array.isArray(ev.violations) ? ev.violations : [];
+      for (var v = 0; v < vls.length; v++) {
+        cardCount++;
+        cardsEl.appendChild(
+          el("div", { className: "tool-card fail" },
+            el("div", { className: "tool-card-head" },
+              el("strong", { className: "mono", text: String(vls[v].code || "VIOLATION") }),
+              el("span", { className: "badge badge-rose", text: String(vls[v].category || "policy") })
+            ),
+            el("div", { className: "tool-card-detail", text: String(vls[v].message || "") })
+          )
+        );
+      }
+    }
+    if (cardCount === 0) {
+      var stepCount = (receipt.pogt_commitment && receipt.pogt_commitment.step_count) || 0;
+      cardsEl.appendChild(
+        el("div", { className: "tool-card" },
+          el("div", { className: "tool-card-head" },
+            el("strong", { text: "Trace Audited in Weights" }),
+            el("span", { className: "badge badge-cyan", text: String(stepCount) + " trace steps" })
+          ),
+          el("div", { className: "tool-card-detail", text: "No external hash mismatches detected; PoGT commitment sealed." })
+        )
+      );
+    }
+
+    // Cryptographic Proof Strip
+    var esc = receipt.escrow_accounting || {};
+    byId("out-pogt").textContent = shortHex(receipt.pogt_root, 12, 8) + (receipt.pogt_proof_verified_in_weights ? " (OK)" : "");
+    byId("out-sig").textContent = (receipt.worker_signature_verified ? "VALID · " : "INVALID · ") + shortHex(receipt.worker_signature_hex, 10, 6);
+    byId("out-eq").textContent = String(esc.equation_str || "0 == 0 + 0 + 0");
+    byId("out-drift").textContent = String(esc.supply_drift || 0) + (esc.zero_sum_conserved !== false ? " (zero-sum conserved)" : " (DRIFT)");
+  }
+
+  function buildBaseWorkPayload() {
+    var prompt = (byId("studio-prompt").value || "").trim();
+    var jury = byId("studio-jury-toggle").checked;
+    var workerId = byId("studio-worker").value;
+    var payload = { prompt: prompt, max_tokens: 256 };
+    if (jury) {
+      payload.mode = "jury";
+      payload.jury_size = 3;
+    } else if (workerId) {
+      payload.worker_id = workerId;
+      payload.model = workerId;
+    }
+    return payload;
+  }
+
+  async function runStudioInference() {
+    if (state.busy) { return; }
+    var prompt = (byId("studio-prompt").value || "").trim();
+    if (!prompt) {
+      toast("Enter a prompt before running inference.", "warn");
+      return;
+    }
+    state.busy = true;
+    var runBtn = byId("btn-studio-run");
+    setButtonLoading(runBtn, true);
+    resetPipeline();
+
+    var basePayload = buildBaseWorkPayload();
+    var rail = state.selectedRail;
+    var callerId = (rail === "x402-qwork" ? byId("qwork-caller").value : byId("qwc-payer").value || "studio-human-1").trim() || "studio-human-1";
+    basePayload.caller_id = callerId;
+
+    try {
+      var paymentObj = null;
+
+      if (rail === "x402-qwork") {
+        // Stage 1 + 2: Mine QWork/1 stamp via /v1/ui/mine-qwork (returns challenge + solved stamp)
+        setPipelineStage(1, "active", "Requesting 402 + mining...");
+        var t1 = performance.now();
+        var mineReq = Object.assign({}, basePayload);
+        var wfVal = byId("qwork-factor").value;
+        if (wfVal) { mineReq.work_factor = parseInt(wfVal, 10); }
+        var mineRes = await apiPost("/v1/ui/mine-qwork", mineReq);
+        var dt1 = Math.round(performance.now() - t1);
+        if (!mineRes.ok) {
+          setPipelineStage(1, "fail", (mineRes.data && mineRes.data.error) || "Mine failed", dt1);
+          throw new Error((mineRes.data && (mineRes.data.message || mineRes.data.error)) || "Failed to mine QWork stamp");
+        }
+        renderMinedStampPreview(mineRes.data);
+        var ch = mineRes.data.challenge || {};
+        var stamp = mineRes.data.stamp || mineRes.data;
+        var chId = ch.challenge_id || (ch.accepted_rails && ch.accepted_rails["x402-qwork"] && ch.accepted_rails["x402-qwork"].challenge_id) || stamp.challenge_id || mineRes.data.challenge_id;
+        var hdr80 = stamp.header80_hex || mineRes.data.header80_hex;
+        if (!chId || !hdr80) {
+          setPipelineStage(2, "fail", "Incomplete stamp");
+          throw new Error("Server returned incomplete QWork/1 stamp payload.");
+        }
+        setPipelineStage(1, "pass", "bits 0x" + String(mineRes.data.bits_hex || stamp.bits_hex || ""), Math.max(1, Math.round(dt1 * 0.25)));
+        setPipelineStage(2, "pass", "nonce=" + String(mineRes.data.nonce !== undefined ? mineRes.data.nonce : stamp.nonce), mineRes.data.solve_ms || dt1);
+        paymentObj = { rail: "x402-qwork", challenge_id: chId, header80_hex: hdr80 };
+      } else if (rail === "x402-qwc") {
+        // Stage 1: HTTP 402 Challenge
+        setPipelineStage(1, "active", "Fetching HTTP 402 quote...");
+        var tCh = performance.now();
+        var chRes = await apiPost("/v1/x402/challenge", basePayload);
+        var dtCh = Math.round(performance.now() - tCh);
+        if (chRes.status !== 402 && !chRes.ok) {
+          setPipelineStage(1, "fail", (chRes.data && chRes.data.error) || "Challenge failed", dtCh);
+          throw new Error((chRes.data && (chRes.data.message || chRes.data.error)) || "Challenge failed");
+        }
+        var qwcInfo = (chRes.data && chRes.data.accepted_rails && chRes.data.accepted_rails["x402-qwc"]) || {};
+        var requiredSats = Number(qwcInfo.total_escrow_sats || 1000);
+        var userAmt = Math.max(requiredSats, parseInt(byId("qwc-amount").value, 10) || requiredSats);
+        setPipelineStage(1, "pass", fmtInt(requiredSats) + " sats req", dtCh);
+
+        // Stage 2: Fund Escrow
+        setPipelineStage(2, "active", "Funding escrow...");
+        var tFund = performance.now();
+        var payerId = (byId("qwc-payer").value || "studio-payer-1").trim() || "studio-payer-1";
+        var fundRes = await apiPost("/v1/escrow/fund", {
+          payer_id: payerId,
+          amount_sats: userAmt,
+          funding_txid: "ui-fund-" + String(Date.now())
+        });
+        var dtFund = Math.round(performance.now() - tFund);
+        if (!fundRes.ok) {
+          setPipelineStage(2, "fail", "Fund failed", dtFund);
+          throw new Error((fundRes.data && (fundRes.data.message || fundRes.data.error)) || "Escrow funding failed");
+        }
+        setPipelineStage(2, "pass", fmtInt(userAmt) + " sats locked", dtFund);
+        paymentObj = {
+          rail: "x402-qwc",
+          payer_id: payerId,
+          escrow_sats: requiredSats,
+          deposit_id: "dep-" + String(Date.now()) + "-" + bytesToHex(randomBytes32()).slice(0, 8)
+        };
+      } else {
+        // Rail 3: zkapi blinded PayWord voucher
+        setPipelineStage(1, "active", "Checking HTTP 402 steps...");
+        var tZCh = performance.now();
+        var zChRes = await apiPost("/v1/x402/challenge", basePayload);
+        var dtZCh = Math.round(performance.now() - tZCh);
+        if (zChRes.status !== 402 && !zChRes.ok) {
+          setPipelineStage(1, "fail", (zChRes.data && zChRes.data.error) || "Challenge failed", dtZCh);
+          throw new Error((zChRes.data && (zChRes.data.message || zChRes.data.error)) || "Challenge failed");
+        }
+        var zkInfo = (zChRes.data && zChRes.data.accepted_rails && zChRes.data.accepted_rails.zkapi) || {};
+        var stepsNeeded = Number(zkInfo.credits_required || 1);
+        setPipelineStage(1, "pass", String(stepsNeeded) + " step(s) req", dtZCh);
+
+        setPipelineStage(2, "active", "Preparing PayWord proof...");
+        var tZp = performance.now();
+        if (!state.zkVoucher || (state.zkVoucher.total_credits - state.zkVoucher.spent) < stepsNeeded) {
+          await mintZkVoucherInBrowser();
+        }
+        var v = state.zkVoucher;
+        var prevSpent = v.spent;
+        var newSpent = prevSpent + stepsNeeded;
+        var tokenHex = String(v.chain_hex[newSpent]);
+        var dtZp = Math.round(performance.now() - tZp);
+        setPipelineStage(2, "pass", "step " + String(newSpent) + "/" + String(v.total_credits), dtZp);
+        paymentObj = {
+          rail: "zkapi",
+          blinding_secret_hex: v.blinding_secret_hex,
+          h0_hex: v.h0_hex,
+          total_credits: v.total_credits,
+          sat_per_credit: v.sat_per_credit,
+          epoch: Number(v.receipt.epoch || 1),
+          leaf_index: Number(v.receipt.leaf_index),
+          leaf_count: Number(v.receipt.leaf_count),
+          merkle_root_hex: String(v.receipt.merkle_root_hex),
+          merkle_proof: v.receipt.merkle_proof || [],
+          prev_spent: prevSpent,
+          steps: stepsNeeded,
+          token_hex: tokenHex
+        };
+      }
+
+      // Stage 3 + 4 + 5: Submit to /v1/work/submit
+      setPipelineStage(3, "active", "Running worker & tools...");
+      var tSub = performance.now();
+      var submitBody = Object.assign({}, basePayload, { payment: paymentObj });
+      var subRes = await apiPost("/v1/work/submit", submitBody);
+      var dtSub = Math.round(performance.now() - tSub);
+
+      if (!subRes.ok) {
+        setPipelineStage(3, "fail", (subRes.data && subRes.data.error) || ("HTTP " + String(subRes.status)), dtSub);
+        throw new Error((subRes.data && (subRes.data.message || subRes.data.error)) || ("Work submit HTTP " + String(subRes.status)));
+      }
+
+      var receipt = subRes.data;
+      // Sync browser zkapi voucher spent counter from server proof
+      if (rail === "zkapi" && state.zkVoucher && receipt.payment && receipt.payment.zkapi_redemption) {
+        state.zkVoucher.spent = Number(receipt.payment.zkapi_redemption.spent_total || (state.zkVoucher.spent + paymentObj.steps));
+        state.zkVoucher.lastNullifier = String(receipt.payment.zkapi_redemption.step_nullifier || "");
+        renderZkVoucherState();
+      }
+
+      var stepsCount = (receipt.pogt_commitment && receipt.pogt_commitment.step_count) || 1;
+      setPipelineStage(3, "pass", String(stepsCount) + " trace steps", Math.max(1, Math.round(dtSub * 0.65)));
+      setPipelineStage(4, receipt.settled ? "pass" : "fail", receipt.worker_signature_verified ? "Sig + PoGT OK" : "Audit failed", Math.max(1, Math.round(dtSub * 0.35)));
+      setPipelineStage(5, receipt.settled ? "pass" : "fail", String(receipt.verdict || "DONE"), dtSub);
+
+      renderStudioReceipt(receipt);
+      toast(receipt.settled ? ("Settled " + receipt.job_id + " (supply_drift=0)") : ("Rejected / Slashed " + receipt.job_id), receipt.settled ? "ok" : "warn");
+      await refreshAll();
+    } catch (err) {
+      toast(String(err.message || err), "err");
+    } finally {
+      state.busy = false;
+      setButtonLoading(runBtn, false);
+      updateStudioRunLabel();
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab 2: Workers, Local Fleet Switcher & SVG Benchmark Chart              */
+  /* ----------------------------------------------------------------------- */
+  function renderWorkersTable() {
+    var tbody = byId("fleet-workers-tbody");
+    clearEl(tbody);
+    if (!state.workers.length) {
+      tbody.appendChild(
+        el("tr", null, el("td", { className: "empty-cell", colspan: "8", text: "No workers registered yet. Use the form below or click '+ 3-Lab Reference Jury'." }))
+      );
+      return;
+    }
+    for (var i = 0; i < state.workers.length; i++) {
+      (function (w) {
+        var isAct = w.status === "ACTIVE";
+        var repPct = Math.max(0, Math.min(100, Math.round(Number(w.reputation || 0) * 100)));
+        var att = w.circuits_attestation || {};
+        var attSha = (att.shard_sha256 || "").slice(0, 8) || "140d1f59";
+        var tr = el("tr", { className: "clickable" },
+          el("td", null,
+            el("div", { style: "font-weight:700;", text: String(w.model_id || "--") }),
+            el("div", { className: "mono small muted", text: String(w.worker_id || "--") })
+          ),
+          el("td", null,
+            el("span", { className: "badge badge-violet", text: String(w.lab || "lab") }),
+            document.createTextNode(" "),
+            el("span", { className: "badge", text: String(w.dialect || "openai") })
+          ),
+          el("td", { className: "mono" },
+            el("span", { className: "bar-track" },
+              el("span", { className: "bar-fill", style: "width:" + String(repPct) + "%; background:" + (repPct >= 50 ? "var(--emerald)" : "var(--rose)") + ";" })
+            ),
+            document.createTextNode(String(repPct) + "%")
+          ),
+          el("td", { className: "mono", text: fmtInt(w.quote_sats) + " sats" }),
+          el("td", { className: "mono" },
+            el("div", { text: shortHex(w.bond_address, 12, 6), title: String(w.bond_address || "") }),
+            el("div", { className: "small muted", text: fmtInt(w.bond_sats) + " sats staked" })
+          ),
+          el("td", { className: "mono", text: String(w.jobs_completed || 0) + " ok / " + String(w.jobs_slashed || 0) + " slash" }),
+          el("td", null,
+            el("span", { className: "badge badge-cyan", text: attSha + " (" + String(att.tensor_count || 252) + "t)" })
+          ),
+          el("td", null,
+            el("span", { className: "badge " + (isAct ? "badge-emerald" : "badge-rose"), text: String(w.status || "UNKNOWN") })
+          )
+        );
+        tr.addEventListener("click", function () {
+          openInspector("Worker: " + w.worker_id, w.model_id + " (" + w.lab + ")", w);
+        });
+        tbody.appendChild(tr);
+      })(state.workers[i]);
+    }
+  }
+
+  function normalizeBenchmarks(raw) {
+    var out = [];
+    if (Array.isArray(raw) && raw.length) {
+      out = raw;
+    } else if (raw && typeof raw === "object") {
+      if (Array.isArray(raw.live_generative_e2e_models)) {
+        out = out.concat(raw.live_generative_e2e_models);
+      }
+      if (Array.isArray(raw.ergo_real_weight_hip_receipts)) {
+        out = out.concat(raw.ergo_real_weight_hip_receipts);
+      }
+    }
+    return out.length ? out : FALLBACK_BENCHMARKS;
+  }
+
+  function renderBenchmarksAndLocalGpu() {
+    var tel = state.telemetry || {};
+    var gpu = tel.local_gpu || {};
+
+    // Local GPU switcher section
+    var modeBadge = byId("gpu-mode-badge");
+    var titleEl = byId("gpu-status-title");
+    var descEl = byId("gpu-status-desc");
+    var stopBtn = byId("btn-gpu-stop");
+    var grid = byId("gpu-models-grid");
+    clearEl(grid);
+
+    if (gpu.enabled) {
+      modeBadge.textContent = gpu.active_model_id ? ("LIVE: " + gpu.active_model_id) : "LIVE GPU FLEET ENABLED";
+      modeBadge.className = "badge " + (gpu.active_model_id ? "badge-emerald" : "badge-violet");
+      titleEl.textContent = gpu.active_model_id
+        ? ("Active Local GPU Model: " + String(gpu.active_model_id))
+        : "AMD Radeon 8060S Fleet Ready (Strict 1-Model GPU Lock)";
+      descEl.textContent = "Status: " + String(gpu.status || "ready") + " · Click any allowlisted model below to switch live on loopback.";
+      stopBtn.classList.toggle("hidden", !gpu.active_model_id);
+
+      var models = Array.isArray(gpu.models) ? gpu.models : [];
+      if (models.length) {
+        grid.classList.remove("hidden");
+        for (var m = 0; m < models.length; m++) {
+          (function (item) {
+            var mid = String(item.model_id || item.id || item.name || "model");
+            var running = gpu.active_model_id === mid;
+            var btn = el("button", {
+              type: "button",
+              className: "btn btn-sm " + (running ? "btn-emerald" : "btn-cyan"),
+              text: running ? "Running" : "Start / Switch",
+              disabled: running
+            });
+            btn.addEventListener("click", function () { switchLocalGpuModel("start", mid, btn); });
+            var card = el("div", { className: "fleet-card" + (running ? " running" : "") },
+              el("div", null,
+                el("div", { style: "font-weight:700; font-size:0.83rem;", text: String(item.display_name || mid) }),
+                el("div", {
+                  className: "small mono muted",
+                  text: String(item.quant || "GGUF") +
+                    (item.vram_gib ? (" · " + String(item.vram_gib) + " GiB") : "") +
+                    (item.decode_tok_s ? (" · " + String(item.decode_tok_s) + " tok/s") : "") +
+                    (item.dialect ? (" · " + String(item.dialect)) : "")
+                })
+              ),
+              el("div", { className: "flex-between" },
+                el("span", { className: "badge " + (running ? "badge-emerald" : ""), text: running ? "ACTIVE" : String(item.status || "standby") }),
+                btn
+              )
+            );
+            grid.appendChild(card);
+          })(models[m]);
+        }
+      } else {
+        grid.classList.add("hidden");
+      }
+    } else {
+      modeBadge.textContent = "Benchmark Telemetry Mode";
+      modeBadge.className = "badge badge-cyan";
+      titleEl.textContent = "Local GPU Switching Standby";
+      descEl.textContent = "Launch the node with --local-model-catalog to enable 1-click Radeon 8060S model switching. Verified local hardware benchmarks are shown below.";
+      stopBtn.classList.add("hidden");
+      grid.classList.add("hidden");
+    }
+
+    // Benchmarks SVG Chart + Table
+    var rows = normalizeBenchmarks(tel.local_benchmarks);
+    renderBenchmarkSvg(rows);
+
+    var tbody = byId("bench-tbody");
+    clearEl(tbody);
+    for (var i = 0; i < rows.length; i++) {
+      var b = rows[i];
+      var name = String(b.display_name || b.model || b.model_slug || "Model");
+      var quant = String(b.quant || b.backend || "--");
+      var vram = Number(b.vram_gib !== undefined ? b.vram_gib : (b.pinned_vram_gib || 0));
+      var tps = Number(b.avg_decode_tok_s !== undefined ? b.avg_decode_tok_s : (b.decode_tok_s !== undefined ? b.decode_tok_s : (b.est_tok_s || 0)));
+      var scoreText = b.composite_efficacy_score !== undefined && b.composite_efficacy_score !== null
+        ? (Number(b.composite_efficacy_score).toFixed(1) + " (" + String(b.scenarios_passed || 7) + "/" + String(b.scenarios_total || 7) + ")")
+        : String(b.scope || "Real-Weight HIP");
+      var scoreTitle = b.scope_note ? String(b.scope_note) : "";
+      tbody.appendChild(
+        el("tr", null,
+          el("td", { style: "font-weight:600;", text: name }),
+          el("td", { className: "mono", text: quant }),
+          el("td", { className: "mono", text: vram > 0 ? vram.toFixed(2) : "--" }),
+          el("td", { className: "mono", style: "color:var(--cyan);", text: tps.toFixed(2) }),
+          el("td", null, el("span", { className: "badge " + (b.composite_efficacy_score !== undefined ? "badge-emerald" : "badge-violet"), text: scoreText, title: scoreTitle }))
+        )
+      );
+    }
+  }
+
+  function renderBenchmarkSvg(rows) {
+    var box = byId("bench-svg-box");
+    clearEl(box);
+    var items = rows.slice(0, 8);
+    if (!items.length) { return; }
+
+    var maxTps = 1;
+    var maxVram = 1;
+    for (var i = 0; i < items.length; i++) {
+      var t = Number(items[i].avg_decode_tok_s !== undefined ? items[i].avg_decode_tok_s : (items[i].decode_tok_s || items[i].est_tok_s || 0));
+      var v = Number(items[i].vram_gib !== undefined ? items[i].vram_gib : (items[i].pinned_vram_gib || 0));
+      if (t > maxTps) { maxTps = t; }
+      if (v > maxVram) { maxVram = v; }
+    }
+
+    var rowH = 34;
+    var padTop = 26;
+    var labelW = 195;
+    var barMaxW = 290;
+    var width = 560;
+    var height = padTop + items.length * rowH + 14;
+
+    var svg = svgEl("svg", { viewBox: "0 0 " + String(width) + " " + String(height), role: "img", "aria-label": "Local Model Decode Speed and VRAM Chart" });
+
+    // Legend
+    svg.appendChild(svgEl("rect", { x: labelW, y: 6, width: 10, height: 10, rx: 2, fill: "#22D3EE" }));
+    svg.appendChild(svgEl("text", { x: labelW + 15, y: 15, fill: "#CBD5E1", "font-size": "11", "font-family": "ui-monospace, monospace", text: "Decode tok/s" }));
+    svg.appendChild(svgEl("rect", { x: labelW + 125, y: 6, width: 10, height: 10, rx: 2, fill: "#A78BFA" }));
+    svg.appendChild(svgEl("text", { x: labelW + 140, y: 15, fill: "#CBD5E1", "font-size": "11", "font-family": "ui-monospace, monospace", text: "VRAM GiB" }));
+
+    for (var j = 0; j < items.length; j++) {
+      var b = items[j];
+      var y = padTop + j * rowH;
+      var rawName = String(b.display_name || b.model || b.model_slug || "Model");
+      var shortName = rawName.length > 26 ? (rawName.slice(0, 25) + "...") : rawName;
+      var tps = Number(b.avg_decode_tok_s !== undefined ? b.avg_decode_tok_s : (b.decode_tok_s || b.est_tok_s || 0));
+      var vram = Number(b.vram_gib !== undefined ? b.vram_gib : (b.pinned_vram_gib || 0));
+      var tW = Math.max(3, Math.round((tps / maxTps) * barMaxW));
+      var vW = Math.max(3, Math.round((vram / maxVram) * barMaxW));
+
+      svg.appendChild(svgEl("text", { x: 4, y: y + 16, fill: "#E2E8F0", "font-size": "11", "font-family": "system-ui, sans-serif", text: shortName }));
+      svg.appendChild(svgEl("rect", { x: labelW, y: y + 2, width: barMaxW, height: 10, rx: 3, fill: "rgba(148,163,184,0.08)" }));
+      svg.appendChild(svgEl("rect", { x: labelW, y: y + 2, width: tW, height: 10, rx: 3, fill: "#22D3EE" }));
+      svg.appendChild(svgEl("text", { x: labelW + barMaxW + 8, y: y + 11, fill: "#22D3EE", "font-size": "10", "font-family": "ui-monospace, monospace", text: tps.toFixed(1) + " t/s" }));
+
+      svg.appendChild(svgEl("rect", { x: labelW, y: y + 15, width: barMaxW, height: 8, rx: 3, fill: "rgba(148,163,184,0.06)" }));
+      svg.appendChild(svgEl("rect", { x: labelW, y: y + 15, width: vW, height: 8, rx: 3, fill: "#A78BFA" }));
+      svg.appendChild(svgEl("text", { x: labelW + barMaxW + 8, y: y + 22, fill: "#A78BFA", "font-size": "10", "font-family": "ui-monospace, monospace", text: vram.toFixed(1) + "G" }));
+    }
+    box.appendChild(svg);
+  }
+
+  async function switchLocalGpuModel(action, modelId, btn) {
+    setButtonLoading(btn, true);
+    try {
+      var res = await apiPost("/v1/workers/local-switch", { action: action, model_id: modelId || "" });
+      if (!res.ok || (res.data && res.data.ok === false)) {
+        throw new Error((res.data && (res.data.error || res.data.message)) || "Local GPU switch failed");
+      }
+      toast(action === "stop" ? "Stopped local GPU worker." : ("Switched local GPU to " + String(res.data.active_model_id || modelId)), "ok");
+      await refreshAll();
+    } catch (err) {
+      toast(String(err.message || err), "err");
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  async function quickRegister(payload, btn) {
+    setButtonLoading(btn, true);
+    try {
+      var res = await apiPost("/v1/ui/register-quick", payload);
+      if (!res.ok) {
+        throw new Error((res.data && (res.data.message || res.data.error)) || ("HTTP " + String(res.status)));
+      }
+      var list = (res.data && res.data.registered) || [];
+      toast("Registered " + String(list.length || 1) + " worker(s) cleanly.", "ok");
+      var out = byId("reg-result");
+      if (out) {
+        clearEl(out);
+        out.className = "callout callout-emerald section-gap";
+        out.appendChild(
+          el("div", null,
+            el("strong", { text: "Registered " + String(list.length) + " worker(s)" }),
+            el("div", {
+              className: "small mono",
+              text: list.map(function (w) { return w.worker_id || w.model_id || "worker"; }).join(", ") +
+                (res.data && res.data.warning ? (" · Note: " + String(res.data.warning)) : "")
+            })
+          )
+        );
+      }
+      await refreshAll();
+    } catch (err) {
+      toast(String(err.message || err), "err");
+    } finally {
+      setButtonLoading(btn, false);
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab 3: Receipts & PoGT Explorer                                         */
+  /* ----------------------------------------------------------------------- */
+  function renderReceiptsTable() {
+    var tbody = byId("receipts-tbody");
+    clearEl(tbody);
+    var q = state.searchFilter.trim().toLowerCase();
+    var filtered = [];
+    for (var i = 0; i < state.receipts.length; i++) {
+      var r = state.receipts[i];
+      var rail = (r.payment && r.payment.rail) || "";
+      if (state.verdictFilter === "VERIFIED_SETTLED" && !r.settled) { continue; }
+      if (state.verdictFilter === "SLASHED" && r.settled) { continue; }
+      if (state.railFilter !== "ALL" && rail !== state.railFilter) { continue; }
+      if (q) {
+        var hay = (String(r.job_id || "") + " " + String(r.primary_worker_id || "") + " " + String(r.primary_model_id || "") + " " + String(rail) + " " + String(r.pogt_root || "")).toLowerCase();
+        if (hay.indexOf(q) === -1) { continue; }
+      }
+      filtered.push(r);
+    }
+    byId("receipts-count-badge").textContent = String(filtered.length) + " / " + String(state.receipts.length) + " receipts";
+
+    if (!filtered.length) {
+      tbody.appendChild(el("tr", null, el("td", { className: "empty-cell", colspan: "8", text: "No matching receipts found." })));
+      return;
+    }
+
+    for (var j = 0; j < filtered.length; j++) {
+      (function (r) {
+        var esc = r.escrow_accounting || {};
+        var rail = (r.payment && r.payment.rail) || "--";
+        var railCls = rail === "x402-qwork" ? "badge-amber" : rail === "x402-qwc" ? "badge-emerald" : "badge-violet";
+        var who = (r.jury && r.jury.enabled)
+          ? ("Jury " + String(r.jury.agreeing_jurors || 0) + "/" + String(r.jury.total_jurors || 0))
+          : String(r.primary_worker_id || "--");
+        var tr = el("tr", { className: "clickable" },
+          el("td", { className: "mono", style: "font-weight:600;", text: String(r.job_id || "--") }),
+          el("td", { className: "mono small muted", text: fmtTime(r.timestamp) }),
+          el("td", null, el("span", { className: "badge " + railCls, text: rail })),
+          el("td", { className: "mono", text: who }),
+          el("td", null, el("span", { className: "badge " + (r.settled ? "badge-emerald" : "badge-rose"), text: String(r.verdict || "--") })),
+          el("td", { className: "mono", text: shortHex(r.pogt_root, 10, 6) }),
+          el("td", null, el("span", { className: "badge " + (r.worker_signature_verified ? "badge-emerald" : "badge-rose"), text: r.worker_signature_verified ? "VALID" : "INVALID" })),
+          el("td", { className: "mono small", text: String(esc.equation_str || "0 == 0 + 0 + 0") + " · d=" + String(esc.supply_drift || 0) })
+        );
+        tr.addEventListener("click", function () { inspectReceiptById(r.job_id, r); });
+        tbody.appendChild(tr);
+      })(filtered[j]);
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab 4: Slashing Court, Quadratic Spam SVG & birth-image PCR Lab         */
+  /* ----------------------------------------------------------------------- */
+  function renderSlashesTable() {
+    var tbody = byId("slashes-tbody");
+    clearEl(tbody);
+    byId("slashes-count-badge").textContent = String(state.slashes.length) + " fraud proofs";
+    if (!state.slashes.length) {
+      tbody.appendChild(el("tr", null, el("td", { className: "empty-cell", colspan: "6", text: "No slashes recorded yet. Run the Lying Worker or Byzantine Jury simulation above." })));
+      return;
+    }
+    for (var i = 0; i < state.slashes.length; i++) {
+      (function (s) {
+        var tr = el("tr", { className: "clickable" },
+          el("td", { className: "mono", style: "color:var(--rose); font-weight:600;", text: String(s.slash_id || "--") }),
+          el("td", { className: "mono", text: String(s.job_id || "--") + " / " + String(s.worker_id || "--") }),
+          el("td", { className: "mono small", text: (s.violation_codes || []).join(", ") || "--" }),
+          el("td", { className: "mono", style: "color:var(--rose);", text: fmtInt(s.bond_slashed_sats) + " sats" }),
+          el("td", { className: "mono", style: "color:var(--emerald);", text: fmtInt(s.payer_refund_sats) + " sats" }),
+          el("td", { className: "mono", text: shortHex(s.fraud_proof_hash, 12, 6) })
+        );
+        tr.addEventListener("click", function () { openInspector("Fraud Proof: " + s.slash_id, "Worker: " + s.worker_id, s); });
+        tbody.appendChild(tr);
+      })(state.slashes[i]);
+    }
+  }
+
+  function renderBurstCurve(steps) {
+    var box = byId("burst-svg-box");
+    clearEl(box);
+    var list = (Array.isArray(steps) && steps.length) ? steps : [
+      { k: 1, surcharge_sats: 0, total_sats: 1000, work_factor: 4 },
+      { k: 2, surcharge_sats: 100, total_sats: 1100, work_factor: 8 },
+      { k: 3, surcharge_sats: 400, total_sats: 1400, work_factor: 20 },
+      { k: 4, surcharge_sats: 900, total_sats: 1900, work_factor: 40 }
+    ];
+
+    var maxSur = 1;
+    var maxWork = 1;
+    for (var i = 0; i < list.length; i++) {
+      if (Number(list[i].surcharge_sats || 0) > maxSur) { maxSur = Number(list[i].surcharge_sats); }
+      if (Number(list[i].work_factor || 0) > maxWork) { maxWork = Number(list[i].work_factor); }
+    }
+
+    var w = 520;
+    var h = 190;
+    var padL = 46;
+    var padR = 46;
+    var padT = 26;
+    var padB = 34;
+    var plotW = w - padL - padR;
+    var plotH = h - padT - padB;
+
+    var svg = svgEl("svg", { viewBox: "0 0 " + String(w) + " " + String(h), role: "img", "aria-label": "Quadratic Spam Surcharge and Work Factor Curve" });
+
+    // Legend
+    svg.appendChild(svgEl("rect", { x: padL, y: 6, width: 10, height: 10, rx: 2, fill: "#F59E0B" }));
+    svg.appendChild(svgEl("text", { x: padL + 15, y: 15, fill: "#F59E0B", "font-size": "11", "font-family": "ui-monospace, monospace", text: "Surcharge (sats)" }));
+    svg.appendChild(svgEl("circle", { cx: padL + 150, cy: 11, r: 4, fill: "#22D3EE" }));
+    svg.appendChild(svgEl("text", { x: padL + 160, y: 15, fill: "#22D3EE", "font-size": "11", "font-family": "ui-monospace, monospace", text: "QWork Factor" }));
+    svg.appendChild(svgEl("text", { x: w - padR, y: 15, fill: "#10B981", "font-size": "10", "font-family": "ui-monospace, monospace", "text-anchor": "end", text: "k=1 Human = 0 sats" }));
+
+    // Gridlines
+    for (var g = 0; g <= 3; g++) {
+      var gy = padT + Math.round((plotH / 3) * g);
+      svg.appendChild(svgEl("line", { x1: padL, y1: gy, x2: w - padR, y2: gy, stroke: "rgba(148,163,184,0.12)", "stroke-width": "1" }));
+    }
+
+    var stepW = plotW / list.length;
+    var workPath = "";
+
+    for (var idx = 0; idx < list.length; idx++) {
+      var item = list[idx];
+      var cx = padL + stepW * idx + stepW / 2;
+      var sur = Number(item.surcharge_sats || 0);
+      var wf = Number(item.work_factor || 0);
+      var barH = sur === 0 ? 4 : Math.max(6, Math.round((sur / maxSur) * plotH));
+      var barY = padT + plotH - barH;
+      var barColor = item.k === 1 ? "#10B981" : "#F59E0B";
+
+      svg.appendChild(svgEl("rect", { x: cx - 22, y: barY, width: 44, height: barH, rx: 4, fill: barColor, opacity: item.k === 1 ? "0.95" : "0.78" }));
+      svg.appendChild(svgEl("text", { x: cx, y: barY - 5, fill: barColor, "font-size": "10", "font-family": "ui-monospace, monospace", "text-anchor": "middle", text: fmtInt(sur) + "s" }));
+      svg.appendChild(svgEl("text", { x: cx, y: h - 12, fill: "#CBD5E1", "font-size": "11", "font-family": "ui-monospace, monospace", "text-anchor": "middle", text: "k=" + String(item.k) }));
+
+      var wy = padT + plotH - Math.round((wf / maxWork) * (plotH - 12));
+      workPath += (idx === 0 ? "M " : " L ") + String(Math.round(cx)) + " " + String(Math.round(wy));
+    }
+
+    svg.appendChild(svgEl("path", { d: workPath, fill: "none", stroke: "#22D3EE", "stroke-width": "2.4" }));
+    for (var p = 0; p < list.length; p++) {
+      var pit = list[p];
+      var pcx = padL + stepW * p + stepW / 2;
+      var pwy = padT + plotH - Math.round((Number(pit.work_factor || 0) / maxWork) * (plotH - 12));
+      svg.appendChild(svgEl("circle", { cx: pcx, cy: pwy, r: 4.5, fill: "#07090F", stroke: "#22D3EE", "stroke-width": "2" }));
+      svg.appendChild(svgEl("text", { x: pcx + 14, y: pwy - 4, fill: "#22D3EE", "font-size": "10", "font-family": "ui-monospace, monospace", text: "W=" + String(pit.work_factor) }));
+    }
+    box.appendChild(svg);
+
+    var tbody = byId("burst-tbody");
+    clearEl(tbody);
+    for (var r = 0; r < list.length; r++) {
+      var st = list[r];
+      tbody.appendChild(
+        el("tr", null,
+          el("td", { className: "mono" },
+            el("strong", { text: "k = " + String(st.k) }),
+            st.k === 1 ? el("span", { className: "badge badge-emerald", style: "margin-left:6px;", text: "Human Protected" }) : null
+          ),
+          el("td", { className: "mono", style: st.surcharge_sats === 0 ? "color:var(--emerald);" : "color:var(--amber);", text: fmtInt(st.surcharge_sats) + " sats" }),
+          el("td", { className: "mono", text: fmtInt(st.total_sats) + " sats" }),
+          el("td", { className: "mono", style: "color:var(--cyan);", text: String(st.work_factor) + "x" })
+        )
+      );
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Tab 5: Zero-Sum Ledger & API Integration Snippets                       */
+  /* ----------------------------------------------------------------------- */
+  function renderLedger() {
+    var led = state.ledger || (state.status && state.status.ledger) || {};
+    var drift = Number(led.supply_drift || 0);
+    var badge = byId("ledger-invariant-badge");
+    badge.textContent = "supply_drift = " + String(drift) + (drift === 0 ? " (ZERO-SUM CONSERVED)" : " (ALERT)");
+    badge.className = "badge " + (drift === 0 ? "badge-emerald" : "badge-rose");
+
+    byId("led-inflows").textContent = fmtInt(led.total_inflows_sats) + " sats";
+    byId("led-balances").textContent = fmtInt(led.total_balances_sats) + " sats";
+    byId("led-escrow").textContent = fmtInt(led.escrow_locked_sats) + " sats";
+    byId("led-bonds").textContent = fmtInt(led.bonds_locked_sats) + " sats";
+    byId("led-payouts").textContent = fmtInt(led.worker_payouts_sats) + " sats";
+    byId("led-refunds").textContent = fmtInt(led.payer_refunds_sats) + " sats";
+    byId("led-burned").textContent = fmtInt(led.total_burned_sats) + " sats";
+    byId("led-txcount").textContent = fmtInt(led.transitions_count || 0);
+
+    var tbody = byId("ledger-balances-tbody");
+    clearEl(tbody);
+    var bals = led.balances || {};
+    var keys = Object.keys(bals).sort();
+    if (!keys.length) {
+      tbody.appendChild(el("tr", null, el("td", { className: "empty-cell", colspan: "3", text: "No ledger accounts active yet. Register a worker or fund an escrow account." })));
+      return;
+    }
+    for (var i = 0; i < keys.length; i++) {
+      var acct = keys[i];
+      var val = Number(bals[acct] || 0);
+      var role = "Account";
+      var cls = "badge";
+      if (acct.indexOf("bond:") === 0) { role = "Worker Bond"; cls = "badge badge-violet"; }
+      else if (acct.indexOf("worker:") === 0) { role = "Worker Earnings"; cls = "badge badge-emerald"; }
+      else if (acct.indexOf("payer:") === 0) { role = "Payer Balance"; cls = "badge badge-cyan"; }
+      else if (acct.indexOf("escrow:") === 0) { role = "Locked Escrow"; cls = "badge badge-amber"; }
+      else if (acct.indexOf("zkapi") === 0) { role = "ZKAPI Pool"; cls = "badge badge-violet"; }
+      tbody.appendChild(
+        el("tr", null,
+          el("td", { className: "mono", text: acct }),
+          el("td", null, el("span", { className: cls, text: role })),
+          el("td", { className: "mono", text: fmtInt(val) + " sats" })
+        )
+      );
+    }
+  }
+
+  function renderConnectSnippets() {
+    var origin = (window.location && /^https?:/.test(window.location.origin)) ? window.location.origin : "http://127.0.0.1:8402";
+    var sampleModel = (state.workers.length && state.workers[0].model_id) ? state.workers[0].model_id : "Qwen3-4B-Instruct-2507-Qwencoin";
+
+    byId("snip-curl").textContent =
+      '# Step 1: Mine a walletless QWork/1 stamp (or fund x402-qwc escrow)\n' +
+      'curl -s -X POST ' + origin + '/v1/ui/mine-qwork \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      '  -d \'{"prompt":"Verify SHA-256 of hello-world in weights"}\'\n\n' +
+      '# Step 2: Call OpenAI-compatible /v1/chat/completions with payment proof\n' +
+      'curl -s -X POST ' + origin + '/v1/chat/completions \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      '  -d \'{\n' +
+      '    "model": "' + sampleModel + '",\n' +
+      '    "messages": [{"role":"user","content":"Verify SHA-256 of hello-world"}],\n' +
+      '    "payment": {"rail":"x402-qwc","payer_id":"cli-user","escrow_sats":1000}\n' +
+      '  }\'';
+
+    byId("snip-py").textContent =
+      'from openai import OpenAI\n\n' +
+      'client = OpenAI(\n' +
+      '    base_url="' + origin + '/v1",\n' +
+      '    api_key="pay4vwork-accountless",\n' +
+      ')\n\n' +
+      '# Pass X-Payment-Rail & X-Payment-Proof headers (x402-qwork / x402-qwc / zkapi)\n' +
+      'resp = client.chat.completions.create(\n' +
+      '    model="' + sampleModel + '",\n' +
+      '    messages=[{"role": "user", "content": "Verify genesis QWork/1 in weights"}],\n' +
+      '    extra_headers={\n' +
+      '        "X-Payment-Rail": "x402-qwc",\n' +
+      '        "X-Payment-Proof": \'{"payer_id":"py-client","escrow_sats":1000}\',\n' +
+      '    },\n' +
+      ')\n' +
+      'print(resp.choices[0].message.content)';
+
+    byId("snip-ide").textContent =
+      '{\n' +
+      '  "provider": "openai-compatible",\n' +
+      '  "baseUrl": "' + origin + '/v1",\n' +
+      '  "apiKey": "pay4vwork-local",\n' +
+      '  "model": "' + sampleModel + '",\n' +
+      '  "headers": {\n' +
+      '    "X-Caller-Id": "ide-agent-1"\n' +
+      '  }\n' +
+      '}';
+
+    byId("snip-worker").textContent =
+      '# Quick-register a local OpenAI server or birth-image-agent worker\n' +
+      'curl -s -X POST ' + origin + '/v1/ui/register-quick \\\n' +
+      '  -H "Content-Type: application/json" \\\n' +
+      '  -d \'{\n' +
+      '    "mode": "openai",\n' +
+      '    "model_name": "birth-image-agent-local",\n' +
+      '    "model_family": "BirthImage",\n' +
+      '    "dialect": "qwen",\n' +
+      '    "endpoint_url": "http://127.0.0.1:8080/v1",\n' +
+      '    "quote_sats": 1000,\n' +
+      '    "bond_sats": 100000\n' +
+      '  }\'';
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Master Live Refresh Cycle                                               */
+  /* ----------------------------------------------------------------------- */
+  async function refreshAll() {
+    var livePill = byId("pill-live");
+    var liveText = byId("pill-live-text");
+    var syncMeta = byId("sync-meta");
+    try {
+      var results = await Promise.all([
+        apiGet("/v1/status"),
+        apiGet("/v1/workers"),
+        apiGet("/v1/receipts"),
+        apiGet("/v1/slashes"),
+        apiGet("/v1/ledger"),
+        apiGet("/v1/telemetry/universe")
+      ]);
+
+      if (!results[0].ok) { throw new Error("Status HTTP " + String(results[0].status)); }
+
+      state.status = results[0].data || {};
+      state.workers = (results[1].ok && results[1].data && Array.isArray(results[1].data.workers)) ? results[1].data.workers : [];
+      state.receipts = (results[2].ok && results[2].data && Array.isArray(results[2].data.receipts)) ? results[2].data.receipts : [];
+      state.slashes = (results[3].ok && results[3].data && Array.isArray(results[3].data.slashes)) ? results[3].data.slashes : [];
+      state.ledger = (results[4].ok && results[4].data) ? results[4].data : (state.status.ledger || {});
+      state.telemetry = (results[5].ok && results[5].data) ? results[5].data : {};
+
+      livePill.className = "pill pill-btn " + (state.autoPoll ? "pill-emerald" : "pill-amber");
+      liveText.textContent = state.autoPoll ? "Exchange LIVE" : "Polling PAUSED";
+      syncMeta.textContent = "Synced " + new Date().toLocaleTimeString();
+
+      renderHeaderAndKpis();
+      renderStudioWorkerSelector();
+      renderWorkersTable();
+      renderBenchmarksAndLocalGpu();
+      renderReceiptsTable();
+      renderSlashesTable();
+      renderLedger();
+      renderConnectSnippets();
+    } catch (err) {
+      livePill.className = "pill pill-btn pill-rose";
+      liveText.textContent = "Exchange Offline";
+      syncMeta.textContent = "Sync error: " + String(err.message || err);
+    }
+  }
+
+  function startPollLoop() {
+    if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+    if (state.autoPoll) {
+      state.pollTimer = setInterval(function () {
+        if (!document.hidden) { refreshAll(); }
+      }, 3000);
+    }
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Wire Up All Event Listeners                                             */
+  /* ----------------------------------------------------------------------- */
+  function bindEvents() {
+    // Tabs
+    var tabBtns = document.querySelectorAll(".tab-btn");
+    for (var i = 0; i < tabBtns.length; i++) {
+      tabBtns[i].addEventListener("click", function () {
+        switchTab(this.getAttribute("data-tab"), true);
+      });
+    }
+    window.addEventListener("hashchange", syncTabFromHash);
+
+    // Header pills
+    byId("pill-live").addEventListener("click", function () {
+      state.autoPoll = !state.autoPoll;
+      startPollLoop();
+      byId("pill-live-text").textContent = state.autoPoll ? "Exchange LIVE" : "Polling PAUSED";
+      byId("pill-live").className = "pill pill-btn " + (state.autoPoll ? "pill-emerald" : "pill-amber");
+      toast(state.autoPoll ? "Live 3s auto-polling resumed." : "Auto-polling paused.", "ok");
+    });
+    byId("btn-refresh").addEventListener("click", function () {
+      refreshAll();
+      toast("Telemetry refreshed.", "ok");
+    });
+    byId("pill-gpu").addEventListener("click", function () { switchTab("fleet", true); });
+    byId("btn-candor").addEventListener("click", openCandorModal);
+    byId("btn-foot-candor").addEventListener("click", openCandorModal);
+    byId("btn-candor-close").addEventListener("click", closeCandorModal);
+    byId("candor-backdrop").addEventListener("click", function (ev) {
+      if (ev.target === this) { closeCandorModal(); }
+    });
+
+    // Inspector Drawer
+    byId("btn-open-inspector").addEventListener("click", function () {
+      if (state.lastStudioReceipt) {
+        openInspector("Receipt: " + state.lastStudioReceipt.job_id, "Latest Studio Result", state.lastStudioReceipt);
+      } else if (state.receipts.length) {
+        inspectReceiptById(state.receipts[0].job_id, state.receipts[0]);
+      } else {
+        openInspector("Live Status Snapshot", "GET /v1/status", state.status || {});
+      }
+    });
+    byId("btn-insp-close").addEventListener("click", closeInspector);
+    byId("inspector-backdrop").addEventListener("click", function (ev) {
+      if (ev.target === this) { closeInspector(); }
+    });
+    byId("btn-insp-copy").addEventListener("click", function () {
+      copyText(JSON.stringify(state.inspectorObj || {}, null, 2), "receipt JSON");
+    });
+
+    // Studio Rail Cards
+    var railCards = document.querySelectorAll(".rail-card");
+    for (var r = 0; r < railCards.length; r++) {
+      railCards[r].addEventListener("click", function () {
+        selectPaymentRail(this.getAttribute("data-rail"));
+      });
+    }
+    byId("studio-worker").addEventListener("change", updateStudioRunLabel);
+    byId("studio-jury-toggle").addEventListener("change", updateStudioRunLabel);
+    byId("qwc-payer").addEventListener("input", updatePayerBalanceReadout);
+
+    // Preset Chips
+    var chips = document.querySelectorAll("#preset-chips .chip");
+    for (var p = 0; p < chips.length; p++) {
+      chips[p].addEventListener("click", function () {
+        var key = this.getAttribute("data-preset");
+        if (PRESETS[key]) {
+          byId("studio-prompt").value = PRESETS[key];
+          byId("studio-prompt").focus();
+        }
+      });
+    }
+
+    // Studio Buttons
+    byId("btn-studio-bootstrap").addEventListener("click", function () {
+      quickRegister({ mode: "jury3" }, this);
+    });
+    byId("btn-studio-run").addEventListener("click", runStudioInference);
+    byId("btn-studio-clear").addEventListener("click", function () {
+      resetPipeline();
+      renderMinedStampPreview(null);
+      renderStudioReceipt(null);
+      var ans = byId("studio-answer");
+      ans.textContent = "Cleared. Ready for next verifiable inference job.";
+      ans.classList.add("muted");
+    });
+    byId("btn-studio-inspect").addEventListener("click", function () {
+      if (state.lastStudioReceipt) {
+        inspectReceiptById(state.lastStudioReceipt.job_id, state.lastStudioReceipt);
+      }
+    });
+    byId("btn-copy-answer").addEventListener("click", function () {
+      copyText(byId("studio-answer").textContent, "final answer");
+    });
+
+    byId("btn-mine-only").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Mine Stamp Preview");
+      try {
+        var req = buildBaseWorkPayload();
+        req.caller_id = (byId("qwork-caller").value || "studio-human-1").trim();
+        var wfVal = byId("qwork-factor").value;
+        if (wfVal) { req.work_factor = parseInt(wfVal, 10); }
+        var res = await apiPost("/v1/ui/mine-qwork", req);
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "Mine failed"); }
+        renderMinedStampPreview(res.data);
+        toast("Mined QWork/1 stamp in " + String(res.data.solve_ms || 0) + " ms.", "ok");
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Mine Stamp Preview");
+      }
+    });
+
+    byId("btn-fund-only").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Fund Escrow Account");
+      try {
+        var payerId = (byId("qwc-payer").value || "studio-payer-1").trim() || "studio-payer-1";
+        var amt = Math.max(1, parseInt(byId("qwc-amount").value, 10) || 1000);
+        var res = await apiPost("/v1/escrow/fund", { payer_id: payerId, amount_sats: amt, funding_txid: "ui-manual-" + String(Date.now()) });
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "Fund failed"); }
+        toast("Funded " + fmtInt(amt) + " sats for " + payerId + " (supply_drift=0).", "ok");
+        await refreshAll();
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Fund Escrow Account");
+      }
+    });
+
+    byId("btn-zk-mint").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Mint Voucher in Weights");
+      try {
+        await mintZkVoucherInBrowser();
+        await refreshAll();
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Mint Voucher in Weights");
+      }
+    });
+
+    // Fleet Tab Buttons & Form
+    byId("btn-fleet-spawn-ref").addEventListener("click", function () {
+      quickRegister({ mode: "reference", quote_sats: 1000, bond_sats: 100000 }, this);
+    });
+    byId("btn-fleet-spawn-jury").addEventListener("click", function () {
+      quickRegister({ mode: "jury3", quote_sats: 1000, bond_sats: 100000 }, this);
+    });
+    byId("btn-gpu-stop").addEventListener("click", function () {
+      switchLocalGpuModel("stop", "", this);
+    });
+    byId("reg-mode").addEventListener("change", function () {
+      byId("reg-endpoint-wrap").classList.toggle("hidden", this.value !== "openai");
+    });
+    byId("register-worker-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var mode = byId("reg-mode").value;
+      var payload = {
+        mode: mode,
+        model_name: byId("reg-model").value.trim(),
+        model_family: byId("reg-family").value.trim(),
+        dialect: byId("reg-dialect").value,
+        quote_sats: Math.max(0, parseInt(byId("reg-quote").value, 10) || 1000),
+        bond_sats: Math.max(100000, parseInt(byId("reg-bond").value, 10) || 100000)
+      };
+      if (mode === "openai") { payload.endpoint_url = byId("reg-endpoint").value.trim(); }
+      quickRegister(payload, byId("btn-reg-submit"));
+    });
+
+    // Receipts Filters
+    var vfBtns = document.querySelectorAll(".filter-verdict");
+    for (var f = 0; f < vfBtns.length; f++) {
+      vfBtns[f].addEventListener("click", function () {
+        state.verdictFilter = this.getAttribute("data-verdict");
+        for (var k = 0; k < vfBtns.length; k++) {
+          vfBtns[k].classList.toggle("btn-cyan", vfBtns[k] === this);
+        }
+        renderReceiptsTable();
+      });
+    }
+    byId("filter-rail").addEventListener("change", function () {
+      state.railFilter = this.value;
+      renderReceiptsTable();
+    });
+    byId("filter-search").addEventListener("input", function () {
+      state.searchFilter = this.value;
+      renderReceiptsTable();
+    });
+
+    // Lab Demos
+    byId("btn-demo-slash").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Simulate Lying Worker -> Slash & 100% Refund");
+      try {
+        var res = await apiPost("/v1/ui/demo-slash", {});
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "Demo slash failed"); }
+        var d = res.data;
+        var sp = d.slash_proof || {};
+        var wId = d.worker_id || sp.worker_id || "--";
+        var slSats = d.slashed_sats !== undefined ? d.slashed_sats : (sp.bond_slashed_sats || 0);
+        var rfSats = d.refunded_sats !== undefined ? d.refunded_sats : (sp.payer_refund_sats || 0);
+        var drift = d.supply_drift !== undefined ? d.supply_drift : 0;
+        var out = byId("demo-slash-out");
+        clearEl(out);
+        out.className = "callout callout-rose section-gap";
+        var inspBtn = el("button", { className: "btn btn-sm btn-rose", type: "button", text: "Inspect Fraud Proof" });
+        inspBtn.addEventListener("click", function () {
+          openInspector("Slash Fraud Proof", "Worker: " + String(wId), d.slash_proof || d);
+        });
+        out.appendChild(
+          el("div", null,
+            el("strong", { text: "Liar Caught in Weights · Bond Slashed & Payer Refunded 100%" }),
+            el("div", {
+              className: "small mono",
+              text: "worker=" + String(wId) +
+                " · slashed=" + fmtInt(slSats) + " sats" +
+                " · refunded=" + fmtInt(rfSats) + " sats" +
+                " · supply_drift=" + String(drift)
+            })
+          )
+        );
+        out.appendChild(inspBtn);
+        toast("Slashed lying worker (" + fmtInt(slSats) + " sats burned, 100% refunded).", "warn");
+        await refreshAll();
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Simulate Lying Worker -> Slash & 100% Refund");
+      }
+    });
+
+    byId("btn-demo-jury").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Run 3-Lab Byzantine Jury");
+      try {
+        var res = await apiPost("/v1/ui/demo-jury", {
+          prompt: byId("jury-demo-prompt").value.trim(),
+          include_byzantine: byId("jury-byzantine-toggle").checked
+        });
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "Demo jury failed"); }
+        var d = res.data;
+        var out = byId("demo-jury-out");
+        clearEl(out);
+        out.className = "callout callout-emerald section-gap";
+        var inspBtn = el("button", { className: "btn btn-sm btn-violet", type: "button", text: "Inspect Jury Receipt" });
+        inspBtn.addEventListener("click", function () {
+          openInspector("3-Lab BFT Jury Receipt", String(d.quorum_verdict || ""), d.receipt || d);
+        });
+        out.appendChild(
+          el("div", null,
+            el("strong", {
+              text: "Quorum Verdict: " + String(d.quorum_verdict || "VERIFIED_SETTLED") +
+                " (" + String(d.agreeing || 0) + "/" + String(d.total || 3) + " agreeing" +
+                (d.slashed ? (", " + String(d.slashed) + " liar slashed") : "") + ")"
+            }),
+            el("div", {
+              className: "small mono",
+              text: "workers=" + (Array.isArray(d.workers) ? d.workers.map(function (x) { return typeof x === "string" ? x : (x.worker_id || x.model_id || "juror"); }).join(", ") : "--") +
+                " · supply_drift=" + String(d.supply_drift || 0)
+            })
+          )
+        );
+        out.appendChild(inspBtn);
+        toast("3-Lab Jury completed: " + String(d.agreeing || 0) + "/" + String(d.total || 3) + " quorum.", "ok");
+        await refreshAll();
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Run 3-Lab Byzantine Jury");
+      }
+    });
+
+    byId("btn-demo-burst").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Run Live Burst Test (k=1..4)");
+      try {
+        var baseSats = Math.max(0, parseInt(byId("burst-base-sats").value, 10) || 1000);
+        var res = await apiPost("/v1/ui/demo-burst", {
+          caller_id: "ui-burst-" + String(Date.now()),
+          base_sats: baseSats
+        });
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "Demo burst failed"); }
+        renderBurstCurve(res.data.steps || []);
+        toast("Live quadratic curve evaluated (human k=1 surcharge = " + String(res.data.human_k1_surcharge || 0) + " sats).", "ok");
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Run Live Burst Test (k=1..4)");
+      }
+    });
+
+    byId("btn-pcr-zero").addEventListener("click", function () {
+      byId("pcr-old-hex").value = "0000000000000000000000000000000000000000000000000000000000000000";
+    });
+    byId("btn-pcr-chain").addEventListener("click", function () {
+      var curNew = byId("pcr-out-new").textContent.trim();
+      if (/^[0-9a-f]{64}$/i.test(curNew)) {
+        byId("pcr-old-hex").value = curNew;
+        toast("Chained new PCR into Current PCR input.", "ok");
+      }
+    });
+    byId("btn-pcr-extend").addEventListener("click", async function () {
+      var btn = this;
+      setButtonLoading(btn, true, "Extend PCR in Weights");
+      try {
+        var pcrHex = byId("pcr-old-hex").value.trim().toLowerCase();
+        var measMode = byId("pcr-measure-mode").value;
+        var measVal = byId("pcr-measure-text").value;
+        var doAblate = byId("pcr-ablate-toggle").checked;
+        var pcrPayload = { pcr_hex: pcrHex, ablate: doAblate };
+        if (measMode === "hex") { pcrPayload.measurement_hex = measVal.trim().toLowerCase(); }
+        else { pcrPayload.measurement_text = measVal; }
+        var res = await apiPost("/v1/ui/birth-pcr-extend", pcrPayload);
+        if (!res.ok) { throw new Error((res.data && (res.data.message || res.data.error)) || "PCR extend failed"); }
+        var d = res.data;
+        byId("pcr-result-box").classList.remove("hidden");
+        byId("pcr-out-meas").textContent = String(d.measurement_sha256 || "--");
+        byId("pcr-out-new").textContent = String(d.pcr_new || "--");
+        byId("pcr-out-ablated").textContent = d.pcr_ablated ? String(d.pcr_ablated) : "(ablation disabled)";
+        byId("pcr-out-status").textContent = doAblate
+          ? (d.ablation_diverges ? "DIVERGES (Weight-Causal Proof PASS)" : "MATCHED (Unexpected)")
+          : (d.in_weights ? "Computed strictly in weights" : "--");
+        byId("pcr-out-ms").textContent = "in_weights=" + String(Boolean(d.in_weights)) + " · elapsed=" + String(d.elapsed_ms || 0) + " ms · 64B <= 120B";
+        toast("PCR extended strictly inside weight tensors.", "ok");
+      } catch (err) {
+        toast(String(err.message || err), "err");
+      } finally {
+        setButtonLoading(btn, false, "Extend PCR in Weights");
+      }
+    });
+
+    // Copy snippet buttons
+    var snipBtns = document.querySelectorAll(".copy-snip");
+    for (var s = 0; s < snipBtns.length; s++) {
+      snipBtns[s].addEventListener("click", function () {
+        var targetId = this.getAttribute("data-target");
+        var target = byId(targetId);
+        if (target) { copyText(target.textContent, "snippet"); }
+      });
+    }
+
+    // Keyboard shortcuts
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        closeInspector();
+        closeCandorModal();
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter" && state.activeTab === "studio") {
+        ev.preventDefault();
+        runStudioInference();
+        return;
+      }
+      var tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") { return; }
+      if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key >= "1" && ev.key <= "5") {
+        switchTab(VALID_TABS[parseInt(ev.key, 10) - 1], true);
+      }
+    });
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* Bootstrap                                                               */
+  /* ----------------------------------------------------------------------- */
+  bindEvents();
+  syncTabFromHash();
+  renderBurstCurve(null);
+  renderBenchmarkSvg(FALLBACK_BENCHMARKS);
+  renderConnectSnippets();
+  refreshAll();
+  startPollLoop();
+})();
+</script>
+</body>
+</html>

@@ -594,6 +594,259 @@ class TestPay4InferenceDashboard(unittest.TestCase):
         self.assertEqual(summary["total_infos"], 0)
         self.assertFalse((HERE / "__pycache__").exists(), "Unexpected __pycache__ directory in protocol/")
 
+    def test_08_native_auto_headroom_silent_retry_and_calm_topup(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js (`node`) must be installed for behavioral UI tests")
+        # Static checks for auto-headroom helper and silent retry bindings
+        self.assertIn("ticketMaxSats", self.script_text)
+        self.assertIn("ticket_below_spot", self.script_text)
+        self.assertIn("syncTabFromErr", self.script_text)
+
+        # Runtime behavioral test inside Node.js executing the real embedded dashboard script
+        harness = r'''
+const crypto = require("crypto");
+const fs = require("fs");
+const vm = require("vm");
+
+const scriptSrc = fs.readFileSync(process.argv[2], "utf8");
+const allIds = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+
+function mkClassList() {
+  const s = new Set();
+  return {
+    add(...xs) { xs.forEach(x => x && s.add(x)); },
+    remove(...xs) { xs.forEach(x => s.delete(x)); },
+    toggle(x, f) { if (f === undefined) { s.has(x) ? s.delete(x) : s.add(x); } else if (f) { s.add(x); } else { s.delete(x); } },
+    contains(x) { return s.has(x); },
+    toString() { return Array.from(s).join(" "); }
+  };
+}
+function mkNode(tag, id) {
+  const n = {
+    tagName: String(tag || "div").toUpperCase(),
+    id: id || "",
+    className: "",
+    textContent: "",
+    value: "",
+    disabled: false,
+    checked: true,
+    style: {},
+    options: [],
+    children: [],
+    parentNode: null,
+    listeners: {},
+    attrs: {},
+    classList: mkClassList(),
+    scrollHeight: 0,
+    scrollTop: 0,
+    get firstChild() { return this.children[0] || null; },
+    appendChild(c) {
+      if (c && typeof c === "object") { c.parentNode = this; this.children.push(c); }
+      return c;
+    },
+    removeChild(c) {
+      const i = this.children.indexOf(c);
+      if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; }
+      return c;
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); if (k === "class") { this.className = String(v); } },
+    getAttribute(k) { return this.attrs[k] || null; },
+    addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+  };
+  return n;
+}
+function collectText(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  let out = node.textContent || "";
+  for (const c of (node.children || [])) { out += " " + collectText(c); }
+  return out;
+}
+function hasClass(node, cls) {
+  if (!node || typeof node !== "object") return false;
+  if ((node.className || "").split(/\s+/).includes(cls) || (node.classList && node.classList.contains(cls))) return true;
+  return (node.children || []).some(c => hasClass(c, cls));
+}
+
+const byIdMap = {};
+for (const id of allIds) { byIdMap[id] = mkNode("div", id); }
+const storage = {};
+const localStorage = {
+  getItem(k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+  setItem(k, v) { storage[k] = String(v); },
+  removeItem(k) { delete storage[k]; },
+};
+
+// Mock server state driven per scenario
+let mockMarketSpot = 25;
+let marketCalls = 0;
+let submitLog = [];
+let submitPlan = [];
+let jobsById = {};
+
+async function mockFetch(url, opts) {
+  const u = String(url);
+  const method = (opts && opts.method) || "GET";
+  const reply = (status, data) => ({ ok: status >= 200 && status < 300, status, async json() { return data; } });
+  if (u.includes("/infer/status.json")) return reply(200, { schema: "p4i-aichat-infer/2", chain_height: 14500, peers: 4 });
+  if (u.includes("/infer/jobs.json")) return reply(200, { jobs: [] });
+  if (u.includes("/infer/providers.json")) return reply(200, { providers: [] });
+  if (u.includes("/infer/feed.json")) return reply(200, { envelopes: [] });
+  if (u.includes("/graph/status.json")) return reply(200, { height: 14500, peers: 4 });
+  if (u.includes("/api/v1/deposit/address")) return reply(200, { address: "bc1pqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq29274" });
+  if (u.includes("/api/v1/account")) return reply(200, { balances: { BTC: { spendable: 0 } } });
+  if (u.includes("/infer/market.json")) {
+    marketCalls += 1;
+    return reply(200, { spot_sats: mockMarketSpot, chain_height: 14500, active_asks: 1, open_jobs: 0 });
+  }
+  if (u.includes("/infer/submit") && method === "POST") {
+    const body = JSON.parse(opts.body);
+    submitLog.push(body);
+    const handler = submitPlan.shift();
+    if (!handler) throw new Error("Unexpected /infer/submit");
+    return handler(body, reply);
+  }
+  if (u.includes("/infer/job/")) {
+    const jid = decodeURIComponent(u.split("/infer/job/")[1]);
+    return reply(200, jobsById[jid] || { state: "open" });
+  }
+  return reply(404, { error: "not_found" });
+}
+
+// Seed armed 10,000 sat spend cap before boot
+localStorage.setItem("p4i-spend-cap", JSON.stringify({ capSats: 10000, spentSats: 0, depositTxid: "a".repeat(64) }));
+
+const document = {
+  hidden: true,
+  body: mkNode("body"),
+  getElementById(id) { return byIdMap[id] || (byIdMap[id] = mkNode("div", id)); },
+  createElement(tag) { return mkNode(tag); },
+  createElementNS(_ns, tag) { return mkNode(tag); },
+  createTextNode(txt) { return { textContent: String(txt), children: [] }; },
+  querySelectorAll() { return []; },
+  addEventListener() {},
+};
+
+const win = {
+  location: { hostname: "aichat.fyi", pathname: "/infer", search: "" },
+  localStorage,
+  crypto: { getRandomValues(arr) { return crypto.randomFillSync(arr); } },
+  document,
+  fetch: mockFetch,
+  TextEncoder,
+  URLSearchParams,
+  setTimeout,
+  clearTimeout,
+  setInterval() { return 1; },
+  clearInterval() {},
+};
+win.window = win;
+
+vm.runInNewContext(scriptSrc, win);
+
+async function flush(ms) { await new Promise(r => setTimeout(r, ms)); }
+async function clickSend(prompt) {
+  byIdMap["prompt-input"].value = prompt;
+  for (const fn of (byIdMap["btn-send"].listeners.click || [])) { await fn(); }
+}
+
+(async function main() {
+  await flush(40); // let initial refreshAll latch aichat-infer
+
+  // Scenario A: cached spot=25, server bumps to 50 before sign -> fresh market fetch + auto max_sats=250, charged only 50
+  mockMarketSpot = 50;
+  const beforeMarketCalls = marketCalls;
+  submitLog = [];
+  submitPlan = [
+    (t, reply) => {
+      jobsById[t.job_id] = { state: "settled", answer: "answer-50", spot_sats: 50, bit_exact: true, worker_pubkey: "1".repeat(64), verifier_pubkey: "2".repeat(64) };
+      return reply(201, { ok: true, job_id: t.job_id, spot_sats: 50 });
+    }
+  ];
+  await clickSend("hello headroom");
+  if (marketCalls <= beforeMarketCalls) throw new Error("Did not fetch fresh /infer/market.json before signing");
+  if (submitLog.length !== 1) throw new Error("Expected 1 submit in Scenario A, got " + submitLog.length);
+  if (submitLog[0].max_sats !== 250) throw new Error("Expected max_sats=250, got " + submitLog[0].max_sats);
+  if (submitLog[0].spent_sats !== 250) throw new Error("Expected spent_sats=250, got " + submitLog[0].spent_sats);
+  const capA = JSON.parse(localStorage.getItem("p4i-spend-cap"));
+  if (capA.spentSats !== 50) throw new Error("User overpaid! Expected spentSats=50, got " + capA.spentSats);
+
+  // Scenario B: multi-user race -> fresh market=25, submit #1 gets 402 ticket_below_spot (spot_sats=500) -> silent re-sign ONCE (max_sats=1000) and succeed
+  mockMarketSpot = 25;
+  submitLog = [];
+  submitPlan = [
+    (_t, reply) => {
+      mockMarketSpot = 500;
+      return reply(402, { ok: false, error: "ticket_below_spot", spot_sats: 500 });
+    },
+    (t, reply) => {
+      jobsById[t.job_id] = { state: "settled", answer: "answer-500", spot_sats: 500, bit_exact: true, worker_pubkey: "1".repeat(64), verifier_pubkey: "2".repeat(64) };
+      return reply(201, { ok: true, job_id: t.job_id, spot_sats: 500 });
+    }
+  ];
+  await clickSend("hello race");
+  if (submitLog.length !== 2) throw new Error("Expected silent retry (2 submits), got " + submitLog.length);
+  if (submitLog[0].max_sats !== 250) throw new Error("Expected attempt 1 max_sats=250, got " + submitLog[0].max_sats);
+  if (submitLog[1].max_sats !== 1000) throw new Error("Expected retry max_sats=1000, got " + submitLog[1].max_sats);
+  if (submitLog[1].spent_sats !== 1050) throw new Error("Expected retry spent_sats=1050 (50+1000), got " + submitLog[1].spent_sats);
+  if (submitLog[1].nonce <= submitLog[0].nonce) throw new Error("Retry nonce did not advance");
+  const capB = JSON.parse(localStorage.getItem("p4i-spend-cap"));
+  if (capB.spentSats !== 550) throw new Error("Expected spentSats=550 after 50+500, got " + capB.spentSats);
+  const feedTextB = collectText(byIdMap["chat-feed"]);
+  if (feedTextB.includes("ticket_below_spot")) throw new Error("Raw ticket_below_spot leaked into chat feed!");
+  if (!feedTextB.includes("answer-500")) throw new Error("Retry answer missing from chat feed!");
+
+  // Scenario C: remainingCap < spot_sats during race -> calm deposit card shown, zero ticket_below_spot text
+  // Spend down so remainingCap = 100 (capSats=10000, spentSats=9900), market starts at 25, race jumps to 500
+  localStorage.setItem("p4i-spend-cap", JSON.stringify({ capSats: 10000, spentSats: 9900, depositTxid: "a".repeat(64) }));
+  // Re-boot fresh context with remainingCap=100
+  const byIdC = {};
+  for (const id of allIds) { byIdC[id] = mkNode("div", id); }
+  const docC = Object.assign({}, document, { getElementById(id) { return byIdC[id] || (byIdC[id] = mkNode("div", id)); } });
+  const winC = Object.assign({}, win, { document: docC });
+  winC.window = winC;
+  mockMarketSpot = 25;
+  submitLog = [];
+  submitPlan = [
+    (_t, reply) => {
+      mockMarketSpot = 500;
+      return reply(402, { ok: false, error: "ticket_below_spot", spot_sats: 500 });
+    }
+  ];
+  vm.runInNewContext(scriptSrc, winC);
+  await flush(40);
+  byIdC["prompt-input"].value = "hello low cap";
+  for (const fn of (byIdC["btn-send"].listeners.click || [])) { await fn(); }
+  if (submitLog.length !== 1) throw new Error("Expected 1 submit before calm top-up, got " + submitLog.length);
+  if (submitLog[0].max_sats !== 100) throw new Error("Expected max_sats clamped to remainingCap=100, got " + submitLog[0].max_sats);
+  const feedTextC = collectText(byIdC["chat-feed"]);
+  if (feedTextC.includes("ticket_below_spot")) throw new Error("Raw ticket_below_spot leaked on insufficient cap!");
+  if (!hasClass(byIdC["chat-feed"], "pay-card")) throw new Error("Expected calm .pay-card top-up state when remainingCap < spot_sats!");
+
+  console.log(JSON.stringify({ ok: true, scenarioA_spent: capA.spentSats, scenarioB_spent: capB.spentSats, scenarioC_payCard: true }));
+})().catch(e => { console.error(e); process.exit(1); });
+'''
+        with tempfile.TemporaryDirectory() as tmpdir:
+            td = Path(tmpdir)
+            js_file = td / "dash_script.js"
+            ids_file = td / "dom_ids.json"
+            runner_file = td / "run_ux_test.js"
+            js_file.write_text(self.script_text, encoding="utf-8")
+            ids_file.write_text(json.dumps(sorted(set(self.parser.ids))), encoding="utf-8")
+            runner_file.write_text(harness, encoding="utf-8")
+            proc = subprocess.run(
+                [str(node_bin), str(runner_file), str(js_file), str(ids_file)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, f"Behavioral UI test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+            res = json.loads(proc.stdout.strip().splitlines()[-1])
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["scenarioA_spent"], 50)
+            self.assertEqual(res["scenarioB_spent"], 550)
+            self.assertTrue(res["scenarioC_payCard"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

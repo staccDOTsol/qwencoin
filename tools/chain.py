@@ -381,6 +381,7 @@ def tooling(web: bool = True) -> str:
     c = 0
     web_files = [
         ROOT / "tools" / "web.py",
+        ROOT / "tools" / "p4i_web_index.py",
         ROOT / "tools" / "superchain.py",
         ROOT / "tools" / "exchange_spec.py",
         ROOT / "tools" / "exchange_engine.py",

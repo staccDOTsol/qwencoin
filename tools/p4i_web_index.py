@@ -1266,6 +1266,7 @@ SCHEMA_JOB = "p4i-aichat-infer-job/2"
 MAX_POST_BYTES = 32 * 1024
 DEFAULT_TOTAL_SLOTS = 4
 MAX_OPEN_JOBS = 256
+OPEN_JOB_TTL_S = 600
 MAX_SLOTS = 1024
 SPLIT_PCT: dict[str, int] = {"worker_pct": 75, "verifier_pct": 15, "pol_pct": 6, "miner_pct": 4}
 VERIFY_MODES = ("prefill_1pass", "full_reexec")
@@ -1366,13 +1367,16 @@ def _market(st: _P4IStore, source: Any, now: int | None = None) -> dict[str, Any
     now = int(time.time()) if now is None else now
     height, tip = _chain_tip(source)
     with st.lock:
-        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
+        all_asks = list(st.asks.values())
+        fresh = _p4i.fresh_asks(all_asks, now)
         snap0 = st.mp.get_market_snapshot(total_slots=DEFAULT_TOTAL_SLOTS, now_ts=now)
+        open_list = st.mp.list_open_jobs()
+    live_open = sum(1 for j in open_list if now - int(j.get("submitted_ts") or now) <= OPEN_JOB_TTL_S)
     busy = sum(_slots(a.get("busy_slots")) for a in fresh)
     idle = sum(_slots(a.get("idle_slots")) for a in fresh)
     total = max(sum(_slots(a.get("total_slots")) for a in fresh), busy + idle) or DEFAULT_TOTAL_SLOTS
     active = max(busy, snap0["active_jobs"])
-    queue = max(snap0["open_jobs"], sum(_slots(a.get("queue_depth")) for a in fresh))
+    queue = max(live_open, sum(_slots(a.get("queue_depth")) for a in fresh))
     clr = _p4i.compute_clearing_price_sats(active, queue, total, fresh, now)
     return {
         "schema": SCHEMA_MARKET,
@@ -1384,12 +1388,12 @@ def _market(st: _P4IStore, source: Any, now: int | None = None) -> dict[str, Any
         "queue_depth": queue,
         "total_slots": total,
         "active_asks": len(fresh),
-        "stale_asks": max(0, len(st.asks) - len(fresh)),
+        "stale_asks": max(0, len(all_asks) - len(fresh)),
         "mode": clr["mode"],
         "curve_sats": clr["curve_sats"],
         "lowest_ask_sats": clr["lowest_ask_sats"],
         "utilization_bps": clr["utilization_bps"],
-        "open_jobs": snap0["open_jobs"],
+        "open_jobs": live_open,
         "settled_jobs": snap0["settled_jobs"],
         "slashed_jobs": snap0["slashed_jobs"],
         "split": dict(SPLIT_PCT),
@@ -1554,7 +1558,11 @@ def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
     # shape, BIP340, nonce above the buyer's last, step <= max_sats, spent <= cap (against the buyer's settled tab)
     ok, why = _p4i.verify_spend_cap_ticket(ticket, prev[0], prev[1])
     if not ok:
-        raise _Reject(400, why)
+        extra: dict[str, Any] = {}
+        if why in ("nonce_not_monotonic", "spent_below_prev_plus_cost", "exceeds_max_sats", "overdraft"):
+            m0 = _market(st, source)
+            extra = {"spot_sats": m0["spot_sats"], "buyer_spent_sats": prev[1], "buyer_nonce": prev[0]}
+        raise _Reject(400, why, **extra)
     if not _prompt_hash_ok(prompt, messages, ticket["prompt_sha256"]):
         raise _Reject(400, "prompt_hash_mismatch")
     now = int(time.time())
@@ -1565,14 +1573,30 @@ def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
         if cur != prev:  # the tab moved while the signature was being checked
             ok, why = _p4i.verify_spend_cap_ticket(ticket, cur[0], cur[1])
             if not ok:
-                raise _Reject(400, why)
+                extra2: dict[str, Any] = {}
+                if why in ("nonce_not_monotonic", "spent_below_prev_plus_cost", "exceeds_max_sats", "overdraft"):
+                    m0 = _market(st, source, now)
+                    extra2 = {"spot_sats": m0["spot_sats"], "buyer_spent_sats": cur[1], "buyer_nonce": cur[0]}
+                raise _Reject(400, why, **extra2)
             prev = cur
+        # Check ticket headroom strictly against pre-enqueue clearing spot (never counting incoming ticket against itself)
         m = _market(st, source, now)
         if m["open_jobs"] >= MAX_OPEN_JOBS:
             raise _Reject(429, "mempool_full")
         spot = m["spot_sats"]
-        if ticket["spent_sats"] - prev[1] < spot:  # the signed tab must grow by at least this job's clearing price
-            raise _Reject(402, "ticket_below_spot", spot_sats=spot)
+        step_sats = ticket["spent_sats"] - prev[1]
+        if ticket["max_sats"] < spot or step_sats < spot:  # signed max_sats and tab delta must cover pre-enqueue spot
+            raise _Reject(
+                402,
+                "ticket_below_spot",
+                spot_sats=spot,
+                required_spent_sats=prev[1] + spot,
+                buyer_spent_sats=prev[1],
+                buyer_nonce=prev[0],
+                open_jobs=m["open_jobs"],
+                active_asks=m["active_asks"],
+                stale_asks=m["stale_asks"],
+            )
         fresh = _p4i.fresh_asks(list(st.asks.values()), now)
         bonded = [a.get("verifier_pubkey") or a["provider_pubkey"] for a in fresh]
         _h, tip = _chain_tip(source)

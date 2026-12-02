@@ -53,8 +53,8 @@ def ask(sat: int, busy: int, idle: int, *, sec: bytes = WORKER, ts: int | None =
     return a
 
 
-def ticket(job_id: str, prompt: str, spent: int, *, nonce: int = 1, cap: int = 1000, sec: bytes = BUYER) -> dict:
-    return p4i.build_ticket(sec, job_id, cap, spent, nonce, p4i.sha256_hex(prompt), 500, {"temperature": 0, "top_k": 1},
+def ticket(job_id: str, prompt: str, spent: int, *, nonce: int = 1, cap: int = 1000, max_sats: int = 500, sec: bytes = BUYER) -> dict:
+    return p4i.build_ticket(sec, job_id, cap, spent, nonce, p4i.sha256_hex(prompt), max_sats, {"temperature": 0, "top_k": 1},
                             "b" * 64, ts=int(time.time()), aux=b"\x02" * 32)
 
 
@@ -207,6 +207,58 @@ class Native(unittest.TestCase):
         self.assertEqual(self.post("/infer/settle", dict(attest("ghost", "x")))[1]["error"], "unknown_job")
         self.assertEqual(self.get("/infer/job/job-r")[1]["state"], "open")
         self.assertEqual(self.get("/infer/job/none")[0], 404)
+
+    def test_pre_enqueue_spot_headroom_and_stale_asks(self) -> None:
+        # Stale ask from an offline provider must not inflate an idle live worker's 25 sat quote
+        st = web_index._store(self.dir)
+        dead_sec = key("offline-worker")
+        dead_ask = ask(500, 4, 0, sec=dead_sec, ts=int(time.time()) - 180)
+        st.asks[dead_ask["provider_pubkey"]] = dead_ask
+        self.assertEqual(self.post("/infer/ask", ask(25, 0, 4))[0], 200)
+        m = self.get("/infer/market.json")[1]
+        self.assertEqual((m["spot_sats"], m["active_asks"], m["stale_asks"], m["open_jobs"]), (25, 1, 1, 0))
+
+        # Pre-enqueue spot check: incoming job is checked against spot=25 (never counting itself),
+        # and auto-headroom max_sats=250 only locks/charges actual clearing spot_sats=25.
+        t1 = ticket("job-headroom-1", "hi", 250, nonce=1, cap=10000, max_sats=250)
+        code, r1 = self.post("/infer/submit", {"ticket": t1, "prompt": "hi"})
+        self.assertEqual((code, r1["spot_sats"]), (201, 25))
+
+        # With 1 open job, live spot bumps 25 -> 50; a 25-sat ticket gets ticket_below_spot with exact spot_sats=50
+        m2 = self.get("/infer/market.json")[1]
+        self.assertEqual((m2["open_jobs"], m2["spot_sats"]), (1, 50))
+        buyer2 = key("buyer-2")
+        low = ticket("job-race-low", "p2", 25, nonce=1, cap=10000, max_sats=25, sec=buyer2)
+        code, err = self.post("/infer/submit", {"ticket": low, "prompt": "p2"})
+        self.assertEqual((code, err["error"], err["spot_sats"], err["required_spent_sats"], err["open_jobs"]),
+                         (402, "ticket_below_spot", 50, 50, 1))
+        self.assertEqual(self.get("/infer/mempool")[1]["count"], 1)  # rejected ticket was not enqueued
+
+        # Re-signing with auto-headroom (max_sats=250) succeeds cleanly and locks clearing spot=50 (not 250)
+        retry = ticket("job-race-ok", "p2", 250, nonce=2, cap=10000, max_sats=250, sec=buyer2)
+        code, r2 = self.post("/infer/submit", {"ticket": retry, "prompt": "p2"})
+        self.assertEqual((code, r2["spot_sats"]), (201, 50))
+
+        # Settling job 1 charges buyer 1 only 25 sats (not 250), so tab grows from 0 -> 25
+        self.assertEqual(self.post("/infer/settle", attest("job-headroom-1", "yo"))[0], 200)
+        self.assertEqual(self.post("/infer/settle", attest("job-race-ok", "ok"))[0], 200)
+        self.assertEqual(self.get("/infer/market.json")[1]["spot_sats"], 25)
+
+        # Buyer 1's next headroom ticket starts from settled tab=25 (spent=275, max_sats=250) and succeeds at 25
+        t3 = ticket("job-headroom-2", "next", 275, nonce=2, cap=10000, max_sats=250)
+        code, r3 = self.post("/infer/submit", {"ticket": t3, "prompt": "next"})
+        self.assertEqual((code, r3["spot_sats"]), (201, 25))
+
+        # Stale buyer tab error exposes verified buyer's exact tab + live spot for silent client recovery
+        drift = ticket("job-drift", "drift", 20, nonce=3, cap=10000, max_sats=250)
+        code, derr = self.post("/infer/submit", {"ticket": drift, "prompt": "drift"})
+        self.assertEqual((code, derr["error"], derr["buyer_spent_sats"], derr["buyer_nonce"], derr["spot_sats"]),
+                         (400, "spent_below_prev_plus_cost", 25, 2, 50))
+
+        # An abandoned open job older than OPEN_JOB_TTL_S does not keep an idle worker stuck above 25 sats
+        st.mp._jobs["job-headroom-2"]["submitted_ts"] = int(time.time()) - (web_index.OPEN_JOB_TTL_S + 60)
+        m3 = self.get("/infer/market.json")[1]
+        self.assertEqual((m3["open_jobs"], m3["active_asks"], m3["spot_sats"]), (0, 1, 25))
 
     def test_market_rises_with_load_and_no_p4i_fallback(self) -> None:
         self.post("/infer/ask", ask(1000, 4, 0))  # all slots busy: the curve, not the ask, sets the price

@@ -161,6 +161,10 @@ MIN_WORKER_BOND_SATS = 100_000  # Matches Qwencoin Graph MIN_BOND (exact int sat
 DEFAULT_BASE_QUOTE_SATS = 1_000
 DEFAULT_BASE_SURCHARGE_SATS = 100
 DEFAULT_MAX_SURCHARGE_SATS = 10_000_000
+DEFAULT_PROTOCOL_FEE_BPS = 500  # 5% Hashfun-parity protocol fee on base_quote_sats (60% PoL / 40% QWork miners)
+MAX_PROTOCOL_FEE_BPS = 2000     # Hard cap: 20% max configurable protocol fee
+POL_LIQUIDITY_ACCOUNT = "pol:liquidity_crank"
+POL_QWORK_MINERS_ACCOUNT = "pol:qwork_miners"
 DEFAULT_BASE_QWORK_WORK = 4     # 2 leading zero bits (solves in <50ms via FP32-BLAS)
 DEFAULT_QWORK_SLOPE = 4         # work(k) = base + slope * (k - 1)^2
 DEFAULT_MAX_QWORK_WORK = 1 << 16
@@ -992,12 +996,18 @@ def _aichat_http_fetcher(
 class ExactZeroSumLedger:
     """Thread-safe exact-integer satoshi ledger guarded on every move by `lean_conservation_guard`."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, protocol_fee_bps: int = DEFAULT_PROTOCOL_FEE_BPS) -> None:
         self._lock = threading.RLock()
         self._balances: dict[str, int] = {}
+        self.protocol_fee_bps: int = max(
+            0, min(MAX_PROTOCOL_FEE_BPS, require_int(protocol_fee_bps, "protocol_fee_bps"))
+        )
         self.total_inflows_sats: int = 0
         self.total_burned_sats: int = 0
         self.total_worker_payouts_sats: int = 0
+        self.total_pol_sats: int = 0
+        self.total_miner_crank_sats: int = 0
+        self.total_protocol_fees_sats: int = 0
         self.total_payer_refunds_sats: int = 0
         self.total_bond_slashed_sats: int = 0
         self.total_surcharge_burned_sats: int = 0
@@ -1084,7 +1094,16 @@ class ExactZeroSumLedger:
             self._balances = after
             self.total_burned_sats += burn
             if category == "worker_payout":
-                self.total_worker_payouts_sats += sum(credits.values())
+                pol_c = credits.get(POL_LIQUIDITY_ACCOUNT, 0)
+                miner_c = credits.get(POL_QWORK_MINERS_ACCOUNT, 0)
+                self.total_pol_sats += pol_c
+                self.total_miner_crank_sats += miner_c
+                self.total_protocol_fees_sats += pol_c + miner_c
+                self.total_worker_payouts_sats += sum(
+                    v
+                    for k, v in credits.items()
+                    if k not in (POL_LIQUIDITY_ACCOUNT, POL_QWORK_MINERS_ACCOUNT)
+                )
                 self.total_surcharge_burned_sats += burn
             elif category == "payer_refund":
                 self.total_payer_refunds_sats += sum(credits.values())
@@ -1113,8 +1132,11 @@ class ExactZeroSumLedger:
             escrow_locked = sum(v for k, v in self._balances.items() if k.startswith("escrow:"))
             bonds_locked = sum(v for k, v in self._balances.items() if k.startswith("bond:"))
             zkapi_pool = self._balances.get("zkapi_pool", 0)
+            pol_crank_sats = self._balances.get(POL_LIQUIDITY_ACCOUNT, 0)
+            miner_crank_sats = self._balances.get(POL_QWORK_MINERS_ACCOUNT, 0)
             drift = (total_bal + self.total_burned_sats) - self.total_inflows_sats
             return {
+                "protocol_fee_bps": self.protocol_fee_bps,
                 "total_inflows_sats": self.total_inflows_sats,
                 "total_balances_sats": total_bal,
                 "total_burned_sats": self.total_burned_sats,
@@ -1122,6 +1144,11 @@ class ExactZeroSumLedger:
                 "bonds_locked_sats": bonds_locked,
                 "zkapi_pool_sats": zkapi_pool,
                 "worker_payouts_sats": self.total_worker_payouts_sats,
+                "pol_crank_sats": pol_crank_sats,
+                "miner_crank_sats": miner_crank_sats,
+                "total_pol_sats": self.total_pol_sats,
+                "total_miner_crank_sats": self.total_miner_crank_sats,
+                "total_protocol_fees_sats": self.total_protocol_fees_sats,
                 "payer_refunds_sats": self.total_payer_refunds_sats,
                 "bond_slashed_sats": self.total_bond_slashed_sats,
                 "surcharge_burned_sats": self.total_surcharge_burned_sats,
@@ -2751,6 +2778,7 @@ class Pay4VWorkExchange:
         qwork_slope: int = DEFAULT_QWORK_SLOPE,
         base_surcharge_sats: int = DEFAULT_BASE_SURCHARGE_SATS,
         max_surcharge_sats: int = DEFAULT_MAX_SURCHARGE_SATS,
+        protocol_fee_bps: int = DEFAULT_PROTOCOL_FEE_BPS,
         window_sec: int = DEFAULT_WINDOW_SEC,
         aichat_site: str = "https://aichat.fyi",
         allow_live_aichat: bool = False,
@@ -2774,7 +2802,10 @@ class Pay4VWorkExchange:
             catalog_path=self.catalog_path,
             weights=self.engine,
         )
-        self.ledger = ExactZeroSumLedger()
+        self.protocol_fee_bps: int = max(
+            0, min(MAX_PROTOCOL_FEE_BPS, require_int(protocol_fee_bps, "protocol_fee_bps"))
+        )
+        self.ledger = ExactZeroSumLedger(protocol_fee_bps=self.protocol_fee_bps)
         self.spam_shield = QuadraticSpamShield(
             window_sec=window_sec,
             base_surcharge_sats=base_surcharge_sats,
@@ -3477,6 +3508,7 @@ class Pay4VWorkExchange:
                 "x402-qwc": {
                     "rail": "x402-qwc",
                     "base_quote_sats": base_quote_sats,
+                    "protocol_fee_bps": self.protocol_fee_bps,
                     "verifier_bounty_sats": verifier_bounty_total,
                     "quadratic_surcharge_sats": surcharge_sats,
                     "total_escrow_sats": total_escrow_sats,
@@ -4520,6 +4552,16 @@ class Pay4VWorkExchange:
             self.graph_bus.publish(slash_env, source="reexec_slash")
             return fraud_proof, slash_env, total_slashed, bounty_total, burn_sats, bounty_by_peer
 
+    def _compute_protocol_fee_split(self, base_quote_sats: int) -> tuple[int, int, int]:
+        """Exact-integer Hashfun-parity 60/40 PoL / QWork-miner protocol fee split (ZERO floats)."""
+        base = require_non_negative_int(base_quote_sats, "base_quote_sats")
+        if base == 0 or self.protocol_fee_bps == 0:
+            return 0, 0, 0
+        protocol_fee_sats = (base * self.protocol_fee_bps) // 10_000
+        pol_sats = (protocol_fee_sats * 60) // 100
+        miner_sats = protocol_fee_sats - pol_sats
+        return protocol_fee_sats, pol_sats, miner_sats
+
     def _submit_same_model_reexec(
         self,
         payload: dict[str, Any],
@@ -4762,6 +4804,12 @@ class Pay4VWorkExchange:
                 "escrow_accounting": {
                     "rail": pay_info["rail"],
                     "escrow_in": escrow_in,
+                    "protocol_fee_bps": self.protocol_fee_bps,
+                    "protocol_fee_sats": 0,
+                    "pol_crank_sats": 0,
+                    "miner_crank_sats": 0,
+                    "total_pol_sats": ledger_snap["total_pol_sats"],
+                    "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
                     "worker_payout": 0,
                     "verifier_payout": 0,
                     "challenger_bounty": 0,
@@ -4771,7 +4819,30 @@ class Pay4VWorkExchange:
                     "worker_bond_slashed": slash_proof["bond_slashed_sats"],
                     "payout_by_worker": {},
                     "equation_holds": escrow_in == buyer_refund,
-                    "equation_str": f"{escrow_in} == 0 + 0 + 0 + {buyer_refund}",
+                    "equation_str": f"{escrow_in} == 0 + 0 + 0 + 0 + 0 + {buyer_refund}",
+                    "supply_drift": ledger_snap["supply_drift"],
+                    "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+                    "lean_theorem_id": "no_strictly_positive_closed_system",
+                },
+                "escrow_settlement": {
+                    "rail": pay_info["rail"],
+                    "escrow_in": escrow_in,
+                    "protocol_fee_bps": self.protocol_fee_bps,
+                    "protocol_fee_sats": 0,
+                    "pol_crank_sats": 0,
+                    "miner_crank_sats": 0,
+                    "total_pol_sats": ledger_snap["total_pol_sats"],
+                    "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
+                    "worker_payout": 0,
+                    "verifier_payout": 0,
+                    "challenger_bounty": 0,
+                    "slash_burn": 0,
+                    "payer_refund": buyer_refund,
+                    "buyer_refund": buyer_refund,
+                    "worker_bond_slashed": slash_proof["bond_slashed_sats"],
+                    "payout_by_worker": {},
+                    "equation_holds": escrow_in == buyer_refund,
+                    "equation_str": f"{escrow_in} == 0 + 0 + 0 + 0 + 0 + {buyer_refund}",
                     "supply_drift": ledger_snap["supply_drift"],
                     "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
                     "lean_theorem_id": "no_strictly_positive_closed_system",
@@ -4938,6 +5009,35 @@ class Pay4VWorkExchange:
                 "escrow_accounting": {
                     "rail": pay_info["rail"],
                     "escrow_in": escrow_in,
+                    "protocol_fee_bps": self.protocol_fee_bps,
+                    "protocol_fee_sats": 0,
+                    "pol_crank_sats": 0,
+                    "miner_crank_sats": 0,
+                    "total_pol_sats": ledger_snap["total_pol_sats"],
+                    "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
+                    "worker_payout": 0,
+                    "verifier_payout": 0,
+                    "challenger_bounty": ch_bounty,
+                    "slash_burn": sl_burn,
+                    "payer_refund": buyer_refund,
+                    "buyer_refund": buyer_refund,
+                    "worker_bond_slashed": sl_tot,
+                    "payout_by_worker": {},
+                    "equation_holds": (escrow_in + sl_tot) == (buyer_refund + ch_bounty + sl_burn),
+                    "equation_str": f"{escrow_in} + {sl_tot} == {buyer_refund} + {ch_bounty} + {sl_burn}",
+                    "supply_drift": ledger_snap["supply_drift"],
+                    "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+                    "lean_theorem_id": "no_strictly_positive_closed_system",
+                },
+                "escrow_settlement": {
+                    "rail": pay_info["rail"],
+                    "escrow_in": escrow_in,
+                    "protocol_fee_bps": self.protocol_fee_bps,
+                    "protocol_fee_sats": 0,
+                    "pol_crank_sats": 0,
+                    "miner_crank_sats": 0,
+                    "total_pol_sats": ledger_snap["total_pol_sats"],
+                    "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
                     "worker_payout": 0,
                     "verifier_payout": 0,
                     "challenger_bounty": ch_bounty,
@@ -5095,6 +5195,9 @@ class Pay4VWorkExchange:
         slashes_executed: list[dict[str, Any]] = []
         worker_payout_total = 0
         verifier_payout_total = 0
+        protocol_fee_sats = 0
+        pol_crank_sats = 0
+        miner_crank_sats = 0
         challenger_bounty_total = 0
         escrow_burn = 0
         slash_burn_total = 0
@@ -5105,12 +5208,15 @@ class Pay4VWorkExchange:
         settled = True
 
         if not dispute_triggered:
-            # HAPPY PATH: All VRF verifiers matched sealed-then-revealed output -> pay Worker A + Verifier(s) B!
+            # HAPPY PATH: All VRF verifiers matched sealed-then-revealed output -> pay Worker A (net of 60/40 PoL/Miner fee) + Verifier(s) B (100% bounty)!
             escrow_burn = surcharge_sats
             remaining = escrow_in - escrow_burn
             n_v = len(matching_verifiers)
             verifier_payout_total = min(remaining, verifier_bounty_each * n_v) if remaining > 0 else 0
-            worker_payout_total = max(0, remaining - verifier_payout_total)
+            worker_gross_sats = max(0, remaining - verifier_payout_total)
+            fee_base = min(worker_gross_sats, int(pay_info.get("base_quote_sats", worker_gross_sats)))
+            protocol_fee_sats, pol_crank_sats, miner_crank_sats = self._compute_protocol_fee_split(fee_base)
+            worker_payout_total = worker_gross_sats - protocol_fee_sats
 
             credits: dict[str, int] = {}
             if worker_payout_total > 0:
@@ -5123,6 +5229,10 @@ class Pay4VWorkExchange:
                     if v_share > 0:
                         credits[f"worker:{vw.worker_id}"] = credits.get(f"worker:{vw.worker_id}", 0) + v_share
                         payout_breakdown[vw.worker_id] = payout_breakdown.get(vw.worker_id, 0) + v_share
+            if pol_crank_sats > 0:
+                credits[POL_LIQUIDITY_ACCOUNT] = pol_crank_sats
+            if miner_crank_sats > 0:
+                credits[POL_QWORK_MINERS_ACCOUNT] = miner_crank_sats
 
             if escrow_in > 0:
                 self.ledger.apply_closed_transition(
@@ -5278,7 +5388,10 @@ class Pay4VWorkExchange:
                 honest_payees = [vw for vw, _, _ in matching_verifiers] + list(tiebreaker_peers)
                 n_h = len(honest_payees)
                 verifier_payout_total = min(remaining, verifier_bounty_each * max(1, len(selected_verifiers))) if remaining > 0 else 0
-                worker_payout_total = max(0, remaining - verifier_payout_total)
+                worker_gross_sats = max(0, remaining - verifier_payout_total)
+                fee_base = min(worker_gross_sats, int(pay_info.get("base_quote_sats", worker_gross_sats)))
+                protocol_fee_sats, pol_crank_sats, miner_crank_sats = self._compute_protocol_fee_split(fee_base)
+                worker_payout_total = worker_gross_sats - protocol_fee_sats
 
                 credits = {}
                 if worker_payout_total > 0:
@@ -5291,6 +5404,10 @@ class Pay4VWorkExchange:
                         if v_share > 0:
                             credits[f"worker:{hw.worker_id}"] = credits.get(f"worker:{hw.worker_id}", 0) + v_share
                             payout_breakdown[hw.worker_id] = payout_breakdown.get(hw.worker_id, 0) + v_share
+                if pol_crank_sats > 0:
+                    credits[POL_LIQUIDITY_ACCOUNT] = pol_crank_sats
+                if miner_crank_sats > 0:
+                    credits[POL_QWORK_MINERS_ACCOUNT] = miner_crank_sats
 
                 if escrow_in > 0:
                     self.ledger.apply_closed_transition(
@@ -5366,8 +5483,18 @@ class Pay4VWorkExchange:
 
         ledger_snap = self.ledger.snapshot()
         if settled:
-            eq_ok = escrow_in == (worker_payout_total + verifier_payout_total + escrow_burn + buyer_refund)
-            eq_str = f"{escrow_in} == {worker_payout_total} + {verifier_payout_total} + {escrow_burn} + {buyer_refund}"
+            eq_ok = escrow_in == (
+                worker_payout_total
+                + verifier_payout_total
+                + pol_crank_sats
+                + miner_crank_sats
+                + escrow_burn
+                + buyer_refund
+            )
+            eq_str = (
+                f"{escrow_in} == {worker_payout_total} + {verifier_payout_total} "
+                f"+ {pol_crank_sats} + {miner_crank_sats} + {escrow_burn} + {buyer_refund}"
+            )
         else:
             eq_ok = (escrow_in + total_bond_slashed) == (buyer_refund + challenger_bounty_total + slash_burn_total)
             eq_str = f"{escrow_in} + {total_bond_slashed} == {buyer_refund} + {challenger_bounty_total} + {slash_burn_total}"
@@ -5380,6 +5507,12 @@ class Pay4VWorkExchange:
         accounting_block = {
             "rail": pay_info["rail"],
             "escrow_in": escrow_in,
+            "protocol_fee_bps": self.protocol_fee_bps,
+            "protocol_fee_sats": protocol_fee_sats,
+            "pol_crank_sats": pol_crank_sats,
+            "miner_crank_sats": miner_crank_sats,
+            "total_pol_sats": ledger_snap["total_pol_sats"],
+            "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
             "worker_payout": worker_payout_total,
             "verifier_payout": verifier_payout_total,
             "challenger_bounty": challenger_bounty_total,
@@ -5478,6 +5611,7 @@ class Pay4VWorkExchange:
             "worker_evaluations": [ev_a] + [ev_v for _, _, ev_v in verifier_runs],
             "reexec_consensus": reexec_block,
             "escrow_accounting": accounting_block,
+            "escrow_settlement": dict(accounting_block),
             "slashes": slashes_executed,
             "shard_attestation": self.engine.shard_attestation(),
             "receipt_url": f"/v1/receipts/{job_id}",
@@ -5621,26 +5755,37 @@ class Pay4VWorkExchange:
                 "quorum_passed": quorum_passed,
             }
 
-        # Step 4: Layer 3 — Exact-Integer Zero-Sum Escrow Release OR 100% Refund + Deterministic Slash!
+        # Step 4: Layer 3 — Exact-Integer Zero-Sum Escrow Release (60/40 PoL / QWork-Miner Split) OR 100% Refund + Deterministic Slash!
         worker_payout_total = 0
+        protocol_fee_sats = 0
+        pol_crank_sats = 0
+        miner_crank_sats = 0
         escrow_burn = 0
         payer_refund = 0
         payout_breakdown: dict[str, int] = {}
 
         if quorum_passed:
-            # Release escrow to agreeing honest worker(s); burn quadratic spam surcharge if any
+            # Release escrow to agreeing honest worker(s) net of Hashfun-parity 60/40 PoL/Miner fee; burn quadratic spam surcharge if any
             distributable = escrow_in - surcharge_sats
             escrow_burn = surcharge_sats
             if distributable > 0:
+                fee_base = min(distributable, int(pay_info.get("base_quote_sats", distributable)))
+                protocol_fee_sats, pol_crank_sats, miner_crank_sats = self._compute_protocol_fee_split(fee_base)
+                worker_net_pool = distributable - protocol_fee_sats
                 n_agree = len(agreed_evals)
-                base_share, rem = divmod(distributable, n_agree)
+                base_share, rem = divmod(worker_net_pool, n_agree)
                 credits: dict[str, int] = {}
                 for idx, ev in enumerate(agreed_evals):
                     share = base_share + (rem if idx == 0 else 0)
                     wid = ev["worker_id"]
-                    credits[f"worker:{wid}"] = credits.get(f"worker:{wid}", 0) + share
+                    if share > 0:
+                        credits[f"worker:{wid}"] = credits.get(f"worker:{wid}", 0) + share
                     payout_breakdown[wid] = share
-                worker_payout_total = sum(credits.values())
+                worker_payout_total = sum(payout_breakdown.values())
+                if pol_crank_sats > 0:
+                    credits[POL_LIQUIDITY_ACCOUNT] = pol_crank_sats
+                if miner_crank_sats > 0:
+                    credits[POL_QWORK_MINERS_ACCOUNT] = miner_crank_sats
                 self.ledger.apply_closed_transition(
                     debits={f"escrow:{job_id}": escrow_in},
                     credits=credits,
@@ -5673,7 +5818,7 @@ class Pay4VWorkExchange:
                 )
             verdict = "VERIFIED_SETTLED"
         else:
-            # Failed verification / lying worker / jury failed quorum -> 100% payer refund!
+            # Failed verification / lying worker / jury failed quorum -> 100% payer refund (0 protocol fee)!
             payer_refund = escrow_in
             if escrow_in > 0:
                 self.ledger.apply_closed_transition(
@@ -5691,15 +5836,43 @@ class Pay4VWorkExchange:
             verdict = "SLASHED_FRAUD_REFUNDED" if slashes_executed else "QUORUM_FAILED_REFUNDED"
 
         # Verify exact escrow zero-sum equation explicitly!
-        equation_holds = escrow_in == (worker_payout_total + escrow_burn + payer_refund)
+        equation_holds = escrow_in == (
+            worker_payout_total + pol_crank_sats + miner_crank_sats + escrow_burn + payer_refund
+        )
         if not equation_holds:
             raise ConservationViolationError(
-                f"Job escrow conservation equation violated: {escrow_in} != {worker_payout_total} + {escrow_burn} + {payer_refund}"
+                f"Job escrow conservation equation violated: {escrow_in} != "
+                f"{worker_payout_total} + {pol_crank_sats} + {miner_crank_sats} + {escrow_burn} + {payer_refund}"
             )
 
         ledger_snap = self.ledger.snapshot()
         primary_eval = agreed_evals[0] if agreed_evals else worker_evals[0]
         total_bond_slashed = sum(s["bond_slashed_sats"] for s in slashes_executed)
+
+        accounting_block = {
+            "rail": pay_info["rail"],
+            "escrow_in": escrow_in,
+            "protocol_fee_bps": self.protocol_fee_bps,
+            "protocol_fee_sats": protocol_fee_sats,
+            "pol_crank_sats": pol_crank_sats,
+            "miner_crank_sats": miner_crank_sats,
+            "total_pol_sats": ledger_snap["total_pol_sats"],
+            "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
+            "worker_payout": worker_payout_total,
+            "verifier_payout": 0,
+            "slash_burn": escrow_burn,
+            "payer_refund": payer_refund,
+            "worker_bond_slashed": total_bond_slashed,
+            "payout_by_worker": payout_breakdown,
+            "equation_holds": equation_holds,
+            "equation_str": (
+                f"{escrow_in} == {worker_payout_total} + {pol_crank_sats} "
+                f"+ {miner_crank_sats} + {escrow_burn} + {payer_refund}"
+            ),
+            "supply_drift": ledger_snap["supply_drift"],
+            "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+            "lean_theorem_id": "no_strictly_positive_closed_system",
+        }
 
         receipt = {
             "protocol": PROTOCOL_VERSION,
@@ -5723,20 +5896,8 @@ class Pay4VWorkExchange:
             "epistemic_lanes": primary_eval["epistemic_lanes"],
             "jury": quorum_info,
             "worker_evaluations": worker_evals,
-            "escrow_accounting": {
-                "rail": pay_info["rail"],
-                "escrow_in": escrow_in,
-                "worker_payout": worker_payout_total,
-                "slash_burn": escrow_burn,
-                "payer_refund": payer_refund,
-                "worker_bond_slashed": total_bond_slashed,
-                "payout_by_worker": payout_breakdown,
-                "equation_holds": equation_holds,
-                "equation_str": f"{escrow_in} == {worker_payout_total} + {escrow_burn} + {payer_refund}",
-                "supply_drift": ledger_snap["supply_drift"],
-                "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
-                "lean_theorem_id": "no_strictly_positive_closed_system",
-            },
+            "escrow_accounting": accounting_block,
+            "escrow_settlement": dict(accounting_block),
             "slashes": slashes_executed,
             "shard_attestation": self.engine.shard_attestation(),
             "receipt_url": f"/v1/receipts/{job_id}",
@@ -5843,6 +6004,11 @@ class Pay4VWorkExchange:
                     "total_slashes": len(self._slashes),
                 },
                 "payment_rails": list(VALID_RAILS),
+                "protocol_fee_bps": self.protocol_fee_bps,
+                "pol_crank_sats": ledger_snap["pol_crank_sats"],
+                "miner_crank_sats": ledger_snap["miner_crank_sats"],
+                "total_pol_sats": ledger_snap["total_pol_sats"],
+                "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
                 "quadratic_spam_protection": {
                     "window_sec": self.spam_shield.window_sec,
                     "base_surcharge_sats": self.spam_shield.base_surcharge_sats,
@@ -5851,11 +6017,17 @@ class Pay4VWorkExchange:
                     "k1_extra_surcharge": 0,
                 },
                 "ledger": {
+                    "protocol_fee_bps": ledger_snap["protocol_fee_bps"],
                     "total_inflows_sats": ledger_snap["total_inflows_sats"],
                     "total_balances_sats": ledger_snap["total_balances_sats"],
                     "escrow_locked_sats": ledger_snap["escrow_locked_sats"],
                     "bonds_locked_sats": ledger_snap["bonds_locked_sats"],
                     "worker_payouts_sats": ledger_snap["worker_payouts_sats"],
+                    "pol_crank_sats": ledger_snap["pol_crank_sats"],
+                    "miner_crank_sats": ledger_snap["miner_crank_sats"],
+                    "total_pol_sats": ledger_snap["total_pol_sats"],
+                    "total_miner_crank_sats": ledger_snap["total_miner_crank_sats"],
+                    "total_protocol_fees_sats": ledger_snap["total_protocol_fees_sats"],
                     "payer_refunds_sats": ledger_snap["payer_refunds_sats"],
                     "total_burned_sats": ledger_snap["total_burned_sats"],
                     "bond_slashed_sats": ledger_snap["bond_slashed_sats"],
@@ -7091,6 +7263,11 @@ class Pay4VWorkExchange:
             "vrf_verified": rc.get("vrf_verified", True),
             "vrf_tickets": rc.get("vrf_tickets", {}),
             "match_ratio_bps": rc.get("match_ratio_bps", 10_000),
+            "protocol_fee_bps": esc["protocol_fee_bps"],
+            "pol_crank_sats": esc["pol_crank_sats"],
+            "miner_crank_sats": esc["miner_crank_sats"],
+            "total_pol_sats": esc["total_pol_sats"],
+            "total_miner_crank_sats": esc["total_miner_crank_sats"],
             "worker_payout": esc["worker_payout"],
             "verifier_payout": esc["verifier_payout"],
             "graph_envelopes": self.graph_bus.list_messages(job_id=job_id, limit=30),
@@ -8174,6 +8351,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--base-qwork-work", type=int, default=DEFAULT_BASE_QWORK_WORK)
     ap.add_argument("--qwork-slope", type=int, default=DEFAULT_QWORK_SLOPE)
     ap.add_argument("--base-surcharge-sats", type=int, default=DEFAULT_BASE_SURCHARGE_SATS)
+    ap.add_argument(
+        "--protocol-fee-bps",
+        type=int,
+        default=DEFAULT_PROTOCOL_FEE_BPS,
+        help=f"Hashfun-parity 60/40 PoL/QWork-miner protocol fee in bps on base_quote_sats (0..{MAX_PROTOCOL_FEE_BPS}, default: {DEFAULT_PROTOCOL_FEE_BPS})",
+    )
     ap.add_argument("--window-sec", type=int, default=DEFAULT_WINDOW_SEC)
     ap.add_argument("--aichat-site", default="https://aichat.fyi", help="Base URL for read-only aichat.fyi mid-thought tools")
     ap.add_argument("--allow-live-aichat", action="store_true", help="Enable live read-only HTTPS fetches to aichat.fyi")
@@ -8236,6 +8419,7 @@ def main(argv: list[str] | None = None) -> int:
         base_qwork_work=args.base_qwork_work,
         qwork_slope=args.qwork_slope,
         base_surcharge_sats=args.base_surcharge_sats,
+        protocol_fee_bps=args.protocol_fee_bps,
         window_sec=args.window_sec,
         aichat_site=args.aichat_site,
         allow_live_aichat=args.allow_live_aichat,

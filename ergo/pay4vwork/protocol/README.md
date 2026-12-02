@@ -18,7 +18,12 @@ Zero-dependency (Python stdlib + NumPy only, **ZERO `hashlib`** — passes `sys.
      - Dialect (`ergo` / `qwen` / `inkling` / `openai`), OpenAI-compatible backend URL (`endpoint_url`), optional sidecar `sign_url` (or `WorkerReceiptSignerServer`), exact-integer `bond_sats` & `quote_sats`, and `model-qwencoin-circuits.safetensors` attestation (`140d1f59...a4da`, 252 tensors).
 
 2. **Three Permissionless Accountless HTTP `402` Payment Rails (`POST /v1/work/submit` & OpenAI-compatible `POST /v1/chat/completions`):**
-   - **`x402-qwc`**: Exact-integer zero-sum satoshi escrow (`escrow_in == worker_payout + slash_burn + payer_refund`, 0 floats, replay-protected `deposit_id`).
+   - **`x402-qwc`**: Exact-integer zero-sum satoshi escrow (`escrow_in == worker_net_sats + verifier_payout + pol_crank_sats + miner_crank_sats + surcharge_burn + payer_refund`, 0 floats, replay-protected `deposit_id`).
+   - **Hashfun-Parity 60/40 PoL / QWork-Miner Protocol Fee Split (`--protocol-fee-bps`, default `500` = 5%, clamped `0..2000`):**
+     - On honest paid settlement: `protocol_fee_sats = (base_quote_sats * protocol_fee_bps) // 10_000`, split exact-integer as `pol_sats = (protocol_fee_sats * 60) // 100` (`pol:liquidity_crank`, 60% Protocol-Owned Liquidity) and `miner_sats = protocol_fee_sats - pol_sats` (`pol:qwork_miners`, 40% QWork Miners, exact remainder with zero rounding drift).
+     - Worker receives `base_quote_sats - protocol_fee_sats`; honest verifiers still receive **100%** of `verifier_bounty_sats`; quadratic burst `surcharge_sats` is still **100%** burned (`OP_RETURN`).
+     - On dishonest / slashed settlement: **0** protocol fee and **100%** buyer refund. On free `x402-qwork` stamps (`base_quote_sats == 0`): **0** protocol fee.
+     - Exposed in `escrow_settlement` / `escrow_accounting`, `GET /v1/ledger`, and `GET /v1/status` (`protocol_fee_bps`, `pol_crank_sats`, `miner_crank_sats`, `total_pol_sats`, `total_miner_crank_sats`).
    - **`x402-qwork`**: Accountless/walletless micro-difficulty `QWork/1` PoW stamp bound to the weight-resident SHA-256 prompt digest (verified strictly in `model-qwencoin-circuits.safetensors`, replay-protected stamp nullifier, `--ablate=qwork` negative proof).
    - **`zkapi`**: Blinded PayWord hash-chain micro-credit voucher verified strictly in `sha256.*` sparse weights + Merkle inclusion + step/token nullifier replay table.
 

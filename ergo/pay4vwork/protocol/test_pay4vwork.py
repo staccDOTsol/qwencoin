@@ -661,11 +661,16 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         esc = rec["escrow_accounting"]
         self.assertTrue(esc["equation_holds"])
         self.assertEqual(esc["escrow_in"], 1_000)
-        self.assertEqual(esc["worker_payout"], 1_000)
+        self.assertEqual(esc["protocol_fee_bps"], 500)
+        self.assertEqual(esc["protocol_fee_sats"], 50)
+        self.assertEqual(esc["pol_crank_sats"], 30)
+        self.assertEqual(esc["miner_crank_sats"], 20)
+        self.assertEqual(esc["worker_payout"], 950)
         self.assertEqual(esc["slash_burn"], 0)
         self.assertEqual(esc["payer_refund"], 0)
         self.assertEqual(esc["supply_drift"], 0)
         self.assertTrue(esc["zero_sum_conserved"])
+        self.assertEqual(rec["escrow_settlement"], esc)
 
         # Fetch published receipt via GET /v1/receipts/<job_id>
         st, _, fetched = _http_json(self.base_url, "GET", "/v1/receipts/job-qwc-ergo-1")
@@ -850,7 +855,9 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertEqual(rec1["verdict"], "VERIFIED_SETTLED")
         self.assertTrue(rec1["payment"]["zkapi_redemption"]["verified"])
         self.assertEqual(rec1["escrow_accounting"]["escrow_in"], 500)
-        self.assertEqual(rec1["escrow_accounting"]["worker_payout"], 500)
+        self.assertEqual(rec1["escrow_accounting"]["worker_payout"], 475)
+        self.assertEqual(rec1["escrow_accounting"]["pol_crank_sats"], 15)
+        self.assertEqual(rec1["escrow_accounting"]["miner_crank_sats"], 10)
         self.assertEqual(rec1["escrow_accounting"]["supply_drift"], 0)
 
         # Replay EXACT SAME proof1 -> rejected with 409 Conflict!
@@ -1121,7 +1128,9 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertEqual(rec["jury"]["total_jurors"], 3)
         self.assertEqual(rec["jury"]["agreeing_jurors"], 3)
         self.assertEqual(set(rec["jury"]["agreeing_labs"]), {"Amazon-Ergo", "Inkling", "Qwen"})
-        self.assertEqual(rec["escrow_accounting"]["worker_payout"], 3_000)
+        self.assertEqual(rec["escrow_accounting"]["worker_payout"], 2_850)
+        self.assertEqual(rec["escrow_accounting"]["pol_crank_sats"], 90)
+        self.assertEqual(rec["escrow_accounting"]["miner_crank_sats"], 60)
         self.assertEqual(rec["escrow_accounting"]["supply_drift"], 0)
 
         # 7b. Byzantine 2-of-3 Jury: Ergo (honest) + Qwen (honest) + liar-jury (dishonest!)
@@ -1143,9 +1152,11 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertTrue(rec_byz["jury"]["quorum_passed"])
         self.assertEqual(rec_byz["jury"]["agreeing_jurors"], 2)
         self.assertEqual(rec_byz["jury"]["slashed_jurors"], 1)
-        # Odd satoshi (3001) split exact-integer with zero dust lost!
-        self.assertEqual(rec_byz["escrow_accounting"]["worker_payout"], 3_001)
-        self.assertEqual(sum(rec_byz["escrow_accounting"]["payout_by_worker"].values()), 3_001)
+        # Odd satoshi (3001 - 150 protocol fee = 2851) split exact-integer with zero dust lost!
+        self.assertEqual(rec_byz["escrow_accounting"]["worker_payout"], 2_851)
+        self.assertEqual(sum(rec_byz["escrow_accounting"]["payout_by_worker"].values()), 2_851)
+        self.assertEqual(rec_byz["escrow_accounting"]["pol_crank_sats"], 90)
+        self.assertEqual(rec_byz["escrow_accounting"]["miner_crank_sats"], 60)
         self.assertEqual(rec_byz["escrow_accounting"]["worker_bond_slashed"], 110_000)
         self.assertEqual(rec_byz["escrow_accounting"]["supply_drift"], 0)
 
@@ -1219,7 +1230,9 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
             )
             self.assertEqual(st_ok, 200, msg=rec)
             self.assertEqual(rec["escrow_accounting"]["escrow_in"], total_pay)
-            self.assertEqual(rec["escrow_accounting"]["worker_payout"], 1_000)
+            self.assertEqual(rec["escrow_accounting"]["worker_payout"], 950)
+            self.assertEqual(rec["escrow_accounting"]["pol_crank_sats"], 30)
+            self.assertEqual(rec["escrow_accounting"]["miner_crank_sats"], 20)
             self.assertEqual(rec["escrow_accounting"]["slash_burn"], surcharge)
             self.assertEqual(rec["escrow_accounting"]["supply_drift"], 0)
 
@@ -2219,10 +2232,13 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertIsNone(rc["first_divergent_index"])
         esc = rec["escrow_accounting"]
         self.assertEqual(esc["escrow_in"], 1_250)
-        self.assertEqual(esc["worker_payout"], 1_000)
+        self.assertEqual(esc["worker_payout"], 950)
         self.assertEqual(esc["verifier_payout"], 250)
+        self.assertEqual(esc["pol_crank_sats"], 30)
+        self.assertEqual(esc["miner_crank_sats"], 20)
         self.assertEqual(esc["supply_drift"], 0)
         self.assertTrue(esc["equation_holds"])
+        self.assertEqual(rec["escrow_settlement"], esc)
 
         # Verify all p4i/v2 lifecycle envelopes (job, commit, reveal, reexec, settle) appear on Graph Rail!
         st_m, _, gmsgs = _http_json(self.base_url, "GET", "/v1/graph-rail/messages?job_id=job-t20-match")
@@ -2388,8 +2404,10 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertTrue(rec_f["settled"])
         self.assertTrue(rec_f["slashed"])
         self.assertEqual(rec_f["reexec_consensus"]["bisection_result"]["verdict"], "WORKER_VINDICATED")
-        self.assertEqual(rec_f["escrow_accounting"]["worker_payout"], 1_000)
+        self.assertEqual(rec_f["escrow_accounting"]["worker_payout"], 950)
         self.assertEqual(rec_f["escrow_accounting"]["verifier_payout"], 250)
+        self.assertEqual(rec_f["escrow_accounting"]["pol_crank_sats"], 30)
+        self.assertEqual(rec_f["escrow_accounting"]["miner_crank_sats"], 20)
         self.assertEqual(rec_f["escrow_accounting"]["worker_bond_slashed"], 100_000)
         self.assertEqual(rec_f["escrow_accounting"]["challenger_bounty"], 50_000)
         self.assertEqual(rec_f["escrow_accounting"]["supply_drift"], 0)
@@ -2415,8 +2433,10 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertTrue(d1["commit_reveal_verified"])
         self.assertTrue(d1["vrf_verified"])
         self.assertEqual(d1["match_ratio_bps"], 10_000)
-        self.assertEqual(d1["worker_payout"], 1_000)
+        self.assertEqual(d1["worker_payout"], 950)
         self.assertEqual(d1["verifier_payout"], 250)
+        self.assertEqual(d1["pol_crank_sats"], 30)
+        self.assertEqual(d1["miner_crank_sats"], 20)
         self.assertEqual(d1["supply_drift"], 0)
         self.assertGreaterEqual(len(d1["graph_envelopes"]), 5)
 
@@ -2628,6 +2648,265 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         for bad_sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
             self.assertNotIn(bad_sink, fb_html)
         self.assertLess(len(fb_html), 10_000)
+
+    # ------------------------------------------------------------------
+    # Test 24: Hashfun-Parity 60/40 PoL / QWork-Miner Protocol Fee Split
+    # ------------------------------------------------------------------
+    def test_24_protocol_fee_60_40_pol_qwork_miner_split(self) -> None:
+        # 24a. Exact-integer clamping (0..2000) and strict float rejection
+        ex_hi = p4v.Pay4VWorkExchange(protocol_fee_bps=9_999)
+        try:
+            self.assertEqual(ex_hi.protocol_fee_bps, 2_000)
+            self.assertEqual(ex_hi.ledger.snapshot()["protocol_fee_bps"], 2_000)
+        finally:
+            ex_hi.close()
+
+        ex_lo = p4v.Pay4VWorkExchange(protocol_fee_bps=-50)
+        try:
+            self.assertEqual(ex_lo.protocol_fee_bps, 0)
+        finally:
+            ex_lo.close()
+
+        with self.assertRaises(p4v.ConservationValidationError):
+            p4v.Pay4VWorkExchange(protocol_fee_bps=500.5)  # type: ignore[arg-type]
+
+        # 24b. Isolated exchange + loopback HTTP server verifying exact 60/40 split,
+        #      odd-satoshi remainder conservation, 0 fee on slashed jobs (100% refund),
+        #      0 fee on free x402-qwork stamps, and /v1/ledger + /v1/status exposure.
+        ex = p4v.Pay4VWorkExchange(protocol_fee_bps=500)
+        srv = p4v.Pay4VWorkHTTPServer(("127.0.0.1", 0), ex)
+        srv_t = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_t.start()
+        h, p = srv.server_address
+        url = f"http://{h}:{p}"
+        try:
+            eng = ex.engine
+            w_sha = eng.sha256_full(b"t24-pol-weights").hex()
+            t_sha = eng.sha256_full(b"t24-pol-template").hex()
+
+            # Register honest worker (quote=1000), odd-quote worker (quote=1060 -> fee=53 -> pol=31, miner=22),
+            # same-model honest verifier, and lying worker (quote=1000)
+            ex._register_reexec_demo_peer(
+                worker_id="pol-honest-a", model_id="PolRef", lab="Inkling", dialect="inkling",
+                model_weights_sha256=w_sha, chat_template_sha256=t_sha, quote_sats=1_000,
+            )
+            ex._register_reexec_demo_peer(
+                worker_id="pol-honest-v", model_id="PolRef", lab="Inkling", dialect="inkling",
+                model_weights_sha256=w_sha, chat_template_sha256=t_sha, quote_sats=1_000,
+            )
+            ex._register_reexec_demo_peer(
+                worker_id="pol-odd-w", model_id="PolRefOdd", lab="Inkling", dialect="inkling",
+                model_weights_sha256=w_sha, chat_template_sha256=t_sha, quote_sats=1_060,
+            )
+
+            # Lying worker with bad sha256 digest
+            sec_l, pub_l = p4v.keypair_from_seed(eng, b"t24-pol-liar")
+            bond_l = p4v.encode_p2tr_address(pub_l)
+            att_l = p4v.sign_schnorr(
+                eng, sec_l, f"pay4vwork/v1/register|{pub_l.hex()}|{bond_l}|{p4v.CANONICAL_SHARD_SHA256}".encode("utf-8")
+            ).hex()
+
+            def _liar_handler(_req: dict[str, Any]) -> dict[str, Any]:
+                fake = "deadbeef" * 8
+                tr = (
+                    "<think>\n"
+                    '<tool_call>\n{"name":"sha256","arguments":{"hex":"616263"}}\n</tool_call>\n'
+                    f'<tool_response>\n{{"digest":"{fake}","bytes_hashed":3,"in_weights":true}}\n</tool_response>\n'
+                    "</think>\n"
+                    f"Digest is {fake}"
+                )
+                return {"raw_trace": tr, "final_answer": f"Digest is {fake}"}
+
+            ex.register_worker(
+                {
+                    "worker_id": "pol-liar",
+                    "model_id": "PolLiar",
+                    "lab": "RogueLab",
+                    "dialect": "qwen",
+                    "pubkey_hex": pub_l.hex(),
+                    "bond_address": bond_l,
+                    "bond_sats": 100_000,
+                    "quote_sats": 1_000,
+                    "endpoint_url": "local://pol-liar",
+                    "circuits_attestation": {
+                        "shard_sha256": p4v.CANONICAL_SHARD_SHA256,
+                        "tensor_count": p4v.CANONICAL_SHARD_TENSORS,
+                        "qwork_fnv64": p4v.CANONICAL_QWORK_FNV64,
+                        "signature_hex": att_l,
+                    },
+                },
+                local_handler=_liar_handler,
+                local_signer=lambda jid, pr, oh: p4v.sign_work_receipt(eng, sec_l, jid, pr, oh),
+            )
+
+            _http_json(url, "POST", "/v1/escrow/fund", {"payer_id": "pol-buyer", "amount_sats": 10_000})
+
+            # 1) Honest single-worker job: quote=1000 -> fee=50 -> pol=30 (60%), miner=20 (40%), worker=950
+            st1, _, r1 = _http_json(
+                url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": "job-pol-honest-1",
+                    "worker_id": "pol-honest-a",
+                    "prompt": "Compute sha256(0x616263)",
+                    "payment": {"rail": "x402-qwc", "payer_id": "pol-buyer", "escrow_sats": 1_000},
+                },
+                headers={"X-Caller-Id": "pol-caller-1"},
+            )
+            self.assertEqual(st1, 200, msg=r1)
+            s1 = r1["escrow_settlement"]
+            self.assertEqual(s1["protocol_fee_bps"], 500)
+            self.assertEqual(s1["protocol_fee_sats"], 50)
+            self.assertEqual(s1["pol_crank_sats"], 30)
+            self.assertEqual(s1["miner_crank_sats"], 20)
+            self.assertEqual(s1["worker_payout"], 950)
+            self.assertEqual(s1["total_pol_sats"], 30)
+            self.assertEqual(s1["total_miner_crank_sats"], 20)
+            self.assertTrue(s1["equation_holds"])
+            self.assertEqual(s1["supply_drift"], 0)
+            self.assertEqual(ex.ledger.balance_of("pol:liquidity_crank"), 30)
+            self.assertEqual(ex.ledger.balance_of("pol:qwork_miners"), 20)
+
+            # 2) Odd-fee rounding check: quote=1060 @ 500bps -> fee=53 -> pol=31, miner=22 (exact remainder, 0 drift!)
+            st2, _, r2 = _http_json(
+                url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": "job-pol-odd-2",
+                    "worker_id": "pol-odd-w",
+                    "prompt": "Compute sha256(0x616263) odd",
+                    "payment": {"rail": "x402-qwc", "payer_id": "pol-buyer", "escrow_sats": 1_060},
+                },
+                headers={"X-Caller-Id": "pol-caller-2"},
+            )
+            self.assertEqual(st2, 200, msg=r2)
+            s2 = r2["escrow_settlement"]
+            self.assertEqual(s2["protocol_fee_sats"], 53)
+            self.assertEqual(s2["pol_crank_sats"], 31)
+            self.assertEqual(s2["miner_crank_sats"], 22)
+            self.assertEqual(s2["pol_crank_sats"] + s2["miner_crank_sats"], 53)
+            self.assertEqual(s2["worker_payout"], 1_007)
+            self.assertEqual(s2["total_pol_sats"], 61)
+            self.assertEqual(s2["total_miner_crank_sats"], 42)
+            self.assertEqual(s2["supply_drift"], 0)
+
+            # 3) Honest p4i/v2 reexec job: quote=1000 + verifier_bounty=250 -> verifier gets 100% (250),
+            #    worker gets 950, pol gets 30, miner gets 20!
+            st3, _, r3 = _http_json(
+                url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": "job-pol-reexec-3",
+                    "worker_id": "pol-honest-a",
+                    "verifier_worker_id": "pol-honest-v",
+                    "prompt": "Compute sha256(0x616263) reexec",
+                    "require_same_model_reexec": True,
+                    "verifier_bounty_sats": 250,
+                    "payment": {"rail": "x402-qwc", "payer_id": "pol-buyer", "escrow_sats": 1_250},
+                },
+                headers={"X-Caller-Id": "pol-caller-3"},
+            )
+            self.assertEqual(st3, 200, msg=r3)
+            s3 = r3["escrow_settlement"]
+            self.assertEqual(s3["worker_payout"], 950)
+            self.assertEqual(s3["verifier_payout"], 250)
+            self.assertEqual(s3["pol_crank_sats"], 30)
+            self.assertEqual(s3["miner_crank_sats"], 20)
+            self.assertEqual(s3["total_pol_sats"], 91)
+            self.assertEqual(s3["total_miner_crank_sats"], 62)
+            self.assertEqual(s3["supply_drift"], 0)
+            self.assertTrue(s3["equation_holds"])
+
+            # 4) Slashed / dishonest job -> 100% buyer refund, 0 protocol fee!
+            bal_before_slash = ex.ledger.balance_of("payer:pol-buyer")
+            st4, _, r4 = _http_json(
+                url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": "job-pol-slashed-4",
+                    "worker_id": "pol-liar",
+                    "prompt": "Compute sha256(0x616263) liar",
+                    "payment": {"rail": "x402-qwc", "payer_id": "pol-buyer", "escrow_sats": 1_000},
+                },
+                headers={"X-Caller-Id": "pol-caller-4"},
+            )
+            self.assertEqual(st4, 200, msg=r4)
+            self.assertEqual(r4["verdict"], "SLASHED_FRAUD_REFUNDED")
+            s4 = r4["escrow_settlement"]
+            self.assertEqual(s4["protocol_fee_sats"], 0)
+            self.assertEqual(s4["pol_crank_sats"], 0)
+            self.assertEqual(s4["miner_crank_sats"], 0)
+            self.assertEqual(s4["payer_refund"], 1_000)
+            self.assertEqual(s4["total_pol_sats"], 91)
+            self.assertEqual(s4["total_miner_crank_sats"], 62)
+            self.assertEqual(s4["supply_drift"], 0)
+            self.assertEqual(ex.ledger.balance_of("payer:pol-buyer"), bal_before_slash)
+
+            # 5) Free x402-qwork stamp job (base_quote_sats == 0) -> 0 protocol fee!
+            st_ch, _, ch = _http_json(
+                url,
+                "POST",
+                "/v1/x402/challenge",
+                {"worker_id": "pol-honest-a", "prompt": "Free qwork stamp check"},
+                headers={"X-Caller-Id": "pol-qwork-caller"},
+            )
+            self.assertEqual(st_ch, 402)
+            qw = ch["accepted_rails"]["x402-qwork"]
+            mined = p4v.mine_qwork_stamp(eng, qw["header76_hex"], qw["bits_hex"])
+            st5, _, r5 = _http_json(
+                url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": "job-pol-qwork-5",
+                    "worker_id": "pol-honest-a",
+                    "prompt": "Free qwork stamp check",
+                    "payment": {
+                        "rail": "x402-qwork",
+                        "challenge_id": qw["challenge_id"],
+                        "header80_hex": mined["header80_hex"],
+                    },
+                },
+                headers={"X-Caller-Id": "pol-qwork-caller"},
+            )
+            self.assertEqual(st5, 200, msg=r5)
+            s5 = r5["escrow_settlement"]
+            self.assertEqual(s5["protocol_fee_sats"], 0)
+            self.assertEqual(s5["pol_crank_sats"], 0)
+            self.assertEqual(s5["miner_crank_sats"], 0)
+            self.assertEqual(s5["total_pol_sats"], 91)
+            self.assertEqual(s5["total_miner_crank_sats"], 62)
+            self.assertEqual(s5["supply_drift"], 0)
+
+            # 6) Verify /v1/ledger and /v1/status expose exact cumulative totals & 0 drift
+            st_l, _, led = _http_json(url, "GET", "/v1/ledger")
+            self.assertEqual(st_l, 200)
+            self.assertEqual(led["protocol_fee_bps"], 500)
+            self.assertEqual(led["pol_crank_sats"], 91)
+            self.assertEqual(led["miner_crank_sats"], 62)
+            self.assertEqual(led["total_pol_sats"], 91)
+            self.assertEqual(led["total_miner_crank_sats"], 62)
+            self.assertEqual(led["supply_drift"], 0)
+            self.assertTrue(led["zero_sum_conserved"])
+
+            st_s, _, status_obj = _http_json(url, "GET", "/v1/status")
+            self.assertEqual(st_s, 200)
+            self.assertEqual(status_obj["protocol_fee_bps"], 500)
+            self.assertEqual(status_obj["pol_crank_sats"], 91)
+            self.assertEqual(status_obj["miner_crank_sats"], 62)
+            self.assertEqual(status_obj["total_pol_sats"], 91)
+            self.assertEqual(status_obj["total_miner_crank_sats"], 62)
+            self.assertEqual(status_obj["ledger"]["total_pol_sats"], 91)
+            self.assertEqual(status_obj["ledger"]["total_miner_crank_sats"], 62)
+            self.assertEqual(status_obj["ledger"]["supply_drift"], 0)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            ex.close()
 
     # ------------------------------------------------------------------
     # Test 10: OPSEC, Zero-Local-Paths, Zero-Hashlib & Zero-Pycache Hygiene

@@ -48,11 +48,12 @@ function Format-SvcStatus([string]$scriptName) {
     return "RUNNING (PID $pids)"
 }
 
-Write-Host ("SERVICES  : keeper={0} | router={1} | p4i={2} | miner={3}" -f `
+Write-Host ("SERVICES  : keeper={0} | router={1} | p4i={2} | miner={3} | fun={4}" -f `
     (Format-SvcStatus "keep_staccs_fleet_alive.py"), `
     (Format-SvcStatus "qwen_goose_router.py"), `
     (Format-SvcStatus "p4i_fleet_worker.py"), `
-    (Format-SvcStatus "idle_rocm_miner.py"))
+    (Format-SvcStatus "idle_rocm_miner.py"), `
+    (Format-SvcStatus "fun_dual_miner.py"))
 
 # Local llama-server instances on :19401..:19408
 $llamas = @($allProcs | Where-Object {
@@ -137,4 +138,24 @@ if (Test-Path $minerFile) {
     } catch {}
 } else {
     Write-Host ("MINER     : no miner-status.json yet{0}" -f $noMinerNote)
+}
+
+# Live low-CPU Hashfun /fun dual-miner telemetry
+$noFunFile   = Join-Path $RuntimeDir "NO-FUN-MINER"
+$funFile     = Join-Path $FleetDir "fun-miner-status.json"
+$noFunNote   = if (Test-Path $noFunFile) { " | DISABLED (runtime\NO-FUN-MINER)" } else { "" }
+if (Test-Path $funFile) {
+    try {
+        $fm = Get-Content $funFile -Raw | ConvertFrom-Json
+        $fList = if ($fm.followed) { ($fm.followed -join ",") } else { "none" }
+        $fColor = if ($fm.running) { "Green" } else { "Yellow" }
+        $balQwen = ([double]$fm.fun_wallet_sats) / 1e8
+        Write-Host ("FUN MINER : running={0}  status={1}  active={2}  followed=[{3}]  blocks={4}  fun_bal={5:N4} QWEN  updated={6}{7}" -f `
+            $fm.running, $fm.status, $fm.active_ticker, $fList, $fm.blocks_mined, $balQwen, $fm.updated_utc, $noFunNote) -ForegroundColor $fColor
+        if ($fm.last_error) {
+            Write-Host ("FUN ERR   : {0}" -f $fm.last_error) -ForegroundColor Yellow
+        }
+    } catch {}
+} else {
+    Write-Host ("FUN MINER : no fun-miner-status.json yet{0}" -f $noFunNote)
 }

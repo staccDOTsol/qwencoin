@@ -1153,6 +1153,7 @@ class AutoRouterState:
                 "chat": "/v1/chat/completions",
                 "models": "/v1/models",
                 "fleet": "/fleet",
+                "capabilities": "/capabilities",
                 "swarm_roster": "/swarm/roster",
                 "swarm_classify": "/swarm/classify",
                 "swarm_fanout": "/swarm/fanout",
@@ -1222,6 +1223,13 @@ class AutoRouterState:
                 miner_status = json.loads(miner_file.read_text(encoding="utf-8"))
             except Exception:
                 pass
+        fun_miner_status: dict[str, Any] = {}
+        fun_miner_file = HERE / "fun-miner-status.json"
+        if fun_miner_file.is_file():
+            try:
+                fun_miner_status = json.loads(fun_miner_file.read_text(encoding="utf-8"))
+            except Exception:
+                pass
         return {
             "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "router_role": ROUTER_ROLE,
@@ -1246,6 +1254,7 @@ class AutoRouterState:
             "thought_engine": self.thought_summary(),
             "p4i": p4i_status,
             "miner": miner_status,
+            "fun_miner": fun_miner_status,
             "hf_catalog": {
                 "org": "https://huggingface.co/staccs",
                 "fetched_utc": cat.get("fetched_utc", ""),
@@ -2002,6 +2011,20 @@ def make_handler(st: AutoRouterState):
                 return self._send_json(200, st.swarm_roster())
             if path == "/hf/catalog":
                 return self._send_json(200, {**st.hf_catalog, "awareness_chars": len(st.awareness_prompt)})
+            if path == "/capabilities":
+                qs = urllib.parse.parse_qs(parsed_url.query)
+                fw = (qs.get("filter") or qs.get("q") or qs.get("domain") or [""])[0]
+                snap = st.snapshot()
+                idx = st.get_thought_engine().capabilities_index(fw, fleet_snapshot=snap)
+                return self._send_json(
+                    200,
+                    {
+                        "router_role": ROUTER_ROLE,
+                        "router_policy": ROUTER_POLICY,
+                        "qwencoin_only_policy": True,
+                        **idx,
+                    },
+                )
             if path == "/aichat/routes":
                 qs = urllib.parse.parse_qs(parsed_url.query)
                 about = (qs.get("about") or qs.get("q") or [""])[0]

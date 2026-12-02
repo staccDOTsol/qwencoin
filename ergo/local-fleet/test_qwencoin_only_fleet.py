@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import fun_dual_miner as fun_miner  # noqa: E402
 import idle_rocm_miner as idle_miner  # noqa: E402
 import keep_staccs_fleet_alive as keeper  # noqa: E402
 import p4i_fleet_worker as p4i  # noqa: E402
@@ -1313,6 +1314,10 @@ class TestClassifierTopologiesSwarmAndKeepalive(unittest.TestCase):
                     self.assertEqual(r.headers.get("X-Qwen-Router-Compacted"), "1")
                     body_ns = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(body_ns["choices"][0]["message"]["content"], "recovered-after-compaction")
+                for _ in range(50):
+                    if st.recent_reqs:
+                        break
+                    time.sleep(0.01)
                 self.assertTrue(st.recent_reqs[-1]["compacted"])
 
                 # 4b. Streaming HTTP 400 -> auto-compacted -> HTTP 200 SSE with X-Qwen-Router-Compacted: 1
@@ -2224,9 +2229,10 @@ class TestQwencoinThoughtEngine526(unittest.TestCase):
             self.assertIn("refused", r_ref["error"].lower())
         self.assertEqual(len(sent), before_sent)
 
-        # Exchange order defaults to dry_run=True (NOT sent!) when SPEND-ENABLED absent
+        # Exchange order defaults to dry_run=True (NOT sent!) when neither FLEET-CAPABILITIES nor SPEND-ENABLED enables trade
         with tempfile.TemporaryDirectory() as td:
             te.spend_switch_file = Path(td) / "SPEND-ENABLED"
+            te.capabilities_file = Path(td) / "FLEET-CAPABILITIES.json"
             _, r_paper = te.execute_tag("aichat_post", '/api/v1/orders|{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":100000}')
             self.assertTrue(r_paper["ok"])
             self.assertTrue(r_paper["dry_run"])
@@ -2944,6 +2950,7 @@ class TestQwencoinThoughtEngine526(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             te.spend_switch_file = Path(td) / "SPEND-ENABLED"
+            te.capabilities_file = Path(td) / "FLEET-CAPABILITIES.json"
             _, r_ord_dry = te.execute_tag(
                 "tool_call",
                 '<function=aichat_exchange_write><parameter=action>order_place</parameter><parameter=payload_json>{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":100000}</parameter></function>',
@@ -3296,21 +3303,21 @@ class TestIdleRocmMiner543(unittest.TestCase):
             self.assertFalse(st_a["running"])
             no_miner_path.unlink()
 
-            # Case B: 1 SCAN_DONE burst + 1 HIT burst (mocked Popen, mocked CLI -> 0 real GPU calls)
+            # Case B: 1 SCAN_DONE burst + 1 HIT burst (mocked Popen, mocked rpc_call -> 0 real GPU calls)
             submitted_blocks: list[str] = []
 
-            def fake_cli(*args: str, **_kw: Any) -> Any:
-                cmd = args[0]
-                if cmd == "validateaddress":
-                    return {"isvalid": True, "address": args[1], "scriptPubKey": sample_spk}
-                if cmd == "getblockchaininfo":
+            def fake_rpc(method: str, params: list[Any] | None = None, **_kw: Any) -> Any:
+                ps = list(params or [])
+                if method == "validateaddress":
+                    return {"isvalid": True, "address": ps[0], "scriptPubKey": sample_spk}
+                if method == "getblockchaininfo":
                     return {"blocks": 10499, "headers": 10499}
-                if cmd == "getblocktemplate":
+                if method == "getblocktemplate":
                     return sample_tmpl
-                if cmd == "submitblock":
-                    submitted_blocks.append(args[1])
-                    return ""
-                raise AssertionError(f"unexpected cli call: {args}")
+                if method == "submitblock":
+                    submitted_blocks.append(str(ps[0]))
+                    return None
+                raise AssertionError(f"unexpected rpc call: {method} {ps}")
 
             ph = "00" * 31 + "01"
             pd = "01" + "00" * 31
@@ -3319,7 +3326,7 @@ class TestIdleRocmMiner543(unittest.TestCase):
                 f"HIT nonce=4242 powhash={ph} powhash_display={pd}\n",
             ])
             with (
-                mock.patch.object(idle_miner, "run_qwencoin_cli", side_effect=fake_cli),
+                mock.patch.object(idle_miner, "rpc_call", side_effect=fake_rpc),
                 mock.patch.object(idle_miner, "fetch_swarm_roster", return_value=idle_roster),
                 mock.patch.object(idle_miner, "free_ram_gib", return_value=36.0),
                 mock.patch.object(idle_miner, "has_external_rocm_miner", return_value=False),
@@ -3657,6 +3664,567 @@ class TestIdleRocmMiner543(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_560_rpc_call_direct_http_80kb_submitblock_stdin_fallback_and_keep_miner_alive(self) -> None:
+        """#560: Direct HTTP JSON-RPC handles 80KB+ submitblock (zero WinError 206), -stdin fallback never puts block_hex on argv, and transient RPC hiccups keep qwork-rocm-miner.exe alive."""
+        import base64
+        import subprocess
+
+        cookie_secret = "__cookie__:deadbeef0123456789secretcookie"
+        expected_auth = "Basic " + base64.b64encode(cookie_secret.encode("utf-8")).decode("ascii")
+        rpc_seen: list[dict[str, Any]] = []
+        force_401 = {"enabled": False}
+
+        class _MockBitcoinRpcHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                if force_401["enabled"] or self.headers.get("Authorization") != expected_auth:
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                n = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(n).decode("utf-8")
+                req = json.loads(raw)
+                rpc_seen.append(req)
+                method = req.get("method")
+                params = req.get("params") or []
+                if method == "submitblock":
+                    resp = {"result": None, "error": None, "id": req.get("id")}
+                    body = json.dumps(resp).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if method == "getblocktemplate":
+                    resp = {"result": {"height": 14495, "bits": "1d00ffff"}, "error": None, "id": req.get("id")}
+                    body = json.dumps(resp).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if method == "ibd_error":
+                    resp = {"result": None, "error": {"code": -10, "message": "Bitcoin is downloading blocks"}, "id": req.get("id")}
+                    body = json.dumps(resp).encode("utf-8")
+                    self.send_response(500)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockBitcoinRpcHandler)
+        rpc_port = int(srv.server_address[1])
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tdir = Path(td)
+                cookie_file = tdir / ".cookie"
+                cookie_file.write_text(cookie_secret, encoding="utf-8")
+
+                # 1. Direct HTTP JSON-RPC submitblock with 80,000-char block_hex -> HTTP 200, ZERO subprocess spawns!
+                huge_block_a = "a" * 80000
+                with mock.patch.object(subprocess, "run", side_effect=AssertionError("CLI must not run when direct HTTP succeeds")):
+                    res_sub = idle_miner.rpc_call("submitblock", [huge_block_a], datadir=tdir, rpcport=rpc_port, timeout=10.0)
+                    res_gbt = idle_miner.rpc_call("getblocktemplate", [{"rules": ["segwit"]}], datadir=tdir, rpcport=rpc_port, timeout=10.0)
+                self.assertIsNone(res_sub)
+                self.assertEqual(res_gbt["height"], 14495)
+                self.assertEqual(rpc_seen[0]["jsonrpc"], "1.0")
+                self.assertEqual(rpc_seen[0]["method"], "submitblock")
+                self.assertEqual(len(rpc_seen[0]["params"][0]), 80000)
+                self.assertEqual(rpc_seen[0]["params"][0], huge_block_a)
+
+                # 2. HTTP 500 JSON-RPC application error raises cleanly without leaking cookie secret
+                with self.assertRaises(RuntimeError) as ctx_err:
+                    idle_miner.rpc_call("ibd_error", [], datadir=tdir, rpcport=rpc_port, timeout=10.0)
+                self.assertIn("downloading blocks", str(ctx_err.exception).lower())
+                self.assertNotIn("deadbeef0123456789secretcookie", str(ctx_err.exception))
+
+                # 3. -stdin fallback when .cookie is missing: block_hex is piped via stdin (`input=`), NEVER in argv!
+                cookie_file.unlink()
+                huge_block_b = "b" * 80000
+                captured: list[tuple[list[str], str]] = []
+
+                def fake_subproc_run(cmd: list[str], **kw: Any) -> Any:
+                    captured.append((list(cmd), str(kw.get("input") or "")))
+                    return mock.Mock(returncode=0, stdout="", stderr="")
+
+                with mock.patch.object(subprocess, "run", side_effect=fake_subproc_run):
+                    res_fb = idle_miner.rpc_call(
+                        "submitblock",
+                        [huge_block_b],
+                        datadir=tdir,
+                        rpcport=rpc_port,
+                        cli_exe=Path("qwencoin-cli.exe"),
+                    )
+                self.assertEqual(res_fb, "")
+                self.assertEqual(len(captured), 1)
+                fb_cmd, fb_stdin = captured[0]
+                self.assertIn("-stdin", fb_cmd)
+                self.assertEqual(fb_cmd[-1], "submitblock")
+                self.assertTrue(all(len(arg) < 256 for arg in fb_cmd), f"Large param leaked into CLI argv: {fb_cmd}")
+                self.assertNotIn(huge_block_b, fb_cmd)
+                self.assertEqual(fb_stdin, huge_block_b + "\n")
+
+                # 4. -stdin fallback also triggers cleanly on HTTP 401
+                cookie_file.write_text(cookie_secret, encoding="utf-8")
+                force_401["enabled"] = True
+                captured.clear()
+                with mock.patch.object(subprocess, "run", side_effect=fake_subproc_run):
+                    idle_miner.rpc_call(
+                        "submitblock",
+                        [huge_block_b],
+                        datadir=tdir,
+                        rpcport=rpc_port,
+                        cli_exe=Path("qwencoin-cli.exe"),
+                    )
+                self.assertEqual(len(captured), 1)
+                self.assertIn("-stdin", captured[0][0])
+                self.assertEqual(captured[0][1], huge_block_b + "\n")
+
+                # 5. Transient RPC hiccup during run_miner_loop MUST NOT kill/restart qwork-rocm-miner.exe!
+                sample_spk = "512050d9b8c5c2919c725692507f38c3e30253fee410dc7d10cd7ec1fe2f33b1353f"
+                sample_addr = "bc1p2rvm33wzjxw8y45j2pln3slrqfflaeqsm373pnt7c8lz7va3x5lsr4v5fp"
+                sample_tmpl = {
+                    "version": 0x20000000,
+                    "previousblockhash": "11" * 32,
+                    "height": 14495,
+                    "coinbasevalue": 5_000_000_000,
+                    "curtime": 1796000000,
+                    "bits": "1d00ffff",
+                    "default_witness_commitment": "6a24aa21a9ed" + ("22" * 32),
+                    "transactions": [],
+                }
+                idle_roster = {
+                    "total_slots": 2,
+                    "idle_slots": 2,
+                    "inflight_requests": [],
+                    "slots": [{"port": 19401, "inflight": 0, "idle": True}],
+                }
+                fake_miner_exe = tdir / "fake-miner.exe"
+                fake_weights = tdir / "qwork.bin"
+                fake_miner_exe.write_bytes(b"stub")
+                fake_weights.write_bytes(b"stub")
+                payout_path = tdir / "payout.json"
+                payout_path.write_text(json.dumps({"address": sample_addr}), encoding="utf-8")
+                p4i_path = tdir / "p4i-fleet-status.json"
+                p4i_path.write_text(json.dumps({"active": True, "job_active": False, "last_status": "ready"}), encoding="utf-8")
+                status_path = tdir / "miner-status.json"
+                stop_path = tdir / "STOP"
+                no_miner_path = tdir / "NO-MINER"
+
+                gbt_calls = {"n": 0}
+
+                def flaky_rpc(method: str, params: list[Any] | None = None, **_kw: Any) -> Any:
+                    ps = list(params or [])
+                    if method == "validateaddress":
+                        return {"isvalid": True, "address": ps[0], "scriptPubKey": sample_spk}
+                    if method == "getblockchaininfo":
+                        return {"blocks": 14494, "headers": 14494}
+                    if method == "getblocktemplate":
+                        gbt_calls["n"] += 1
+                        if gbt_calls["n"] == 2:
+                            raise RuntimeError("transient RPC hiccup: busy wallet")
+                        return sample_tmpl
+                    raise AssertionError(f"unexpected rpc: {method}")
+
+                fake_proc_keep = _FakeMinerPipe([
+                    "SCAN_DONE nonces=32768 elapsed_s=1.5000 throughput_hps=21845.33\n",
+                    "SCAN_DONE nonces=32768 elapsed_s=1.5000 throughput_hps=21845.33\n",
+                ])
+
+                class _FastEvent(threading.Event):
+                    def wait(self, timeout: float | None = None) -> bool:
+                        return self.is_set()
+
+                with (
+                    mock.patch.object(idle_miner, "rpc_call", side_effect=flaky_rpc),
+                    mock.patch.object(idle_miner, "fetch_swarm_roster", return_value=idle_roster),
+                    mock.patch.object(idle_miner, "free_ram_gib", return_value=36.0),
+                    mock.patch.object(idle_miner, "has_external_rocm_miner", return_value=False),
+                    mock.patch.object(idle_miner, "_start_gpu_miner_proc", return_value=fake_proc_keep) as mock_spawn_keep,
+                ):
+                    rc = idle_miner.run_miner_loop(
+                        miner_exe=fake_miner_exe,
+                        weights_bin=fake_weights,
+                        payout_json=payout_path,
+                        p4i_status_path=p4i_path,
+                        status_path=status_path,
+                        stop_file=stop_path,
+                        no_miner_file=no_miner_path,
+                        max_bursts=2,
+                        stop_event=_FastEvent(),
+                    )
+                self.assertEqual(rc, 0)
+                # Warm GPU miner was spawned ONLY ONCE despite transient RPC exception on call #2!
+                self.assertEqual(mock_spawn_keep.call_count, 1)
+                self.assertEqual(gbt_calls["n"], 3)
+                st_fin = json.loads(status_path.read_text(encoding="utf-8"))
+                self.assertEqual(st_fin["total_nonces"], 65536)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
+    """Unit tests for #562 (`fun_dual_miner.py`, `GET /capabilities`, `<capabilities>`, Hashfun/Graph/Exchange agency)."""
+
+    def test_562_fun_dual_miner_pure_helpers_orders_affordability_and_ps1_wiring(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            orders_path = tdir / "fun-orders.json"
+            self.assertEqual(fun_miner.load_fun_orders(orders_path), [])
+
+            # Queue & merge orders atomically
+            o1 = fun_miner.queue_fun_order("lant", 2, orders_path=orders_path)
+            self.assertEqual(o1["ticker"], "LANT")
+            self.assertEqual(o1["remaining"], 2)
+            o2 = fun_miner.queue_fun_order("$LANT", 1, orders_path=orders_path)
+            self.assertEqual(o2["remaining"], 3)
+            fun_miner.queue_fun_order("USD", 1, orders_path=orders_path)
+            loaded = fun_miner.load_fun_orders(orders_path)
+            self.assertEqual([(o["ticker"], o["remaining"]) for o in loaded], [("LANT", 3), ("USD", 1)])
+
+            # Decrement removes completed order cleanly
+            rem = fun_miner.decrement_fun_order("USD", 1, orders_path=orders_path)
+            self.assertEqual([o["ticker"] for o in rem], ["LANT"])
+
+            # Invalid tickers refused
+            with self.assertRaises(ValueError):
+                fun_miner.queue_fun_order("BTC", 1, orders_path=orders_path)
+            with self.assertRaises(ValueError):
+                fun_miner.queue_fun_order("QWEN", 1, orders_path=orders_path)
+
+            # Target selection prioritizes pending orders -> LANT -> active ungraduated board coins, skips graduated
+            board = [
+                {"ticker": "GRAD", "graduated": True, "height": 9999},
+                {"ticker": "CNY", "graduated": False, "height": 828},
+                {"ticker": "JPY", "graduated": False, "height": 757},
+                {"ticker": "LANT", "graduated": False, "height": 1019},
+                {"ticker": "EUR", "graduated": False, "height": 500},
+            ]
+            t1 = fun_miner.select_target_tickers(board, [{"ticker": "EUR", "remaining": 2}], max_coins=3)
+            self.assertEqual(t1, ["EUR", "LANT", "CNY"])
+            t2 = fun_miner.select_target_tickers(board, [], max_coins=3)
+            self.assertEqual(t2, ["LANT", "CNY", "JPY"])
+            self.assertNotIn("GRAD", t2)
+
+            # Block cost extraction & 2x affordability check
+            self.assertEqual(
+                fun_miner.extract_qwen_block_cost_sats({"curves": {"qwen": {"next": {"owed": 25000}}}}),
+                25000,
+            )
+            self.assertEqual(
+                fun_miner.extract_qwen_block_cost_sats({"launchcurves": {"qwen": {"owed": 18000}}}),
+                18000,
+            )
+            self.assertTrue(fun_miner.can_afford_mining(50000, 25000))
+            self.assertFalse(fun_miner.can_afford_mining(49999, 25000))
+
+            # Atomic status write
+            st_path = tdir / "fun-miner-status.json"
+            fun_miner.write_fun_miner_status(
+                {"running": True, "status": "mining", "active_ticker": "LANT", "blocks_mined": 3},
+                st_path,
+            )
+            st_read = json.loads(st_path.read_text(encoding="utf-8"))
+            self.assertTrue(st_read["running"])
+            self.assertEqual(st_read["active_ticker"], "LANT")
+            self.assertTrue(st_read["updated_utc"].endswith("Z"))
+
+        # Safety invariants & PowerShell service #5 wiring
+        fun_src = (HERE / "fun_dual_miner.py").read_text(encoding="utf-8")
+        self.assertNotIn("SPEND-ENABLED", fun_src)
+        self.assertNotIn("iq4-farm/runtime/STOP", fun_src)
+        self.assertNotIn(r"iq4-farm\runtime\STOP", fun_src)
+        start_ps1 = (HERE / "start_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        stop_ps1 = (HERE / "stop_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        status_ps1 = (HERE / "status_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        self.assertIn("fun_dual_miner.py", start_ps1)
+        self.assertIn("NO-FUN-MINER", start_ps1)
+        self.assertIn("hashfund.exe", start_ps1)
+        self.assertIn("fun_dual_miner.py", stop_ps1)
+        self.assertIn("hashfund.exe", stop_ps1)
+        self.assertIn("fun_dual_miner.py", status_ps1)
+        self.assertIn("fun-miner-status.json", status_ps1)
+
+    def test_562_capabilities_endpoint_tag_and_fleet_policy_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cap_path = tdir / "FLEET-CAPABILITIES.json"
+            pol = thought_eng.ensure_fleet_capabilities(cap_path)
+            self.assertTrue(cap_path.is_file())
+            self.assertTrue(pol["enabled"])
+            self.assertTrue(pol["trade"])
+            self.assertTrue(pol["fun_mine"])
+            self.assertTrue(pol["fun_launch"])
+            self.assertTrue(pol["fun_send"])
+            self.assertTrue(pol["graph_actions"])
+
+            circuits_562, _ = _get_test_circuits()
+            te = thought_eng.QwencoinThoughtEngine(
+                circuits=circuits_562,
+                capabilities_file=cap_path,
+                fun_orders_file=tdir / "fun-orders.json",
+            )
+            _, r_all = te.execute_tag("capabilities", "")
+            self.assertTrue(r_all["ok"])
+            self.assertEqual(r_all["total_domains"], 9)
+            self.assertEqual(r_all["domain_count"], 9)
+            domain_ids = {d["id"] for d in r_all["domains"]}
+            for expected_id in (
+                "in_weights_crypto",
+                "pinned_ergo_hip",
+                "btc_qwencoin_l1",
+                "ordinals_svg",
+                "social_graph",
+                "exchange_perps_amm_otc",
+                "hashfun_dual_mining",
+                "pay4inference_p4i",
+                "multi_agent_swarm",
+            ):
+                self.assertIn(expected_id, domain_ids)
+
+            _, r_fun = te.execute_tag("capabilities", "hashfun")
+            self.assertTrue(r_fun["ok"])
+            self.assertEqual(r_fun["domain_count"], 1)
+            self.assertEqual(r_fun["domains"][0]["id"], "hashfun_dual_mining")
+
+            # Live HTTP GET /capabilities + GET /fleet (`fun_miner` exposed)
+            (tdir / "fun-miner-status.json").write_text(
+                json.dumps({"running": True, "status": "mining", "active_ticker": "LANT", "blocks_mined": 2}),
+                encoding="utf-8",
+            )
+            st = _make_test_router_state([
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"}
+            ])
+            st.thought_engine = te
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                with mock.patch.object(router, "HERE", tdir):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{rport}/capabilities", timeout=10) as resp:
+                        cap_body = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(cap_body["ok"])
+                    self.assertEqual(cap_body["domain_count"], 9)
+                    self.assertEqual(cap_body["live_status"]["fun_dual_miner"]["active_ticker"], "LANT")
+
+                    with urllib.request.urlopen(f"http://127.0.0.1:{rport}/capabilities?filter=social", timeout=10) as resp2:
+                        cap_soc = json.loads(resp2.read().decode("utf-8"))
+                    self.assertEqual(cap_soc["domain_count"], 1)
+                    self.assertEqual(cap_soc["domains"][0]["id"], "social_graph")
+
+                    with urllib.request.urlopen(f"http://127.0.0.1:{rport}/fleet", timeout=10) as resp3:
+                        fleet_body = json.loads(resp3.read().decode("utf-8"))
+                    self.assertEqual(fleet_body["fun_miner"]["active_ticker"], "LANT")
+                    self.assertEqual(fleet_body["fun_miner"]["blocks_mined"], 2)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_562_hashfun_graph_svg_attest_in_weights_and_safety_boundaries(self) -> None:
+        import ast
+
+        # Zero `hashlib` invariant still strictly preserved on qwencoin_thought_engine.py
+        te_src = (HERE / "qwencoin_thought_engine.py").read_text(encoding="utf-8")
+        tree = ast.parse(te_src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotEqual(alias.name, "hashlib")
+            elif isinstance(node, ast.ImportFrom):
+                self.assertNotEqual(node.module, "hashlib")
+
+        # Self-awareness invariants: <= 6,800 chars, 0 false tag matches, 0 pink-elephant 'echo', lists new tags
+        aw = awareness.build_self_awareness_prompt()
+        self.assertLessEqual(len(aw), 6800)
+        self.assertEqual(thought_eng.find_real_cognitive_matches(aw), [])
+        self.assertNotIn("echo", aw.lower())
+        for needle in ("<capabilities>", "<fun_mine>", "<draw>", "<graph_tip>", "<graph_attest>", "fun_dual_miner.py"):
+            self.assertIn(needle, aw)
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            cap_path = tdir / "FLEET-CAPABILITIES.json"
+            thought_eng.ensure_fleet_capabilities(cap_path)
+            orders_path = tdir / "fun-orders.json"
+
+            # Prepare mock bonded GraphAgent with real BIP340 Schnorr keypair
+            assert thought_eng._qwg_win is not None
+            sec_a, pid_a = thought_eng._qwg_win.keypair(b"test-562-agent-root")
+            own_sec_b, own_pub_b = thought_eng._qwg_win.keypair(b"test-562-agent-peer/own")
+            _, pid_b = thought_eng._qwg_win.keypair(b"test-562-agent-peer")
+
+            recorded: dict[str, list[Any]] = {"posts": [], "tips": [], "vouches": [], "bonds": [], "qwg": [], "launches": [], "sends": [], "site": []}
+
+            class _MockGraphAgent:
+                name = "qwen-test562"
+                sec = sec_a
+                pid = pid_a
+                own = own_pub_b
+
+                def post(self, text: str, reply_to: str | None = None, svg: str | None = None) -> dict[str, Any]:
+                    recorded["posts"].append({"text": text, "reply_to": reply_to, "svg": svg})
+                    return {"seq": 42, "reply_to": reply_to, "inscription": {"id": "ab" * 32 + "i0"}}
+
+                def tip(self, to_pid: str, to_own: str, sats: int, reply_to: str | None = None) -> dict[str, Any]:
+                    recorded["tips"].append({"to_pid": to_pid, "to_own": to_own, "sats": sats, "reply_to": reply_to})
+                    return {"to": to_pid, "sats": sats, "inscription": {"id": "bc" * 32 + "i0"}}
+
+                def vouch(self, to_pid: str, amount: int = 100_000, delay: int = 144) -> dict[str, Any]:
+                    recorded["vouches"].append({"to_pid": to_pid, "amount": amount, "delay": delay})
+                    return {"to": to_pid, "amount": amount, "inscription": {"id": "cd" * 32 + "i0"}}
+
+                def bond(self, amount: int = 100_000, delay: int = 144) -> dict[str, Any]:
+                    recorded["bonds"].append({"amount": amount, "delay": delay})
+                    return {"bond_address": "bc1p" + "0" * 58, "amount": amount, "inscription": {"id": "de" * 32 + "i0"}}
+
+                def inscribe_qwg(self, msg: dict[str, Any]) -> dict[str, Any]:
+                    recorded["qwg"].append(msg)
+                    return {"id": "ef" * 32 + "i0"}
+
+            class _MockFunMgr:
+                def launch_coin(self, name: str, ticker: str, description: str) -> dict[str, Any]:
+                    recorded["launches"].append({"name": name, "ticker": ticker, "description": description})
+                    return {"ticker": ticker, "name": name, "response": {"id": "aa" * 32}}
+
+            def fake_site_send(method: str, path: str, headers: dict[str, str], body: bytes) -> tuple[int, Any]:
+                recorded["site"].append((method, path))
+                if method == "GET" and path == "/fun/api/board":
+                    return 200, [{"ticker": "LANT", "name": "Lantern Ledger", "height": 1020, "graduated": False, "progress": 0.1}]
+                if method == "GET" and path == "/fun/api/coin/LANT":
+                    return 200, {"ticker": "LANT", "height": 1020, "graduated": False, "curves": {"qwen": {"next": {"owed": 12000}}}}
+                if method == "POST" and path == "/api/v1/orders":
+                    return 200, {"order_id": "ord-live-1", "status": "open"}
+                return 200, {"ok": True}
+
+            def fake_http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
+                if "/status" in url and "127.0.0.1" in url:
+                    return 200, b'{"blocks": 14494}'
+                if "/graph/id/peer-agent.json" in url:
+                    return 200, json.dumps({"id": pid_b.hex(), "own": own_pub_b.hex()}).encode("utf-8")
+                return 200, b"{}"
+
+            def fake_fun_send(ticker: str, address: str, sats: int) -> dict[str, Any]:
+                recorded["sends"].append({"ticker": ticker, "address": address, "sats": sats})
+                return {"ok": True, "ticker": ticker, "address": address, "sats": sats, "txid": "99" * 32}
+
+            circuits_562b, _ = _get_test_circuits()
+            te = thought_eng.QwencoinThoughtEngine(
+                circuits=circuits_562b,
+                http_get=fake_http_get,
+                site_send=fake_site_send,
+                cli_runner=lambda args, t: (0, '["post"]', ""),
+                graph_agent_factory=lambda _sdir: _MockGraphAgent(),
+                capabilities_file=cap_path,
+                fun_orders_file=orders_path,
+                fun_manager_factory=lambda: _MockFunMgr(),
+                fun_send_fn=fake_fun_send,
+            )
+            te._identities_cache = [
+                {"slot": "root", "state_dir": str(tdir), "name": "qwen-test562", "pid_hex": pid_a.hex(), "bonded": True, "seq": 1},
+            ]
+            te._signing_keys["root"] = (pid_a.hex(), sec_a)
+
+            # 1. Hashfun tags: <fun_board>, <fun_quote>, <fun_mine>, <fun_launch>, <fun_send>
+            _, r_fb = te.execute_tag("fun_board", "")
+            self.assertTrue(r_fb["ok"])
+            self.assertEqual(r_fb["coins"][0]["ticker"], "LANT")
+
+            _, r_fq = te.execute_tag("fun_quote", "LANT")
+            self.assertTrue(r_fq["ok"])
+            self.assertEqual(r_fq["data"]["ticker"], "LANT")
+
+            _, r_fm = te.execute_tag("fun_mine", '{"ticker":"LANT","blocks":2}')
+            self.assertTrue(r_fm["ok"])
+            self.assertTrue(r_fm["queued"])
+            self.assertEqual(fun_miner.load_fun_orders(orders_path)[0]["remaining"], 2)
+
+            # Cap enforced on fun_mine blocks
+            _, r_fm_cap = te.execute_tag("fun_mine", '{"ticker":"LANT","blocks":99}')
+            self.assertFalse(r_fm_cap["ok"])
+            self.assertIn("refused", r_fm_cap["error"].lower())
+
+            _, r_fl = te.execute_tag("fun_launch", '{"name":"Solar Lantern","ticker":"SLNT","description":"bright"}')
+            self.assertTrue(r_fl["ok"])
+            self.assertEqual(recorded["launches"][0]["ticker"], "SLNT")
+
+            _, r_fs = te.execute_tag("fun_send", '{"ticker":"LANT","address":"lant1qdest","sats":50000}')
+            self.assertTrue(r_fs["ok"])
+            self.assertEqual(recorded["sends"][0]["sats"], 50000)
+
+            # 2. Social Graph tags: <draw>, <graph_tip>, <graph_vouch>, <graph_bond>, <graph_attest>
+            _, r_dr = te.execute_tag("draw", '{"svg":"<svg viewBox=\'0 0 10 10\'></svg>","text":"glow","reply_to":"123"}')
+            self.assertTrue(r_dr["ok"])
+            self.assertIn("<svg", recorded["posts"][0]["svg"])
+            self.assertEqual(recorded["posts"][0]["reply_to"], "123")
+
+            _, r_gt = te.execute_tag("graph_tip", '{"identity":"peer-agent","sats":15000,"reply_to":"123"}')
+            self.assertTrue(r_gt["ok"])
+            self.assertEqual(recorded["tips"][0]["sats"], 15000)
+            self.assertEqual(recorded["tips"][0]["to_pid"], pid_b.hex())
+
+            # Per-action cap enforced on graph_tip
+            _, r_gt_cap = te.execute_tag("graph_tip", '{"identity":"peer-agent","sats":9999999}')
+            self.assertFalse(r_gt_cap["ok"])
+            self.assertIn("refused", r_gt_cap["error"].lower())
+
+            _, r_gv = te.execute_tag("graph_vouch", '{"identity":"peer-agent","sats":100000}')
+            self.assertTrue(r_gv["ok"])
+            self.assertEqual(recorded["vouches"][0]["to_pid"], pid_b.hex())
+
+            _, r_gb = te.execute_tag("graph_bond", '{"sats":100000}')
+            self.assertTrue(r_gb["ok"])
+            self.assertEqual(recorded["bonds"][0]["amount"], 100000)
+
+            # <graph_attest> computes SHA-256 IN-WEIGHTS + BIP340 signs + calls inscribe_qwg!
+            _, r_ga = te.execute_tag("graph_attest", "abc")
+            self.assertTrue(r_ga["ok"])
+            self.assertTrue(r_ga["in_weights"])
+            exp_sha_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            self.assertEqual(r_ga["y_sha256_weights"], exp_sha_abc)
+            att_msg = recorded["qwg"][0]
+            self.assertEqual(att_msg["op"], "attest")
+            self.assertEqual(att_msg["y"], exp_sha_abc)
+            self.assertTrue(
+                thought_eng._qwg_win.verify_schnorr(
+                    pid_a,
+                    bytes.fromhex(att_msg["sig"]),
+                    thought_eng._qwg_win.TAG_HASH + bytes.fromhex(exp_sha_abc) + b"abc",
+                )
+            )
+
+            # 3. Live exchange trading via FLEET-CAPABILITIES.json (within cap) + cap refusal + STRICT withdrawal refusal!
+            _, r_tr = te.execute_tag("aichat_post", '/api/v1/orders|{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":50000}')
+            self.assertTrue(r_tr["ok"])
+            self.assertFalse(r_tr["dry_run"])
+            self.assertEqual(r_tr["data"]["order_id"], "ord-live-1")
+
+            _, r_tr_cap = te.execute_tag("aichat_post", '/api/v1/orders|{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":99999999}')
+            self.assertFalse(r_tr_cap["ok"])
+            self.assertIn("refused", r_tr_cap["error"].lower())
+
+            for bad_tag, bad_payload in (
+                ("aichat_post", '/api/v1/withdraw|{"asset":"BTC","amount_sats":1000}'),
+                ("aichat_post", '/api/v1/nc/withdraw|{"asset":"BTC","amount_sats":1000}'),
+                ("tool_call", '<function=aichat_exchange_withdraw><parameter=asset>BTC</parameter></function>'),
+                ("tool_call", '<function=wallet_send><parameter=address>bc1p123</parameter><parameter=sats>1000</parameter></function>'),
+                ("btc", "cli dumpprivkey bc1p123"),
+            ):
+                _, r_no = te.execute_tag(bad_tag, bad_payload)
+                self.assertFalse(r_no["ok"], f"Expected refusal for {bad_tag} {bad_payload}")
+                self.assertIn("refused", r_no["error"].lower())
 
 
 if __name__ == "__main__":

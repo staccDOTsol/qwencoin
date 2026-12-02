@@ -18,6 +18,7 @@ live local LLM inference:
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
 import json
@@ -368,22 +369,46 @@ def load_payout_address(payout_json: Path = PAYOUT_JSON) -> str:
     return ""
 
 
-def run_qwencoin_cli(
-    *args: str,
+class _MinerProcessError(RuntimeError):
+    """Raised ONLY when the qwork-rocm-miner.exe child process itself fails/exits."""
+
+
+def _format_stdin_param(val: Any) -> str:
+    if isinstance(val, (dict, list)):
+        return json.dumps(val, separators=(",", ":"))
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if val is None:
+        return "null"
+    return str(val)
+
+
+def run_qwencoin_cli_stdin(
+    method: str,
+    params: list[Any] | None = None,
+    *,
     cli_exe: Path = QWENCOIN_CLI_EXE,
     datadir: Path = QWENCOIN_DATADIR,
     rpcport: int = QWENCOIN_RPC_PORT,
     timeout: float = 20.0,
 ) -> Any:
-    """Invoke local `qwencoin-cli.exe` (wallet-free unless caller explicitly specifies)."""
+    """Invoke `qwencoin-cli.exe -stdin <method>` piping ALL params via stdin (never CLI argv).
+
+    Completely avoids Windows' 32,767-char CreateProcess command-line limit (`WinError 206`)
+    even for multi-MB `submitblock` payloads.
+    """
     cmd = [
         str(cli_exe),
         f"-datadir={datadir}",
         f"-rpcport={int(rpcport)}",
-        *[str(a) for a in args],
+        "-stdin",
+        str(method),
     ]
+    param_list = list(params) if params is not None else []
+    stdin_text = ("\n".join(_format_stdin_param(p) for p in param_list) + "\n") if param_list else ""
     r = subprocess.run(
         cmd,
+        input=stdin_text,
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -391,7 +416,7 @@ def run_qwencoin_cli(
     )
     if r.returncode != 0:
         detail = (r.stderr or r.stdout or "").strip()
-        raise RuntimeError(f"qwencoin-cli {args[0] if args else ''} failed (rc={r.returncode}): {detail[:240]}")
+        raise RuntimeError(f"qwencoin-cli -stdin {method} failed (rc={r.returncode}): {detail[:240]}")
     out = r.stdout.strip()
     if not out:
         return ""
@@ -401,10 +426,128 @@ def run_qwencoin_cli(
         return out
 
 
+def rpc_call(
+    method: str,
+    params: list[Any] | None = None,
+    *,
+    datadir: Path = QWENCOIN_DATADIR,
+    rpcport: int = QWENCOIN_RPC_PORT,
+    timeout: float = 20.0,
+    cli_exe: Path = QWENCOIN_CLI_EXE,
+) -> Any:
+    """Direct Bitcoin/Qwencoin Core HTTP JSON-RPC 1.0 using `{datadir}/.cookie`, with `-stdin` fallback.
+
+    Reads `.cookie` fresh on each call (handles `qwencoind` restarts automatically, never logs secrets),
+    supports arbitrarily large `submitblock` payloads (zero Windows `WinError 206`), and falls back to
+    `qwencoin-cli.exe -stdin <method>` (never passing params on argv) if `.cookie` is absent or auth fails.
+    """
+    param_list = list(params) if params is not None else []
+    cookie_path = Path(datadir) / ".cookie"
+    cookie_val = ""
+    try:
+        if cookie_path.is_file():
+            cookie_val = cookie_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        cookie_val = ""
+
+    if cookie_val:
+        url = f"http://127.0.0.1:{int(rpcport)}/"
+        auth_b64 = base64.b64encode(cookie_val.encode("utf-8")).decode("ascii")
+        body = json.dumps(
+            {"jsonrpc": "1.0", "id": "idle-miner", "method": str(method), "params": param_list},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={
+                "Authorization": f"Basic {auth_b64}",
+                "Content-Type": "text/plain",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw_body = resp.read().decode("utf-8", "replace")
+            obj = json.loads(raw_body) if raw_body.strip() else {}
+            if isinstance(obj, dict):
+                if obj.get("error") is not None:
+                    err = obj["error"]
+                    if isinstance(err, dict):
+                        raise RuntimeError(
+                            f"RPC {method} error {err.get('code')}: {str(err.get('message') or '')[:200]}"
+                        )
+                    raise RuntimeError(f"RPC {method} error: {str(err)[:200]}")
+                return obj.get("result")
+            return obj
+        except urllib.error.HTTPError as he:
+            try:
+                # 401/403 -> fall back to -stdin CLI (e.g., rpcuser/rpcpassword config instead of .cookie)
+                if he.code in (401, 403):
+                    pass
+                else:
+                    err_txt = ""
+                    try:
+                        err_txt = he.read().decode("utf-8", "replace")
+                    except Exception:
+                        err_txt = ""
+                    try:
+                        err_obj = json.loads(err_txt) if err_txt.strip() else {}
+                    except ValueError:
+                        err_obj = {}
+                    if isinstance(err_obj, dict) and err_obj.get("error") is not None:
+                        err = err_obj["error"]
+                        if isinstance(err, dict):
+                            raise RuntimeError(
+                                f"RPC {method} error {err.get('code')}: {str(err.get('message') or '')[:200]}"
+                            ) from None
+                        raise RuntimeError(f"RPC {method} error: {str(err)[:200]}") from None
+                    raise RuntimeError(f"RPC {method} HTTP {he.code}: {err_txt[:200]}") from None
+            finally:
+                try:
+                    he.close()
+                except Exception:
+                    pass
+        except (urllib.error.URLError, OSError, TimeoutError) as ue:
+            # Connection/transport failure: fall back to -stdin CLI if available, else raise clean error
+            if not Path(cli_exe).is_file():
+                raise RuntimeError(f"RPC {method} couldn't connect: {ue}") from None
+
+    return run_qwencoin_cli_stdin(
+        str(method),
+        param_list,
+        cli_exe=cli_exe,
+        datadir=datadir,
+        rpcport=rpcport,
+        timeout=timeout,
+    )
+
+
+def run_qwencoin_cli(
+    *args: str,
+    cli_exe: Path = QWENCOIN_CLI_EXE,
+    datadir: Path = QWENCOIN_DATADIR,
+    rpcport: int = QWENCOIN_RPC_PORT,
+    timeout: float = 20.0,
+) -> Any:
+    """Backward-compatible helper delegating to `-stdin` CLI (never passes params on argv)."""
+    if not args:
+        raise ValueError("missing RPC method")
+    return run_qwencoin_cli_stdin(
+        str(args[0]),
+        list(args[1:]),
+        cli_exe=cli_exe,
+        datadir=datadir,
+        rpcport=rpcport,
+        timeout=timeout,
+    )
+
+
 def resolve_script_pubkey(
     payout_addr: str,
     *,
-    cli_fn: Callable[..., Any] = run_qwencoin_cli,
+    rpc_fn: Callable[..., Any] | None = None,
+    cli_fn: Callable[..., Any] | None = None,
 ) -> bytes:
     """Resolve `scriptPubKey` via wallet-free `validateaddress <payout_addr>`.
 
@@ -414,7 +557,12 @@ def resolve_script_pubkey(
     addr = (payout_addr or "").strip()
     if not addr:
         raise ValueError("empty payout address")
-    info = cli_fn("validateaddress", addr, timeout=15.0)
+    if rpc_fn is not None:
+        info = rpc_fn("validateaddress", [addr], timeout=15.0)
+    elif cli_fn is not None:
+        info = cli_fn("validateaddress", addr, timeout=15.0)
+    else:
+        info = rpc_call("validateaddress", [addr], timeout=15.0)
     if not isinstance(info, dict) or not info.get("isvalid"):
         raise ValueError(f"invalid payout address {addr!r}: {info!r}")
     spk_hex = str(info.get("scriptPubKey") or "").strip()
@@ -639,8 +787,15 @@ def run_miner_loop(
         print(f"[idle-miner] {status['last_error']}", flush=True)
         return 0
 
-    def _cli(*args: str, timeout: float = 20.0) -> Any:
-        return run_qwencoin_cli(*args, cli_exe=cli_exe, datadir=datadir, rpcport=rpcport, timeout=timeout)
+    def _rpc(method: str, params: list[Any] | None = None, *, timeout: float = 20.0) -> Any:
+        return rpc_call(
+            method,
+            params,
+            datadir=datadir,
+            rpcport=rpcport,
+            timeout=timeout,
+            cli_exe=cli_exe,
+        )
 
     proc: subprocess.Popen[str] | None = None
     payout_addr = ""
@@ -714,13 +869,13 @@ def run_miner_loop(
                         write_miner_status(status, status_path)
                         ev.wait(5.0)
                         continue
-                    payout_spk = resolve_script_pubkey(addr, cli_fn=_cli)
+                    payout_spk = resolve_script_pubkey(addr, rpc_fn=_rpc)
                     payout_addr = addr
                     status["payout_address"] = payout_addr
                     status["last_error"] = ""
                     print(f"[idle-miner] resolved payout {payout_addr} via validateaddress", flush=True)
 
-                bc_now = _cli("getblockchaininfo", timeout=15.0)
+                bc_now = _rpc("getblockchaininfo", [], timeout=15.0)
                 if isinstance(bc_now, dict) and int(bc_now.get("blocks", 0)) < int(bc_now.get("headers", 0)):
                     status["running"] = False
                     status["status"] = f"catching_tip_{bc_now.get('blocks')}/{bc_now.get('headers')}"
@@ -729,7 +884,7 @@ def run_miner_loop(
                     ev.wait(2.0)
                     continue
 
-                tmpl = _cli("getblocktemplate", json.dumps({"rules": ["segwit"]}), timeout=20.0)
+                tmpl = _rpc("getblocktemplate", [{"rules": ["segwit"]}], timeout=20.0)
                 if not isinstance(tmpl, dict) or "height" not in tmpl:
                     raise RuntimeError(f"unexpected getblocktemplate response: {str(tmpl)[:120]}")
 
@@ -756,7 +911,10 @@ def run_miner_loop(
                     continue
 
                 if proc is None or proc.poll() is not None:
-                    proc = _start_gpu_miner_proc(miner_exe, weights_bin, gpu_mode, gpu_batch)
+                    try:
+                        proc = _start_gpu_miner_proc(miner_exe, weights_bin, gpu_mode, gpu_batch)
+                    except Exception as me:
+                        raise _MinerProcessError(str(me)) from me
 
                 height = int(tmpl["height"])
                 bits_hex = str(tmpl["bits"])
@@ -765,15 +923,18 @@ def run_miner_loop(
 
                 assert proc.stdin is not None and proc.stdout is not None
                 t0 = time.monotonic()
-                proc.stdin.write(f"{header76.hex()} {bits_hex} 0 {int(gpu_burst)}\n")
-                proc.stdin.flush()
-                resp_line = proc.stdout.readline()
+                try:
+                    proc.stdin.write(f"{header76.hex()} {bits_hex} 0 {int(gpu_burst)}\n")
+                    proc.stdin.flush()
+                    resp_line = proc.stdout.readline()
+                except Exception as ioe:
+                    raise _MinerProcessError(f"ROCm miner pipe I/O error: {ioe}") from ioe
                 dt = max(time.monotonic() - t0, 1e-6)
 
                 parsed = parse_miner_response(resp_line, default_nonces=gpu_burst, elapsed_s=dt)
                 kind = parsed["kind"]
                 if kind == "error":
-                    raise RuntimeError(f"ROCm miner error: {parsed.get('error')}")
+                    raise _MinerProcessError(f"ROCm miner error: {parsed.get('error')}")
 
                 fails = 0
                 bursts_done += 1
@@ -794,7 +955,7 @@ def run_miner_loop(
                     )
                     if not dry_run:
                         try:
-                            sub = _cli("submitblock", block_hex, timeout=180.0)
+                            sub = _rpc("submitblock", [block_hex], timeout=180.0)
                             accepted = (sub == "" or sub is None)
                             if accepted:
                                 status["blocks_accepted"] = int(status["blocks_accepted"]) + 1
@@ -825,7 +986,10 @@ def run_miner_loop(
                 fails += 1
                 msg = str(e)
                 low = msg.lower()
-                if "downloading" in low or "initial sync" in low or "not connected" in low or "couldn't connect" in low:
+                miner_broken = isinstance(e, _MinerProcessError) or (proc is not None and proc.poll() is not None)
+                if (not miner_broken) and (
+                    "downloading" in low or "initial sync" in low or "not connected" in low or "couldn't connect" in low
+                ):
                     status["running"] = False
                     status["status"] = "waiting_sync"
                     status["last_error"] = msg[:160]
@@ -838,8 +1002,11 @@ def run_miner_loop(
                     status["last_error"] = msg[:180]
                     write_miner_status(status, status_path)
                     print(f"[idle-miner] exception (retry in {delay:.0f}s): {msg[:200]}", flush=True)
-                    _stop_child_proc(proc)
-                    proc = None
+                    # Only tear down/restart qwork-rocm-miner.exe if the miner child itself failed/exited;
+                    # transient getblockchaininfo/getblocktemplate RPC hiccups keep the warm GPU miner alive!
+                    if miner_broken:
+                        _stop_child_proc(proc)
+                        proc = None
                     ev.wait(delay)
     finally:
         _stop_child_proc(proc)

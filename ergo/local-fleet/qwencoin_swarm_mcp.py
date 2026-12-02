@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Zero-dependency Python JSON-RPC 2.0 stdio MCP server for the local Qwencoin Swarm fleet.
 
-Exposes 10 crisp tools:
+Exposes 13 crisp tools:
   - swarm_roster: GET http://127.0.0.1:19410/swarm/roster
   - swarm_fanout: POST http://127.0.0.1:19410/swarm/fanout
   - ergo_hip_probe: POST http://127.0.0.1:19410/ergo/probe
@@ -12,6 +12,9 @@ Exposes 10 crisp tools:
   - aichat_graph_post: POST /think/exec (tag="graph_post")
   - btc_query: POST /think/exec (tag="btc")
   - ord_query: POST /think/exec (tag="ord")
+  - aichat_capabilities: POST /think/exec (tag="capabilities")
+  - fun_mine: POST /think/exec (tag="fun_mine")
+  - fun_launch: POST /think/exec (tag="fun_launch")
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ import urllib.request
 from typing import Any
 
 SERVER_NAME = "qwencoin-swarm-mcp"
-SERVER_VERSION = "1.1.0"
+SERVER_VERSION = "1.2.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
@@ -267,6 +270,47 @@ class QwencoinSwarmMCPServer:
                 },
                 "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
             },
+            {
+                "name": "aichat_capabilities",
+                "description": "List all 9 live aichat.fyi/Qwencoin capability domains plus live miner, fun-miner, wallet, and route status.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "filter": {"type": "string", "default": "", "description": "Optional domain/keyword filter."},
+                    },
+                    "additionalProperties": False,
+                },
+                "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True},
+            },
+            {
+                "name": "fun_mine",
+                "description": "Queue Hashfun coin mining blocks on aichat.fyi via local dual-miner.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "ticker": {"type": "string", "description": "Hashfun coin ticker, e.g. LANT."},
+                        "blocks": {"type": "integer", "default": 1, "minimum": 1, "maximum": 5, "description": "Blocks to mine (default 1)."},
+                    },
+                    "required": ["ticker"],
+                    "additionalProperties": False,
+                },
+                "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+            },
+            {
+                "name": "fun_launch",
+                "description": "Launch a new Hashfun coin with its own bonding curves on aichat.fyi.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "description": "Coin name."},
+                        "ticker": {"type": "string", "description": "2-10 uppercase alphanumeric ticker."},
+                        "description": {"type": "string", "default": "", "description": "Optional short description."},
+                    },
+                    "required": ["name", "ticker"],
+                    "additionalProperties": False,
+                },
+                "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+            },
         ]
 
     def _tool_swarm_roster(self, _args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -343,7 +387,7 @@ class QwencoinSwarmMCPServer:
             err = err or (p_status != 200)
         return out, err
 
-    def _think_exec(self, tag: str, payload: str, *, timeout: float = 30.0) -> tuple[dict[str, Any], bool]:
+    def _think_exec(self, tag: str, payload: Any, *, timeout: float = 30.0) -> tuple[dict[str, Any], bool]:
         status, data = _http_json(
             f"{ROUTER_BASE}/think/exec",
             method="POST",
@@ -392,6 +436,37 @@ class QwencoinSwarmMCPServer:
         timeout = 90.0 if cmd.lower().startswith("inscribe") else 30.0
         return self._think_exec("ord", cmd, timeout=timeout)
 
+    def _tool_aichat_capabilities(self, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        filt = str(args.get("filter") or "").strip()
+        return self._think_exec("capabilities", filt, timeout=15.0)
+
+    def _tool_fun_mine(self, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        ticker = str(args.get("ticker") or "").strip().upper().lstrip("$")
+        if not ticker:
+            return {"ok": False, "error": "ticker is required"}, True
+        raw_blocks = args.get("blocks", 1)
+        if isinstance(raw_blocks, bool):
+            return {"ok": False, "error": "blocks must be an integer"}, True
+        try:
+            blocks = int(raw_blocks)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": f"invalid blocks value: {raw_blocks!r}"}, True
+        if blocks < 1:
+            return {"ok": False, "error": "blocks must be >= 1"}, True
+        return self._think_exec("fun_mine", {"ticker": ticker, "blocks": blocks}, timeout=30.0)
+
+    def _tool_fun_launch(self, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+        name = str(args.get("name") or "").strip()
+        ticker = str(args.get("ticker") or "").strip().upper().lstrip("$")
+        description = str(args.get("description") or "").strip()
+        if not name or not ticker:
+            return {"ok": False, "error": "name and ticker are required"}, True
+        return self._think_exec(
+            "fun_launch",
+            {"name": name, "ticker": ticker, "description": description},
+            timeout=90.0,
+        )
+
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(arguments, dict):
             raise ValueError("Tool `arguments` must be a JSON object")
@@ -406,6 +481,9 @@ class QwencoinSwarmMCPServer:
             "aichat_graph_post": self._tool_aichat_graph_post,
             "btc_query": self._tool_btc_query,
             "ord_query": self._tool_ord_query,
+            "aichat_capabilities": self._tool_aichat_capabilities,
+            "fun_mine": self._tool_fun_mine,
+            "fun_launch": self._tool_fun_launch,
         }
         if name not in handlers:
             raise LookupError(f"Unknown tool: {name}")

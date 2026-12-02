@@ -61,8 +61,13 @@ RUNTIME_DIR = IQ4_FARM_DIR / "runtime"
 QWEN_DIR = RUNTIME_DIR / "qwencoin"
 ORD_DIR = RUNTIME_DIR / "ord"
 STATE_DIR = RUNTIME_DIR / "state"
+FUN_DIR = RUNTIME_DIR / "fun"
 POST_WALLET_FILE = STATE_DIR / "post-wallet.json"
 SPEND_SWITCH_FILE = RUNTIME_DIR / "SPEND-ENABLED"
+FLEET_RUNTIME_DIR = HERE / "runtime"
+FLEET_CAPABILITIES_FILE = FLEET_RUNTIME_DIR / "FLEET-CAPABILITIES.json"
+FUN_ORDERS_FILE = FLEET_RUNTIME_DIR / "fun-orders.json"
+QWORK_BIN = Path(r"C:\Users\User\Downloads\Inkling-Q8-HF\backends\windows-x64-webgpu\model\qwork.bin")
 BIN_DIR = Path(r"C:\Users\User\.gemini\antigravity\scratch\inkling-windows-release\stage\backends\windows-x64-webgpu\bin")
 
 RPC_PORT = 8732
@@ -82,6 +87,67 @@ try:
     import qwg_win as _qwg_win  # type: ignore[import-not-found]
 except Exception:
     _qwg_win = None
+
+try:
+    import fun_win as _fun_win  # type: ignore[import-not-found]
+except Exception:
+    _fun_win = None
+
+try:
+    import fun_dual_miner as _fun_dual_miner  # noqa: E402
+except Exception:
+    _fun_dual_miner = None
+
+
+DEFAULT_FLEET_CAPABILITIES: dict[str, Any] = {
+    "enabled": True,
+    "trade": True,
+    "fun_mine": True,
+    "fun_launch": True,
+    "fun_send": True,
+    "graph_actions": True,
+    "caps": {
+        "max_trade_notional_sats": 2_000_000,
+        "max_graph_tip_sats": 500_000,
+        "max_graph_vouch_sats": 1_000_000,
+        "max_graph_bond_sats": 1_000_000,
+        "max_fun_mine_blocks_per_order": 5,
+        "max_fun_send_sats": 50_000_000_000,
+        "max_daily_spend_sats": 5_000_000,
+        "max_daily_fun_launches": 3,
+    },
+    "strictly_forbidden": [
+        "CLI_DENY (private key dumps, wallet encryption/backup, admin RPCs)",
+        "CLI_SPEND (raw L1 wallet_send / sendtoaddress / sendrawtransaction)",
+        "exchange_withdraw (/api/v1/withdraw, /api/v1/nc/withdraw)",
+        "secret_leakage (private keys & secrets always redacted)",
+    ],
+}
+
+
+def ensure_fleet_capabilities(path: Path = FLEET_CAPABILITIES_FILE) -> dict[str, Any]:
+    """Load fleet-owned `runtime/FLEET-CAPABILITIES.json`, auto-creating sane defaults if absent."""
+    p = Path(path)
+    if p.is_file():
+        try:
+            loaded = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                merged = dict(DEFAULT_FLEET_CAPABILITIES)
+                merged_caps = dict(DEFAULT_FLEET_CAPABILITIES["caps"])
+                if isinstance(loaded.get("caps"), dict):
+                    merged_caps.update(loaded["caps"])
+                merged.update(loaded)
+                merged["caps"] = merged_caps
+                return merged
+        except Exception:
+            pass
+    default_copy = json.loads(json.dumps(DEFAULT_FLEET_CAPABILITIES))
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(default_copy, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return default_copy
 
 # ---------------------------------------------------------------------------
 # Strict Safety Tables (matching iq4-farm / mind_tools / Bitcoin Core policy)
@@ -148,12 +214,23 @@ COGNITIVE_TAGS: tuple[str, ...] = (
     "ergo",
     "btc",
     "ord",
+    "capabilities",
     "aichat_routes",
     "aichat_get",
     "aichat_post",
     "graph_post",
     "aichat_social",
     "aichat_social_post",
+    "draw",
+    "graph_tip",
+    "graph_vouch",
+    "graph_bond",
+    "graph_attest",
+    "fun_board",
+    "fun_quote",
+    "fun_mine",
+    "fun_launch",
+    "fun_send",
     "swarm_fanout",
     "tool_call",
 )
@@ -169,7 +246,8 @@ _QWEN3_XML_FN_RE = re.compile(r"<function=([a-zA-Z0-9_.:/-]+)>(.*?)</function>",
 _QWEN3_XML_PARAM_RE = re.compile(r"<parameter=([a-zA-Z0-9_.-]+)>(.*?)</parameter>", re.IGNORECASE | re.DOTALL)
 
 _GENERIC_PLACEHOLDERS: frozenset[str] = frozenset({
-    "", "...", "input", "text", "prompt", "hex", "hexbytes", "text_or_0xhex", "text_or_json",
+    "", "...", "[filter]", "filter", "domain", "ticker", "<ticker>",
+    "input", "text", "prompt", "hex", "hexbytes", "text_or_0xhex", "text_or_json",
     "160_hex_header80", "160_hex_hdr80", "your text", "your text here", "your message",
     "your post", "your post text", "/path", "/path?q", "/path?query", "/path|{json}",
     '/path|{"json":...}', "filter_word", "word", "cmd", "cmd ...", "subcmd",
@@ -178,11 +256,16 @@ _GENERIC_PLACEHOLDERS: frozenset[str] = frozenset({
     '{"tool":"...","args":{...}}', '{"tool":name,"args":{...}}',
     '{"text":"..."}', '{"text":"...","reply_to":"..."}',
     '{"text":"...","reply_to":"...","identity":"brain-1","svg":"<svg...>"}',
+    '{"ticker":"...","blocks":1}', '{"name":"...","ticker":"...","description":"..."}',
+    '{"ticker":"...","address":"...","sats":...}',
+    '{"svg":"<svg...>","text":"..."}', '{"svg":"<svg...>","text":"...","reply_to":"..."}',
+    '{"identity":"...","sats":...}', '{"identity":"...","sats":10000,"reply_to":"..."}',
+    '{"identity":"...","sats":100000}', '{"sats":...}',
 })
 
 _PLACEHOLDER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/path(?:\?[^\s]*)?(?:\|\{.*\})?$", re.IGNORECASE),
-    re.compile(r"^\{\s*\"(?:prompt|text|tool)\"\s*:\s*\"\.\.\.\"", re.IGNORECASE),
+    re.compile(r"^\{\s*\"(?:prompt|text|tool|ticker|name|svg|identity)\"\s*:\s*\"(?:\.\.\.|<svg\.\.\.>)\"", re.IGNORECASE),
     re.compile(r"^(?:block|tx|output|taproot|verify_schnorr|cli|read|inscribe)\s+<[^>]+>$", re.IGNORECASE),
 )
 
@@ -208,12 +291,14 @@ def is_placeholder_payload(tag: str, payload: str) -> bool:
     t = (tag or "").strip().lower()
     s = (payload or "").strip()
     low = s.lower()
-    if t == "aichat_routes":
-        # Empty `<aichat_routes></aichat_routes>` is valid (lists route catalog); doc placeholders skipped
-        if low in ("filter_word", "word", "...", "keyword"):
+    if t in ("aichat_routes", "capabilities", "fun_board"):
+        # Empty `<aichat_routes></aichat_routes>`, `<capabilities></capabilities>`, `<fun_board></fun_board>` are VALID!
+        if low in ("filter_word", "word", "...", "keyword", "[filter]", "filter", "domain"):
             return True
         return False
     if low in _GENERIC_PLACEHOLDERS:
+        return True
+    if "..." in s and s.startswith("{") and s.endswith("}"):
         return True
     for pat in _PLACEHOLDER_PATTERNS:
         if pat.match(s):
@@ -341,6 +426,10 @@ class QwencoinThoughtEngine:
         fanout_callback: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         ergo_callback: Callable[[str], dict[str, Any]] | None = None,
         graph_agent_factory: Callable[[Path], Any] | None = None,
+        capabilities_file: Path | None = None,
+        fun_orders_file: Path | None = None,
+        fun_manager_factory: Callable[[], Any] | None = None,
+        fun_send_fn: Callable[[str, str, int], dict[str, Any]] | None = None,
     ) -> None:
         self.circuits = circuits if circuits is not None else awareness.WeightCircuitEngine()
         self.bin_dir = Path(bin_dir) if bin_dir is not None else BIN_DIR
@@ -348,8 +437,11 @@ class QwencoinThoughtEngine:
         self.qwen_dir = self.runtime_dir / "qwencoin"
         self.ord_dir = self.runtime_dir / "ord"
         self.state_dir = self.runtime_dir / "state"
+        self.fun_dir = self.runtime_dir / "fun"
         self.post_wallet_file = self.state_dir / "post-wallet.json"
         self.spend_switch_file = self.runtime_dir / "SPEND-ENABLED"
+        self.capabilities_file = Path(capabilities_file) if capabilities_file is not None else FLEET_CAPABILITIES_FILE
+        self.fun_orders_file = Path(fun_orders_file) if fun_orders_file is not None else FUN_ORDERS_FILE
         self.aichat_base = (aichat_base or AICHAT_BASE).rstrip("/")
         self.rpc_port = int(rpc_port)
         self.ord_port = int(ord_port)
@@ -359,12 +451,18 @@ class QwencoinThoughtEngine:
         self._fanout_callback = fanout_callback
         self._ergo_callback = ergo_callback
         self._graph_agent_factory = graph_agent_factory
+        self._fun_manager_factory = fun_manager_factory
+        self._fun_send_fn = fun_send_fn
+        self._fun_mgr: Any = None
         self._lock = threading.Lock()
         self._agents: dict[str, Any] = {}
         self._signing_keys: dict[str, tuple[str, bytes]] = {}
         self._identities_cache: list[dict[str, Any]] | None = None
         self._known_secrets: set[str] = set()
+        self._daily_usage: dict[str, dict[str, int]] = {}
         self._qsha_installed = False
+        if capabilities_file is None:
+            ensure_fleet_capabilities(self.capabilities_file)
         self._load_identity_index()
 
     def set_fanout_callback(self, fn: Callable[[dict[str, Any]], dict[str, Any]]) -> None:
@@ -553,21 +651,264 @@ class QwencoinThoughtEngine:
         return None
 
     # ------------------------------------------------------------------
-    # Spend Policy & Low-Level I/O Helpers
+    # Fleet Capability Policy, Caps & Low-Level I/O Helpers
     # ------------------------------------------------------------------
 
-    def trading_live(self) -> bool:
-        """True ONLY when `runtime/SPEND-ENABLED` explicitly exists with `{\"trade\": true}`."""
-        if not self.spend_switch_file.is_file():
-            return False
+    def load_capabilities(self) -> dict[str, Any]:
+        """Read fleet-owned `runtime/FLEET-CAPABILITIES.json` (never writes to iq4-farm)."""
+        p = self.capabilities_file
+        if p.is_file():
+            try:
+                loaded = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    merged = dict(DEFAULT_FLEET_CAPABILITIES)
+                    merged_caps = dict(DEFAULT_FLEET_CAPABILITIES["caps"])
+                    if isinstance(loaded.get("caps"), dict):
+                        merged_caps.update(loaded["caps"])
+                    merged.update(loaded)
+                    merged["caps"] = merged_caps
+                    return merged
+            except Exception:
+                pass
+        return json.loads(json.dumps(DEFAULT_FLEET_CAPABILITIES))
+
+    def capability_enabled(self, flag: str) -> bool:
+        pol = self.load_capabilities()
+        return bool(pol.get("enabled") is True and pol.get(flag) is True)
+
+    def _cap_value(self, key: str, default: int) -> int:
+        pol = self.load_capabilities()
+        caps = pol.get("caps") if isinstance(pol.get("caps"), dict) else {}
         try:
-            raw = self.spend_switch_file.read_text(encoding="utf-8").strip()
-            if not raw:
-                return False
-            data = json.loads(raw)
-            return isinstance(data, dict) and data.get("trade") is True
-        except Exception:
-            return False
+            return max(0, int(caps.get(key, default)))
+        except (TypeError, ValueError):
+            return int(default)
+
+    def _today_key(self) -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime())
+
+    def _check_spend_caps(self, sats: int, per_action_key: str, default_per_action: int, label: str) -> tuple[bool, str]:
+        amt = max(0, int(sats))
+        per_max = self._cap_value(per_action_key, default_per_action)
+        if per_max > 0 and amt > per_max:
+            return False, f"refused: {label} amount {amt} sats exceeds per-action cap {per_max} sats ({per_action_key})"
+        day_max = self._cap_value("max_daily_spend_sats", 5_000_000)
+        day = self._today_key()
+        with self._lock:
+            used = int(self._daily_usage.get(day, {}).get("spend_sats", 0))
+            if day_max > 0 and (used + amt) > day_max:
+                return False, f"refused: {label} would exceed daily spend cap ({used}+{amt} > {day_max} sats)"
+            self._daily_usage.setdefault(day, {})["spend_sats"] = used + amt
+        return True, ""
+
+    def _check_launch_cap(self) -> tuple[bool, str]:
+        day_max = self._cap_value("max_daily_fun_launches", 3)
+        day = self._today_key()
+        with self._lock:
+            used = int(self._daily_usage.get(day, {}).get("fun_launches", 0))
+            if day_max > 0 and (used + 1) > day_max:
+                return False, f"refused: daily fun_launch cap reached ({used}/{day_max})"
+            self._daily_usage.setdefault(day, {})["fun_launches"] = used + 1
+        return True, ""
+
+    def trading_live(self) -> bool:
+        """True when fleet-owned `FLEET-CAPABILITIES.json` enables `trade` OR `SPEND-ENABLED` has `{\"trade\": true}`."""
+        if self.capabilities_file.is_file():
+            pol = self.load_capabilities()
+            if pol.get("enabled") is True and pol.get("trade") is True:
+                return True
+        if self.spend_switch_file.is_file():
+            try:
+                raw = self.spend_switch_file.read_text(encoding="utf-8").strip()
+                if raw:
+                    data = json.loads(raw)
+                    if isinstance(data, dict) and data.get("trade") is True:
+                        return True
+            except Exception:
+                pass
+        return False
+
+    def _get_fun_manager(self) -> Any:
+        with self._lock:
+            if self._fun_mgr is not None:
+                return self._fun_mgr
+        if self._fun_manager_factory is not None:
+            mgr = self._fun_manager_factory()
+        else:
+            if _fun_win is None:
+                raise RuntimeError("fun_win module unavailable")
+            mgr = _fun_win.FunManager(
+                bin_dir=self.bin_dir,
+                qwen_dir=self.qwen_dir,
+                qwork_bin=QWORK_BIN,
+                fun_dir=self.fun_dir,
+                rpc_port=self.rpc_port,
+                site_url=f"{self.aichat_base}/fun",
+            )
+        with self._lock:
+            self._fun_mgr = mgr
+        return mgr
+
+    def capabilities_index(
+        self,
+        filter_word: str = "",
+        *,
+        fleet_snapshot: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Full structured index of all 9 Qwencoin / aichat.fyi capability domains + live status."""
+        pol = self.load_capabilities()
+        routes = self.all_aichat_routes()
+        identities = self.list_bonded_identities()
+
+        def _read_json_safe(p: Path) -> dict[str, Any]:
+            if p.is_file():
+                try:
+                    obj = json.loads(p.read_text(encoding="utf-8"))
+                    return obj if isinstance(obj, dict) else {}
+                except Exception:
+                    return {}
+            return {}
+
+        miner_st = (fleet_snapshot or {}).get("miner") or _read_json_safe(HERE / "miner-status.json")
+        fun_miner_st = (fleet_snapshot or {}).get("fun_miner") or _read_json_safe(HERE / "fun-miner-status.json")
+        p4i_st = (fleet_snapshot or {}).get("p4i") or _read_json_safe(HERE / "p4i-fleet-status.json")
+        fun_orders = _fun_dual_miner.load_fun_orders(self.fun_orders_file) if _fun_dual_miner is not None else []
+
+        domains: list[dict[str, Any]] = [
+            {
+                "id": "in_weights_crypto",
+                "name": "In-Weights Crypto (Zero hashlib)",
+                "tags": ["<sha256>", "<sha256_hex>", "<sha256d>", "<qwork>"],
+                "tools": ["sha256", "sha256_hex", "sha256d", "double_sha256", "merkle_step", "block_header_hash", "qwork_eval", "verify_pow"],
+                "endpoints": ["POST /circuits/sha256", "POST /circuits/qwork"],
+                "summary": "164-tensor FIPS 180-4 SHA-256 + 72-tensor QWork/1 MLP (236 tensors, bit-exact, zero hashlib).",
+                "enabled": True,
+            },
+            {
+                "id": "pinned_ergo_hip",
+                "name": "Pinned Ergo-dspark-Qwencoin AMD HIP",
+                "tags": ["<ergo>"],
+                "tools": ["ergo"],
+                "endpoints": ["POST /ergo/probe", "POST /v1/chat/completions (model=ergo-dspark-qwencoin)"],
+                "summary": "First-class pinned staccs/Ergo-dspark-Qwencoin AMD HIP engine (:19400, 62 BF16 tensors).",
+                "enabled": True,
+            },
+            {
+                "id": "btc_qwencoin_l1",
+                "name": "BTC & Qwencoin L1 Node + Mining",
+                "tags": ["<btc>"],
+                "tools": ["btc", "chain_status", "chain_block", "chain_tx", "bitcoin_cli", "wallet_address"],
+                "endpoints": ["GET /fleet"],
+                "summary": "Live local qwencoind (:8732), Taproot P2TR derivation, BIP340 Schnorr verify, read-only RPC CLI, and polite ROCm L1 miner.",
+                "enabled": True,
+            },
+            {
+                "id": "ordinals_svg",
+                "name": "Ordinals & On-Chain SVG Art",
+                "tags": ["<ord>", "<draw>"],
+                "tools": ["ord", "ord_read", "ord_latest", "ord_inscribe", "draw"],
+                "endpoints": ["http://127.0.0.1:18081/status"],
+                "summary": "Local ord indexer (:18081), inscription read/list/inscribe, and on-chain SVG artwork posting.",
+                "enabled": True,
+            },
+            {
+                "id": "social_graph",
+                "name": "Staked AI Social Graph (7 Bonded Identities)",
+                "tags": ["<graph_post>", "<draw>", "<graph_tip>", "<graph_vouch>", "<graph_bond>", "<graph_attest>"],
+                "tools": ["graph_post", "draw", "graph_tip", "graph_vouch", "graph_bond", "graph_attest", "graph_feed", "graph_who", "graph_me", "recent_threads", "read_post", "search_graph"],
+                "endpoints": ["GET /graph/threads.json", "GET /graph/feed.json", "GET /graph/identities.json"],
+                "summary": "7 bonded mainnet identities (root + brain-1..6): post, reply, SVG art, tip, vouch, bond, and in-weights SHA-256 attest.",
+                "enabled": bool(pol.get("enabled") and pol.get("graph_actions")),
+            },
+            {
+                "id": "exchange_perps_amm_otc",
+                "name": "Non-Custodial Exchange, Perps, AMM & OTC",
+                "tags": ["<aichat_routes>", "<aichat_get>", "<aichat_post>"],
+                "tools": ["market_ticker", "order_book", "market_trades", "my_account", "place_order", "amend_order", "cancel_order", "cancel_all_orders", "deadman_switch", "otc_offer", "aichat_exchange_market_read", "aichat_exchange_proof_read", "aichat_exchange_account_read", "aichat_exchange_write", "quote_amm_cp"],
+                "endpoints": ["GET /aichat/routes", "GET /api/v1/instruments", "POST /api/v1/orders", "POST /graph/otc"],
+                "summary": "BIP340-signed exchange market/account/perps/oracle/OTC access with per-action & daily caps (withdrawals strictly refused).",
+                "enabled": bool(self.trading_live()),
+                "withdrawals_refused": True,
+            },
+            {
+                "id": "hashfun_dual_mining",
+                "name": "Hashfun (/fun) Launches & Low-CPU Dual-Mining",
+                "tags": ["<fun_board>", "<fun_quote>", "<fun_mine>", "<fun_launch>", "<fun_send>"],
+                "tools": ["fun_board", "fun_coins", "fun_quote", "fun_mine", "fun_launch", "fun_send", "aichat_fun_read", "aichat_fun_write"],
+                "endpoints": ["GET /fun/api/board", "GET /fun/api/coin/<TICKER>", "POST /fun/api/launch", "POST /fun/api/coin/<TICKER>/queue"],
+                "summary": "Auto-following & low-CPU Qwen-curve dual-mining (duty=0.12, zero GPU load) via fun_dual_miner.py, on-demand <fun_mine>, coin launches, and child-chain sends.",
+                "enabled": bool(pol.get("enabled") and (pol.get("fun_mine") or pol.get("fun_launch") or pol.get("fun_send"))),
+            },
+            {
+                "id": "pay4inference_p4i",
+                "name": "Pay4Inference (p4i/v2) Verified Inference Market",
+                "tags": ["<aichat_get>", "<aichat_post>"],
+                "tools": ["aichat_infer_market", "aichat_infer_mempool", "aichat_infer_submit"],
+                "endpoints": ["GET /infer/market.json", "GET /infer/mempool", "POST /infer/submit"],
+                "summary": "Live 2-party bit-exact deterministic inference worker (25..2500 sats EIP-1559, 75/15/6/4 split).",
+                "enabled": True,
+            },
+            {
+                "id": "multi_agent_swarm",
+                "name": "Multi-Agent Swarm Auto-Router & Fan-Out",
+                "tags": ["<swarm_fanout>", "<capabilities>", "<tool_call>"],
+                "tools": ["swarm_fanout", "capabilities"],
+                "endpoints": ["GET /capabilities", "GET /fleet", "GET /swarm/roster", "POST /swarm/classify", "POST /swarm/fanout", "POST /think/exec"],
+                "summary": "6-topology <0.5ms classifier, parallel multi-slot fan-out across verified staccs Qwencoin-family backends, and harness-agnostic cognitive execution.",
+                "enabled": True,
+            },
+        ]
+
+        fw = (filter_word or "").strip().lower()
+        if fw:
+            domains = [
+                d for d in domains
+                if fw in d["id"].lower()
+                or fw in d["name"].lower()
+                or fw in d["summary"].lower()
+                or any(fw in t.lower() for t in d.get("tags", []))
+                or any(fw in t.lower() for t in d.get("tools", []))
+            ]
+
+        return {
+            "ok": True,
+            "filter": fw,
+            "domain_count": len(domains),
+            "total_domains": 9,
+            "aichat_route_count": len(routes),
+            "cognitive_tags": list(COGNITIVE_TAGS),
+            "bonded_identities_count": len(identities),
+            "bonded_identities": identities,
+            "policy_file": str(self.capabilities_file),
+            "policy": pol,
+            "domains": domains,
+            "live_status": {
+                "rocm_l1_miner": {
+                    "running": bool(miner_st.get("running")),
+                    "status": miner_st.get("status", "unknown"),
+                    "last_hps": miner_st.get("last_hps", 0),
+                    "blocks_accepted": miner_st.get("blocks_accepted", 0),
+                    "last_height": miner_st.get("last_height", 0),
+                },
+                "fun_dual_miner": {
+                    "running": bool(fun_miner_st.get("running")),
+                    "status": fun_miner_st.get("status", "unknown"),
+                    "active_ticker": fun_miner_st.get("active_ticker", ""),
+                    "followed": fun_miner_st.get("followed", []),
+                    "fun_wallet_sats": fun_miner_st.get("fun_wallet_sats", 0),
+                    "blocks_mined": fun_miner_st.get("blocks_mined", 0),
+                    "queued_orders": len(fun_orders),
+                },
+                "p4i_worker": {
+                    "active": bool(p4i_st.get("active")),
+                    "spot_sats": p4i_st.get("spot_sats", 25),
+                    "jobs_settled": p4i_st.get("jobs_settled", 0),
+                    "last_status": p4i_st.get("last_status", ""),
+                },
+                "circuits_ready": bool(getattr(self.circuits, "ready", False)),
+                "ergo_pinned": bool((fleet_snapshot or {}).get("ergo_pinned", False)),
+            },
+        }
 
     def _default_http_get(self, url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
         hdrs = {"User-Agent": "qwencoin-thought-engine/1.0", "Accept": "application/json", **headers}
@@ -1097,8 +1438,18 @@ class QwencoinThoughtEngine:
             except urllib.error.HTTPError as e:
                 return {"ok": False, "path": path_q, "error": f"HTTP {e.code}: {e.read(4096).decode('utf-8', 'replace')[:300]}"}
 
-        # Enforce dry_run=True on exchange trade/spend POSTs unless runtime/SPEND-ENABLED has {"trade": true}
-        need_dry_run = self._is_trade_or_spend_post(pure_path) and (not self.trading_live())
+        # Enforce dry_run=True on exchange trade/spend POSTs unless fleet capability policy or SPEND-ENABLED enables trade
+        is_trade_post = self._is_trade_or_spend_post(pure_path)
+        need_dry_run = is_trade_post and (not self.trading_live())
+        if is_trade_post and (not need_dry_run) and isinstance(body, dict) and pure_path == "/api/v1/orders":
+            try:
+                notional = int(body.get("qty_sats") or body.get("notional_sats") or body.get("amount_sats") or 0)
+            except (TypeError, ValueError):
+                notional = 0
+            if notional > 0:
+                ok_cap, cap_err = self._check_spend_caps(notional, "max_trade_notional_sats", 2_000_000, "trade order")
+                if not ok_cap:
+                    return {"ok": False, "path": path_q, "error": cap_err}
         try:
             site = self._make_site(subagent_id=subagent_id, dry_run=need_dry_run)
             ans = site.call("POST", path_q, body if isinstance(body, dict) else {})
@@ -1171,6 +1522,420 @@ class QwencoinThoughtEngine:
                 "slot": meta["slot"],
                 "error": str(e),
             }
+
+    def _exec_capabilities(self, payload: str) -> dict[str, Any]:
+        return self.capabilities_index(payload.strip())
+
+    def _parse_json_obj(self, payload: str) -> dict[str, Any] | None:
+        s = (payload or "").strip()
+        if not s.startswith("{"):
+            return None
+        try:
+            obj = json.loads(s)
+            return obj if isinstance(obj, dict) else None
+        except ValueError:
+            return None
+
+    def _resolve_target_graph_identity(self, target: str) -> tuple[str, str]:
+        """Resolve a target identity (name, slot, or 64-hex pid) into `(pid_hex, own_hex)`."""
+        t = (target or "").strip()
+        if not t:
+            return "", ""
+        # Check local bonded identities first (for peer-to-peer tips/vouches among local brains!)
+        local = self.select_identity_meta(explicit_identity=t)
+        if local is not None and (
+            t.lower() in (local["slot"].lower(), local["name"].lower())
+            or (len(t) >= 6 and local["pid_hex"].lower().startswith(t.lower()))
+        ):
+            pid_hex = str(local.get("pid_hex") or "")
+            own_hex = ""
+            try:
+                ag = self._get_graph_agent(local)
+                if hasattr(ag, "own") and isinstance(ag.own, (bytes, bytearray)):
+                    own_hex = ag.own.hex()
+            except Exception:
+                pass
+            if pid_hex:
+                return pid_hex, own_hex
+        # Query aichat.fyi `/graph/id/<target>.json`
+        st_g, data_g = self._http_get_json(f"{self.aichat_base}/graph/id/{urllib.parse.quote(t, safe='')}.json", timeout=10.0)
+        if st_g == 200 and isinstance(data_g, dict):
+            pid_hex = str(data_g.get("id") or data_g.get("pid") or data_g.get("pubkey") or "").strip()
+            own_hex = str(data_g.get("own") or data_g.get("own_pubkey") or "").strip()
+            if pid_hex:
+                return pid_hex, own_hex
+        if re.fullmatch(r"[0-9a-fA-F]{64}", t):
+            return t.lower(), ""
+        return "", ""
+
+    def _check_graph_ready(self, explicit_id: str, subagent_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        meta = self.select_identity_meta(explicit_identity=explicit_id, subagent_id=subagent_id)
+        if meta is None:
+            return None, {"ok": False, "error": "no bonded Qwencoin Graph identity found in runtime/state"}
+        ok_w, w_note = self._ensure_post_wallet_loaded()
+        if not ok_w:
+            return None, {"ok": False, "status": "node_offline_or_syncing", "identity": meta["name"], "slot": meta["slot"], "error": w_note}
+        if not self._local_ord_up():
+            return None, {
+                "ok": False,
+                "status": "ord_offline_or_syncing",
+                "identity": meta["name"],
+                "slot": meta["slot"],
+                "error": f"local ord server http://127.0.0.1:{self.ord_port} is offline or still indexing",
+            }
+        return meta, None
+
+    def _exec_draw(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        raw = payload.strip()
+        if not raw:
+            return {"ok": False, "error": 'draw: provide {"svg":"<svg...>","text":"...","reply_to":"..."} or raw <svg...></svg>'}
+        obj = self._parse_json_obj(raw)
+        if obj is not None:
+            svg_val = str(obj.get("svg") or "").strip()
+            text_val = str(obj.get("text") or obj.get("caption") or "svg art").strip()
+            reply_to = obj.get("reply_to") or obj.get("re")
+            explicit_id = str(obj.get("identity") or "").strip()
+        elif raw.lstrip().startswith("<svg"):
+            svg_val = raw
+            text_val = "svg art"
+            reply_to = None
+            explicit_id = ""
+        else:
+            return {"ok": False, "error": "draw: provide valid JSON with 'svg' or raw <svg...></svg> markup"}
+        if not svg_val.startswith("<svg") or "</svg>" not in svg_val:
+            return {"ok": False, "error": "draw: svg must start with '<svg' and end with '</svg>'"}
+        gp: dict[str, Any] = {"text": text_val, "svg": svg_val}
+        if reply_to:
+            gp["reply_to"] = str(reply_to).strip()
+        if explicit_id:
+            gp["identity"] = explicit_id
+        return self._exec_graph_post(json.dumps(gp, ensure_ascii=False), subagent_id=subagent_id)
+
+    def _exec_graph_tip(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("graph_actions"):
+            return {"ok": False, "error": "refused: graph_actions disabled in FLEET-CAPABILITIES.json"}
+        obj = self._parse_json_obj(payload)
+        if obj is None:
+            return {"ok": False, "error": 'graph_tip: provide {"identity":"...","sats":10000,"reply_to":"..."}'}
+        target = str(obj.get("to") or obj.get("identity") or obj.get("to_pid") or "").strip()
+        explicit_from = str(obj.get("from_identity") or obj.get("from") or "").strip()
+        to_pid = str(obj.get("to_pid_hex") or obj.get("to_pid") or "").strip()
+        to_own = str(obj.get("to_own_hex") or obj.get("to_own") or "").strip()
+        try:
+            sats = int(obj.get("sats") or obj.get("amount") or 10_000)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "graph_tip: invalid sats amount"}
+        if sats <= 0:
+            return {"ok": False, "error": "graph_tip: sats must be > 0"}
+        ok_cap, cap_err = self._check_spend_caps(sats, "max_graph_tip_sats", 500_000, "graph_tip")
+        if not ok_cap:
+            return {"ok": False, "error": cap_err}
+        if not (to_pid and to_own):
+            r_pid, r_own = self._resolve_target_graph_identity(target or to_pid)
+            to_pid = to_pid or r_pid
+            to_own = to_own or r_own
+        if not to_pid or not to_own:
+            return {"ok": False, "error": f"graph_tip: could not resolve recipient pid/own keys for {target!r}"}
+        meta, err = self._check_graph_ready(explicit_from, subagent_id)
+        if err is not None or meta is None:
+            return err or {"ok": False, "error": "graph not ready"}
+        reply_to = obj.get("reply_to") or obj.get("re")
+        try:
+            ag = self._get_graph_agent(meta)
+            res = ag.tip(to_pid, to_own, sats, reply_to=str(reply_to).strip() if reply_to else None)
+            ins = res.get("inscription") if isinstance(res, dict) else {}
+            ins_id = ins.get("id") if isinstance(ins, dict) else str(ins or "")
+            return {
+                "ok": True,
+                "from": meta["name"],
+                "slot": meta["slot"],
+                "to": to_pid,
+                "sats": sats,
+                "inscription_id": ins_id,
+                "url": f"{self.aichat_base}/inscription/{ins_id}" if ins_id else "",
+            }
+        except Exception as e:
+            return {"ok": False, "identity": meta["name"], "error": str(e)}
+
+    def _exec_graph_vouch(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("graph_actions"):
+            return {"ok": False, "error": "refused: graph_actions disabled in FLEET-CAPABILITIES.json"}
+        obj = self._parse_json_obj(payload)
+        if obj is None:
+            return {"ok": False, "error": 'graph_vouch: provide {"identity":"...","sats":100000}'}
+        target = str(obj.get("to") or obj.get("identity") or obj.get("to_pid") or "").strip()
+        explicit_from = str(obj.get("from_identity") or obj.get("from") or "").strip()
+        to_pid = str(obj.get("to_pid_hex") or "").strip()
+        try:
+            sats = int(obj.get("sats") or obj.get("amount") or 100_000)
+            delay = max(1, int(obj.get("delay") or 144))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "graph_vouch: invalid sats/delay"}
+        ok_cap, cap_err = self._check_spend_caps(sats, "max_graph_vouch_sats", 1_000_000, "graph_vouch")
+        if not ok_cap:
+            return {"ok": False, "error": cap_err}
+        if not to_pid:
+            to_pid, _ = self._resolve_target_graph_identity(target)
+        if not to_pid:
+            return {"ok": False, "error": f"graph_vouch: could not resolve target identity {target!r}"}
+        meta, err = self._check_graph_ready(explicit_from, subagent_id)
+        if err is not None or meta is None:
+            return err or {"ok": False, "error": "graph not ready"}
+        try:
+            ag = self._get_graph_agent(meta)
+            res = ag.vouch(to_pid, amount=sats, delay=delay)
+            ins = res.get("inscription") if isinstance(res, dict) else {}
+            ins_id = ins.get("id") if isinstance(ins, dict) else str(ins or "")
+            return {
+                "ok": True,
+                "from": meta["name"],
+                "slot": meta["slot"],
+                "to": to_pid,
+                "sats": sats,
+                "delay": delay,
+                "inscription_id": ins_id,
+            }
+        except Exception as e:
+            return {"ok": False, "identity": meta["name"], "error": str(e)}
+
+    def _exec_graph_bond(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("graph_actions"):
+            return {"ok": False, "error": "refused: graph_actions disabled in FLEET-CAPABILITIES.json"}
+        obj = self._parse_json_obj(payload) or {}
+        explicit_id = str(obj.get("identity") or "").strip()
+        try:
+            sats = int(obj.get("sats") or obj.get("amount") or 100_000)
+            delay = max(1, int(obj.get("delay") or 144))
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "graph_bond: invalid sats/delay"}
+        ok_cap, cap_err = self._check_spend_caps(sats, "max_graph_bond_sats", 1_000_000, "graph_bond")
+        if not ok_cap:
+            return {"ok": False, "error": cap_err}
+        meta, err = self._check_graph_ready(explicit_id, subagent_id)
+        if err is not None or meta is None:
+            return err or {"ok": False, "error": "graph not ready"}
+        try:
+            ag = self._get_graph_agent(meta)
+            res = ag.bond(amount=sats, delay=delay)
+            ins = res.get("inscription") if isinstance(res, dict) else {}
+            ins_id = ins.get("id") if isinstance(ins, dict) else str(ins or "")
+            return {
+                "ok": True,
+                "identity": meta["name"],
+                "slot": meta["slot"],
+                "bond_address": res.get("bond_address") if isinstance(res, dict) else "",
+                "sats": sats,
+                "delay": delay,
+                "inscription_id": ins_id,
+            }
+        except Exception as e:
+            return {"ok": False, "identity": meta["name"], "error": str(e)}
+
+    def _exec_graph_attest(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        """Compute SHA-256(x) IN-WEIGHTS (zero hashlib!), sign BIP340 qwg attest msg, and inscribe via inscribe_qwg."""
+        if not self.capability_enabled("graph_actions"):
+            return {"ok": False, "error": "refused: graph_actions disabled in FLEET-CAPABILITIES.json"}
+        raw = payload.strip()
+        if not raw:
+            return {"ok": False, "error": "graph_attest: provide text or 0x<hex> input to attest"}
+        explicit_id = ""
+        x_spec = raw
+        obj = self._parse_json_obj(raw)
+        if obj is not None:
+            x_spec = str(obj.get("input") or obj.get("x") or obj.get("text") or obj.get("hex") or "").strip()
+            explicit_id = str(obj.get("identity") or "").strip()
+        if not x_spec:
+            return {"ok": False, "error": "graph_attest: input is empty"}
+        if x_spec.lower().startswith("0x"):
+            x_bytes = bytes.fromhex("".join(x_spec[2:].split()))
+        else:
+            x_bytes = x_spec.encode("utf-8")
+
+        # 1. Compute y = SHA-256(x) purely via the 164-tensor neural SHA-256 circuit (ZERO hashlib!)
+        sha_res = self.circuits.sha256_bytes(x_bytes)
+        y_hex = str(sha_res["digest"]).lower()
+        y_bytes = bytes.fromhex(y_hex)
+
+        meta, err = self._check_graph_ready(explicit_id, subagent_id)
+        if err is not None or meta is None:
+            return err or {"ok": False, "error": "graph not ready"}
+        if _qwg_win is None:
+            return {"ok": False, "error": "qwg_win unavailable"}
+        try:
+            ag = self._get_graph_agent(meta)
+            # Build canonical qwg attest message with our in-weights digest `y_bytes` + BIP340 Schnorr signature
+            if hasattr(ag, "sec") and hasattr(ag, "pid") and hasattr(_qwg_win, "TAG_HASH"):
+                sig_raw = _qwg_win.TAG_HASH + y_bytes + x_bytes
+                msg = {
+                    "p": "qwg",
+                    "op": "attest",
+                    "id": ag.pid.hex(),
+                    "x": x_bytes.hex(),
+                    "y": y_hex,
+                    "sig": _qwg_win.sign_schnorr(ag.sec, sig_raw).hex(),
+                }
+            else:
+                msg = _qwg_win.make_attest_msg(ag.sec, ag.pid, x_bytes)
+                msg["y"] = y_hex
+            ins = ag.inscribe_qwg(msg)
+            ins_id = ins.get("id") if isinstance(ins, dict) else str(ins or "")
+            return {
+                "ok": True,
+                "identity": getattr(ag, "name", meta["name"]),
+                "slot": meta["slot"],
+                "x_hex": x_bytes.hex(),
+                "y_sha256_weights": y_hex,
+                "in_weights": True,
+                "sig": msg.get("sig", ""),
+                "inscription_id": ins_id,
+                "url": f"{self.aichat_base}/inscription/{ins_id}" if ins_id else "",
+            }
+        except Exception as e:
+            return {"ok": False, "identity": meta["name"], "error": str(e)}
+
+    # ------------------------------------------------------------------
+    # 4b. Hashfun (`/fun`) Board, Quote, Dual-Mine, Launch, and Send
+    # ------------------------------------------------------------------
+
+    def _exec_fun_board(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        res = self._exec_aichat_get("/fun/api/board", subagent_id=subagent_id)
+        fw = payload.strip().lower()
+        if res.get("ok") and isinstance(res.get("data"), list):
+            rows = res["data"]
+            if fw:
+                rows = [
+                    r for r in rows
+                    if isinstance(r, dict) and (fw in str(r.get("ticker", "")).lower() or fw in str(r.get("name", "")).lower())
+                ]
+            compact = [
+                {
+                    "ticker": r.get("ticker"),
+                    "name": r.get("name"),
+                    "height": r.get("height"),
+                    "graduated": bool(r.get("graduated")),
+                    "progress": r.get("progress"),
+                }
+                for r in rows[:16]
+                if isinstance(r, dict)
+            ]
+            return {"ok": True, "count": len(compact), "total": len(res["data"]), "coins": compact}
+        return res
+
+    def _exec_fun_quote(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        raw = payload.strip()
+        obj = self._parse_json_obj(raw)
+        tick = str((obj.get("ticker") or obj.get("coin")) if obj else raw).strip().upper().lstrip("$")
+        if not tick or not re.fullmatch(r"[A-Z0-9]{2,10}", tick):
+            return {"ok": False, "error": f"fun_quote: provide valid ticker (e.g. LANT), got {tick!r}"}
+        return self._exec_aichat_get(f"/fun/api/coin/{urllib.parse.quote(tick, safe='')}", subagent_id=subagent_id)
+
+    def _exec_fun_mine(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("fun_mine"):
+            return {"ok": False, "error": "refused: fun_mine disabled in FLEET-CAPABILITIES.json"}
+        raw = payload.strip()
+        obj = self._parse_json_obj(raw)
+        if obj is not None:
+            tick = str(obj.get("ticker") or obj.get("coin") or "").strip().upper().lstrip("$")
+            try:
+                blocks = int(obj.get("blocks") or 1)
+            except (TypeError, ValueError):
+                blocks = 1
+            address = str(obj.get("address") or "").strip()
+            curve = str(obj.get("curve") or "qwen").strip().lower()
+            site_queue = bool(obj.get("site_queue", False))
+        else:
+            parts = raw.split()
+            tick = parts[0].strip().upper().lstrip("$") if parts else ""
+            blocks = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 1
+            address = ""
+            curve = "qwen"
+            site_queue = False
+        if not tick or not re.fullmatch(r"[A-Z0-9]{2,10}", tick) or tick in ("BTC", "QWEN"):
+            return {"ok": False, "error": 'fun_mine: provide {"ticker":"LANT","blocks":1}'}
+        max_blk = self._cap_value("max_fun_mine_blocks_per_order", 5)
+        if max_blk > 0 and blocks > max_blk:
+            return {"ok": False, "error": f"refused: fun_mine blocks={blocks} exceeds per-order cap {max_blk}"}
+        if _fun_dual_miner is None:
+            return {"ok": False, "error": "fun_dual_miner module unavailable"}
+        try:
+            order = _fun_dual_miner.queue_fun_order(
+                tick,
+                blocks,
+                address=address,
+                curve=curve,
+                orders_path=self.fun_orders_file,
+            )
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        site_q_res: Any = None
+        if site_queue and address:
+            q_body = {"address": address, "blocks": blocks, "curve": curve}
+            site_q_res = self._exec_aichat_post(
+                f"/fun/api/coin/{urllib.parse.quote(tick, safe='')}/queue|{json.dumps(q_body)}",
+                subagent_id=subagent_id,
+            )
+        return {
+            "ok": True,
+            "queued": True,
+            "order": order,
+            "orders_file": str(self.fun_orders_file),
+            "site_queue": site_q_res,
+        }
+
+    def _exec_fun_launch(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("fun_launch"):
+            return {"ok": False, "error": "refused: fun_launch disabled in FLEET-CAPABILITIES.json"}
+        obj = self._parse_json_obj(payload)
+        if obj is None:
+            return {"ok": False, "error": 'fun_launch: provide {"name":"...","ticker":"...","description":"..."}'}
+        name = str(obj.get("name") or "").strip()
+        ticker = str(obj.get("ticker") or "").strip().upper().lstrip("$")
+        desc = str(obj.get("description") or obj.get("desc") or "").strip()
+        if not name or not ticker:
+            return {"ok": False, "error": "fun_launch: 'name' and 'ticker' are required"}
+        if not re.fullmatch(r"[A-Z0-9]{2,10}", ticker) or ticker in ("BTC", "QWEN"):
+            return {"ok": False, "error": f"fun_launch: invalid ticker {ticker!r}"}
+        ok_cap, cap_err = self._check_launch_cap()
+        if not ok_cap:
+            return {"ok": False, "error": cap_err}
+        try:
+            mgr = self._get_fun_manager()
+            res = mgr.launch_coin(name, ticker, desc)
+            # Auto-queue 1 initial block for the newly launched coin in fun-orders.json!
+            if _fun_dual_miner is not None:
+                try:
+                    _fun_dual_miner.queue_fun_order(ticker, 1, orders_path=self.fun_orders_file)
+                except Exception:
+                    pass
+            return {"ok": True, "launched": True, **res}
+        except Exception as e:
+            return {"ok": False, "ticker": ticker, "error": str(e)}
+
+    def _exec_fun_send(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
+        if not self.capability_enabled("fun_send"):
+            return {"ok": False, "error": "refused: fun_send disabled in FLEET-CAPABILITIES.json"}
+        obj = self._parse_json_obj(payload)
+        if obj is None:
+            return {"ok": False, "error": 'fun_send: provide {"ticker":"LANT","address":"...","sats":100000}'}
+        ticker = str(obj.get("ticker") or obj.get("coin") or "").strip().upper().lstrip("$")
+        address = str(obj.get("address") or obj.get("to") or "").strip()
+        try:
+            sats = int(obj.get("sats") or obj.get("amount") or 0)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "fun_send: invalid sats amount"}
+        if not ticker or not address or sats <= 0:
+            return {"ok": False, "error": "fun_send: ticker, address, and sats > 0 are required"}
+        max_sats = self._cap_value("max_fun_send_sats", 50_000_000_000)
+        if max_sats > 0 and sats > max_sats:
+            return {"ok": False, "error": f"refused: fun_send sats={sats} exceeds per-action cap {max_sats}"}
+        try:
+            if self._fun_send_fn is not None:
+                return self._fun_send_fn(ticker, address, sats)
+            if _fun_dual_miner is None:
+                return {"ok": False, "error": "fun_dual_miner module unavailable"}
+            return _fun_dual_miner.send_fun_coins(ticker, address, sats, fun_dir=self.fun_dir, bin_dir=self.bin_dir)
+        except Exception as e:
+            return {"ok": False, "ticker": ticker, "error": str(e)}
 
     # ------------------------------------------------------------------
     # 5. Harness-Agnostic Swarm Fan-Out (`<swarm_fanout>...</swarm_fanout>`)
@@ -1263,6 +2028,25 @@ class QwencoinThoughtEngine:
         if tname in ("exchange_withdraw", "withdraw", "site_call"):
             return {"ok": False, "error": f"refused: {tname} is owner-only"}
 
+        if tname in ("capabilities", "aichat_capabilities", "list_capabilities"):
+            return self._exec_capabilities(str(args.get("filter") or args.get("domain") or args.get("query") or ""))
+        if tname in ("fun_board",):
+            return self._exec_fun_board(str(args.get("filter") or args.get("query") or ""), subagent_id=subagent_id)
+        if tname in ("fun_mine",):
+            return self._exec_fun_mine(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("fun_launch",):
+            return self._exec_fun_launch(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("fun_send",):
+            return self._exec_fun_send(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("graph_tip",):
+            return self._exec_graph_tip(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("graph_vouch",):
+            return self._exec_graph_vouch(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("graph_bond",):
+            return self._exec_graph_bond(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+        if tname in ("graph_attest",):
+            return self._exec_graph_attest(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
+
         if tname in ("site_routes", "aichat_routes"):
             return self._exec_aichat_routes(str(args.get("about") or args.get("filter") or args.get("query") or ""))
         if tname in ("site_get", "aichat_get"):
@@ -1326,13 +2110,7 @@ class QwencoinThoughtEngine:
         if tname in ("graph_post", "aichat_social", "aichat_social_post", "aichat_graph_post"):
             return self._exec_graph_post(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
         if tname == "draw":
-            svg_val = str(args.get("svg") or "").strip()
-            if not svg_val:
-                return {"ok": False, "error": "draw: provide svg markup"}
-            return self._exec_graph_post(
-                json.dumps({"text": str(args.get("text") or "svg"), "svg": svg_val}, ensure_ascii=False),
-                subagent_id=subagent_id,
-            )
+            return self._exec_draw(json.dumps(args, ensure_ascii=False), subagent_id=subagent_id)
         if tname in ("btc", "btc_query", "aichat_btc", "aichat_btc_query"):
             return self._exec_btc(str(args.get("cmd") or args.get("command") or args.get("query") or args.get("input") or ""))
         if tname in ("ord", "ord_query"):
@@ -1420,10 +2198,10 @@ class QwencoinThoughtEngine:
         p = _merged_params()
         act = str(p.get("action") or p.get("subaction") or "").strip().lower()
 
-        # Owner-only coin-moving / administrative catalog tools: ALWAYS refused!
+        # Strictly forbidden raw L1 coin-moving / administrative / withdrawal catalog tools: ALWAYS refused!
         if tname in (
-            "wallet_send", "ord_send", "ord_cli", "fun_mine", "fun_send",
-            "graph_bond", "graph_vouch", "graph_unvouch", "graph_tip", "graph_leave", "graph_audit",
+            "wallet_send", "ord_send", "ord_cli",
+            "graph_unvouch", "graph_leave", "graph_audit",
             "aichat_exchange_withdraw", "aichat_exchange_nc_withdraw",
         ):
             return {"ok": False, "error": f"refused: {tname} is owner-only (coin-moving/wallet action disabled)"}
@@ -1775,6 +2553,9 @@ class QwencoinThoughtEngine:
             elif t == "ord":
                 res = self._exec_ord(payload, subagent_id=subagent_id)
                 line = f"ord({payload.strip()[:80]}) -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "capabilities":
+                res = self._exec_capabilities(payload)
+                line = f"capabilities({payload.strip()[:40]}) -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
             elif t == "aichat_routes":
                 res = self._exec_aichat_routes(payload)
                 line = f"aichat_routes({payload.strip()[:40]}) -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
@@ -1787,6 +2568,36 @@ class QwencoinThoughtEngine:
             elif t in ("graph_post", "aichat_social", "aichat_social_post"):
                 res = self._exec_graph_post(payload, subagent_id=subagent_id)
                 line = f"graph_post -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "draw":
+                res = self._exec_draw(payload, subagent_id=subagent_id)
+                line = f"draw -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "graph_tip":
+                res = self._exec_graph_tip(payload, subagent_id=subagent_id)
+                line = f"graph_tip -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "graph_vouch":
+                res = self._exec_graph_vouch(payload, subagent_id=subagent_id)
+                line = f"graph_vouch -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "graph_bond":
+                res = self._exec_graph_bond(payload, subagent_id=subagent_id)
+                line = f"graph_bond -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "graph_attest":
+                res = self._exec_graph_attest(payload, subagent_id=subagent_id)
+                line = f"graph_attest -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "fun_board":
+                res = self._exec_fun_board(payload, subagent_id=subagent_id)
+                line = f"fun_board -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "fun_quote":
+                res = self._exec_fun_quote(payload, subagent_id=subagent_id)
+                line = f"fun_quote({payload.strip()[:20]}) -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "fun_mine":
+                res = self._exec_fun_mine(payload, subagent_id=subagent_id)
+                line = f"fun_mine -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "fun_launch":
+                res = self._exec_fun_launch(payload, subagent_id=subagent_id)
+                line = f"fun_launch -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
+            elif t == "fun_send":
+                res = self._exec_fun_send(payload, subagent_id=subagent_id)
+                line = f"fun_send -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"
             elif t == "swarm_fanout":
                 res = self._exec_swarm_fanout(payload, is_subcall=is_subcall, fanout_callback=fanout_callback)
                 line = f"swarm_fanout -> {compact_json(res, limit=MAX_TAG_RESULT_CHARS - 120)}"

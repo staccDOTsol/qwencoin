@@ -11,6 +11,7 @@
 #   2. qwen_goose_router.py         (:19410 swarm-subagent-autorouter + :19400 Ergo-dspark-Qwencoin HIP + 236-tensor circuits)
 #   3. p4i_fleet_worker.py          (live 2-party bit-exact p4i/v2 worker for https://aichat.fyi/infer)
 #   4. idle_rocm_miner.py           (polite idle-GPU Qwencoin ROCm miner; yields on LLM/p4i/<16 GiB RAM; skips if runtime\NO-MINER)
+#   5. fun_dual_miner.py            (low-CPU Hashfun /fun dual-miner, duty=0.12, zero GPU contention; skips if runtime\NO-FUN-MINER)
 param(
     [switch]$Watchdog,
     [switch]$Once,
@@ -19,14 +20,16 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$FleetDir     = $PSScriptRoot
-$RuntimeDir   = Join-Path $FleetDir "runtime"
-$LogDir       = Join-Path $FleetDir "logs"
-$StopFile     = Join-Path $RuntimeDir "STOP"
-$NoMinerFile  = Join-Path $RuntimeDir "NO-MINER"
-$RocmMinerExe = if ($env:QWENCOIN_ROCM_MINER) { $env:QWENCOIN_ROCM_MINER } else { "C:\Users\User\qwork-gpu-farm\rocm-miner\qwork-rocm-miner.exe" }
-$TaskName     = "QwencoinFamilyFleet"
-$SupLog       = Join-Path $LogDir "fleet-supervisor.log"
+$FleetDir       = $PSScriptRoot
+$RuntimeDir     = Join-Path $FleetDir "runtime"
+$LogDir         = Join-Path $FleetDir "logs"
+$StopFile       = Join-Path $RuntimeDir "STOP"
+$NoMinerFile    = Join-Path $RuntimeDir "NO-MINER"
+$NoFunMinerFile = Join-Path $RuntimeDir "NO-FUN-MINER"
+$RocmMinerExe   = if ($env:QWENCOIN_ROCM_MINER) { $env:QWENCOIN_ROCM_MINER } else { "C:\Users\User\qwork-gpu-farm\rocm-miner\qwork-rocm-miner.exe" }
+$HashfundExe    = if ($env:QWENCOIN_HASHFUND) { $env:QWENCOIN_HASHFUND } else { "C:\Users\User\.gemini\antigravity\scratch\inkling-windows-release\stage\backends\windows-x64-webgpu\bin\hashfund.exe" }
+$TaskName       = "QwencoinFamilyFleet"
+$SupLog         = Join-Path $LogDir "fleet-supervisor.log"
 
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LogDir     | Out-Null
@@ -198,6 +201,24 @@ function Ensure-FleetServices {
             -WindowStyle Hidden -PassThru
         Save-PidFile "idle_rocm_miner" $p.Id
         Write-FleetLog "started idle_rocm_miner.py (pid $($p.Id))"
+    }
+
+    # 5. Low-CPU Hashfun /fun dual-miner (fun_dual_miner.py; zero GPU contention)
+    $funScript = Join-Path $FleetDir "fun_dual_miner.py"
+    $funProcs  = @(Find-FleetServiceProcs "fun_dual_miner.py")
+    if ($funProcs.Count -gt 0) {
+        $fpid = Pick-PrimaryPid $funProcs
+        if ($fpid -gt 0) { Save-PidFile "fun_dual_miner" $fpid }
+    } elseif ((-not (Test-Path $NoFunMinerFile)) -and (Test-Path $funScript) -and (Test-Path $HashfundExe)) {
+        $logs = Rotate-LogPair "fun-dual-miner"
+        $p = Start-Process -FilePath $PythonExe `
+            -ArgumentList @("-u", "`"$funScript`"") `
+            -WorkingDirectory $FleetDir `
+            -RedirectStandardOutput $logs[0] `
+            -RedirectStandardError $logs[1] `
+            -WindowStyle Hidden -PassThru
+        Save-PidFile "fun_dual_miner" $p.Id
+        Write-FleetLog "started fun_dual_miner.py (pid $($p.Id))"
     }
 }
 

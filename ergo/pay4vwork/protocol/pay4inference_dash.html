@@ -853,7 +853,7 @@ if(!r.ok){throw new Error((r.data&&(r.data.error||r.data.message))||("Submit fai
 return r.data||{};
 }
 async function awaitJob(jobId){
-var end=Date.now()+65000;
+var end=Date.now()+180000;
 while(Date.now()<end){
 var j=await getJson("/infer/job/"+encodeURIComponent(jobId));
 var st=j?String(j.state||j.status||""):"";

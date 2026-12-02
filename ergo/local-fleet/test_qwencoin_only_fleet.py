@@ -4867,6 +4867,142 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
             _, r_bad = te.execute_tag("tool_call", bad_call)
             self.assertFalse(r_bad["ok"], f"Expected strict hex failure for {bad_call}")
 
+    def test_617_locked_rpc_confirmed_cache_listen_timeout_and_qwen_relay_height(self) -> None:
+        """#617: _LockedRPCProxy confirmed-read LRU caches, lock-free cache hits, configurable 120s listen timeout, and qwen_relay_height helper."""
+        import inspect
+
+        # 1. _mine_launch_slice listen_timeout_s defaults to STRATUM_LISTEN_TIMEOUT_S >= 120.0 (not 20.0)
+        self.assertGreaterEqual(fun_miner.STRATUM_LISTEN_TIMEOUT_S, 120.0)
+        self.assertGreaterEqual(fun_miner.CONFIRMED_TX_CACHE_TTL_S, 60.0)
+        sig = inspect.signature(fun_miner._mine_launch_slice)
+        self.assertIn("listen_timeout_s", sig.parameters)
+        self.assertEqual(sig.parameters["listen_timeout_s"].default, fun_miner.STRATUM_LISTEN_TIMEOUT_S)
+        self.assertGreaterEqual(sig.parameters["listen_timeout_s"].default, 120.0)
+
+        # 2. _LockedRPCProxy confirmed-read caching, TTL expiry, deep-copy isolation, LRU bound, and non-cached mutators
+        counts: dict[str, int] = {}
+
+        class _CountingRPC:
+            def __init__(self, wallet_name: str | None = None) -> None:
+                self.wallet_name = wallet_name
+
+            def wallet(self, name: str) -> "_CountingRPC":
+                return _CountingRPC(wallet_name=name)
+
+            def call(self, method: str, *params: Any) -> Any:
+                counts[method] = counts.get(method, 0) + 1
+                if method == "gettransaction":
+                    txid = params[0]
+                    if txid == "tx_conf":
+                        return {"txid": txid, "confirmations": 12, "blockhash": "bb" * 32, "details": [{"amount": -0.01}]}
+                    if txid == "tx_unconf":
+                        return {"txid": txid, "confirmations": 3, "blockhash": "cc" * 32}
+                    return {"txid": txid, "confirmations": 10, "blockhash": ""}
+                if method == "getblock":
+                    bh, verb = params[0], (params[1] if len(params) > 1 else 1)
+                    if verb in (0, False):
+                        return "00" * 100
+                    confs = 20 if bh.startswith("aa") else 2
+                    return {"hash": bh, "height": 14600, "confirmations": confs, "tx": ["t1", "t2"]}
+                if method == "getblockheader":
+                    bh, verbose = params[0], (params[1] if len(params) > 1 else True)
+                    if not verbose:
+                        return "11" * 80
+                    confs = 20 if bh.startswith("aa") else 1
+                    return {"hash": bh, "height": 14600, "confirmations": confs}
+                return {"method": method, "n": counts[method]}
+
+            def __getattr__(self, name: str) -> Any:
+                if name.startswith("_"):
+                    raise AttributeError(name)
+                return lambda *a: self.call(name, *a)
+
+        shared_lock = threading.Lock()
+        proxy = fun_miner._LockedRPCProxy(_CountingRPC(), shared_lock, confirmed_tx_ttl_s=0.06, max_entries=3)
+        wproxy = proxy.wallet("fun")
+
+        # 2a. Confirmed gettransaction cached within TTL, caller mutation isolated, re-fetched after TTL expiry
+        t1 = wproxy.gettransaction("tx_conf")
+        self.assertEqual(counts["gettransaction"], 1)
+        t1["confirmations"] = 9999
+        t1["details"][0]["amount"] = 999.0
+        t2 = wproxy.gettransaction("tx_conf")
+        self.assertEqual(counts["gettransaction"], 1)
+        self.assertEqual(t2["confirmations"], 12)
+        self.assertEqual(t2["details"][0]["amount"], -0.01)
+
+        # Cached read succeeds immediately even while shared_lock is held (e.g. fundrawtransaction in flight)
+        self.assertTrue(shared_lock.acquire(blocking=False))
+        try:
+            t2_locked = wproxy.gettransaction("tx_conf")
+            self.assertEqual(t2_locked["confirmations"], 12)
+            self.assertEqual(counts["gettransaction"], 1)
+        finally:
+            shared_lock.release()
+
+        time.sleep(0.08)
+        t3 = wproxy.gettransaction("tx_conf")
+        self.assertEqual(counts["gettransaction"], 2)
+        self.assertEqual(t3["confirmations"], 12)
+
+        # 2b. Unconfirmed (<6) or missing-blockhash gettransaction NEVER cached
+        wproxy.gettransaction("tx_unconf")
+        wproxy.gettransaction("tx_unconf")
+        self.assertEqual(counts["gettransaction"], 4)
+        wproxy.gettransaction("tx_noblock")
+        wproxy.gettransaction("tx_noblock")
+        self.assertEqual(counts["gettransaction"], 6)
+
+        # 2c. Confirmed getblock(hash, 1) & raw getblock(hash, 0) cached across calls + wallet views, deep-copy isolated; unconfirmed NOT cached
+        b1 = wproxy.getblock("aa" * 32, 1)
+        b1["tx"].append("mutated")
+        b2 = proxy.call("getblock", "aa" * 32, 1)
+        self.assertEqual(counts["getblock"], 1)
+        self.assertEqual(b2["tx"], ["t1", "t2"])
+        self.assertEqual(wproxy.getblock("dd" * 32, 0), "00" * 100)
+        self.assertEqual(proxy.getblock("dd" * 32, False), "00" * 100)
+        self.assertEqual(counts["getblock"], 2)
+        wproxy.getblock("ff" * 32, 1)
+        wproxy.getblock("ff" * 32, 1)
+        self.assertEqual(counts["getblock"], 4)
+
+        # 2d. Immutable getblockheader(hash, False) & confirmed getblockheader(hash, True) cached; unconfirmed verbose NOT cached
+        self.assertEqual(wproxy.getblockheader("aa" * 32, False), "11" * 80)
+        self.assertEqual(proxy.call("getblockheader", "aa" * 32, False), "11" * 80)
+        self.assertEqual(counts["getblockheader"], 1)
+        h1 = wproxy.getblockheader("aa" * 32, True)
+        h1["height"] = -1
+        h2 = wproxy.getblockheader("aa" * 32, True)
+        self.assertEqual(counts["getblockheader"], 2)
+        self.assertEqual(h2["height"], 14600)
+        wproxy.getblockheader("ee" * 32, True)
+        wproxy.getblockheader("ee" * 32, True)
+        self.assertEqual(counts["getblockheader"], 4)
+
+        # 2e. LRU max_entries=3 evicts oldest entry cleanly
+        for i in range(4):
+            wproxy.getblockheader(f"a{i}" * 32, False)
+        self.assertLessEqual(len(proxy._header_cache), 3)
+
+        # 2f. Mutating & volatile RPCs NEVER cached
+        for m in ("fundrawtransaction", "signrawtransactionwithwallet", "sendrawtransaction", "getbalances", "getblockcount"):
+            getattr(wproxy, m)("arg1")
+            getattr(wproxy, m)("arg1")
+            self.assertEqual(counts[m], 2, f"RPC {m} must never be cached")
+
+        # 3. query_child_qwen_relay_height helper (valid, RPC error, missing cookie)
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "LANT"
+            sub = cdir / "launch_lant_28a10291"
+            sub.mkdir(parents=True)
+            (sub / ".cookie").write_text("__cookie__:test", encoding="utf-8")
+
+            with mock.patch.object(fun_miner, "_qwen_http_rpc", return_value={"height": 14123, "best": "00" * 32}):
+                self.assertEqual(fun_miner.query_child_qwen_relay_height(cdir, 26061), 14123)
+            with mock.patch.object(fun_miner, "_qwen_http_rpc", side_effect=RuntimeError("offline")):
+                self.assertIsNone(fun_miner.query_child_qwen_relay_height(cdir, 26061))
+            self.assertIsNone(fun_miner.query_child_qwen_relay_height(Path(td) / "missing", 26061))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

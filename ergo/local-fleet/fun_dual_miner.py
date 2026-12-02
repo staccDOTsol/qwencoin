@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import copy
 import hashlib
 import json
 import msvcrt
@@ -34,6 +35,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +80,10 @@ DEFAULT_MIN_BLOCK_COST_SATS = 10_000
 COIN = 100_000_000
 TICKER_RE = re.compile(r"^[A-Z0-9]{2,10}$")
 QWEN_FUN_RPC_TIMEOUT_S = max(30.0, float(os.environ.get("FUN_QWEN_RPC_TIMEOUT_S", "120.0")))
+STRATUM_LISTEN_TIMEOUT_S = max(30.0, float(os.environ.get("FUN_STRATUM_LISTEN_TIMEOUT_S", "120.0")))
+CONFIRMED_TX_CACHE_TTL_S = max(10.0, float(os.environ.get("FUN_CONFIRMED_TX_CACHE_TTL_S", "60.0")))
 FUN_BALANCE_CACHE_TTL_S = max(15.0, float(os.environ.get("FUN_BALANCE_CACHE_TTL_S", "60.0")))
+RPC_CACHE_MAX_ENTRIES = 512
 
 _QWEN_FUN_WALLET_LOCK = threading.Lock()
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -810,22 +815,135 @@ def _qwen_http_rpc(
 
 
 class _LockedRPCProxy:
-    """Thread-safe proxy around a `hashfun.rpc.RPC` object serializing all calls under one lock.
+    """Thread-safe proxy around a `hashfun.rpc.RPC` object serializing all calls under one lock,
+    with bounded confirmed-read LRU caching for `getblock`, `getblockheader`, and `gettransaction`.
 
     Prevents concurrent `qwencoind` `fun` wallet RPC pileups (`fundrawtransaction`,
-    `signrawtransactionwithwallet`, `getbalances`, etc.) across slices and background threads.
+    `signrawtransactionwithwallet`, `getbalances`, etc.) and eliminates repeated `cs_wallet` /
+    block-read storms during `Settler.proof_outputs()` sweeps.
     """
 
-    def __init__(self, rpc: Any, lock: threading.Lock | None = None) -> None:
+    def __init__(
+        self,
+        rpc: Any,
+        lock: threading.Lock | None = None,
+        *,
+        confirmed_tx_ttl_s: float = CONFIRMED_TX_CACHE_TTL_S,
+        max_entries: int = RPC_CACHE_MAX_ENTRIES,
+        _shared_cache: dict[str, Any] | None = None,
+    ) -> None:
         self._rpc = rpc
         self._lock = lock if lock is not None else _QWEN_FUN_WALLET_LOCK
+        self._confirmed_tx_ttl_s = max(0.0, float(confirmed_tx_ttl_s))
+        self._max_entries = max(1, int(max_entries))
+        if _shared_cache is not None:
+            self._cache_lock: threading.Lock = _shared_cache["cache_lock"]
+            self._block_cache: OrderedDict[Any, Any] = _shared_cache["block_cache"]
+            self._header_cache: OrderedDict[Any, Any] = _shared_cache["header_cache"]
+            self._tx_cache: OrderedDict[Any, tuple[Any, float]] = _shared_cache["tx_cache"]
+        else:
+            self._cache_lock = threading.Lock()
+            self._block_cache = OrderedDict()
+            self._header_cache = OrderedDict()
+            self._tx_cache = OrderedDict()
+
+    def _lru_put(self, cache: OrderedDict[Any, Any], key: Any, value: Any) -> None:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > self._max_entries:
+            cache.popitem(last=False)
+
+    def _cache_lookup(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[bool, Any]:
+        if method == "getblock" and len(args) >= 1 and not any(k != "verbosity" for k in kwargs):
+            verbosity = args[1] if len(args) >= 2 else kwargs.get("verbosity", 1)
+            verb_key = 1 if verbosity is True else (0 if verbosity is False else verbosity)
+            if verb_key in (0, 1, 2):
+                key = (str(args[0]), verb_key)
+                with self._cache_lock:
+                    if key in self._block_cache:
+                        self._block_cache.move_to_end(key)
+                        val = self._block_cache[key]
+                        return True, (copy.deepcopy(val) if isinstance(val, dict) else val)
+        elif method == "getblockheader" and len(args) >= 1 and not any(k != "verbose" for k in kwargs):
+            verbose = bool(args[1]) if len(args) >= 2 else bool(kwargs.get("verbose", True))
+            key = (str(args[0]), verbose)
+            with self._cache_lock:
+                if key in self._header_cache:
+                    self._header_cache.move_to_end(key)
+                    val = self._header_cache[key]
+                    return True, (copy.deepcopy(val) if isinstance(val, dict) else val)
+        elif method == "gettransaction" and len(args) >= 1 and self._confirmed_tx_ttl_s > 0:
+            try:
+                key = (getattr(self._rpc, "wallet_name", None), args, tuple(sorted(kwargs.items())))
+                hash(key)
+            except TypeError:
+                return False, None
+            now_m = time.monotonic()
+            with self._cache_lock:
+                entry = self._tx_cache.get(key)
+                if entry is not None:
+                    val, ts = entry
+                    if (now_m - ts) < self._confirmed_tx_ttl_s:
+                        self._tx_cache.move_to_end(key)
+                        return True, copy.deepcopy(val)
+                    self._tx_cache.pop(key, None)
+        return False, None
+
+    def _cache_store(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any], res: Any) -> None:
+        if method == "getblock" and len(args) >= 1 and not any(k != "verbosity" for k in kwargs):
+            verbosity = args[1] if len(args) >= 2 else kwargs.get("verbosity", 1)
+            verb_key = 1 if verbosity is True else (0 if verbosity is False else verbosity)
+            key = (str(args[0]), verb_key)
+            if verb_key == 0 and isinstance(res, str) and res:
+                with self._cache_lock:
+                    self._lru_put(self._block_cache, key, res)
+            elif verb_key in (1, 2) and isinstance(res, dict) and int(res.get("confirmations") or 0) >= 6:
+                with self._cache_lock:
+                    self._lru_put(self._block_cache, key, copy.deepcopy(res))
+        elif method == "getblockheader" and len(args) >= 1 and not any(k != "verbose" for k in kwargs):
+            verbose = bool(args[1]) if len(args) >= 2 else bool(kwargs.get("verbose", True))
+            key = (str(args[0]), verbose)
+            if (not verbose) and isinstance(res, str) and res:
+                with self._cache_lock:
+                    self._lru_put(self._header_cache, key, res)
+            elif verbose and isinstance(res, dict) and int(res.get("confirmations") or 0) >= 6:
+                with self._cache_lock:
+                    self._lru_put(self._header_cache, key, copy.deepcopy(res))
+        elif method == "gettransaction" and len(args) >= 1 and self._confirmed_tx_ttl_s > 0:
+            if isinstance(res, dict) and int(res.get("confirmations") or 0) >= 6 and res.get("blockhash"):
+                try:
+                    key = (getattr(self._rpc, "wallet_name", None), args, tuple(sorted(kwargs.items())))
+                    hash(key)
+                except TypeError:
+                    return
+                with self._cache_lock:
+                    self._lru_put(self._tx_cache, key, (copy.deepcopy(res), time.monotonic()))
+
+    def _invoke(self, method: str, args: tuple[Any, ...], kwargs: dict[str, Any], fn: Any) -> Any:
+        hit, cached = self._cache_lookup(method, args, kwargs)
+        if hit:
+            return cached
+        with self._lock:
+            res = fn()
+        self._cache_store(method, args, kwargs, res)
+        return res
 
     def call(self, method: str, *params: Any) -> Any:
-        with self._lock:
-            return self._rpc.call(method, *params)
+        return self._invoke(str(method), params, {}, lambda: self._rpc.call(method, *params))
 
     def wallet(self, name: str) -> "_LockedRPCProxy":
-        return _LockedRPCProxy(self._rpc.wallet(name), self._lock)
+        return _LockedRPCProxy(
+            self._rpc.wallet(name),
+            self._lock,
+            confirmed_tx_ttl_s=self._confirmed_tx_ttl_s,
+            max_entries=self._max_entries,
+            _shared_cache={
+                "cache_lock": self._cache_lock,
+                "block_cache": self._block_cache,
+                "header_cache": self._header_cache,
+                "tx_cache": self._tx_cache,
+            },
+        )
 
     def close(self) -> None:
         with self._lock:
@@ -838,10 +956,37 @@ class _LockedRPCProxy:
         attr = getattr(self._rpc, name)
         if callable(attr):
             def _locked(*args: Any, **kwargs: Any) -> Any:
-                with self._lock:
-                    return attr(*args, **kwargs)
+                return self._invoke(name, args, kwargs, lambda: attr(*args, **kwargs))
             return _locked
         return attr
+
+
+def query_child_qwen_relay_height(
+    child_dir: Path,
+    rpc_port: int,
+    *,
+    cookie_path: Path | None = None,
+    timeout: float = 8.0,
+) -> int | None:
+    """Best-effort read of `getqwenrelay` height on a child `hashfund.exe` node (non-fatal)."""
+    rp = int(rpc_port or 0)
+    cpath = Path(cookie_path) if cookie_path is not None else find_child_cookie(Path(child_dir))
+    if cpath is None or rp <= 0:
+        return None
+    try:
+        res = _qwen_http_rpc(
+            "getqwenrelay",
+            [],
+            datadir=cpath.parent,
+            cookie_path=cpath,
+            rpcport=rp,
+            timeout=timeout,
+        )
+        if isinstance(res, dict) and res.get("height") is not None:
+            return int(res["height"])
+    except Exception:
+        return None
+    return None
 
 
 def read_settler_counters(child_dir: Path) -> dict[str, int]:
@@ -1057,6 +1202,7 @@ async def _mine_launch_slice(
     yield_addr: str = "",
     settler: Any = None,
     qwen_rpc: Any = None,
+    listen_timeout_s: float = STRATUM_LISTEN_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run one bounded CPU `StratumMiner` slice against an ephemeral localhost `StratumServer`."""
     if not _HASHFUN_PKG_READY:
@@ -1105,14 +1251,14 @@ async def _mine_launch_slice(
     srv_task = asyncio.create_task(srv.serve())
     t_wait = time.monotonic()
     while not srv.listening and not srv_task.done():
-        if stop_event.is_set() or (time.monotonic() - t_wait > 20.0):
+        if stop_event.is_set() or (time.monotonic() - t_wait > listen_timeout_s):
             break
         await asyncio.sleep(0.1)
     if srv_task.done():
         srv_task.result()
     if not srv.listening:
         srv_task.cancel()
-        raise RuntimeError(f"{ticker} stratum server did not listen within 20s")
+        raise RuntimeError(f"{ticker} stratum server did not listen within {listen_timeout_s:.0f}s")
 
     y_addr = (yield_addr or "").strip()
     stratum_user = f"{payout_addr}/qwen,{y_addr}" if y_addr.startswith("bc1") else f"{payout_addr}/qwen"
@@ -1325,6 +1471,7 @@ def run_fun_dual_miner(
                     c_blocks = 0
                     c_headers = 0
                     c_peers = 0
+                    c_qwen_relay_h: int | None = None
                     c_relay_port = relays[ct].port if (ct in relays and relays[ct].is_alive()) else 0
                     if c_cookie is not None and c_rpc_p > 0:
                         try:
@@ -1343,6 +1490,7 @@ def run_fun_dual_miner(
                             c_peers = int(peers_val or 0)
                         except Exception:
                             c_peers = 0
+                        c_qwen_relay_h = query_child_qwen_relay_height(c_dir, c_rpc_p, cookie_path=c_cookie)
                         if c_peers == 0:
                             rel = relays.get(ct)
                             if rel is None or not rel.is_alive():
@@ -1371,6 +1519,7 @@ def run_fun_dual_miner(
                         "peers": c_peers,
                         "relay_port": c_relay_port,
                         "synced": c_synced,
+                        "qwen_relay_height": c_qwen_relay_h,
                         **read_settler_counters(c_dir),
                     })
                     if c_synced:
@@ -1492,6 +1641,9 @@ def run_fun_dual_miner(
                 apply_slice_stats(status, res)
                 if tick in children:
                     children[tick].update(read_settler_counters(child_dir))
+                    post_relay_h = query_child_qwen_relay_height(child_dir, rpc_p, cookie_path=cookie_child)
+                    if post_relay_h is not None:
+                        children[tick]["qwen_relay_height"] = post_relay_h
                 blks = int(res.get("blocks_found") or 0)
                 if blks > 0:
                     if cur_order is not None:

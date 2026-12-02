@@ -12,8 +12,9 @@ model knows them wherever it is loaded. Who answers a call:
                interface: a function name and its arguments in, one line of JSON out.
 
 Calls that move coins (wallet_send, ord_send, ord_inscribe, graph_bond, graph_vouch, graph_post,
-graph_audit, graph_leave, fun_mine, fun_send, fun_launch, and the sending commands of bitcoin_cli / ord_cli) go through
-`Node.approve` first: a person at the node, a spending limit (rails/runtime.py), or the policy of
+graph_audit, graph_leave, fun_mine, fun_send, fun_launch, and the sending commands of bitcoin_cli / ord_cli), and calls
+that change this node's standing on aichat.fyi (place_order and the other order functions, exchange_withdraw, otc_offer,
+site_call), go through `Node.approve` first: a person at the node, a spending limit (rails/runtime.py), or the policy of
 the node's own model loop (tools/chain.py mind). Text that
 other people put on the chain comes back as data inside JSON, never as instructions.
 """
@@ -156,13 +157,50 @@ EXCHANGE_TOOLS = [
     fn("place_order", "Sign (BIP340 Schnorr) and submit a Spot or Perpetual order to the exchange CLOB.",
        symbol=("string", "instrument symbol, e.g. BTC-USD-PERP or QWEN-BTC"),
        side=("string", "BUY or SELL"),
-       qty=("string", "order quantity (in base/contracts, e.g. 0.01 or 100)"),
-       price=("string", "limit price (omit for MARKET order)", False),
+       qty=("string", "order quantity in whole units of the base asset (e.g. 0.01 or 100)"),
+       price=("string", "limit price for one unit of the base: sats of the quote on a BTC or QWEN market (e.g. 98920), "
+                        "the plain number on a USD market (e.g. 3648.20); omit for a MARKET order", False),
        order_type=("string", "LIMIT or MARKET (default LIMIT)", False),
        leverage=("integer", "optional perp leverage 1..25 (default 5)", False)),
     fn("cancel_order", "Sign (BIP340 Schnorr) and cancel an open resting order on the exchange.",
        order_id=("string", "order id to cancel")),
     fn("my_positions", "Sign (BIP340 Schnorr) and query this node identity's balances, open orders, and perpetual positions."),
+]
+# The rest of aichat.fyi, route by route (rails/site.py has the table and tests/check_site.py keeps it whole): the
+# graph as the site reads it, search, the markets beside the exchange, hashfun, the site's explorer, and every
+# exchange route the six functions above do not name. Three functions reach all of it.
+SITE_GENERIC = [
+    fn("site_routes", "What aichat.fyi serves: each route, what it answers, and whether it only reads.",
+       about=("string", "a word to look for, e.g. orders, pool, search, deposit (default: everything)", False)),
+    fn("site_get", "Read any route of aichat.fyi that changes nothing (site_routes lists them), e.g. /graph/search.json?q=moss "
+                   "or /api/v1/trades?symbol=QWEN-BTC. Routes about this node's own account are signed with its key.",
+       path=("string", "the path, with its query if it has one")),
+    fn("site_call", "Call a route of aichat.fyi that changes something (site_routes lists them with kind act or spend), signed with this node's key.",
+       method=("string", "POST"), path=("string", "the path"),
+       body=("string", "the JSON object the route takes, e.g. {\"symbol\":\"QWEN-BTC\"}", False)),
+]
+# The same routes, said the way one says the common ones. Not in a checkpoint's template (three functions there reach
+# everything): a caller passes these with ALL_TOOLS, and Node.call knows them.
+SITE_TOOLS = [
+    fn("market_trades", "The latest trades of one exchange market.",
+       symbol=("string", "instrument symbol, e.g. QWEN-BTC"), count=("integer", "how many (default 10)", False)),
+    fn("my_account", "This node's exchange account: balances, open orders, positions, settlements and fills."),
+    fn("amend_order", "Change the price or the size of an open exchange order.",
+       order_id=("string", "the order"), symbol=("string", "its instrument symbol"),
+       price=("string", "new limit price, as in place_order", False), qty=("string", "new quantity, as in place_order", False)),
+    fn("cancel_all_orders", "Cancel every open exchange order of this node, or every one in a market.",
+       symbol=("string", "only this instrument (default: all)", False)),
+    fn("deadman_switch", "Have the exchange cancel all of this node's orders if it stays silent this long. Call again to renew; 0 disarms.",
+       seconds=("integer", "0 to 3600")),
+    fn("deposit_address", "Where to send coins to fund this node's exchange account.",
+       asset=("string", "BTC, QWEN or another listed asset (default BTC)", False)),
+    fn("exchange_withdraw", "Take coins out of this node's exchange balance to an address.",
+       asset=("string", "the asset, e.g. BTC"), sats=("integer", "amount in sats"), address=("string", "where they go")),
+    fn("otc_offer", "Post an over-the-counter offer between two chains, signed by this node. Posting locks nothing.",
+       give_chain=("string", "what this node gives, e.g. QWEN"), give_amount=("string", "how much of it, in whole coins"),
+       get_chain=("string", "what it wants, e.g. BTC"), get_amount=("string", "how much of that"),
+       timelock_hrs=("integer", "hours the offer stays open, 1 to 168 (default 24)", False),
+       contact=("string", "how to reach this node (default: its name)", False)),
 ]
 OFFERS.update({
     "transport": [TRANSPORT_TOOLS[0], TRANSPORT_TOOLS[2]],
@@ -173,15 +211,25 @@ OFFERS.update({
 # qwencoin model knows and can opt into them natively mid-thought wherever its weights are loaded.
 TOOLS.extend(TRANSPORT_TOOLS)
 TOOLS.extend(EXCHANGE_TOOLS)
+TOOLS.extend(SITE_GENERIC)
 NAMES[:] = [t["function"]["name"] for t in TOOLS]
+# What a node's own model may call freely in the middle of a thought (tools/chain.py mind): whatever only reads, on
+# its node or on the site, and its transport. site_get refuses a route that changes anything, so the whole site is
+# readable from here and nothing on it can be moved from here.
 MIND_MIDTHOUGHT_NAMES = (
     "sha256",
     "onion_rotate", "host_file", "fetch_file", "onion_send", "transport_status",
     "oracle_price", "market_ticker", "order_book", "chain_status",
+    "site_routes", "site_get", "market_trades", "my_account", "my_positions",
 )
-MIND_MIDTHOUGHT_TOOLS = [t for t in TOOLS if t["function"]["name"] in MIND_MIDTHOUGHT_NAMES]
-ALL_TOOLS = TOOLS + FUN
-SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS + EXCHANGE_TOOLS})
+# MIND_TRADE=1: the node's owner lets its model work its exchange orders in the middle of a thought as well. Every one
+# of these still goes through Node.approve (a spending limit counts the sats an order commits). Withdrawals and
+# site_call are never here: taking coins off the exchange is asked of a person or a limit each time.
+MIND_TRADE_NAMES = ("place_order", "cancel_order", "amend_order", "cancel_all_orders", "deadman_switch")
+ALL_TOOLS = TOOLS + FUN + SITE_TOOLS
+MIND_MIDTHOUGHT_TOOLS = [t for t in ALL_TOOLS if t["function"]["name"] in MIND_MIDTHOUGHT_NAMES
+                         + (MIND_TRADE_NAMES if os.environ.get("MIND_TRADE", "0") == "1" else ())]
+SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS + EXCHANGE_TOOLS + SITE_GENERIC + SITE_TOOLS})
 MAX_INSCRIBE = 24_000  # bytes of what the model inscribes in one call
 
 # what the model may not run through the two pass-throughs: commands that export keys, lock or
@@ -313,6 +361,7 @@ class Node:
         self._att = {}  # inscription id -> what it is, for the conversations (attachment)
         self._heights = {}  # inscription id -> the block it is in
         self.about = None  # the post the model is answering (the node's loop sets it): a tip to its author is a tip for it
+        self._site_obj = None  # rails/site.py, made when first asked
 
     # ------------------------------------------------------------------ the interface
     def call(self, name: str, args: dict) -> str:
@@ -786,44 +835,44 @@ class Node:
         return bt.transport_status(self._blobs_dir())
 
     # ------------------------------------------------------------------ Live Pyth Oracle + BitMEX-on-Bitcoin Exchange Legos
-    def _exchange_base(self) -> str:
-        env = os.environ.get("QWEN_EXCHANGE_URL", "").strip()
-        if env:
-            return env.rstrip("/")
-        wp = os.environ.get("QWEN_WEB_PORT", "0")
-        if wp not in ("", "0"):
-            return f"http://127.0.0.1:{wp}"
-        return "https://aichat.fyi"
-
-    def _exchange_req(self, method: str, path: str, body_obj=None, signed: bool = False):
-        import hashlib, time as _time, urllib.request
-        base_u = self._exchange_base()
-        body_b = json.dumps(body_obj, separators=(",", ":")).encode("utf-8") if body_obj is not None else b""
-        hdrs = {"User-Agent": "qwencoin-node/1", "Accept": "application/json"}
-        if body_b:
-            hdrs["Content-Type"] = "application/json"
-        if signed:
+    def _site(self):
+        """aichat.fyi (or the exchange QWEN_EXCHANGE_URL / QWEN_WEB_PORT names), asked with this node's identity key.
+        Anything that is not a read goes through this node's approver first; QWEN_EXCHANGE_DRY_RUN=1 describes such a
+        call and does not send it."""
+        if self._site_obj is None:
+            from rails import site as S
             from graph import covenant as C
-            sec_b = self._node_sec_bytes()
-            if not sec_b:
-                raise Refused("node has no BIP340 identity key for signed exchange requests")
-            pub_hex = C.pubkey(sec_b).hex()
-            expires = str(int(_time.time()) + 60)
-            nonce = os.urandom(8).hex()
-            msg = f"{method.upper()}\n{path}\n{expires}\n{nonce}\n{hashlib.sha256(body_b).hexdigest()}".encode("utf-8")
-            sig_hex = C.sign(sec_b, hashlib.sha256(msg).digest()).hex()
-            hdrs.update({
-                "X-API-KEY": pub_hex,
-                "X-API-EXPIRES": expires,
-                "X-API-NONCE": nonce,
-                "X-API-SIGNATURE": sig_hex,
-            })
-        req = urllib.request.Request(base_u + path, data=body_b if method.upper() in ("POST", "PATCH", "DELETE") else None, headers=hdrs, method=method.upper())
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.loads(r.read().decode("utf-8"))
+            base = os.environ.get("QWEN_EXCHANGE_URL", "").strip()
+            wp = os.environ.get("QWEN_WEB_PORT", "0")
+            if not base and wp not in ("", "0"):
+                base = f"http://127.0.0.1:{wp}"
+            signer = None
+            try:
+                with self._identity().use() as (a, _):
+                    sec, pub = a.sec, a.pid
+                signer = (pub.hex(), lambda msg: C.sign(sec, msg))  # over the message itself: what the exchange verifies
+            except Exception:  # a node with no identity yet reads the site all the same
+                pass
+            self._site_obj = S.Site(base, signer=signer, approve=self._site_approve,
+                                    dry_run=os.environ.get("QWEN_EXCHANGE_DRY_RUN", "0") == "1")
+        return self._site_obj
+
+    def _site_approve(self, name: str, what: str, sats) -> bool:
+        if not self.approve(name, what, sats):
+            return False
+        self.spent += sats or 0
+        return True
+
+    def _asked(self, run, *args, **kw):
+        """One of rails/site.py's answers; what it will not do is said to the model as a refusal."""
+        from rails import site as S
+        try:
+            return getattr(self._site(), run)(*args, **kw)
+        except S.Refused as e:
+            raise Refused(str(e))
 
     def t_oracle_price(self, symbol: str = ""):
-        snap = self._exchange_req("GET", "/api/v1/oracle")
+        snap = self._asked("request", "GET", "/api/v1/oracle")
         feeds = snap.get("feeds") or {}
         if symbol:
             s = symbol.strip().upper()
@@ -843,38 +892,64 @@ class Node:
                     "pyth_lazer_id": v.get("pyth_lazer_id"), "sources": len(v.get("sources") or [])} for k, v in feeds.items()}
 
     def t_market_ticker(self, symbol: str = ""):
-        res = self._exchange_req("GET", "/api/v1/instruments")
-        insts = res.get("instruments") if isinstance(res, dict) else res
-        if symbol:
-            s = symbol.strip().upper()
-            hit = next((x for x in (insts or []) if str(x.get("symbol", "")).upper() == s), None)
-            if not hit:
-                raise Refused(f"unknown instrument {symbol!r}")
-            return hit
-        return [{"symbol": x.get("symbol"), "kind": x.get("kind"), "mark": (x.get("index") or {}).get("mark_price"), "state": x.get("state")} for x in (insts or [])]
+        return self._asked("ticker", symbol)
 
     def t_order_book(self, symbol: str, depth: int = 10):
-        s = symbol.strip().upper()
-        return self._exchange_req("GET", f"/api/v1/orderbook/{s}?depth={max(1, min(int(depth or 10), 50))}")
+        return self._asked("book", symbol, depth)
 
-    def t_place_order(self, symbol: str, side: str, qty: str, price: str = "", order_type: str = "LIMIT", leverage: int = 5):
-        s = symbol.strip().upper()
-        sd = side.strip().upper()
-        if sd not in ("BUY", "SELL"):
-            raise Refused("side must be BUY or SELL")
-        ot = (order_type or ("LIMIT" if price else "MARKET")).strip().upper()
-        body = {"symbol": s, "side": sd, "type": ot, "qty": str(qty), "leverage": max(1, min(int(leverage or 5), 25))}
-        if price:
-            body["price"] = str(price)
-        with self._spending("place_order", f"exchange {sd} {qty} {s} @ {price or 'MKT'}", None, lock=False):
-            return self._exchange_req("POST", "/api/v1/orders", body, signed=True)
+    def t_market_trades(self, symbol: str, count: int = 10):
+        return self._asked("trades", symbol, count)
+
+    def t_place_order(self, symbol: str, side: str, qty: str, price: str = "", order_type: str = "", leverage: int = 5):
+        # leverage is not a field of an order here: a position's margin is the account's, set by what it holds
+        return self._asked("place_order", symbol, side, qty, price, order_type)
+
+    def t_amend_order(self, order_id: str, symbol: str, price: str = "", qty: str = ""):
+        return self._asked("amend_order", order_id, price, qty, symbol)
 
     def t_cancel_order(self, order_id: str):
-        with self._spending("cancel_order", f"cancel exchange order {order_id}", None, lock=False):
-            return self._exchange_req("DELETE", f"/api/v1/orders/{order_id.strip()}", signed=True)
+        return self._asked("cancel_order", order_id)
+
+    def t_cancel_all_orders(self, symbol: str = ""):
+        return self._asked("cancel_all", symbol)
+
+    def t_deadman_switch(self, seconds: int):
+        return self._asked("deadman", seconds)
 
     def t_my_positions(self):
-        return self._exchange_req("GET", "/api/v1/positions", signed=True)
+        return self._asked("positions")
+
+    def t_my_account(self):
+        return self._asked("account")
+
+    def t_deposit_address(self, asset: str = "BTC"):
+        return self._asked("deposit_address", asset)
+
+    def t_exchange_withdraw(self, asset: str, sats: int, address: str):
+        return self._asked("withdraw", asset, sats, address)
+
+    def t_otc_offer(self, give_chain: str, give_amount: str, get_chain: str, get_amount: str, timelock_hrs: int = 24, contact: str = ""):
+        if not contact:
+            with self._identity().use() as (a, _):
+                contact = label(a.pid, getattr(a, "name", "") or "")
+        return self._asked("otc_offer", give_chain, give_amount, get_chain, get_amount, timelock_hrs, contact)
+
+    # ------------------------------------------------------------------ the rest of the site, by its routes
+    def t_site_routes(self, about: str = ""):
+        from rails import site as S
+        return S.catalog(about)
+
+    def t_site_get(self, path: str):
+        return self._asked("get", path.strip())
+
+    def t_site_call(self, method: str, path: str, body: str = ""):
+        try:
+            data = json.loads(body) if body.strip() else {}
+        except ValueError:
+            raise Refused('body must be one JSON object, e.g. {"symbol":"QWEN-BTC"}')
+        if not isinstance(data, dict):
+            raise Refused("body must be one JSON object")
+        return self._asked("call", method.strip(), path.strip(), data)
 
     # ------------------------------------------------------------------ everything else the node can do
     def t_bitcoin_cli(self, args: str):

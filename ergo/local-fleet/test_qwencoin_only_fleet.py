@@ -4226,6 +4226,137 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
                 self.assertFalse(r_no["ok"], f"Expected refusal for {bad_tag} {bad_payload}")
                 self.assertIn("refused", r_no["error"].lower())
 
+    def test_571_fun_cookie_ws_relay_sync_gate_and_p4i_polish(self) -> None:
+        """#571: find_child_cookie subdir lookup, RFC-6455 WS relay + test vector, sync gate, and p4i stale-error clearing."""
+        import os
+        import socket
+
+        # 1. find_child_cookie(): absent -> None, launch_*/.cookie found, newest mtime preferred
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            self.assertIsNone(fun_miner.find_child_cookie(tdir / "missing"))
+            cdir = tdir / "LANT"
+            cdir.mkdir()
+            self.assertIsNone(fun_miner.find_child_cookie(cdir))
+
+            sub_old = cdir / "launch_lant_11111111"
+            sub_old.mkdir()
+            c_old = sub_old / ".cookie"
+            c_old.write_text("__cookie__:old", encoding="utf-8")
+            os.utime(c_old, (1700000000, 1700000000))
+            self.assertEqual(fun_miner.find_child_cookie(cdir), c_old)
+
+            sub_new = cdir / "launch_lant_28a10291"
+            sub_new.mkdir()
+            c_new = sub_new / ".cookie"
+            c_new.write_text("__cookie__:new", encoding="utf-8")
+            os.utime(c_new, (1800000000, 1800000000))
+            self.assertEqual(fun_miner.find_child_cookie(cdir), c_new)
+
+            # Fallback `*/.cookie` works when no `launch_*` exists
+            other_dir = tdir / "OTHER"
+            (other_dir / "regtest").mkdir(parents=True)
+            c_reg = other_dir / "regtest" / ".cookie"
+            c_reg.write_text("__cookie__:reg", encoding="utf-8")
+            self.assertEqual(fun_miner.find_child_cookie(other_dir), c_reg)
+
+        # 2. ws_relay_url() + RFC-6455 _ws_accept() standard test vector + frame roundtrip + relay lifecycle
+        self.assertEqual(
+            fun_miner.ws_relay_url("https://aichat.fyi/fun", "LANT"),
+            "wss://aichat.fyi/fun/p2p/LANT",
+        )
+        self.assertEqual(
+            fun_miner.ws_relay_url("http://127.0.0.1:8080/fun/", "$cny"),
+            "ws://127.0.0.1:8080/fun/p2p/CNY",
+        )
+        self.assertEqual(
+            fun_miner._ws_accept("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+        )
+        s1, s2 = socket.socketpair()
+        try:
+            fun_miner._ws_send(s1, 2, b"p2p-hello-qwencoin", mask=True)
+            op, data, fin = fun_miner._ws_recv(s2)
+            self.assertEqual((op, data, fin), (2, b"p2p-hello-qwencoin", True))
+        finally:
+            s1.close()
+            s2.close()
+
+        rel = fun_miner._WsP2PRelay("LANT", "https://aichat.fyi/fun")
+        rport = rel.start()
+        try:
+            self.assertGreater(rport, 0)
+            self.assertTrue(rel.is_alive())
+        finally:
+            rel.stop()
+        self.assertFalse(rel.is_alive())
+
+        # 3. is_child_synced() gating helper: never mine an isolated height-0 fork
+        self.assertFalse(fun_miner.is_child_synced(peers=0, blocks=1020, headers=1020, board_height=1019))
+        self.assertFalse(fun_miner.is_child_synced(peers=1, blocks=0, headers=1019, board_height=1019))
+        self.assertFalse(fun_miner.is_child_synced(peers=1, blocks=500, headers=500, board_height=1019))
+        self.assertFalse(fun_miner.is_child_synced(peers=1, blocks=1019, headers=1025, board_height=1019))
+        self.assertTrue(fun_miner.is_child_synced(peers=1, blocks=1019, headers=1019, board_height=1019))
+        self.assertTrue(fun_miner.is_child_synced(peers=2, blocks=1022, headers=1023, board_height=1019))
+        self.assertTrue(fun_miner.is_child_synced(peers=1, blocks=10, headers=10, board_height=0))
+
+        # 4. p4i_fleet_worker.py: clear_stale_ask_error + discover_pair retry on transient non-200
+        st_ask_err = {"last_error": "ask HTTP 400: {'ok': False, 'error': 'stale_ask'}"}
+        p4i.clear_stale_ask_error(st_ask_err)
+        self.assertEqual(st_ask_err["last_error"], "")
+
+        st_job_err = {"last_error": "job-42: verifier timeout"}
+        p4i.clear_stale_ask_error(st_job_err)
+        self.assertEqual(st_job_err["last_error"], "job-42: verifier timeout")
+
+        calls_dp = {"n": 0}
+        fleet_ok = {
+            "backends": [
+                {"port": 19401, "model": "inkling-iq4", "thinking_rating": "thinking"},
+                {"port": 19402, "model": "inkling-iq4", "thinking_rating": "thinking"},
+            ]
+        }
+
+        def flaky_fleet_get(method: str, url: str, body: Any = None, timeout: float = 2.0, headers: Any = None) -> tuple[int, Any]:
+            calls_dp["n"] += 1
+            self.assertGreaterEqual(timeout, 5.0)
+            if calls_dp["n"] == 1:
+                return 0, {"error": "transient timeout"}
+            return 200, fleet_ok
+
+        with (
+            mock.patch.object(p4i, "http_req", side_effect=flaky_fleet_get),
+            mock.patch.object(p4i.time, "sleep", return_value=None),
+        ):
+            pair = p4i.discover_pair()
+        self.assertIsNotNone(pair)
+        assert pair is not None
+        self.assertEqual((pair[0]["port"], pair[1]["port"]), (19401, 19402))
+        self.assertEqual(calls_dp["n"], 2)
+
+    def test_574_descriptor_parse_hash_accounting_and_no_premature_max_shares(self) -> None:
+        """#574: fun_dual_miner uses hashfun.descriptor.parse (never Launch.from_json), accumulates total_hashes/shares_accepted, and never caps max_shares prematurely."""
+        fun_src = (HERE / "fun_dual_miner.py").read_text(encoding="utf-8")
+        self.assertNotIn("Launch.from_json", fun_src)
+        self.assertIn("_hf_descriptor.parse(", fun_src)
+        self.assertIn("max_shares=None", fun_src)
+
+        # Verify real launch descriptor parses cleanly via hashfun.descriptor.parse when available
+        if fun_miner._HASHFUN_PKG_READY and fun_miner._hf_descriptor is not None:
+            desc_dir = fun_miner.FUN_DIR / "descriptors"
+            descs = sorted(desc_dir.glob("*.launch.json")) if desc_dir.is_dir() else []
+            if descs:
+                parsed = fun_miner._hf_descriptor.parse(descs[0].read_text(encoding="utf-8"))
+                self.assertTrue(getattr(parsed, "ticker", ""))
+                self.assertTrue(getattr(parsed, "hrp", ""))
+
+        # Verify total_hashes, shares_accepted, and blocks_mined accumulate cleanly across slices
+        st: dict[str, Any] = {"blocks_mined": 0, "total_hashes": 0, "shares_accepted": 0}
+        fun_miner.apply_slice_stats(st, {"hashes": 125_000, "shares_accepted": 4, "blocks_found": 0})
+        self.assertEqual(st, {"blocks_mined": 0, "total_hashes": 125_000, "shares_accepted": 4})
+        fun_miner.apply_slice_stats(st, {"hashes": 200_000, "shares_accepted": 7, "blocks_found": 1})
+        self.assertEqual(st, {"blocks_mined": 1, "total_hashes": 325_000, "shares_accepted": 11})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

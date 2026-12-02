@@ -243,9 +243,18 @@ def select_pair_from_backends(bks: list[Any]) -> tuple[dict[str, Any], dict[str,
     return None
 
 
+def clear_stale_ask_error(stats: dict[str, Any]) -> None:
+    """Clear a previous `ask HTTP ...` error once a subsequent ask succeeds cleanly."""
+    if str(stats.get("last_error") or "").startswith("ask HTTP"):
+        stats["last_error"] = ""
+
+
 def discover_pair() -> tuple[dict[str, Any], dict[str, Any], int] | None:
     """Find two identical live local Inkling-IQ4 ports (or any 2 matching Qwencoin-family ports) for bit-exact verification."""
-    st, fleet = http_req("GET", "http://127.0.0.1:19410/fleet", timeout=2.0)
+    st, fleet = http_req("GET", "http://127.0.0.1:19410/fleet", timeout=5.0)
+    if st != 200 or not isinstance(fleet, dict):
+        time.sleep(0.5)
+        st, fleet = http_req("GET", "http://127.0.0.1:19410/fleet", timeout=5.0)
     bks = fleet.get("backends", []) if (st == 200 and isinstance(fleet, dict)) else []
     return select_pair_from_backends(bks)
 
@@ -397,6 +406,7 @@ def main() -> None:
                 if st_ask in (200, 201, 202):
                     stats["asks_published"] += 1
                     stats["spot_sats"] = spot
+                    clear_stale_ask_error(stats)
                     last_ask_at = now
                 else:
                     stats["last_error"] = f"ask HTTP {st_ask}: {str(body_ask)[:120]}"

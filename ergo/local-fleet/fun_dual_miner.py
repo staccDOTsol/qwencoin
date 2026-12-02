@@ -17,17 +17,22 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import hashlib
 import json
 import msvcrt
 import os
 import re
+import select
 import signal
 import socket
+import ssl
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -359,6 +364,328 @@ def can_afford_mining(fun_wallet_sats: int, block_cost_sats: int) -> bool:
         return False
 
 
+def find_child_cookie(child_dir: Path) -> Path | None:
+    """Locate `hashfund.exe`'s `.cookie` inside `child_dir` (handles `launch_<ticker>_<id8>/.cookie`)."""
+    base = Path(child_dir)
+    if not base.is_dir():
+        return None
+    direct = base / ".cookie"
+    if direct.is_file():
+        return direct
+    for pattern in ("launch_*/.cookie", "*/.cookie"):
+        hits = [p for p in base.glob(pattern) if p.is_file()]
+        if hits:
+            hits.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+            return hits[0]
+    return None
+
+
+def is_child_synced(
+    *,
+    peers: int,
+    blocks: int,
+    headers: int,
+    board_height: int = 0,
+) -> bool:
+    """True ONLY when a launch child has >=1 peer, caught up to headers, and reached `board_height`."""
+    try:
+        p = int(peers)
+        b = int(blocks)
+        h = int(headers)
+        bh = max(0, int(board_height))
+    except (TypeError, ValueError):
+        return False
+    if p < 1:
+        return False
+    if h > b + 1:
+        return False
+    if bh > 0 and b < bh:
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Pure-Stdlib RFC-6455 WebSocket <-> TCP P2P Relay (Cloudflare-safe P2P)
+# ---------------------------------------------------------------------------
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_MAX = 1 << 20
+WS_CHUNK = 16384
+
+
+def ws_relay_url(site_url: str, ticker: str) -> str:
+    """Map Hashfun HTTP(S) site URL + ticker to WebSocket P2P bridge (`wss://.../p2p/<TICKER>`)."""
+    base = (site_url or FUN_SITE_URL).strip().rstrip("/")
+    tick = (ticker or "").strip().upper().lstrip("$")
+    if "://" in base:
+        scheme, rest = base.split("://", 1)
+        ws_scheme = "wss" if scheme.lower() == "https" else "ws"
+        return f"{ws_scheme}://{rest}/p2p/{tick}"
+    return f"wss://{base}/p2p/{tick}"
+
+
+def _ws_accept(key: str) -> str:
+    return base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+
+
+def _ws_send(
+    sock: socket.socket,
+    opcode: int,
+    payload: bytes = b"",
+    mask: bool = False,
+    lock: threading.Lock | None = None,
+) -> None:
+    n = len(payload)
+    if n < 126:
+        length_hdr = bytes([(0x80 if mask else 0) | n])
+    elif n < 65536:
+        length_hdr = bytes([(0x80 if mask else 0) | 126]) + struct.pack(">H", n)
+    else:
+        length_hdr = bytes([(0x80 if mask else 0) | 127]) + struct.pack(">Q", n)
+    head = bytes([0x80 | opcode]) + length_hdr
+    if mask:
+        key = os.urandom(4)
+        if n:
+            mask_rep = (key * (n // 4 + 1))[:n]
+            payload = (int.from_bytes(payload, "big") ^ int.from_bytes(mask_rep, "big")).to_bytes(n, "big")
+        head += key
+    if lock is not None:
+        with lock:
+            sock.sendall(head + payload)
+    else:
+        sock.sendall(head + payload)
+
+
+def _ws_exactly(sock: socket.socket, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        got = sock.recv(n - len(buf))
+        if not got:
+            raise EOFError("websocket EOF")
+        buf += got
+    return buf
+
+
+def _ws_recv(sock: socket.socket) -> tuple[int, bytes, bool]:
+    b0, b1 = _ws_exactly(sock, 2)
+    n = b1 & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", _ws_exactly(sock, 2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", _ws_exactly(sock, 8))[0]
+    if n > WS_MAX:
+        raise ValueError(f"websocket frame too large ({n} > {WS_MAX})")
+    key = _ws_exactly(sock, 4) if (b1 & 0x80) else None
+    data = _ws_exactly(sock, n) if n else b""
+    if key and n:
+        mask_rep = (key * (n // 4 + 1))[:n]
+        data = (int.from_bytes(data, "big") ^ int.from_bytes(mask_rep, "big")).to_bytes(n, "big")
+    return b0 & 0x0F, data, bool(b0 & 0x80)
+
+
+def _ws_dial(url: str, timeout: float = 20.0) -> socket.socket:
+    u = urllib.parse.urlsplit(url)
+    tls = u.scheme.lower() == "wss"
+    host_name = u.hostname or "127.0.0.1"
+    port = u.port or (443 if tls else 80)
+    s: socket.socket = socket.create_connection((host_name, port), timeout=timeout)
+    try:
+        if tls:
+            s = ssl.create_default_context().wrap_socket(s, server_hostname=host_name)
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        host_hdr = host_name + (f":{u.port}" if u.port else "")
+        req_path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        req = (
+            f"GET {req_path} HTTP/1.1\r\n"
+            f"Host: {host_hdr}\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+            "User-Agent: qwencoin-fleet-fun-relay/1.0\r\n\r\n"
+        ).encode("ascii")
+        s.sendall(req)
+        head = b""
+        while b"\r\n\r\n" not in head:
+            got = s.recv(1)
+            if not got or len(head) > 8192:
+                raise RuntimeError("websocket site closed before handshake")
+            head += got
+        lines = head.decode("latin-1").split("\r\n")
+        hdrs = {k.strip().lower(): v.strip() for k, v in (l.split(":", 1) for l in lines[1:] if ":" in l)}
+        if " 101" not in lines[0] or hdrs.get("sec-websocket-accept") != _ws_accept(key):
+            raise RuntimeError(f"websocket handshake rejected ({lines[0][:80]})")
+        s.settimeout(None)
+        return s
+    except Exception:
+        try:
+            s.close()
+        except OSError:
+            pass
+        raise
+
+
+def _ws_carry(
+    ws: socket.socket,
+    tcp: socket.socket,
+    client: bool = True,
+    idle: float = 900.0,
+    first: bytes = b"",
+) -> tuple[int, int]:
+    """Bidirectionally bridge raw Bitcoin P2P bytes between WebSocket (`ws`) and local TCP (`tcp`)."""
+    lock = threading.Lock()
+    done = threading.Event()
+    moved = [time.time()]
+    count = [0, 0]
+    for s in (ws, tcp):
+        try:
+            s.settimeout(idle)
+        except OSError:
+            pass
+
+    def _down() -> None:
+        try:
+            if first:
+                _ws_send(ws, 2, first, client, lock)
+            while not done.is_set():
+                r, _, _ = select.select([tcp], [], [], 25.0)
+                if not r:
+                    if client:
+                        _ws_send(ws, 9, b"", True, lock)
+                    continue
+                piece = tcp.recv(WS_CHUNK)
+                if not piece:
+                    break
+                _ws_send(ws, 2, piece, client, lock)
+                count[1] += len(piece)
+                moved[0] = time.time()
+        except (OSError, ValueError):
+            pass
+        try:
+            _ws_send(ws, 8, struct.pack(">H", 1000), client, lock)
+        except OSError:
+            pass
+        done.set()
+
+    th = threading.Thread(target=_down, daemon=True)
+    th.start()
+    try:
+        while True:
+            r, _, _ = select.select([ws], [], [], 5.0)
+            if done.is_set() and not r:
+                break
+            if not r:
+                if time.time() - moved[0] > idle:
+                    break
+                continue
+            op, data, _fin = _ws_recv(ws)
+            if op == 8:
+                try:
+                    tcp.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                th.join(5.0)
+                break
+            if op == 9:
+                _ws_send(ws, 10, data, client, lock)
+            elif op in (0, 2):
+                tcp.sendall(data)
+                count[0] += len(data)
+                moved[0] = time.time()
+            elif op == 1:
+                break
+    except (OSError, EOFError, ValueError):
+        pass
+    done.set()
+    for s in (tcp, ws):
+        try:
+            s.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            s.close()
+        except OSError:
+            pass
+    th.join(2.0)
+    return count[0], count[1]
+
+
+class _WsP2PRelay:
+    """Lightweight localhost TCP listener bridging `hashfund.exe` P2P over `wss://.../p2p/<TICKER>`."""
+
+    def __init__(self, ticker: str, site_url: str, *, idle_s: float | None = None) -> None:
+        self.ticker = ticker.strip().upper().lstrip("$")
+        self.site_url = site_url.rstrip("/")
+        self.url = ws_relay_url(self.site_url, self.ticker)
+        self.idle_s = float(idle_s if idle_s is not None else (os.environ.get("FUN_RELAY_IDLE") or 900.0))
+        self.port: int = 0
+        self._stop = threading.Event()
+        self._srv: socket.socket | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> int:
+        if self._thread is not None and self._thread.is_alive() and self.port > 0:
+            return self.port
+        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(8)
+        srv.settimeout(1.5)
+        self._srv = srv
+        self.port = int(srv.getsockname()[1])
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._serve, name=f"ws-p2p-{self.ticker}", daemon=True)
+        self._thread.start()
+        return self.port
+
+    def is_alive(self) -> bool:
+        return (not self._stop.is_set()) and self._thread is not None and self._thread.is_alive() and self.port > 0
+
+    def _serve(self) -> None:
+        srv = self._srv
+        if srv is None:
+            return
+
+        def _bridge(conn: socket.socket) -> None:
+            try:
+                ws = _ws_dial(self.url, timeout=20.0)
+            except Exception as e:
+                print(f"[fun-dual-miner] ws-relay {self.ticker} dial error: {str(e)[:120]}", flush=True)
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+                return
+            _ws_carry(ws, conn, True, self.idle_s)
+
+        try:
+            while not self._stop.is_set():
+                try:
+                    conn, _ = srv.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                threading.Thread(target=_bridge, args=(conn,), daemon=True).start()
+        finally:
+            try:
+                srv.close()
+            except OSError:
+                pass
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._srv is not None:
+            try:
+                self._srv.close()
+            except OSError:
+                pass
+            self._srv = None
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=3.0)
+        self._thread = None
+
+
 def _qwen_http_rpc(
     method: str,
     params: list[Any] | None = None,
@@ -367,11 +694,12 @@ def _qwen_http_rpc(
     rpcport: int = QWEN_RPC_PORT,
     wallet: str | None = None,
     timeout: float = 15.0,
+    cookie_path: Path | None = None,
 ) -> Any:
-    cookie_path = Path(datadir) / ".cookie"
-    if not cookie_path.is_file():
-        raise RuntimeError(f"qwencoind cookie missing at {cookie_path}")
-    cookie_val = cookie_path.read_text(encoding="utf-8").strip()
+    cpath = Path(cookie_path) if cookie_path is not None else (Path(datadir) / ".cookie")
+    if not cpath.is_file():
+        raise RuntimeError(f"RPC cookie missing at {cpath}")
+    cookie_val = cpath.read_text(encoding="utf-8").strip()
     auth_b64 = base64.b64encode(cookie_val.encode("utf-8")).decode("ascii")
     path = f"/wallet/{wallet}" if wallet else "/"
     url = f"http://127.0.0.1:{int(rpcport)}{path}"
@@ -528,12 +856,13 @@ def send_fun_coins(
     if rpc_port <= 0 or not child_dir.is_dir():
         raise RuntimeError(f"child hashfund node for {tick} is not followed/running locally")
     amt_coins = f"{amt_sats / COIN:.8f}"
-    cookie_file = child_dir / ".cookie"
-    if cookie_file.is_file():
+    cookie_file = find_child_cookie(child_dir)
+    if cookie_file is not None and cookie_file.is_file():
         txid = _qwen_http_rpc(
             "sendtoaddress",
             [dest, float(amt_coins)],
-            datadir=child_dir,
+            datadir=cookie_file.parent,
+            cookie_path=cookie_file,
             rpcport=rpc_port,
             wallet=wallet_name,
             timeout=30.0,
@@ -563,6 +892,14 @@ def send_fun_coins(
     return {"ok": True, "ticker": tick, "address": dest, "sats": amt_sats, "txid": r.stdout.strip()}
 
 
+def apply_slice_stats(status: dict[str, Any], slice_res: dict[str, Any]) -> dict[str, Any]:
+    """Accumulate `total_hashes`, `shares_accepted`, and `blocks_mined` from one mining slice."""
+    status["total_hashes"] = int(status.get("total_hashes") or 0) + max(0, int(slice_res.get("hashes") or 0))
+    status["shares_accepted"] = int(status.get("shares_accepted") or 0) + max(0, int(slice_res.get("shares_accepted") or 0))
+    status["blocks_mined"] = int(status.get("blocks_mined") or 0) + max(0, int(slice_res.get("blocks_found") or 0))
+    return status
+
+
 async def _mine_launch_slice(
     *,
     ticker: str,
@@ -573,9 +910,10 @@ async def _mine_launch_slice(
     qwen_rpc_port: int,
     duty: float,
     duration_s: float,
-    max_shares: int | None,
-    payout_override: str,
+    target_blocks: int | None = None,
+    payout_override: str = "",
     stop_event: threading.Event,
+    yield_addr: str = "",
 ) -> dict[str, Any]:
     """Run one bounded CPU `StratumMiner` slice against an ephemeral localhost `StratumServer`."""
     if not _HASHFUN_PKG_READY:
@@ -583,14 +921,14 @@ async def _mine_launch_slice(
     assert _hf_descriptor is not None and _HfRPC is not None and _HfSettler is not None
     assert _HfLaunchSource is not None and _HfStratumServer is not None and _HfStratumMiner is not None
 
-    cookie_child = child_dir / ".cookie"
+    cookie_child = find_child_cookie(child_dir)
     cookie_qwen = qwen_dir / ".cookie"
-    if not cookie_child.is_file():
-        raise RuntimeError(f"{ticker} child .cookie not ready yet")
+    if cookie_child is None or not cookie_child.is_file():
+        raise RuntimeError(f"{ticker} child .cookie not ready yet in {child_dir}")
     if not cookie_qwen.is_file():
         raise RuntimeError(f"qwencoind .cookie not ready at {cookie_qwen}")
 
-    d = _hf_descriptor.Launch.from_json(desc_path.read_text(encoding="utf-8"))
+    d = _hf_descriptor.parse(desc_path.read_text(encoding="utf-8"))
     child_rpc = _HfRPC(f"http://127.0.0.1:{child_rpc_port}", cookie_file=str(cookie_child), timeout=30)
     qwen_rpc = _HfRPC(f"http://127.0.0.1:{qwen_rpc_port}", cookie_file=str(cookie_qwen), timeout=30).wallet("fun")
 
@@ -626,11 +964,17 @@ async def _mine_launch_slice(
         srv_task.cancel()
         raise RuntimeError(f"{ticker} stratum server did not listen within 20s")
 
-    miner = _HfStratumMiner("127.0.0.1", port, f"{payout_addr}/qwen", batch=10000, max_shares=max_shares, duty=duty)
+    y_addr = (yield_addr or "").strip()
+    stratum_user = f"{payout_addr}/qwen,{y_addr}" if y_addr.startswith("bc1") else f"{payout_addr}/qwen"
+    # Never cap `max_shares` on StratumMiner (shares at diff=0.0005 != blocks); stop early only on actual blocks_found!
+    miner = _HfStratumMiner("127.0.0.1", port, stratum_user, batch=10000, max_shares=None, duty=duty)
     miner_task = asyncio.create_task(miner.run(duration=duration_s))
     try:
         while not miner_task.done():
             if stop_event.is_set():
+                miner_task.cancel()
+                break
+            if target_blocks is not None and len(getattr(src, "blocks_found", []) or []) >= target_blocks:
                 miner_task.cancel()
                 break
             await asyncio.sleep(0.25)
@@ -680,6 +1024,8 @@ def run_fun_dual_miner(
         "orders": [],
         "fun_wallet_sats": 0,
         "blocks_mined": 0,
+        "total_hashes": 0,
+        "shares_accepted": 0,
         "children": {},
         "duty": round(float(duty), 3),
         "pid": os.getpid(),
@@ -709,6 +1055,8 @@ def run_fun_dual_miner(
         rpc_port=rpc_port,
         site_url=site_url,
     )
+    relays: dict[str, _WsP2PRelay] = {}
+    fun_yield_addr = ""
     rot_idx = 0
     last_board_sync = 0.0
     board_cache: list[dict[str, Any]] = []
@@ -725,6 +1073,14 @@ def run_fun_dual_miner(
                 break
 
             try:
+                if not fun_yield_addr:
+                    try:
+                        addr_f, _ = mgr.ensure_fun_wallet()
+                        if isinstance(addr_f, str) and addr_f.strip().startswith("bc1"):
+                            fun_yield_addr = addr_f.strip()
+                    except Exception:
+                        pass
+
                 orders = load_fun_orders(orders_path)
                 status["orders"] = orders
                 now_m = time.monotonic()
@@ -733,6 +1089,12 @@ def run_fun_dual_miner(
                     if fresh:
                         board_cache = fresh
                     last_board_sync = now_m
+
+                board_heights: dict[str, int] = {
+                    str(r.get("ticker") or "").strip().upper(): int(r.get("height") or 0)
+                    for r in board_cache
+                    if isinstance(r, dict) and r.get("ticker")
+                }
 
                 targets = select_target_tickers(board_cache, orders, max_coins=max_coins)
                 # Ensure hashfund.exe child nodes are up for every target ticker
@@ -747,8 +1109,75 @@ def run_fun_dual_miner(
                             print(f"[fun-dual-miner] follow {tick} note: {str(fe)[:160]}", flush=True)
 
                 mgr_st = mgr.status()
-                children = mgr_st.get("children") or {}
+                children: dict[str, Any] = {
+                    k: dict(v) for k, v in (mgr_st.get("children") or {}).items() if isinstance(v, dict)
+                }
                 live_followed = [t for t in targets if isinstance(children.get(t), dict) and children[t].get("running")]
+
+                # Inspect each live child node: locate subdir `.cookie`, bridge P2P over WSS when peers==0, check sync
+                synced_followed: list[str] = []
+                for ct in live_followed:
+                    c_meta = children[ct]
+                    c_rpc_p = int(c_meta.get("rpc_port") or 0)
+                    c_dir = Path(fun_dir) / "chains" / ct
+                    c_cookie = find_child_cookie(c_dir)
+                    bh = int(board_heights.get(ct, 0))
+                    c_blocks = 0
+                    c_headers = 0
+                    c_peers = 0
+                    c_relay_port = relays[ct].port if (ct in relays and relays[ct].is_alive()) else 0
+                    if c_cookie is not None and c_rpc_p > 0:
+                        try:
+                            bc = _qwen_http_rpc(
+                                "getblockchaininfo", [], datadir=c_cookie.parent, cookie_path=c_cookie, rpcport=c_rpc_p, timeout=8.0
+                            )
+                            if isinstance(bc, dict):
+                                c_blocks = int(bc.get("blocks") or 0)
+                                c_headers = int(bc.get("headers") or 0)
+                        except Exception:
+                            pass
+                        try:
+                            peers_val = _qwen_http_rpc(
+                                "getconnectioncount", [], datadir=c_cookie.parent, cookie_path=c_cookie, rpcport=c_rpc_p, timeout=8.0
+                            )
+                            c_peers = int(peers_val or 0)
+                        except Exception:
+                            c_peers = 0
+                        if c_peers == 0:
+                            rel = relays.get(ct)
+                            if rel is None or not rel.is_alive():
+                                rel = _WsP2PRelay(ct, site_url)
+                                rel.start()
+                                relays[ct] = rel
+                            c_relay_port = rel.port
+                            try:
+                                _qwen_http_rpc(
+                                    "addnode",
+                                    [f"127.0.0.1:{c_relay_port}", "onetry"],
+                                    datadir=c_cookie.parent,
+                                    cookie_path=c_cookie,
+                                    rpcport=c_rpc_p,
+                                    timeout=8.0,
+                                )
+                            except Exception:
+                                pass
+                    c_synced = (c_cookie is not None) and is_child_synced(
+                        peers=c_peers,
+                        blocks=c_blocks,
+                        headers=c_headers,
+                        board_height=bh,
+                    )
+                    c_meta.update({
+                        "height": c_blocks,
+                        "headers": c_headers,
+                        "board_height": bh,
+                        "peers": c_peers,
+                        "relay_port": c_relay_port,
+                        "synced": c_synced,
+                    })
+                    if c_synced:
+                        synced_followed.append(ct)
+
                 status["followed"] = live_followed
                 status["children"] = children
 
@@ -763,25 +1192,38 @@ def run_fun_dual_miner(
                     ev.wait(10.0)
                     continue
 
-                # Prioritize pending orders first, otherwise rotate evenly across followed launches
-                ordered_live = [o["ticker"] for o in orders if o["ticker"] in live_followed]
-                if ordered_live:
-                    tick = ordered_live[0]
+                # Never mine an isolated height-0 fork: wait cleanly in `syncing_p2p` until >=1 child is synced!
+                if not synced_followed:
+                    status["running"] = False
+                    status["status"] = "syncing_p2p"
+                    status["active_ticker"] = ""
+                    status["last_error"] = ""
+                    write_fun_miner_status(status, status_path)
+                    ev.wait(5.0)
+                    continue
+
+                # Prioritize pending orders among synced children first, otherwise rotate across synced children
+                ordered_synced = [o["ticker"] for o in orders if o["ticker"] in synced_followed]
+                if ordered_synced:
+                    tick = ordered_synced[0]
                     cur_order = next((o for o in orders if o["ticker"] == tick), None)
                 else:
-                    tick = live_followed[rot_idx % len(live_followed)]
+                    tick = synced_followed[rot_idx % len(synced_followed)]
                     rot_idx += 1
                     cur_order = None
 
                 rpc_p = int(children[tick].get("rpc_port") or 0)
                 child_dir = Path(fun_dir) / "chains" / tick
                 desc_path = Path(fun_dir) / "descriptors" / f"{tick}.launch.json"
+                cookie_child = find_child_cookie(child_dir)
 
                 # Inspect child launch info for graduation & Qwen-curve block cost
                 coin_info: dict[str, Any] | None = None
                 try:
-                    if (child_dir / ".cookie").is_file():
-                        coin_info = _qwen_http_rpc("getlaunchinfo", [], datadir=child_dir, rpcport=rpc_p, timeout=10.0)
+                    if cookie_child is not None:
+                        coin_info = _qwen_http_rpc(
+                            "getlaunchinfo", [], datadir=cookie_child.parent, cookie_path=cookie_child, rpcport=rpc_p, timeout=10.0
+                        )
                 except Exception:
                     coin_info = next((r for r in board_cache if str(r.get("ticker", "")).upper() == tick), None)
 
@@ -800,7 +1242,7 @@ def run_fun_dual_miner(
                     ev.wait(15.0)
                     continue
 
-                if not _HASHFUN_PKG_READY or not desc_path.is_file() or not (child_dir / ".cookie").is_file():
+                if not _HASHFUN_PKG_READY or not desc_path.is_file() or cookie_child is None:
                     status["running"] = False
                     status["status"] = "waiting_child_sync"
                     status["active_ticker"] = tick
@@ -814,7 +1256,7 @@ def run_fun_dual_miner(
                 status["last_error"] = ""
                 write_fun_miner_status(status, status_path)
 
-                max_sh = int(cur_order["remaining"]) if cur_order else None
+                target_blks = int(cur_order["remaining"]) if cur_order else None
                 payout_ov = str(cur_order.get("address") or "") if cur_order else ""
                 res = asyncio.run(
                     _mine_launch_slice(
@@ -826,19 +1268,20 @@ def run_fun_dual_miner(
                         qwen_rpc_port=rpc_port,
                         duty=duty,
                         duration_s=slice_s,
-                        max_shares=max_sh,
+                        target_blocks=target_blks,
                         payout_override=payout_ov,
                         stop_event=ev,
+                        yield_addr=fun_yield_addr,
                     )
                 )
+                apply_slice_stats(status, res)
                 blks = int(res.get("blocks_found") or 0)
                 if blks > 0:
-                    status["blocks_mined"] = int(status["blocks_mined"]) + blks
                     if cur_order is not None:
                         status["orders"] = decrement_fun_order(tick, blks, orders_path=orders_path)
                     print(
                         f"[fun-dual-miner] MINED {blks} block(s) on {tick} "
-                        f"(total={status['blocks_mined']}, hashes={res.get('hashes', 0):,})",
+                        f"(total_blocks={status['blocks_mined']}, total_hashes={status['total_hashes']:,}, shares={status['shares_accepted']})",
                         flush=True,
                     )
                 write_fun_miner_status(status, status_path)
@@ -850,6 +1293,12 @@ def run_fun_dual_miner(
                 print(f"[fun-dual-miner] loop note: {str(e)[:200]}", flush=True)
                 ev.wait(10.0)
     finally:
+        for rel in list(relays.values()):
+            try:
+                rel.stop()
+            except Exception:
+                pass
+        relays.clear()
         try:
             mgr.stop_all()
         except Exception:

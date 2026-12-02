@@ -338,6 +338,14 @@ def is_tag_only_content(text: str) -> bool:
     return len(remainder) == 0
 
 
+def _looks_like_hex_bytes(s: str) -> bool:
+    """Return True iff `s` (ignoring whitespace & optional `0x`/`0X`) is non-empty even-length hex."""
+    clean = "".join(str(s or "").split())
+    if clean.lower().startswith("0x"):
+        clean = clean[2:]
+    return bool(clean) and (len(clean) % 2 == 0) and bool(re.fullmatch(r"[0-9a-fA-F]+", clean))
+
+
 def _parse_qwen3_xml_tool_call(raw: str) -> tuple[str, dict[str, Any]] | None:
     """Parse Qwen3 XML `<function=NAME><parameter=KEY>VALUE</parameter></function>` payloads."""
     m_fn = _QWEN3_XML_FN_RE.search(raw or "")
@@ -1030,14 +1038,22 @@ class QwencoinThoughtEngine:
             data = payload.encode("utf-8")
         return self.circuits.sha256_bytes(data)
 
-    def _exec_sha256d(self, payload: str) -> dict[str, Any]:
+    def _exec_sha256d(self, payload: str, *, is_hex: bool | None = None) -> dict[str, Any]:
         """Double SHA-256 strictly in weights (`sha256(sha256(data))`, ZERO hashlib!)."""
-        s = payload.strip()
-        if s.lower().startswith("0x"):
-            clean = "".join(s[2:].split())
+        if is_hex is True:
+            clean = "".join(payload.split())
+            if clean.lower().startswith("0x"):
+                clean = clean[2:]
             data = bytes.fromhex(clean)
+        elif is_hex is False:
+            data = payload.encode("utf-8")
         else:
-            data = s.encode("utf-8")
+            s = payload.strip()
+            if s.lower().startswith("0x"):
+                clean = "".join(s[2:].split())
+                data = bytes.fromhex(clean)
+            else:
+                data = s.encode("utf-8")
         r1 = self.circuits.sha256_bytes(data)
         h1_bytes = bytes.fromhex(r1["digest"])
         r2 = self.circuits.sha256_bytes(h1_bytes)
@@ -2327,8 +2343,14 @@ class QwencoinThoughtEngine:
         if tname in ("ord", "ord_query"):
             return self._exec_ord(str(args.get("cmd") or args.get("command") or args.get("query") or args.get("input") or ""), subagent_id=subagent_id)
         if tname in ("sha256", "qwencoin_sha256", "qwencoin_sha256_weights"):
-            if args.get("hex") is not None and str(args.get("hex")).strip():
-                return self._exec_sha256(str(args.get("hex")), is_hex=True)
+            raw_hx = args.get("hex")
+            if raw_hx is not None and str(raw_hx).strip():
+                hx_s = str(raw_hx)
+                if _looks_like_hex_bytes(hx_s):
+                    return self._exec_sha256(hx_s, is_hex=True)
+                res_u = dict(self._exec_sha256(hx_s, is_hex=False))
+                res_u["coerced_utf8"] = True
+                return res_u
             return self._exec_sha256(str(args.get("text") or args.get("input") or args.get("data") or ""), is_hex=False)
         if tname == "sha256_hex":
             return self._exec_sha256(str(args.get("hex") or args.get("input") or args.get("data") or ""), is_hex=True)
@@ -2337,11 +2359,19 @@ class QwencoinThoughtEngine:
             if tname == "merkle_step" or mode == "merkle_step" or (args.get("left_hex") and args.get("right_hex")):
                 lh = "".join(str(args.get("left_hex") or "").split()).removeprefix("0x").removeprefix("0X")
                 rh = "".join(str(args.get("right_hex") or "").split()).removeprefix("0x").removeprefix("0X")
-                return self._exec_sha256d("0x" + lh + rh)
-            hx = args.get("header80_hex") or args.get("hex")
-            if hx is not None and str(hx).strip():
-                clean_hx = "".join(str(hx).split()).removeprefix("0x").removeprefix("0X")
-                return self._exec_sha256d("0x" + clean_hx)
+                return self._exec_sha256d(lh + rh, is_hex=True)
+            hdr_hx = args.get("header80_hex")
+            if hdr_hx is not None and str(hdr_hx).strip():
+                clean_hdr = "".join(str(hdr_hx).split()).removeprefix("0x").removeprefix("0X")
+                return self._exec_sha256d(clean_hdr, is_hex=True)
+            raw_hx = args.get("hex")
+            if raw_hx is not None and str(raw_hx).strip():
+                hx_s = str(raw_hx)
+                if tname == "block_header_hash" or _looks_like_hex_bytes(hx_s):
+                    return self._exec_sha256d(hx_s, is_hex=True)
+                res_d = dict(self._exec_sha256d(hx_s, is_hex=False))
+                res_d["coerced_utf8"] = True
+                return res_d
             return self._exec_sha256d(str(args.get("text") or args.get("input") or args.get("data") or ""))
         if tname in ("qwork", "qwork_eval", "qwencoin_qwork", "qwencoin_qwork_eval_weights", "verify_pow"):
             qres = self._exec_qwork(str(args.get("header80_hex") or args.get("header") or args.get("input") or ""))

@@ -4795,6 +4795,78 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
             r_bad = fun_miner.ensure_relay_peer(Path(td) / "missing", 26061, 51234, ticker="XCU")
             self.assertFalse(r_bad["ok"])
 
+    def test_607_sha256_and_sha256d_hex_param_graceful_utf8_coercion(self) -> None:
+        """#607: sha256/double_sha256 tool_call with plain-text hex param gracefully hashes UTF-8 (coerced_utf8=True), while real hex hashes raw bytes and strict hex tools remain strict."""
+        import ast
+        import hashlib as _std_hashlib
+
+        # Strictly zero hashlib in qwencoin_thought_engine.py
+        te_src = (HERE / "qwencoin_thought_engine.py").read_text(encoding="utf-8")
+        tree = ast.parse(te_src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotEqual(alias.name, "hashlib")
+            elif isinstance(node, ast.ImportFrom):
+                self.assertNotEqual(node.module, "hashlib")
+
+        # 1. _looks_like_hex_bytes helper edge cases
+        self.assertTrue(thought_eng._looks_like_hex_bytes("0x616263"))
+        self.assertTrue(thought_eng._looks_like_hex_bytes("616263"))
+        self.assertTrue(thought_eng._looks_like_hex_bytes("61 62 63"))
+        self.assertTrue(thought_eng._looks_like_hex_bytes("0XDEADBEEF"))
+        self.assertFalse(thought_eng._looks_like_hex_bytes("qwencoin"))
+        self.assertFalse(thought_eng._looks_like_hex_bytes("abc"))
+        self.assertFalse(thought_eng._looks_like_hex_bytes(""))
+        self.assertFalse(thought_eng._looks_like_hex_bytes("0x"))
+        self.assertFalse(thought_eng._looks_like_hex_bytes("0xqwencoin"))
+
+        circ_607, _ = _get_test_circuits()
+        te = thought_eng.QwencoinThoughtEngine(circuits=circ_607)
+
+        exp_qwen = "80e3f8b22f270cd63870a9adba4c0bc2b558135c68d3eaa7a6f05fb9a1a8ddb3"
+        exp_qwen_d = _std_hashlib.sha256(_std_hashlib.sha256(b"qwencoin").digest()).hexdigest()
+        exp_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        exp_abc_d = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+
+        # 2. Live 4B failure repro: <function=sha256><parameter=hex>qwencoin</parameter></function>
+        _, r1 = te.execute_tag("tool_call", "<function=sha256><parameter=hex>qwencoin</parameter></function>")
+        self.assertTrue(r1["ok"])
+        self.assertEqual(r1["digest"], exp_qwen)
+        self.assertTrue(r1.get("coerced_utf8"))
+
+        # 3. double_sha256 / sha256d with plain text in hex param (incl. 0x-prefixed non-hex)
+        _, r2 = te.execute_tag("tool_call", "<function=double_sha256><parameter=hex>qwencoin</parameter></function>")
+        self.assertTrue(r2["ok"])
+        self.assertEqual(r2["digest_hex"], exp_qwen_d)
+        self.assertTrue(r2.get("coerced_utf8"))
+
+        _, r2b = te.execute_tag("tool_call", "<function=sha256d><parameter=hex>0xqwencoin</parameter></function>")
+        self.assertTrue(r2b["ok"])
+        self.assertEqual(r2b["digest_hex"], _std_hashlib.sha256(_std_hashlib.sha256(b"0xqwencoin").digest()).hexdigest())
+        self.assertTrue(r2b.get("coerced_utf8"))
+
+        # 4. Real hex still hashes raw bytes without coerced_utf8
+        for hx_val in ("0x616263", "616263"):
+            _, r3 = te.execute_tag("tool_call", f"<function=sha256><parameter=hex>{hx_val}</parameter></function>")
+            self.assertTrue(r3["ok"])
+            self.assertEqual(r3["digest"], exp_abc)
+            self.assertFalse(r3.get("coerced_utf8"))
+
+        _, r4 = te.execute_tag("tool_call", "<function=double_sha256><parameter=hex>0x616263</parameter></function>")
+        self.assertTrue(r4["ok"])
+        self.assertEqual(r4["digest_hex"], exp_abc_d)
+        self.assertFalse(r4.get("coerced_utf8"))
+
+        # 5. Strict hex tools remain strictly hex (sha256_hex, block_header_hash, merkle_step)
+        for bad_call in (
+            "<function=sha256_hex><parameter=hex>qwencoin</parameter></function>",
+            "<function=block_header_hash><parameter=hex>qwencoin</parameter></function>",
+            "<function=merkle_step><parameter=left_hex>nothex</parameter><parameter=right_hex>nothex</parameter></function>",
+        ):
+            _, r_bad = te.execute_tag("tool_call", bad_call)
+            self.assertFalse(r_bad["ok"], f"Expected strict hex failure for {bad_call}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

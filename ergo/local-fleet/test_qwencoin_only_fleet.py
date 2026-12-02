@@ -2332,9 +2332,10 @@ class TestQwencoinThoughtEngine526(unittest.TestCase):
             "qwen-88e0391e",
             "qwen-2053d347",
             "qwen-85159092",
-            "without a dummy `echo` shell call",
+            "directly on Turn 1 without unnecessary shell calls",
         ):
             self.assertIn(needle, aw_prompt)
+        self.assertNotIn("echo", aw_prompt.lower())
 
         exp_sha256d_abc = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
         assert thought_eng._qwg_win is not None
@@ -3414,6 +3415,248 @@ class TestIdleRocmMiner543(unittest.TestCase):
         self.assertIn("ParentProcessId", stop_ps1)
         self.assertIn("idle_rocm_miner.py", status_ps1)
         self.assertIn("miner-status.json", status_ps1)
+
+    def test_553a_tool_call_loop_breaker_streak_2_and_3_and_no_echo_priming(self) -> None:
+        """#553A: Repetitive identical tool-call streak breaker + zero pink-elephant 'echo' priming."""
+        # 1. Self-awareness prompt must NOT contain pink-elephant 'echo', stays <=6500c & 0 false tags
+        aw_prompt = awareness.build_self_awareness_prompt()
+        self.assertLessEqual(len(aw_prompt), 6500)
+        self.assertEqual(thought_eng.find_real_cognitive_matches(aw_prompt), [])
+        self.assertNotIn("echo", aw_prompt.lower())
+        self.assertIn("directly on Turn 1 without unnecessary shell calls", aw_prompt)
+
+        def _tc_turn(cmd_json: str, cid: str, name: str = "developer__shell") -> list[dict[str, Any]]:
+            return [
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {"id": cid, "type": "function", "function": {"name": name, "arguments": cmd_json}}
+                    ],
+                },
+                {"role": "tool", "tool_call_id": cid, "content": "ok"},
+            ]
+
+        base = [
+            {"role": "system", "content": "You are a helpful agent."},
+            {"role": "user", "content": "Post Hello World"},
+        ]
+
+        # 2. Pure helper unit tests
+        self.assertEqual(router.detect_repeated_tool_call_streak(base), (0, ""))
+        m1 = base + _tc_turn('{"command":"echo ok"}', "c1")
+        self.assertEqual(router.detect_repeated_tool_call_streak(m1), (1, 'developer__shell({"command":"echo ok"})'))
+        # Differing JSON whitespace & key order still canonicalize identically
+        m2 = m1 + _tc_turn('{ "command" : "echo ok" }', "c2")
+        self.assertEqual(router.detect_repeated_tool_call_streak(m2), (2, 'developer__shell({"command":"echo ok"})'))
+        m3 = m2 + _tc_turn('{"command":"echo ok"}', "c3")
+        self.assertEqual(router.detect_repeated_tool_call_streak(m3), (3, 'developer__shell({"command":"echo ok"})'))
+        # Different tool resets trailing streak to 1
+        m_diff = m2 + _tc_turn('{"command":"ls"}', "c3")
+        self.assertEqual(router.detect_repeated_tool_call_streak(m_diff), (1, 'developer__shell({"command":"ls"})'))
+        # New user turn resets trailing streak to 0
+        self.assertEqual(router.detect_repeated_tool_call_streak(m3 + [{"role": "user", "content": "Try again"}]), (0, ""))
+
+        # 3. Live HTTP router tests (streak 1 untouched, streak 2 warning+penalties, streak 3 tool_choice="none")
+        dummy_tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "developer__shell",
+                    "description": "Run shell command",
+                    "parameters": {"type": "object", "properties": {"command": {"type": "string"}}},
+                },
+            }
+        ]
+        with _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="done-direct") as bk:
+            st = _make_test_router_state([
+                {"port": bk.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"}
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                def _post(msgs: list[dict[str, Any]], *, stream: bool = False) -> tuple[Any, bytes]:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "qwen-auto",
+                            "stream": stream,
+                            "tools": dummy_tools,
+                            "messages": msgs,
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        return r.headers, r.read()
+
+                # Streak 1 -> untouched
+                h1, _ = _post(m1, stream=False)
+                self.assertIsNone(h1.get("X-Qwen-Router-Loop-Break"))
+                fwd1 = bk.chat_reqs[-1]
+                self.assertNotIn("tool_choice", fwd1)
+                self.assertNotIn("[Router Loop Breaker:", str(fwd1["messages"][-1]["content"]))
+                self.assertEqual(st.recent_reqs[-1]["loop_break"], 0)
+
+                # Streak 2 -> KV-safe breaker note on LAST msg only + repeat_penalty>=1.18 + presence_penalty>=0.6
+                h2, _ = _post(m2, stream=False)
+                self.assertEqual(h2.get("X-Qwen-Router-Loop-Break"), "2")
+                fwd2 = bk.chat_reqs[-1]
+                self.assertEqual(fwd2["messages"][0]["content"], "You are a helpful agent.")
+                self.assertIn("[Router Loop Breaker:", str(fwd2["messages"][-1]["content"]))
+                self.assertIn("2x in a row", str(fwd2["messages"][-1]["content"]))
+                self.assertGreaterEqual(float(fwd2["repeat_penalty"]), 1.18)
+                self.assertGreaterEqual(float(fwd2["presence_penalty"]), 0.6)
+                self.assertNotEqual(fwd2.get("tool_choice"), "none")
+                self.assertEqual(len(fwd2["tools"]), 1)
+                self.assertEqual(st.recent_reqs[-1]["loop_break"], 2)
+
+                # Streak 3 (streaming!) -> ALSO sets tool_choice="none" while keeping `tools` intact for KV cache!
+                h3, body3 = _post(m3, stream=True)
+                self.assertEqual(h3.get("X-Qwen-Router-Loop-Break"), "3")
+                self.assertIn(b"done-direct", body3)
+                fwd3 = bk.chat_reqs[-1]
+                self.assertEqual(fwd3["messages"][0]["content"], "You are a helpful agent.")
+                self.assertIn("[Router Loop Breaker:", str(fwd3["messages"][-1]["content"]))
+                self.assertIn("3x in a row", str(fwd3["messages"][-1]["content"]))
+                self.assertGreaterEqual(float(fwd3["repeat_penalty"]), 1.18)
+                self.assertGreaterEqual(float(fwd3["presence_penalty"]), 0.6)
+                self.assertEqual(fwd3.get("tool_choice"), "none")
+                self.assertEqual(len(fwd3["tools"]), 1)
+                self.assertEqual(st.recent_reqs[-1]["loop_break"], 3)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_553b_metadata_micro_cap_fast_4b_preference_and_single_zero_default_cap(self) -> None:
+        """#553B: metadata_micro caps max_tokens<=64 & prefers fast 4B (:19403); single-zero defaults max_tokens=1024."""
+        # 1. Classifier recommends 4B (:19403) BEFORE 26B inkling-iq4-zero-think (:19405) for metadata_micro
+        fs = {
+            "total_slots": 3,
+            "idle_slots": 3,
+            "zero_think_idle": 2,
+            "thinking_idle": 1,
+            "ram_free_gib": 34.0,
+            "p4i_busy": False,
+            "slots": [
+                {"port": 19401, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "thinking_rating": "zero", "idle": True, "inflight": 0},
+                {"port": 19405, "model": "inkling-iq4-zero-think", "thinking_rating": "zero", "idle": True, "inflight": 0},
+            ],
+        }
+        d_meta = topo_cls.classify_topology(
+            [
+                {"role": "system", "content": "Generate a concise description (4 words or less) for this session."},
+                {"role": "user", "content": "User asked about mining blocks and swarm telemetry."},
+            ],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_meta["topology"], "single-zero")
+        self.assertTrue(str(d_meta["reason"]).startswith("metadata_micro:"))
+        self.assertTrue(d_meta["prefer_small_zero"])
+        self.assertEqual(d_meta["recommended_slots"][0]["port"], 19403)
+        self.assertEqual(d_meta["recommended_slots"][0]["model"], "qwen3-4b-qwencoin")
+
+        # 2. Live HTTP router test with BOTH inkling-iq4-zero-think (26B) & qwen3-4b-qwencoin (4B) idle
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4-zero-think"}]}, reply_text="slow-26b") as bk_26b_zero,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="Fast Title") as bk_4b_zero,
+        ):
+            # Place 26B first in backend list to prove 4B preference is NOT accidental list ordering!
+            st = _make_test_router_state([
+                {"port": bk_26b_zero.port, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                {"port": bk_4b_zero.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # Try 6 distinct session prompts (testing omission, >64 cap, and <=64 preservation)
+                cases = [
+                    ("Provide a concise description (4 words or less) for session A.", None, 64),
+                    ("Generate a short title for conversation B.", 500, 64),
+                    ("Summarize this conversation into a brief session name C.", 32, 32),
+                    ("Provide a concise description (4 words or less) for session D.", None, 64),
+                    ("Generate a 3-5 words title for session E.", 2048, 64),
+                    ("Provide a concise description (4 words or less) for session F.", None, 64),
+                ]
+                for sys_txt, req_mt, exp_mt in cases:
+                    payload: dict[str, Any] = {
+                        "model": "qwen-auto",
+                        "stream": False,
+                        "messages": [
+                            {"role": "system", "content": sys_txt},
+                            {"role": "user", "content": "Hello fleet"},
+                        ],
+                    }
+                    if req_mt is not None:
+                        payload["max_tokens"] = req_mt
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Model"), "qwen3-4b-qwencoin")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Topology"), "single-zero")
+                        _ = r.read()
+                    fwd = bk_4b_zero.chat_reqs[-1]
+                    self.assertEqual(fwd["max_tokens"], exp_mt)
+                    self.assertAlmostEqual(float(fwd["repeat_penalty"]), 1.1, places=2)
+                # ZERO metadata_micro requests should have leaked to 26B inkling-iq4-zero-think!
+                self.assertEqual(bk_26b_zero.chat_reqs, [])
+
+                # Normal single-zero (non-metadata) with omitted max_tokens -> defaults max_tokens=1024 & repeat_penalty=1.1
+                bk_26b_zero.chat_reqs.clear()
+                bk_4b_zero.chat_reqs.clear()
+                req_sz = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "hi"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_sz, timeout=10) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Topology"), "single-zero")
+                    _ = r.read()
+                sz_reqs = bk_26b_zero.chat_reqs + bk_4b_zero.chat_reqs
+                self.assertEqual(len(sz_reqs), 1)
+                self.assertEqual(sz_reqs[0]["max_tokens"], 1024)
+                self.assertAlmostEqual(float(sz_reqs[0]["repeat_penalty"]), 1.1, places=2)
+
+                # Explicit max_tokens on non-metadata single-zero is preserved
+                bk_26b_zero.chat_reqs.clear()
+                bk_4b_zero.chat_reqs.clear()
+                req_sz2 = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": False,
+                        "max_tokens": 256,
+                        "messages": [{"role": "user", "content": "ping"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_sz2, timeout=10) as r:
+                    _ = r.read()
+                sz2_reqs = bk_26b_zero.chat_reqs + bk_4b_zero.chat_reqs
+                self.assertEqual(len(sz2_reqs), 1)
+                self.assertEqual(sz2_reqs[0]["max_tokens"], 256)
+                self.assertAlmostEqual(float(sz2_reqs[0]["repeat_penalty"]), 1.1, places=2)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

@@ -476,6 +476,102 @@ def build_continuation_request(
     return req2
 
 
+def _canonical_tool_call_args(raw_args: Any) -> str:
+    if isinstance(raw_args, str):
+        s = raw_args.strip()
+        if not s:
+            return "{}"
+        try:
+            parsed = json.loads(s)
+            return json.dumps(parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        except Exception:
+            return s
+    if isinstance(raw_args, (dict, list)):
+        return json.dumps(raw_args, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if raw_args is None:
+        return "{}"
+    return str(raw_args).strip()
+
+
+def _extract_assistant_tool_signature(msg: dict[str, Any]) -> str:
+    """Return canonical signature for an assistant message's tool call(s), or '' if none."""
+    tcs = msg.get("tool_calls")
+    calls: list[tuple[str, str]] = []
+    if isinstance(tcs, list) and tcs:
+        for tc in tcs:
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+            name = str(fn.get("name") or "").strip()
+            if not name:
+                continue
+            args_c = _canonical_tool_call_args(fn.get("arguments"))
+            calls.append((name, args_c))
+    elif isinstance(msg.get("function_call"), dict):
+        fc = msg["function_call"]
+        name = str(fc.get("name") or "").strip()
+        if name:
+            calls.append((name, _canonical_tool_call_args(fc.get("arguments"))))
+    if not calls:
+        return ""
+    return "; ".join(f"{name}({args})" for name, args in calls)
+
+
+def detect_repeated_tool_call_streak(messages: list[Any]) -> tuple[int, str]:
+    """Count trailing consecutive assistant turns calling the exact same `(tool_name, canonical_args)`.
+
+    Ignores interleaved `tool` response messages; stops immediately at any `user`/`system`
+    message, non-tool assistant reply, or different tool-call signature.
+    Returns `(streak, signature)` (or `(0, "")` if no trailing assistant tool call).
+    """
+    if not isinstance(messages, list) or not messages:
+        return 0, ""
+    streak = 0
+    target_sig = ""
+    for msg in reversed(messages):
+        if not isinstance(msg, dict):
+            break
+        role = str(msg.get("role") or "").strip().lower()
+        if role == "tool":
+            continue
+        if role != "assistant":
+            break
+        sig = _extract_assistant_tool_signature(msg)
+        if not sig:
+            break
+        if not target_sig:
+            target_sig = sig
+            streak = 1
+        elif sig == target_sig:
+            streak += 1
+        else:
+            break
+    return streak, target_sig
+
+
+def inject_loop_breaker_into_last_message(messages: list[Any], note: str) -> list[Any]:
+    """Append a concise loop-breaker note ONLY onto the final message (100% prefix KV-cache safe)."""
+    if not isinstance(messages, list) or not messages or not note:
+        return messages
+    out = list(messages)
+    last = out[-1]
+    if not isinstance(last, dict):
+        return out
+    last_copy = dict(last)
+    content = last_copy.get("content")
+    if isinstance(content, str):
+        if "[Router Loop Breaker:" not in content:
+            last_copy["content"] = (content.rstrip() + "\n\n" + note).strip()
+    elif isinstance(content, list):
+        joined = "\n".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+        if "[Router Loop Breaker:" not in joined:
+            last_copy["content"] = list(content) + [{"type": "text", "text": "\n\n" + note}]
+    elif content is None:
+        last_copy["content"] = note
+    out[-1] = last_copy
+    return out
+
+
 class ErgoBackend:
     def __init__(self) -> None:
         self.ready = False
@@ -636,6 +732,7 @@ class AutoRouterState:
         spread: bool = False,
         tier: str = "low",
         prefer_zero_backend: bool = False,
+        prefer_small_zero: bool = False,
         heavy_prefix: bool = False,
         boot_wait_s: float | None = None,
         boot_poll_s: float | None = None,
@@ -724,9 +821,13 @@ class AutoRouterState:
             if prefer_zero_backend:
                 zero_bks = [b for b in live if _backend_rating(b) == "zero"]
                 if zero_bks:
-                    zero_bks.sort(key=lambda b: (0 if "inkling" in b["model"].lower() else 1, b["port"]))
+                    if prefer_small_zero:
+                        zero_bks.sort(key=lambda b: (topo_cls.small_model_rank(b["model"]), b["port"]))
+                        base_reason = "auto_zero_fast_4b_slot"
+                    else:
+                        zero_bks.sort(key=lambda b: (0 if "inkling" in b["model"].lower() else 1, b["port"]))
+                        base_reason = "auto_zero_think_slot"
                     cands = zero_bks
-                    base_reason = "auto_zero_think_slot"
             if not cands:
                 # Prefer thinking-rated flagship 26B-35B Qwencoin/Inkling models first
                 thinking_flagships = [
@@ -759,15 +860,16 @@ class AutoRouterState:
             cands = thinking_flagships or list(live)
             base_reason = f"fallback_{tier_l}"
 
-        if base_reason not in ("alias_zero_think", "auto_zero_think_slot"):
+        if base_reason not in ("alias_zero_think", "auto_zero_think_slot", "auto_zero_fast_4b_slot"):
             cands.sort(key=lambda b: b["port"])
         by_port = {b["port"]: b for b in cands}
 
         with self.lock:
             warm_hit = False
             assign_reason = base_reason
-            pinned = self.prefix_port.get(sticky_key) if sticky_key else None
-            avoid_heavy = self._active_heavy_kv_ports_locked(exclude_sticky_key=sticky_key)
+            eff_sticky = "" if prefer_small_zero else sticky_key
+            pinned = self.prefix_port.get(eff_sticky) if eff_sticky else None
+            avoid_heavy = self._active_heavy_kv_ports_locked(exclude_sticky_key=eff_sticky)
             if (not spread) and pinned in by_port and self.inflight.get(pinned, 0) == 0:
                 best = by_port[pinned]
                 warm_hit = True
@@ -781,8 +883,8 @@ class AutoRouterState:
             else:
                 if pinned in by_port and not spread:
                     ordered = [by_port[pinned]] + [b for b in cands if b["port"] != pinned]
-                elif sticky_key:
-                    pref_idx = int(hashlib.sha256(sticky_key.encode("utf-8")).hexdigest()[:8], 16) % len(cands)
+                elif eff_sticky:
+                    pref_idx = int(hashlib.sha256(eff_sticky.encode("utf-8")).hexdigest()[:8], 16) % len(cands)
                     ordered = cands[pref_idx:] + cands[:pref_idx]
                 else:
                     ordered = cands
@@ -807,7 +909,9 @@ class AutoRouterState:
                     if not idle_spill and best_load > 0:
                         idle_spill = [b for b in spill_pool if self.inflight.get(b["port"], 0) == 0]
                     if idle_spill:
-                        if tier_l == "zero":
+                        if prefer_small_zero:
+                            idle_spill.sort(key=lambda b: (1 if b["port"] in avoid_heavy else 0, 0 if _backend_rating(b) == "zero" else 1, topo_cls.small_model_rank(b["model"]), b["port"]))
+                        elif tier_l == "zero":
                             idle_spill.sort(key=lambda b: (1 if b["port"] in avoid_heavy else 0, 0 if _backend_rating(b) == "zero" else 1, 0 if "inkling" in b["model"].lower() else 1, b["port"]))
                         else:
                             idle_spill.sort(key=lambda b: (1 if b["port"] in avoid_heavy else 0, 0 if _backend_rating(b) == "thinking" else 1, 0 if "inkling" in b["model"].lower() else 1, b["port"]))
@@ -819,11 +923,11 @@ class AutoRouterState:
                             best = least_spill
                             assign_reason = f"spillover_least_busy:{tier_l}"
 
-                if sticky_key and best["port"] == pinned:
+                if eff_sticky and best["port"] == pinned:
                     warm_hit = True
                     assign_reason = f"sticky_kv_busy:{base_reason}"
-                if sticky_key and not assign_reason.startswith("spillover"):
-                    self.prefix_port[sticky_key] = best["port"]
+                if eff_sticky and not assign_reason.startswith("spillover"):
+                    self.prefix_port[eff_sticky] = best["port"]
 
             self.inflight[best["port"]] = self.inflight.get(best["port"], 0) + 1
             self.total_requests += 1
@@ -1041,6 +1145,7 @@ class AutoRouterState:
                 "X-Qwen-Router-Swarm-Action": "none|proactive_advise|auto_execute",
                 "X-Qwen-Router-Assign-Reason": "assignment telemetry tag",
                 "X-Qwen-Router-Compacted": "1|0",
+                "X-Qwen-Router-Loop-Break": "repeated identical tool-call streak count when >=2",
                 "X-Qwen-Router-Ergo-Pinned": "1|0",
                 "X-Qwen-Router-Ergo-Sha256": "live AMD HIP Ergo probe sha256 when model=ergo|ergo-dspark-qwencoin",
             },
@@ -2025,6 +2130,9 @@ def make_handler(st: AutoRouterState):
                     cls_msgs = [{"role": "user", "content": str(req_obj.get("prompt") or "")}]
                 cls_tools = req_obj.get("tools") or []
                 cls_model = str(req_obj.get("model") or "qwen-auto")
+                cls_mt = req_obj.get("max_tokens")
+                if cls_mt is None:
+                    cls_mt = req_obj.get("max_completion_tokens")
                 decision = topo_cls.classify_topology(
                     cls_msgs,
                     cls_tools,
@@ -2032,7 +2140,7 @@ def make_handler(st: AutoRouterState):
                     self.headers,
                     st.live_fleet_state(),
                     is_stream=bool(req_obj.get("stream")),
-                    max_tokens=req_obj.get("max_tokens"),
+                    max_tokens=cls_mt,
                 )
                 decision["elapsed_ms"] = round((time.perf_counter() - t0_cls) * 1000.0, 3)
                 decision["router_role"] = ROUTER_ROLE
@@ -2179,6 +2287,9 @@ def make_handler(st: AutoRouterState):
                             req_obj["messages"] = cur_m
                     except Exception:
                         pass
+                req_mt = req_obj.get("max_tokens")
+                if req_mt is None:
+                    req_mt = req_obj.get("max_completion_tokens")
                 decision = topo_cls.classify_topology(
                     orig_msgs,
                     tools,
@@ -2186,7 +2297,7 @@ def make_handler(st: AutoRouterState):
                     self.headers,
                     st.live_fleet_state(),
                     is_stream=is_stream,
-                    max_tokens=req_obj.get("max_tokens"),
+                    max_tokens=req_mt,
                 )
                 topology = str(decision["topology"])
                 tier = str(decision["tier"])
@@ -2196,6 +2307,52 @@ def make_handler(st: AutoRouterState):
                 swarm_action = str(decision["swarm_action"])
                 degraded_from = decision.get("degraded_from")
                 prefer_zero_backend = (decision.get("backend_rating_pref") == "zero")
+                is_metadata_micro = classify_reason.startswith("metadata_micro:")
+                prefer_small_zero = bool(decision.get("prefer_small_zero")) or is_metadata_micro
+
+                # #553B: Cap max_tokens on metadata_micro (<=64) & single-zero (default 1024 + repeat_penalty 1.1)
+                if is_metadata_micro:
+                    try:
+                        mt_val = int(req_mt) if req_mt is not None else 64
+                        if mt_val <= 0:
+                            mt_val = 64
+                    except (TypeError, ValueError):
+                        mt_val = 64
+                    capped_mt = min(mt_val, 64)
+                    req_obj["max_tokens"] = capped_mt
+                    if req_obj.get("max_completion_tokens") is not None:
+                        req_obj["max_completion_tokens"] = capped_mt
+                    if req_obj.get("repeat_penalty") is None:
+                        req_obj["repeat_penalty"] = 1.1
+                elif topology == "single-zero":
+                    if req_obj.get("max_tokens") is None and req_obj.get("max_completion_tokens") is None:
+                        req_obj["max_tokens"] = 1024
+                    if req_obj.get("repeat_penalty") is None:
+                        req_obj["repeat_penalty"] = 1.1
+
+                # #553A: Repetitive identical tool-call loop breaker (100% prefix KV-cache safe!)
+                loop_streak, loop_sig = detect_repeated_tool_call_streak(orig_msgs)
+                if loop_streak >= 2:
+                    sig_disp = loop_sig if len(loop_sig) <= 140 else (loop_sig[:137] + "...")
+                    breaker_note = (
+                        f"[Router Loop Breaker: you already called {sig_disp} {loop_streak}x in a row. "
+                        "Stop repeating it — emit your cognitive tag or answer directly.]"
+                    )
+                    cur_msgs_lb = req_obj.get("messages") if isinstance(req_obj.get("messages"), list) else orig_msgs
+                    req_obj["messages"] = inject_loop_breaker_into_last_message(cur_msgs_lb, breaker_note)
+                    try:
+                        cur_rp = float(req_obj.get("repeat_penalty") or 1.0)
+                    except (TypeError, ValueError):
+                        cur_rp = 1.0
+                    try:
+                        cur_pp = float(req_obj.get("presence_penalty") or 0.0)
+                    except (TypeError, ValueError):
+                        cur_pp = 0.0
+                    req_obj["repeat_penalty"] = max(cur_rp, 1.18)
+                    req_obj["presence_penalty"] = max(cur_pp, 0.6)
+                    if loop_streak >= 3:
+                        # Keep `tools` intact for prefix KV cache, but disable tool calling for this turn
+                        req_obj["tool_choice"] = "none"
 
                 # Proactive swarm advisor (KV-cache safe: appends ONLY to last user turn, NEVER mutates messages[0]!)
                 if swarm_action == "proactive_advise":
@@ -2435,6 +2592,7 @@ def make_handler(st: AutoRouterState):
                         spread=bool(subagent_id and requested_model.lower() in ("swarm-worker", "subagent")),
                         tier=tier,
                         prefer_zero_backend=prefer_zero_backend,
+                        prefer_small_zero=prefer_small_zero,
                         heavy_prefix=is_heavy_prefix,
                     )
                 except Exception as e:
@@ -2551,6 +2709,8 @@ def make_handler(st: AutoRouterState):
                                 self.send_header("X-Qwen-Router-Swarm-Action", swarm_action)
                                 self.send_header("X-Qwen-Router-Assign-Reason", assign_reason)
                                 self.send_header("X-Qwen-Router-Compacted", "1" if compacted else "0")
+                                if loop_streak >= 2:
+                                    self.send_header("X-Qwen-Router-Loop-Break", str(loop_streak))
                                 self.send_header("Content-Length", str(len(err_body_400)))
                                 self.end_headers()
                                 self.wfile.write(err_body_400)
@@ -2570,6 +2730,8 @@ def make_handler(st: AutoRouterState):
                                 self.send_header("X-Qwen-Router-Swarm-Action", swarm_action)
                                 self.send_header("X-Qwen-Router-Assign-Reason", assign_reason)
                                 self.send_header("X-Qwen-Router-Compacted", "1" if compacted else "0")
+                                if loop_streak >= 2:
+                                    self.send_header("X-Qwen-Router-Loop-Break", str(loop_streak))
                                 self.send_header("X-Qwen-Router-Model", str(bk["model"]))
                                 self.send_header("X-Qwen-Router-Port", str(port))
                                 self.send_header("X-Qwen-Router-Farm", str(bk["farm"]))
@@ -2906,6 +3068,8 @@ def make_handler(st: AutoRouterState):
                         self.send_header("X-Qwen-Router-Swarm-Action", swarm_action)
                         self.send_header("X-Qwen-Router-Assign-Reason", assign_reason)
                         self.send_header("X-Qwen-Router-Compacted", "1" if compacted else "0")
+                        if loop_streak >= 2:
+                            self.send_header("X-Qwen-Router-Loop-Break", str(loop_streak))
                         self.send_header("X-Qwen-Router-Model", str(bk["model"]))
                         self.send_header("X-Qwen-Router-Port", str(port))
                         self.send_header("X-Qwen-Router-Farm", str(bk["farm"]))
@@ -2942,6 +3106,7 @@ def make_handler(st: AutoRouterState):
                         "assign_reason": assign_reason,
                         "classify_reason": classify_reason,
                         "compacted": compacted,
+                        "loop_break": loop_streak if loop_streak >= 2 else 0,
                         "kv_warm": warm_hit,
                         "stream": is_stream,
                         "msgs": len(orig_msgs),

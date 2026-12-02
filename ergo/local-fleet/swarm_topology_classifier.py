@@ -220,11 +220,24 @@ def extract_subtasks(text: str) -> list[str]:
     return []
 
 
+def small_model_rank(model: str) -> int:
+    """Rank Qwencoin-family models smallest/fastest first (for micro metadata/title turns)."""
+    low = (model or "").strip().lower()
+    if any(k in low for k in ("0.8b", "1b", "1.5b", "2b", "3b", "4b")):
+        return 0
+    if any(k in low for k in ("7b", "8b", "9b")):
+        return 1
+    if any(k in low for k in ("14b", "26b", "27b", "30b", "35b", "inkling")):
+        return 2
+    return 1
+
+
 def _select_recommended_slots(
     topology: str,
     slots: list[dict[str, Any]],
     max_width: int,
     heavy_kv_ports: set[int] | None = None,
+    prefer_small_zero: bool = False,
 ) -> list[dict[str, Any]]:
     """Build concrete slot recommendations from live `fleet_state['slots']`.
 
@@ -239,9 +252,12 @@ def _select_recommended_slots(
     thinking = [s for s in idle if str(s.get("thinking_rating") or "thinking") == "thinking"]
     zero = [s for s in idle if str(s.get("thinking_rating") or "") == "zero"]
 
-    # Deprioritize heavy-KV-protected ports FIRST, then prefer Inkling flagships
+    # Deprioritize heavy-KV-protected ports FIRST, then prefer Inkling flagships (or smallest fast 4B for metadata_micro)
     thinking.sort(key=lambda s: (1 if int(s.get("port") or 0) in heavy_set else 0, 0 if "inkling" in str(s.get("model", "")).lower() else 1, int(s.get("port") or 0)))
-    zero.sort(key=lambda s: (1 if int(s.get("port") or 0) in heavy_set else 0, 0 if "inkling" in str(s.get("model", "")).lower() else 1, int(s.get("port") or 0)))
+    if prefer_small_zero:
+        zero.sort(key=lambda s: (1 if int(s.get("port") or 0) in heavy_set else 0, small_model_rank(str(s.get("model", ""))), int(s.get("port") or 0)))
+    else:
+        zero.sort(key=lambda s: (1 if int(s.get("port") or 0) in heavy_set else 0, 0 if "inkling" in str(s.get("model", "")).lower() else 1, int(s.get("port") or 0)))
 
     def _fmt(slot: dict[str, Any], role: str, budget: int) -> dict[str, Any]:
         return {
@@ -558,13 +574,21 @@ def classify_topology(
     else:
         max_parallel_width = max(1, min(MAX_GPU_PARALLEL_WIDTH, idle_slots))
     heavy_kv_ports = {int(p) for p in (fs.get("heavy_kv_ports") or [])}
-    recommended_slots = _select_recommended_slots(topology, slots, max_parallel_width, heavy_kv_ports=heavy_kv_ports)
+    prefer_small_zero = reason.startswith("metadata_micro:")
+    recommended_slots = _select_recommended_slots(
+        topology,
+        slots,
+        max_parallel_width,
+        heavy_kv_ports=heavy_kv_ports,
+        prefer_small_zero=prefer_small_zero,
+    )
 
     return {
         "topology": topology,
         "tier": tier,
         "thinking_budget": budget,
         "backend_rating_pref": backend_rating_pref,
+        "prefer_small_zero": prefer_small_zero,
         "swarm_eligible": swarm_eligible,
         "swarm_action": swarm_action,
         "recommended_slots": recommended_slots,

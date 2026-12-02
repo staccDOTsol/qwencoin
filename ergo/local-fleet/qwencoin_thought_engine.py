@@ -1362,6 +1362,102 @@ class QwencoinThoughtEngine:
             "routes": rows,
         }
 
+    @staticmethod
+    def _compact_instruments_response(path_q: str, ans: Any) -> dict[str, Any] | None:
+        """Compact `/api/v1/instruments` payloads so ALL live markets fit untruncated in thought traces."""
+        raw_items: list[Any] | None = None
+        fx_map: dict[str, Any] | None = None
+        if isinstance(ans, dict) and isinstance(ans.get("instruments"), list):
+            raw_items = ans["instruments"]
+            if isinstance(ans.get("quote_fx_e4"), dict):
+                fx_map = ans["quote_fx_e4"]
+        elif isinstance(ans, list):
+            raw_items = ans
+        if raw_items is None:
+            return None
+
+        compact_items: list[dict[str, Any]] = []
+        for it in raw_items:
+            if not isinstance(it, dict):
+                continue
+            row: dict[str, Any] = {}
+            if it.get("symbol") is not None:
+                row["symbol"] = str(it["symbol"])
+            kind_v = it.get("kind") if it.get("kind") is not None else it.get("type")
+            if kind_v is not None:
+                row["kind"] = kind_v
+            for pk in ("spot", "mark", "index", "last"):
+                if it.get(pk) is not None:
+                    row[pk] = it[pk]
+            if it.get("tick_size") is not None:
+                row["tick_size"] = it["tick_size"]
+            if it.get("lot_size") is not None:
+                row["lot_size"] = it["lot_size"]
+            st_v = it.get("status") if it.get("status") is not None else it.get("state")
+            if st_v is not None:
+                row["status"] = st_v
+            if row:
+                compact_items.append(row)
+
+        def _jlen(obj: Any) -> int:
+            return len(json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str))
+
+        budget = MAX_TAG_RESULT_CHARS - 200  # 1,200 chars -> comfortably under compact_json's 1,280 limit
+        full_compact: dict[str, Any] = {
+            "ok": True,
+            "path": path_q,
+            "count": len(compact_items),
+            "instruments": compact_items,
+        }
+        if fx_map:
+            with_fx = {**full_compact, "quote_fx_e4": fx_map}
+            if _jlen(with_fx) <= budget:
+                return with_fx
+        if _jlen(full_compact) <= budget:
+            return full_compact
+
+        # When dozens of live markets exceed per-object trace budget, group ALL symbols by kind + key samples
+        markets_by_kind: dict[str, list[str]] = {}
+        for row in compact_items:
+            k_lbl = str(row.get("kind") or "MARKET").upper()
+            sym = str(row.get("symbol") or "")
+            if not sym:
+                continue
+            price_val = next((row[pk] for pk in ("spot", "mark", "index", "last") if pk in row), None)
+            st_val = str(row.get("status") or "").upper()
+            entry = sym
+            if price_val is not None:
+                entry = f"{entry}@{price_val}"
+            if st_val and st_val not in ("OPEN", "ACTIVE", "TRADING"):
+                entry = f"{entry}[{st_val}]"
+            markets_by_kind.setdefault(k_lbl, []).append(entry)
+
+        # Pick up to 4 representative markets (prioritizing Qwencoin/LANT/BTC) for tick/lot/status reference
+        prio = [r for r in compact_items if any(tok in str(r.get("symbol", "")).upper() for tok in ("QWEN", "LANT", "BTC-USD"))]
+        seen_syms: set[str] = set()
+        sample_rows: list[dict[str, Any]] = []
+        for r in prio + compact_items:
+            sym = str(r.get("symbol") or "")
+            if sym and sym not in seen_syms:
+                seen_syms.add(sym)
+                sample_rows.append(r)
+                if len(sample_rows) >= 4:
+                    break
+
+        grouped: dict[str, Any] = {
+            "ok": True,
+            "path": path_q,
+            "count": len(compact_items),
+            "markets_by_kind": markets_by_kind,
+        }
+        if fx_map and _jlen({**grouped, "quote_fx_e4": fx_map}) <= budget:
+            grouped["quote_fx_e4"] = fx_map
+        if sample_rows and _jlen({**grouped, "sample": sample_rows}) <= budget:
+            grouped["sample"] = sample_rows
+        elif sample_rows[:2] and _jlen({**grouped, "sample": sample_rows[:2]}) <= budget:
+            grouped["sample"] = sample_rows[:2]
+        return grouped
+
     def _exec_aichat_get(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
         path_q = payload.strip()
         if not path_q.startswith("/"):
@@ -1383,6 +1479,10 @@ class QwencoinThoughtEngine:
         try:
             site = self._make_site(subagent_id=subagent_id, dry_run=False)
             ans = site.get(path_q)
+            if pure_path == "/api/v1/instruments":
+                compact_inst = self._compact_instruments_response(path_q, ans)
+                if compact_inst is not None:
+                    return compact_inst
             return {"ok": True, "path": path_q, "data": ans}
         except Exception as e:
             return {"ok": False, "path": path_q, "error": str(e)}
@@ -1524,7 +1624,54 @@ class QwencoinThoughtEngine:
             }
 
     def _exec_capabilities(self, payload: str) -> dict[str, Any]:
-        return self.capabilities_index(payload.strip())
+        fw = (payload or "").strip()
+        low = fw.lower()
+        if low not in ("", "summary", "all"):
+            full_f = self.capabilities_index(fw)
+            return {
+                "ok": True,
+                "filter": full_f.get("filter", low),
+                "domain_count": int(full_f.get("domain_count") or 0),
+                "total_domains": int(full_f.get("total_domains") or 9),
+                "aichat_route_count": int(full_f.get("aichat_route_count") or 0),
+                "bonded_identities_count": int(full_f.get("bonded_identities_count") or 0),
+                "domains": list(full_f.get("domains") or []),
+            }
+
+        full = self.capabilities_index("")
+        compact_summaries: dict[str, str] = {
+            "in_weights_crypto": "SHA256+QWork weights",
+            "pinned_ergo_hip": "Ergo HIP :19400",
+            "btc_qwencoin_l1": "qwencoind + L1 miner",
+            "ordinals_svg": "ord :18081 + SVG art",
+            "social_graph": "7 bonded social IDs",
+            "exchange_perps_amm_otc": "Perps/AMM/OTC (no wd)",
+            "hashfun_dual_mining": "/fun miner & launch",
+            "pay4inference_p4i": "p4i/v2 infer market",
+            "multi_agent_swarm": "Swarm router/fan-out",
+        }
+        compact_domains: list[dict[str, Any]] = []
+        for d in full.get("domains") or []:
+            did = str(d.get("id") or "")
+            summ = compact_summaries.get(did) or str(d.get("summary") or "")
+            if len(summ) > 65:
+                summ = summ[:62].rstrip() + "..."
+            clean_tags = [str(tg).strip("<>") for tg in (d.get("tags") or [])]
+            compact_domains.append({
+                "id": did,
+                "tags": clean_tags,
+                "enabled": bool(d.get("enabled", True)),
+                "summary": summ,
+            })
+        return {
+            "ok": True,
+            "total_domains": int(full.get("total_domains") or len(compact_domains)),
+            "domain_count": len(compact_domains),
+            "aichat_route_count": int(full.get("aichat_route_count") or 0),
+            "bonded_identities_count": int(full.get("bonded_identities_count") or 0),
+            "hint": "use <capabilities>domain</capabilities> for full tools/endpoints",
+            "domains": compact_domains,
+        }
 
     def _parse_json_obj(self, payload: str) -> dict[str, Any] | None:
         s = (payload or "").strip()
@@ -1821,13 +1968,77 @@ class QwencoinThoughtEngine:
             return {"ok": True, "count": len(compact), "total": len(res["data"]), "coins": compact}
         return res
 
+    @staticmethod
+    def _compact_fun_quote(tick: str, raw_data: dict[str, Any]) -> dict[str, Any]:
+        """Extract a compact, high-signal, untruncated quote dict from `/fun/api/coin/<TICKER>`."""
+
+        def _round_num(v: Any) -> Any:
+            if isinstance(v, float):
+                return round(v, 6)
+            return v
+
+        out: dict[str, Any] = {
+            "ok": True,
+            "ticker": str(raw_data.get("ticker") or tick).strip().upper(),
+        }
+        if raw_data.get("name"):
+            out["name"] = str(raw_data["name"]).strip()[:80]
+        if raw_data.get("height") is not None:
+            out["height"] = raw_data["height"]
+        if raw_data.get("graduated") is not None:
+            out["graduated"] = bool(raw_data["graduated"])
+        if raw_data.get("progress") is not None:
+            out["progress"] = _round_num(raw_data["progress"])
+        if raw_data.get("p2p_port") is not None:
+            out["p2p_port"] = raw_data["p2p_port"]
+
+        implied_qwen = raw_data.get("implied_qwen_sats")
+        if implied_qwen is None and isinstance(raw_data.get("implied"), dict):
+            implied_qwen = raw_data["implied"].get("sats_per_qwen")
+        if implied_qwen is not None:
+            out["implied_qwen_sats"] = round(float(implied_qwen), 2) if isinstance(implied_qwen, float) else implied_qwen
+
+        raw_curves = raw_data.get("curves")
+        if isinstance(raw_curves, dict):
+            compact_curves: dict[str, Any] = {}
+            for cname, cdata in raw_curves.items():
+                if not isinstance(cdata, dict):
+                    continue
+                c_out: dict[str, Any] = {}
+                for ck in ("blocks", "price", "progress", "owed_per_coin", "supply"):
+                    if cdata.get(ck) is not None:
+                        c_out[ck] = _round_num(cdata[ck])
+                nxt = cdata.get("next")
+                if isinstance(nxt, dict):
+                    c_nxt = {k: _round_num(v) for k, v in nxt.items() if k in ("mint", "owed", "price") and v is not None}
+                    if c_nxt:
+                        c_out["next"] = c_nxt
+                elif nxt is not None:
+                    c_out["next"] = _round_num(nxt)
+                if c_out:
+                    compact_curves[str(cname)] = c_out
+            if compact_curves:
+                out["curves"] = compact_curves
+
+        desc_txt = ""
+        if isinstance(raw_data.get("metadata"), dict) and raw_data["metadata"].get("description"):
+            desc_txt = str(raw_data["metadata"]["description"]).strip()
+        elif raw_data.get("description"):
+            desc_txt = str(raw_data["description"]).strip()
+        if desc_txt:
+            out["description"] = desc_txt[:140]
+        return out
+
     def _exec_fun_quote(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
         raw = payload.strip()
         obj = self._parse_json_obj(raw)
         tick = str((obj.get("ticker") or obj.get("coin")) if obj else raw).strip().upper().lstrip("$")
         if not tick or not re.fullmatch(r"[A-Z0-9]{2,10}", tick):
             return {"ok": False, "error": f"fun_quote: provide valid ticker (e.g. LANT), got {tick!r}"}
-        return self._exec_aichat_get(f"/fun/api/coin/{urllib.parse.quote(tick, safe='')}", subagent_id=subagent_id)
+        res = self._exec_aichat_get(f"/fun/api/coin/{urllib.parse.quote(tick, safe='')}", subagent_id=subagent_id)
+        if res.get("ok") and isinstance(res.get("data"), dict):
+            return self._compact_fun_quote(tick, res["data"])
+        return res
 
     def _exec_fun_mine(self, payload: str, *, subagent_id: str = "") -> dict[str, Any]:
         if not self.capability_enabled("fun_mine"):
@@ -2421,7 +2632,7 @@ class QwencoinThoughtEngine:
             if sub == "book":
                 return self._exec_aichat_get("/fun/api/book", subagent_id=subagent_id)
             if sub == "coin" and ticker:
-                return self._exec_aichat_get(f"/fun/api/coin/{urllib.parse.quote(ticker, safe='')}", subagent_id=subagent_id)
+                return self._exec_fun_quote(ticker, subagent_id=subagent_id)
             if sub == "coin_address" and ticker and addr:
                 return self._exec_aichat_get(f"/fun/api/coin/{urllib.parse.quote(ticker, safe='')}/address/{urllib.parse.quote(addr, safe='')}", subagent_id=subagent_id)
             return self._exec_aichat_get("/fun/api/board", subagent_id=subagent_id)

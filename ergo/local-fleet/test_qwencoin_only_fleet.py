@@ -4144,7 +4144,7 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
 
             _, r_fq = te.execute_tag("fun_quote", "LANT")
             self.assertTrue(r_fq["ok"])
-            self.assertEqual(r_fq["data"]["ticker"], "LANT")
+            self.assertEqual(r_fq["ticker"], "LANT")
 
             _, r_fm = te.execute_tag("fun_mine", '{"ticker":"LANT","blocks":2}')
             self.assertTrue(r_fm["ok"])
@@ -4356,6 +4356,368 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
         self.assertEqual(st, {"blocks_mined": 0, "total_hashes": 125_000, "shares_accepted": 4})
         fun_miner.apply_slice_stats(st, {"hashes": 200_000, "shares_accepted": 7, "blocks_found": 1})
         self.assertEqual(st, {"blocks_mined": 1, "total_hashes": 325_000, "shares_accepted": 11})
+
+    def test_581_fun_wallet_lock_think_exec_modes_and_untruncated_capabilities(self) -> None:
+        """#581: _LockedRPCProxy serialization, non-blocking query_fun_wallet_sats, settler counters, /think/exec arg+text modes, and untruncated <capabilities>."""
+        import hashlib as _std_hashlib
+
+        # 1a. _LockedRPCProxy strictly serializes concurrent RPC calls across threads & .wallet() views
+        state_lock = threading.Lock()
+        active = {"cur": 0, "max": 0, "calls": 0}
+
+        class _SlowFakeRPC:
+            def call(self, method: str, *params: Any) -> str:
+                with state_lock:
+                    active["cur"] += 1
+                    active["max"] = max(active["max"], active["cur"])
+                try:
+                    time.sleep(0.03)
+                    with state_lock:
+                        active["calls"] += 1
+                    return f"ok:{method}"
+                finally:
+                    with state_lock:
+                        active["cur"] -= 1
+
+            def wallet(self, _name: str) -> "_SlowFakeRPC":
+                return self
+
+            def __getattr__(self, name: str) -> Any:
+                if name.startswith("_"):
+                    raise AttributeError(name)
+                return lambda *a: self.call(name, *a)
+
+        proxy_root = fun_miner._LockedRPCProxy(_SlowFakeRPC(), threading.Lock())
+        proxy_wallet = proxy_root.wallet("fun")
+        thread_results: list[str] = []
+
+        def _worker(idx: int) -> None:
+            if idx % 2 == 0:
+                thread_results.append(proxy_wallet.fundrawtransaction("02000000"))
+            else:
+                thread_results.append(proxy_root.call("getbalances"))
+
+        threads = [threading.Thread(target=_worker, args=(i,)) for i in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5.0)
+        self.assertEqual(active["calls"], 4)
+        self.assertEqual(active["max"], 1, "Concurrent RPCs overlapped despite _LockedRPCProxy")
+        self.assertEqual(len(thread_results), 4)
+
+        # 1b. query_fun_wallet_sats() returns None when _QWEN_FUN_WALLET_LOCK is busy OR on RPC error (NEVER 0!)
+        self.assertTrue(fun_miner._QWEN_FUN_WALLET_LOCK.acquire(blocking=False))
+        try:
+            self.assertIsNone(fun_miner.query_fun_wallet_sats())
+        finally:
+            fun_miner._QWEN_FUN_WALLET_LOCK.release()
+
+        with mock.patch.object(fun_miner, "_qwen_http_rpc", side_effect=RuntimeError("simulated RPC timeout")):
+            self.assertIsNone(fun_miner.query_fun_wallet_sats())
+
+        def _ok_rpc(method: str, params: Any = None, **kwargs: Any) -> Any:
+            if method == "listwallets":
+                return ["fun"]
+            if method == "getbalances":
+                return {"mine": {"trusted": 1.25}}
+            return None
+
+        with mock.patch.object(fun_miner, "_qwen_http_rpc", side_effect=_ok_rpc):
+            self.assertEqual(fun_miner.query_fun_wallet_sats(), 125_000_000)
+
+        # 1c. read_settler_counters() parses settler.json cleanly (missing, valid, corrupt)
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            self.assertEqual(
+                fun_miner.read_settler_counters(cdir),
+                {"settler_mine": 0, "settler_paid": 0, "settler_done": 0, "settler_lost": 0},
+            )
+            (cdir / "settler.json").write_text(
+                json.dumps({
+                    "mine": [[10, "aa"], [11, "bb"]],
+                    "paid": {"10:aa": {"txid": "11"}, "11:bb": {"txid": "22"}, "12:cc": {"txid": "33"}},
+                    "done": [1, 2, 3, 4, 5],
+                    "lost": [{"block": "9:99", "sats": 1000}],
+                }),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                fun_miner.read_settler_counters(cdir),
+                {"settler_mine": 2, "settler_paid": 3, "settler_done": 5, "settler_lost": 1},
+            )
+            (cdir / "settler.json").write_text("{corrupt json", encoding="utf-8")
+            self.assertEqual(
+                fun_miner.read_settler_counters(cdir),
+                {"settler_mine": 0, "settler_paid": 0, "settler_done": 0, "settler_lost": 0},
+            )
+
+        self.assertGreaterEqual(fun_miner.QWEN_FUN_RPC_TIMEOUT_S, 120.0)
+        self.assertGreaterEqual(fun_miner.FUN_BALANCE_CACHE_TTL_S, 60.0)
+
+        # 2. POST /think/exec accepts arg/input/content/data/query AND raw text/prompt cognitive tags (never empty-string hash!)
+        exp_qwencoin = _std_hashlib.sha256(b"qwencoin").hexdigest()
+        empty_sha = _std_hashlib.sha256(b"").hexdigest()
+        circ_581, _ = _get_test_circuits()
+        te_581 = thought_eng.QwencoinThoughtEngine(circuits=circ_581)
+        st_581 = _make_test_router_state(
+            [{"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"}],
+            thought_engine=te_581,
+        )
+        srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st_581))
+        rport = int(srv.server_address[1])
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            def _post_think(body_obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=15)
+                conn.request(
+                    "POST",
+                    "/think/exec",
+                    body=json.dumps(body_obj).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                raw = resp.read().decode("utf-8", "replace")
+                conn.close()
+                return resp.status, json.loads(raw)
+
+            for alias_key in ("payload", "arg", "input", "content", "data", "query"):
+                code, out = _post_think({"tag": "sha256", alias_key: "qwencoin"})
+                self.assertEqual(code, 200, f"alias {alias_key} failed: {out}")
+                self.assertTrue(out["ok"])
+                self.assertEqual(out["result"]["digest"], exp_qwencoin)
+                self.assertNotEqual(out["result"]["digest"], empty_sha)
+                self.assertEqual(out["result"]["input_bytes"], 8)
+
+            code_txt, out_txt = _post_think({"text": "Hash this: <sha256>qwencoin</sha256> and <capabilities>fun</capabilities>"})
+            self.assertEqual(code_txt, 200)
+            self.assertTrue(out_txt["ok"])
+            self.assertEqual(out_txt["mode"], "text")
+            self.assertEqual(out_txt["count"], 2)
+            self.assertEqual(out_txt["executed"][0]["tag"], "sha256")
+            self.assertEqual(out_txt["executed"][0]["result"]["digest"], exp_qwencoin)
+            self.assertEqual(out_txt["executed"][1]["tag"], "capabilities")
+            self.assertEqual(out_txt["executed"][1]["result"]["domains"][0]["id"], "hashfun_dual_mining")
+            self.assertIn(exp_qwencoin, out_txt["trace"])
+
+            code_pr, out_pr = _post_think({"prompt": "<sha256>qwencoin</sha256>"})
+            self.assertEqual(code_pr, 200)
+            self.assertEqual(out_pr["mode"], "text")
+            self.assertEqual(out_pr["count"], 1)
+            self.assertEqual(out_pr["executed"][0]["result"]["digest"], exp_qwencoin)
+
+            code_400, out_400 = _post_think({"unrelated": 123})
+            self.assertEqual(code_400, 400)
+            self.assertFalse(out_400["ok"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 3. <capabilities></capabilities> trace contains ALL 9 domain IDs and NEVER contains "truncated"!
+        expected_ids = (
+            "in_weights_crypto",
+            "pinned_ergo_hip",
+            "btc_qwencoin_l1",
+            "ordinals_svg",
+            "social_graph",
+            "exchange_perps_amm_otc",
+            "hashfun_dual_mining",
+            "pay4inference_p4i",
+            "multi_agent_swarm",
+        )
+        for arg in ("", "summary", "all"):
+            line_cap, r_cap = te_581.execute_tag("capabilities", arg)
+            self.assertTrue(r_cap["ok"])
+            self.assertEqual(r_cap["total_domains"], 9)
+            self.assertEqual(r_cap["domain_count"], 9)
+            self.assertIn("hint", r_cap)
+            self.assertNotIn("truncated", line_cap.lower(), f"<capabilities>{arg}</capabilities> truncated: {line_cap}")
+            self.assertNotIn("domains_total", line_cap)
+            for did in expected_ids:
+                self.assertIn(did, line_cap, f"domain {did} missing from <capabilities>{arg}</capabilities> trace")
+            for dom in r_cap["domains"]:
+                self.assertEqual(set(dom.keys()), {"id", "tags", "enabled", "summary"})
+                self.assertLessEqual(len(dom["summary"]), 65)
+
+        line_fun, r_fun = te_581.execute_tag("capabilities", "fun")
+        self.assertTrue(r_fun["ok"])
+        self.assertEqual(r_fun["domain_count"], 1)
+        self.assertEqual(r_fun["domains"][0]["id"], "hashfun_dual_mining")
+        self.assertIn("tools", r_fun["domains"][0])
+        self.assertIn("endpoints", r_fun["domains"][0])
+        self.assertNotIn("truncated", line_fun.lower())
+
+        # Full verbose capabilities_index() for GET /capabilities stays intact
+        full_idx = te_581.capabilities_index("")
+        self.assertEqual(full_idx["total_domains"], 9)
+        self.assertIn("live_status", full_idx)
+        self.assertIn("policy", full_idx)
+        self.assertIn("cognitive_tags", full_idx)
+
+    def test_584_fun_quote_and_instruments_untruncated_traces(self) -> None:
+        """#584: <fun_quote> drops bulky descriptor/blocks/series (<=900 chars) and <aichat_get>/api/v1/instruments compacts cleanly with zero truncation."""
+        import ast
+
+        # Zero hashlib invariant strictly preserved
+        te_src = (HERE / "qwencoin_thought_engine.py").read_text(encoding="utf-8")
+        tree = ast.parse(te_src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertNotEqual(alias.name, "hashlib")
+            elif isinstance(node, ast.ImportFrom):
+                self.assertNotEqual(node.module, "hashlib")
+
+        bulky_lant = {
+            "ticker": "LANT",
+            "name": "Lantern Ledger",
+            "height": 1041,
+            "graduated": False,
+            "progress": 0.022495123456,
+            "p2p_port": 26062,
+            "implied": {"sats_per_qwen": 96702.28123, "kind": "ceiling"},
+            "curves": {
+                "btc": {
+                    "blocks": 0,
+                    "price": 0.2940991047,
+                    "progress": 0,
+                    "owed_per_coin": 0.294,
+                    "supply": 0,
+                    "creator": "bc1q" + "a" * 38,
+                    "next": {"mint": 17826668047, "owed": 52},
+                },
+                "qwen": {
+                    "blocks": 1041,
+                    "price": 304.12842111,
+                    "progress": 0.022495123456,
+                    "owed_per_coin": 304.128,
+                    "supply": 19952213957037,
+                    "creator": "bc1q" + "b" * 38,
+                    "next": {"mint": 17238798032, "owed": 52428},
+                },
+            },
+            "metadata": {
+                "description": "A creative coin for lantern-bearers staking light against darkness and tracking signal value in a noisy feed. " * 3,
+            },
+            "descriptor": "deadbeef" * 1500,
+            "blocks": [{"height": i, "hash": "00" * 32} for i in range(200)],
+            "series": {"qwen": [[i, 300.0 + i] for i in range(300)]},
+        }
+
+        small_bloated_instruments = {
+            "fence_epoch": 28,
+            "quote_fx_e4": {"USD:BTC": 16792668},
+            "instruments": [
+                {
+                    "symbol": sym,
+                    "kind": kind,
+                    "spot": 98920 if kind == "SPOT" else None,
+                    "mark": 98950 if kind == "PERP" else None,
+                    "tick_size": 10,
+                    "lot_size": 1000000,
+                    "state": "OPEN",
+                    "order_types": ["LIMIT", "MARKET", "IOC", "FOK", "POST_ONLY"],
+                    "tifs": ["GTC", "IOC", "FOK"],
+                    "nested_config": {"schedule": ["x" * 400] * 4, "risk_limits": list(range(100))},
+                }
+                for sym, kind in (
+                    ("QWEN-BTC", "SPOT"),
+                    ("LANT-QWEN", "SPOT"),
+                    ("QWEN-BTC-PERP", "PERP"),
+                    ("BTC-USD-PERP", "PERP"),
+                )
+            ],
+        }
+
+        many_live_instruments = {
+            "fence_epoch": 28,
+            "quote_fx_e4": {"USD:BTC": 16792668, "JPY:BTC": 104223},
+            "instruments": [
+                {
+                    "symbol": f"MKT{i:02d}-BTC" if i < 22 else f"MKT{i:02d}-USD-PERP",
+                    "kind": "SPOT" if i < 22 else "PERP",
+                    "tick_size": 10,
+                    "lot_size": 1000000,
+                    "state": "OPEN",
+                    "nested_blob": "z" * 600,
+                }
+                for i in range(45)
+            ],
+        }
+        many_live_instruments["instruments"][0]["symbol"] = "QWEN-BTC"
+        many_live_instruments["instruments"][1]["symbol"] = "LANT-QWEN"
+        many_live_instruments["instruments"][22]["symbol"] = "QWEN-BTC-PERP"
+
+        raw_list_instruments = [
+            {"symbol": "QWEN-BTC", "type": "SPOT", "last": 98920, "tick_size": 10, "lot_size": 1000000, "status": "OPEN", "huge": "q" * 2000},
+            {"symbol": "LANT-BTC", "type": "SPOT", "last": 304, "tick_size": 1, "lot_size": 10000000, "status": "OPEN", "huge": "w" * 2000},
+        ]
+
+        mode_box = {"inst": "small"}
+
+        def _fake_site_send(method: str, path: str, headers: dict[str, str], body: bytes) -> tuple[int, Any]:
+            if method == "GET" and path == "/fun/api/coin/LANT":
+                return 200, bulky_lant
+            if method == "GET" and path.startswith("/api/v1/instruments"):
+                if mode_box["inst"] == "small":
+                    return 200, small_bloated_instruments
+                if mode_box["inst"] == "many":
+                    return 200, many_live_instruments
+                return 200, raw_list_instruments
+            return 404, {"error": "not_found"}
+
+        circ_584, _ = _get_test_circuits()
+        te_584 = thought_eng.QwencoinThoughtEngine(circuits=circ_584, site_send=_fake_site_send)
+
+        # 1. <fun_quote>LANT</fun_quote>: compact <= 900 chars, zero truncation, drops descriptor, preserves curves/price/description
+        line_q, res_q = te_584.execute_tag("fun_quote", "LANT")
+        self.assertTrue(res_q["ok"])
+        self.assertEqual(res_q["ticker"], "LANT")
+        self.assertEqual(res_q["name"], "Lantern Ledger")
+        self.assertEqual(res_q["height"], 1041)
+        self.assertFalse(res_q["graduated"])
+        self.assertEqual(res_q["p2p_port"], 26062)
+        self.assertAlmostEqual(res_q["implied_qwen_sats"], 96702.28, places=2)
+        self.assertIn("qwen", res_q["curves"])
+        self.assertEqual(res_q["curves"]["qwen"]["blocks"], 1041)
+        self.assertEqual(res_q["curves"]["qwen"]["next"]["owed"], 52428)
+        self.assertLessEqual(len(res_q["description"]), 140)
+        self.assertNotIn("descriptor", res_q)
+        self.assertNotIn("truncated", line_q.lower())
+        self.assertLessEqual(len(line_q), 900, f"<fun_quote> trace too long ({len(line_q)} chars): {line_q}")
+
+        # 2a. <aichat_get>/api/v1/instruments</aichat_get> (bloated 4-market fixture -> compact detailed list, zero truncation)
+        mode_box["inst"] = "small"
+        line_s, res_s = te_584.execute_tag("aichat_get", "/api/v1/instruments")
+        self.assertTrue(res_s["ok"])
+        self.assertEqual(res_s["count"], 4)
+        self.assertNotIn("truncated", line_s.lower())
+        self.assertNotIn("nested_config", line_s)
+        for sym in ("QWEN-BTC", "LANT-QWEN", "QWEN-BTC-PERP", "BTC-USD-PERP"):
+            self.assertIn(sym, line_s)
+        self.assertEqual(res_s["instruments"][0]["spot"], 98920)
+        self.assertEqual(res_s["instruments"][0]["tick_size"], 10)
+        self.assertEqual(res_s["instruments"][0]["status"], "OPEN")
+
+        # 2b. <aichat_get>/api/v1/instruments?active=1</aichat_get> (live-scale 45 markets -> ALL 45 symbols untruncated!)
+        mode_box["inst"] = "many"
+        line_m, res_m = te_584.execute_tag("aichat_get", "/api/v1/instruments?active=1")
+        self.assertTrue(res_m["ok"])
+        self.assertEqual(res_m["count"], 45)
+        self.assertNotIn("truncated", line_m.lower())
+        self.assertNotIn("nested_blob", line_m)
+        for inst_row in many_live_instruments["instruments"]:
+            self.assertIn(inst_row["symbol"], line_m)
+
+        # 2c. List-shaped /api/v1/instruments response also compacts cleanly with zero truncation
+        mode_box["inst"] = "list"
+        line_l, res_l = te_584.execute_tag("aichat_get", "/api/v1/instruments")
+        self.assertTrue(res_l["ok"])
+        self.assertEqual(res_l["count"], 2)
+        self.assertNotIn("truncated", line_l.lower())
+        self.assertIn("QWEN-BTC", line_l)
+        self.assertIn("LANT-BTC", line_l)
 
 
 if __name__ == "__main__":

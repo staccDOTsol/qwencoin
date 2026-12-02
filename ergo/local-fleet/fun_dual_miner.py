@@ -77,7 +77,10 @@ DEFAULT_PRIORITY_TICKERS: tuple[str, ...] = ("LANT",)
 DEFAULT_MIN_BLOCK_COST_SATS = 10_000
 COIN = 100_000_000
 TICKER_RE = re.compile(r"^[A-Z0-9]{2,10}$")
+QWEN_FUN_RPC_TIMEOUT_S = max(30.0, float(os.environ.get("FUN_QWEN_RPC_TIMEOUT_S", "120.0")))
+FUN_BALANCE_CACHE_TTL_S = max(15.0, float(os.environ.get("FUN_BALANCE_CACHE_TTL_S", "60.0")))
 
+_QWEN_FUN_WALLET_LOCK = threading.Lock()
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Cleanly add iq4-farm (`fun_win`) and `hashfun` source package to sys.path when present
@@ -738,33 +741,103 @@ def _qwen_http_rpc(
     return obj.get("result") if isinstance(obj, dict) else obj
 
 
+class _LockedRPCProxy:
+    """Thread-safe proxy around a `hashfun.rpc.RPC` object serializing all calls under one lock.
+
+    Prevents concurrent `qwencoind` `fun` wallet RPC pileups (`fundrawtransaction`,
+    `signrawtransactionwithwallet`, `getbalances`, etc.) across slices and background threads.
+    """
+
+    def __init__(self, rpc: Any, lock: threading.Lock | None = None) -> None:
+        self._rpc = rpc
+        self._lock = lock if lock is not None else _QWEN_FUN_WALLET_LOCK
+
+    def call(self, method: str, *params: Any) -> Any:
+        with self._lock:
+            return self._rpc.call(method, *params)
+
+    def wallet(self, name: str) -> "_LockedRPCProxy":
+        return _LockedRPCProxy(self._rpc.wallet(name), self._lock)
+
+    def close(self) -> None:
+        with self._lock:
+            if hasattr(self._rpc, "close"):
+                self._rpc.close()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        attr = getattr(self._rpc, name)
+        if callable(attr):
+            def _locked(*args: Any, **kwargs: Any) -> Any:
+                with self._lock:
+                    return attr(*args, **kwargs)
+            return _locked
+        return attr
+
+
+def read_settler_counters(child_dir: Path) -> dict[str, int]:
+    """Read-only inspect of `child_dir / 'settler.json'` returning live settler counters."""
+    out = {"settler_mine": 0, "settler_paid": 0, "settler_done": 0, "settler_lost": 0}
+    spath = Path(child_dir) / "settler.json"
+    if not spath.is_file():
+        return out
+    try:
+        raw = json.loads(spath.read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    if not isinstance(raw, dict):
+        return out
+    for key, out_key in (
+        ("mine", "settler_mine"),
+        ("paid", "settler_paid"),
+        ("done", "settler_done"),
+        ("lost", "settler_lost"),
+    ):
+        val = raw.get(key)
+        if isinstance(val, (list, dict)):
+            out[out_key] = len(val)
+    return out
+
+
 def query_fun_wallet_sats(
     *,
     datadir: Path = QWEN_DIR,
     rpcport: int = QWEN_RPC_PORT,
     wallet: str = "fun",
-    timeout: float = 12.0,
-) -> int:
-    """Return trusted balance (in qwen-sats) of `qwencoind`'s `fun` wallet via direct HTTP RPC."""
+    timeout: float = 15.0,
+) -> int | None:
+    """Return trusted balance (in qwen-sats) of `qwencoind`'s `fun` wallet, or `None` if busy/unavailable.
+
+    Acquires `_QWEN_FUN_WALLET_LOCK` non-blocking so balance checks NEVER pile up behind an
+    in-flight settlement transaction, and NEVER returns `0` on RPC error/timeout.
+    """
+    if not _QWEN_FUN_WALLET_LOCK.acquire(blocking=False):
+        return None
     try:
-        wallets = _qwen_http_rpc("listwallets", [], datadir=datadir, rpcport=rpcport, timeout=timeout)
-        if isinstance(wallets, list) and wallet not in wallets:
-            try:
-                _qwen_http_rpc("loadwallet", [wallet], datadir=datadir, rpcport=rpcport, timeout=30.0)
-            except Exception:
-                pass
-        bals = _qwen_http_rpc("getbalances", [], datadir=datadir, rpcport=rpcport, wallet=wallet, timeout=timeout)
-        if isinstance(bals, dict):
-            mine = bals.get("mine")
-            if isinstance(mine, dict) and mine.get("trusted") is not None:
-                return int(round(float(mine["trusted"]) * COIN))
-    except Exception:
+        try:
+            wallets = _qwen_http_rpc("listwallets", [], datadir=datadir, rpcport=rpcport, timeout=timeout)
+            if isinstance(wallets, list) and wallet not in wallets:
+                try:
+                    _qwen_http_rpc("loadwallet", [wallet], datadir=datadir, rpcport=rpcport, timeout=30.0)
+                except Exception:
+                    pass
+            bals = _qwen_http_rpc("getbalances", [], datadir=datadir, rpcport=rpcport, wallet=wallet, timeout=timeout)
+            if isinstance(bals, dict):
+                mine = bals.get("mine")
+                if isinstance(mine, dict) and mine.get("trusted") is not None:
+                    return int(round(float(mine["trusted"]) * COIN))
+        except Exception:
+            pass
         try:
             bal = _qwen_http_rpc("getbalance", [], datadir=datadir, rpcport=rpcport, wallet=wallet, timeout=timeout)
-            return int(round(float(bal) * COIN))
+            if bal is not None:
+                return int(round(float(bal) * COIN))
         except Exception:
-            return 0
-    return 0
+            return None
+        return None
+    finally:
+        _QWEN_FUN_WALLET_LOCK.release()
 
 
 def _free_local_port() -> int:
@@ -914,6 +987,8 @@ async def _mine_launch_slice(
     payout_override: str = "",
     stop_event: threading.Event,
     yield_addr: str = "",
+    settler: Any = None,
+    qwen_rpc: Any = None,
 ) -> dict[str, Any]:
     """Run one bounded CPU `StratumMiner` slice against an ephemeral localhost `StratumServer`."""
     if not _HASHFUN_PKG_READY:
@@ -925,22 +1000,29 @@ async def _mine_launch_slice(
     cookie_qwen = qwen_dir / ".cookie"
     if cookie_child is None or not cookie_child.is_file():
         raise RuntimeError(f"{ticker} child .cookie not ready yet in {child_dir}")
-    if not cookie_qwen.is_file():
+    if qwen_rpc is None and not cookie_qwen.is_file():
         raise RuntimeError(f"qwencoind .cookie not ready at {cookie_qwen}")
 
     d = _hf_descriptor.parse(desc_path.read_text(encoding="utf-8"))
     child_rpc = _HfRPC(f"http://127.0.0.1:{child_rpc_port}", cookie_file=str(cookie_child), timeout=30)
-    qwen_rpc = _HfRPC(f"http://127.0.0.1:{qwen_rpc_port}", cookie_file=str(cookie_qwen), timeout=30).wallet("fun")
+    if qwen_rpc is None:
+        raw_qwen_rpc = _HfRPC(
+            f"http://127.0.0.1:{qwen_rpc_port}",
+            cookie_file=str(cookie_qwen),
+            timeout=QWEN_FUN_RPC_TIMEOUT_S,
+        ).wallet("fun")
+        qwen_rpc = _LockedRPCProxy(raw_qwen_rpc, _QWEN_FUN_WALLET_LOCK)
 
     payout_addr = payout_override.strip() if payout_override else await asyncio.to_thread(_ensure_child_payout_address, child_rpc)
-    settler_path = str(child_dir / "settler.json")
-    settler = _HfSettler(
-        child_rpc,
-        None,
-        settler_path,
-        qwen_wallet=qwen_rpc,
-        pay_depth=6,
-    )
+    if settler is None:
+        settler_path = str(child_dir / "settler.json")
+        settler = _HfSettler(
+            child_rpc,
+            None,
+            settler_path,
+            qwen_wallet=qwen_rpc,
+            pay_depth=6,
+        )
     src = _HfLaunchSource(
         child_rpc,
         d.hrp,
@@ -1056,10 +1138,58 @@ def run_fun_dual_miner(
         site_url=site_url,
     )
     relays: dict[str, _WsP2PRelay] = {}
+    settlers: dict[str, Any] = {}
+    settler_child_keys: dict[str, tuple[int, str, int]] = {}
+    qwen_locked_rpc: _LockedRPCProxy | None = None
+    qwen_cookie_key: tuple[str, int] | None = None
+    cached_fun_sats: int | None = None
+    last_bal_sync = 0.0
     fun_yield_addr = ""
     rot_idx = 0
     last_board_sync = 0.0
     board_cache: list[dict[str, Any]] = []
+
+    def _get_or_create_qwen_rpc() -> _LockedRPCProxy:
+        nonlocal qwen_locked_rpc, qwen_cookie_key
+        assert _HfRPC is not None
+        cookie_qwen = Path(qwen_dir) / ".cookie"
+        if not cookie_qwen.is_file():
+            raise RuntimeError(f"qwencoind .cookie not ready at {cookie_qwen}")
+        ckey = (str(cookie_qwen), cookie_qwen.stat().st_mtime_ns)
+        if qwen_locked_rpc is None or qwen_cookie_key != ckey:
+            raw_q = _HfRPC(
+                f"http://127.0.0.1:{rpc_port}",
+                cookie_file=str(cookie_qwen),
+                timeout=QWEN_FUN_RPC_TIMEOUT_S,
+            ).wallet("fun")
+            qwen_locked_rpc = _LockedRPCProxy(raw_q, _QWEN_FUN_WALLET_LOCK)
+            qwen_cookie_key = ckey
+            for s_obj in settlers.values():
+                if hasattr(s_obj, "chains") and isinstance(s_obj.chains, dict):
+                    s_obj.chains["qwen"] = qwen_locked_rpc
+                if hasattr(s_obj, "nodes") and isinstance(s_obj.nodes, dict):
+                    s_obj.nodes["qwen"] = qwen_locked_rpc
+        return qwen_locked_rpc
+
+    def _get_or_create_settler(tick_name: str, c_dir: Path, c_rpc_port: int, c_cookie: Path) -> tuple[Any, _LockedRPCProxy]:
+        assert _HfRPC is not None and _HfSettler is not None
+        q_rpc = _get_or_create_qwen_rpc()
+        ckey = (int(c_rpc_port), str(c_cookie), c_cookie.stat().st_mtime_ns)
+        if tick_name not in settlers:
+            c_rpc = _HfRPC(f"http://127.0.0.1:{c_rpc_port}", cookie_file=str(c_cookie), timeout=30)
+            settlers[tick_name] = _HfSettler(
+                c_rpc,
+                None,
+                str(c_dir / "settler.json"),
+                qwen_wallet=q_rpc,
+                pay_depth=6,
+            )
+            settler_child_keys[tick_name] = ckey
+        elif settler_child_keys.get(tick_name) != ckey:
+            c_rpc = _HfRPC(f"http://127.0.0.1:{c_rpc_port}", cookie_file=str(c_cookie), timeout=30)
+            settlers[tick_name].launch = c_rpc
+            settler_child_keys[tick_name] = ckey
+        return settlers[tick_name], q_rpc
 
     try:
         while not ev.is_set():
@@ -1075,7 +1205,8 @@ def run_fun_dual_miner(
             try:
                 if not fun_yield_addr:
                     try:
-                        addr_f, _ = mgr.ensure_fun_wallet()
+                        with _QWEN_FUN_WALLET_LOCK:
+                            addr_f, _ = mgr.ensure_fun_wallet()
                         if isinstance(addr_f, str) and addr_f.strip().startswith("bc1"):
                             fun_yield_addr = addr_f.strip()
                     except Exception:
@@ -1174,15 +1305,26 @@ def run_fun_dual_miner(
                         "peers": c_peers,
                         "relay_port": c_relay_port,
                         "synced": c_synced,
+                        **read_settler_counters(c_dir),
                     })
                     if c_synced:
                         synced_followed.append(ct)
 
+                for ct_other, c_other_meta in children.items():
+                    if "settler_mine" not in c_other_meta:
+                        c_other_meta.update(read_settler_counters(Path(fun_dir) / "chains" / ct_other))
+
                 status["followed"] = live_followed
                 status["children"] = children
 
-                fun_sats = query_fun_wallet_sats(datadir=qwen_dir, rpcport=rpc_port, wallet="fun")
-                status["fun_wallet_sats"] = fun_sats
+                now_bal = time.monotonic()
+                if cached_fun_sats is None or (now_bal - last_bal_sync) >= FUN_BALANCE_CACHE_TTL_S:
+                    fresh_sats = query_fun_wallet_sats(datadir=qwen_dir, rpcport=rpc_port, wallet="fun")
+                    if fresh_sats is not None:
+                        cached_fun_sats = fresh_sats
+                        last_bal_sync = now_bal
+                if cached_fun_sats is not None:
+                    status["fun_wallet_sats"] = cached_fun_sats
 
                 if not live_followed:
                     status["running"] = False
@@ -1233,11 +1375,15 @@ def run_fun_dual_miner(
                     continue
 
                 block_cost = extract_qwen_block_cost_sats(coin_info)
-                if not can_afford_mining(fun_sats, block_cost):
+                if cached_fun_sats is None or not can_afford_mining(cached_fun_sats, block_cost):
                     status["running"] = False
                     status["status"] = "waiting_fun_balance"
                     status["active_ticker"] = tick
-                    status["last_error"] = f"fun_wallet_sats={fun_sats} < 2*block_cost ({2 * block_cost}) for {tick}"
+                    if cached_fun_sats is None:
+                        status["last_error"] = f"fun wallet balance unavailable (RPC busy or qwencoind offline) for {tick}"
+                    else:
+                        status["last_error"] = f"fun_wallet_sats={cached_fun_sats} < 2*block_cost ({2 * block_cost}) for {tick}"
+                        last_bal_sync = 0.0
                     write_fun_miner_status(status, status_path)
                     ev.wait(15.0)
                     continue
@@ -1258,6 +1404,7 @@ def run_fun_dual_miner(
 
                 target_blks = int(cur_order["remaining"]) if cur_order else None
                 payout_ov = str(cur_order.get("address") or "") if cur_order else ""
+                tick_settler, tick_qwen_rpc = _get_or_create_settler(tick, child_dir, rpc_p, cookie_child)
                 res = asyncio.run(
                     _mine_launch_slice(
                         ticker=tick,
@@ -1272,9 +1419,13 @@ def run_fun_dual_miner(
                         payout_override=payout_ov,
                         stop_event=ev,
                         yield_addr=fun_yield_addr,
+                        settler=tick_settler,
+                        qwen_rpc=tick_qwen_rpc,
                     )
                 )
                 apply_slice_stats(status, res)
+                if tick in children:
+                    children[tick].update(read_settler_counters(child_dir))
                 blks = int(res.get("blocks_found") or 0)
                 if blks > 0:
                     if cur_order is not None:

@@ -1806,6 +1806,96 @@ def execute_swarm_topology(
     return None
 
 
+_THINK_EXEC_PAYLOAD_KEYS: tuple[str, ...] = ("payload", "arg", "input", "content", "data", "query")
+_THINK_EXEC_MAX_TEXT_TAGS = 8
+
+
+def execute_think_exec_request(
+    req_obj: Any,
+    te: thought_eng.QwencoinThoughtEngine,
+    *,
+    subagent_id: str = "",
+    is_subcall: bool = False,
+    fanout_callback: Any = None,
+    ergo_callback: Any = None,
+) -> tuple[int, dict[str, Any]]:
+    """Handle `POST /think/exec` in either explicit `tag` mode or raw `text`/`prompt` tag-parsing mode."""
+    if not isinstance(req_obj, dict):
+        return 400, {"ok": False, "error": "request body must be a JSON object"}
+
+    tag = str(req_obj.get("tag") or "").strip().lower()
+    if tag:
+        payload_val: Any = None
+        for key in _THINK_EXEC_PAYLOAD_KEYS:
+            if key in req_obj and req_obj[key] is not None:
+                payload_val = req_obj[key]
+                break
+        payload_str = (
+            json.dumps(payload_val, ensure_ascii=False)
+            if isinstance(payload_val, (dict, list))
+            else str("" if payload_val is None else payload_val)
+        )
+        line, res = te.execute_tag(
+            tag,
+            payload_str,
+            subagent_id=subagent_id,
+            is_subcall=is_subcall,
+            fanout_callback=fanout_callback,
+            ergo_callback=ergo_callback,
+        )
+        return 200, {
+            "ok": bool(res.get("ok", True)),
+            "mode": "tag",
+            "tag": tag,
+            "payload": payload_str,
+            "trace": line,
+            "result": res,
+            "router_role": ROUTER_ROLE,
+            "router_policy": ROUTER_POLICY,
+            "qwencoin_only_policy": True,
+        }
+
+    raw_text_val = req_obj.get("text")
+    if not isinstance(raw_text_val, str) or not raw_text_val.strip():
+        raw_text_val = req_obj.get("prompt")
+    if not isinstance(raw_text_val, str) or not raw_text_val.strip():
+        return 400, {"ok": False, "error": "missing required 'tag' or 'text'/'prompt' field"}
+
+    matches = thought_eng.find_real_cognitive_matches(raw_text_val)[:_THINK_EXEC_MAX_TEXT_TAGS]
+    executed: list[dict[str, Any]] = []
+    traces: list[str] = []
+    for m in matches:
+        m_tag = m.group(1).strip().lower()
+        m_payload = m.group(2)
+        line, res = te.execute_tag(
+            m_tag,
+            m_payload,
+            subagent_id=subagent_id,
+            is_subcall=is_subcall,
+            fanout_callback=fanout_callback,
+            ergo_callback=ergo_callback,
+        )
+        executed.append({
+            "tag": m_tag,
+            "payload": m_payload,
+            "ok": bool(res.get("ok", True)),
+            "trace": line,
+            "result": res,
+        })
+        traces.append(line)
+
+    return 200, {
+        "ok": all(item["ok"] for item in executed) if executed else True,
+        "mode": "text",
+        "count": len(executed),
+        "executed": executed,
+        "trace": "\n".join(traces),
+        "router_role": ROUTER_ROLE,
+        "router_policy": ROUTER_POLICY,
+        "qwencoin_only_policy": True,
+    }
+
+
 def make_handler(st: AutoRouterState):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -2176,43 +2266,27 @@ def make_handler(st: AutoRouterState):
                 return self._send_json(200 if out_fo.get("ok") else 400, out_fo)
 
             if path == "/think/exec":
-                tag = str(req_obj.get("tag") or "").strip().lower()
-                if not tag:
-                    return self._send_json(400, {"ok": False, "error": "missing required 'tag' field"})
-                payload_val = req_obj.get("payload")
-                payload_str = (
-                    json.dumps(payload_val, ensure_ascii=False)
-                    if isinstance(payload_val, (dict, list))
-                    else str("" if payload_val is None else payload_val)
-                )
                 sub_id = str(
                     req_obj.get("subagent_id")
                     or self.headers.get("X-Subagent-Id")
                     or self.headers.get("X-Swarm-Agent")
                     or ""
-                ).strip()[:64]
-                is_sub = bool(req_obj.get("is_subcall")) or (self.headers.get("X-Swarm-Subcall") == "1")
+                ).strip()[:64] if isinstance(req_obj, dict) else ""
+                is_sub = (
+                    (bool(req_obj.get("is_subcall")) if isinstance(req_obj, dict) else False)
+                    or (self.headers.get("X-Swarm-Subcall") == "1")
+                )
                 no_aw = self.headers.get("X-No-Awareness") == "1"
                 te = st.get_thought_engine()
-                line, res = te.execute_tag(
-                    tag,
-                    payload_str,
+                code_ex, body_ex = execute_think_exec_request(
+                    req_obj,
+                    te,
                     subagent_id=sub_id,
                     is_subcall=is_sub,
                     fanout_callback=lambda f_req: self._run_fanout_payload(f_req, no_aw=no_aw),
+                    ergo_callback=st.ergo.probe,
                 )
-                return self._send_json(
-                    200,
-                    {
-                        "ok": bool(res.get("ok", True)),
-                        "tag": tag,
-                        "trace": line,
-                        "result": res,
-                        "router_role": ROUTER_ROLE,
-                        "router_policy": ROUTER_POLICY,
-                        "qwencoin_only_policy": True,
-                    },
-                )
+                return self._send_json(code_ex, body_ex)
 
             if path == "/hf/refresh":
                 try:

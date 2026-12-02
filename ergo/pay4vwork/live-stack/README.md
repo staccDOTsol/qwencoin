@@ -64,6 +64,33 @@ Once running, open the built-in zero-CDN Cockpit / Web Explorer at:
 - **Registered Workers:** `http://127.0.0.1:8402/v1/workers`
 - **Slashing Audit Log:** `http://127.0.0.1:8402/v1/slashes`
 
+## Attaching Directly to a Running `qwencoind` + `ord` + `iq4-farm` Mainnet Node
+
+Attach strictly read-only to an already-running Qwencoin mainnet node (`qwencoind` RPC + `.cookie`, `ord`, and `iq4-farm` bonded minds on ports such as `19331-19334`) **without spawning duplicate `llama-server` instances in RAM** and **without ever touching `SPEND-ENABLED` or spending QWC** (mainnet broadcast stays disabled unless `--live-broadcast` is explicitly passed):
+
+```powershell
+# Windows (PowerShell) — 1-command attach to existing iq4-farm runtime dir (read-only):
+powershell -NoProfile -ExecutionPolicy Bypass -File pay4vwork\live-stack\launch_pay4vwork_node.ps1 `
+  --dashboard --attach-iq4-farm <path-to-iq4-farm-runtime>
+
+# Or pass individual node endpoints explicitly:
+powershell -NoProfile -ExecutionPolicy Bypass -File pay4vwork\live-stack\launch_pay4vwork_node.ps1 `
+  --dashboard `
+  --qwencoind-rpc http://127.0.0.1:8732 `
+  --qwencoind-cookie <path-to-qwencoin-.cookie> `
+  --ord-url http://127.0.0.1:18081 `
+  --iq4-farm-status <path-to-farm-status.json>
+```
+
+```bash
+# Linux / macOS (Bash):
+bash pay4vwork/live-stack/launch_pay4vwork_node.sh \
+  --dashboard --attach-iq4-farm /path/to/iq4-farm/runtime
+```
+
+- Reads real live `qwencoind` chain status (`getblockchaininfo`: `blocks`, `headers`, `initialblockdownload`, `bestblockhash`, `connections`) using in-memory `.cookie` HTTP Basic Auth (never printed or saved in logs/receipts).
+- Registers live `iq4-farm` minds as `p4i/v2` workers & same-model verifiers with pinned `model_weights_sha256` and `chat_template_sha256` so two or more attached minds verify each other directly on their existing ports.
+
 ## Registering Any Heterogeneous Model Fleet
 
 Any OpenAI-compatible inference server from any lab can join as a bonded worker via `--worker`, `--probe-worker`, or `PAY4VWORK_WORKERS_JSON`:

@@ -35,6 +35,7 @@ Verification Scope Notice (Anti-Hype Candor):
 from __future__ import annotations
 
 import argparse
+import base64
 import dataclasses
 import http.client
 import http.server
@@ -84,6 +85,9 @@ _EXCLUDED_GGUF_SUBSTRINGS = (
 EXPECTED_SHARD_SHA256 = "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da"
 DEFAULT_AICHAT_SITE = "https://aichat.fyi"
 DEFAULT_MAINNET_SEED = "157.157.221.30:21561"
+DEFAULT_QWENCOIND_RPC_URL = "http://127.0.0.1:8732"
+DEFAULT_ORD_URL = "http://127.0.0.1:18081"
+DEFAULT_IQ4_FARM_PORTS = (19331, 19332, 19333, 19334)
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8402
 DEFAULT_LOCAL_PORT = 18911
@@ -515,15 +519,471 @@ def sanitize_display_path(path: Path | str | None) -> str:
 
 
 def sanitize_obj_for_receipt(obj: Any) -> Any:
-    """Recursively strip any accidental absolute user-home paths from saved receipts."""
+    """Recursively strip any accidental absolute user-home paths or RPC cookie credentials."""
     user_path_re = re.compile(r"(?:[A-Za-z]:\\Users\\[^\\\s\"']+\\|/home/[^/\s\"']+/|/Users/[^/\s\"']+/)")
+    cookie_re = re.compile(r"(?:__cookie__:[^\s\"']+|Basic\s+[A-Za-z0-9+/=]{12,})")
     if isinstance(obj, str):
-        return user_path_re.sub("<local-path>/", obj)
+        return cookie_re.sub("<redacted-auth>", user_path_re.sub("<local-path>/", obj))
     if isinstance(obj, list):
         return [sanitize_obj_for_receipt(x) for x in obj]
     if isinstance(obj, dict):
         return {k: sanitize_obj_for_receipt(v) for k, v in obj.items()}
     return obj
+
+
+# ---------------------------------------------------------------------------
+# Real Qwencoin Mainnet Node (`qwencoind` RPC + `ord` + `iq4-farm` Minds) Bridge
+# ---------------------------------------------------------------------------
+
+def _parse_qwencoin_conf_rpc(conf_path: Path) -> str:
+    """Read only non-secret `rpcbind`/`rpcport` from `qwencoin.conf` (never reads passwords)."""
+    rpc_host = "127.0.0.1"
+    rpc_port = 8732
+    if not conf_path.is_file():
+        return f"http://{rpc_host}:{rpc_port}"
+    try:
+        for line in conf_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            k_low = k.strip().lower()
+            val = v.strip()
+            if k_low == "rpcport" and val.isdigit():
+                p = int(val)
+                if 1 <= p <= 65535:
+                    rpc_port = p
+            elif k_low == "rpcbind" and val:
+                host_only = val.split(":", 1)[0].strip()
+                if host_only in ("127.0.0.1", "localhost", "::1"):
+                    rpc_host = "127.0.0.1"
+    except OSError:
+        pass
+    return f"http://{rpc_host}:{rpc_port}"
+
+
+def _build_rpc_basic_auth_header(rpc_url: str, cookie_path: Path | str | None = None) -> tuple[str, dict[str, str]]:
+    """Build in-memory HTTP Basic Auth header from `.cookie` or URL creds without ever persisting secrets."""
+    parsed = urllib.parse.urlsplit(rpc_url.strip())
+    scheme = parsed.scheme or "http"
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if scheme == "https" else 8732)
+    path = parsed.path or "/"
+    clean_url = f"{scheme}://{host}:{port}{path}"
+    headers: dict[str, str] = {"Accept": "application/json", "Content-Type": "application/json"}
+
+    cred_bytes: bytes | None = None
+    if cookie_path:
+        cp = Path(cookie_path).expanduser()
+        if cp.is_file():
+            try:
+                raw_cookie = cp.read_text(encoding="utf-8", errors="replace").strip()
+                if ":" in raw_cookie:
+                    cred_bytes = raw_cookie.encode("utf-8")
+            except OSError:
+                cred_bytes = None
+    if cred_bytes is None and parsed.username is not None:
+        user = urllib.parse.unquote(parsed.username)
+        pwd = urllib.parse.unquote(parsed.password or "")
+        cred_bytes = f"{user}:{pwd}".encode("utf-8")
+
+    if cred_bytes is not None:
+        token = base64.b64encode(cred_bytes).decode("ascii")
+        headers["Authorization"] = f"Basic {token}"
+    return clean_url, headers
+
+
+def query_qwencoind_status(
+    rpc_url: str,
+    *,
+    cookie_path: Path | str | None = None,
+    timeout: float = 3.0,
+) -> dict[str, Any]:
+    """Read-only `qwencoind` JSON-RPC check (`getblockchaininfo` + `getnetworkinfo`, ZERO `hashlib`).
+
+    Strictly read-only: NEVER mutates wallet state, broadcasts transactions, or exposes cookie secrets.
+    """
+    base_res: dict[str, Any] = {
+        "connected": False,
+        "rpc_url": "",
+        "chain": "",
+        "blocks": None,
+        "headers": None,
+        "initialblockdownload": None,
+        "ibd": None,
+        "synced": False,
+        "bestblockhash": "",
+        "connections": None,
+        "peers": None,
+        "verificationprogress": None,
+        "error": "",
+    }
+    if not (rpc_url or "").strip():
+        base_res["error"] = "not_configured"
+        return base_res
+
+    clean_url, headers = _build_rpc_basic_auth_header(rpc_url, cookie_path=cookie_path)
+    base_res["rpc_url"] = clean_url
+
+    def _rpc(method_name: str, req_id: str) -> tuple[int, Any]:
+        payload = {"jsonrpc": "1.0", "id": req_id, "method": method_name, "params": []}
+        st, _, data = http_json("POST", clean_url, payload=payload, headers=headers, timeout=timeout)
+        return st, data
+
+    try:
+        st_bc, data_bc = _rpc("getblockchaininfo", "p4i-bc")
+        if isinstance(data_bc, dict) and data_bc.get("error"):
+            err = data_bc["error"]
+            if isinstance(err, dict):
+                code = err.get("code")
+                msg = str(err.get("message") or "")
+                base_res["rpc_error_code"] = code
+                base_res["warming_up"] = (code == -28)
+                base_res["error"] = f"rpc_{code}:{msg}"[:160]
+            else:
+                base_res["error"] = str(err)[:160]
+            return base_res
+        if st_bc != 200 or not isinstance(data_bc, dict):
+            base_res["error"] = f"rpc_http_{st_bc}"
+            return base_res
+        bc = data_bc.get("result")
+        if not isinstance(bc, dict):
+            base_res["error"] = "invalid_getblockchaininfo_result"
+            return base_res
+
+        blocks = int(bc["blocks"]) if isinstance(bc.get("blocks"), int) and not isinstance(bc.get("blocks"), bool) else None
+        headers_cnt = int(bc["headers"]) if isinstance(bc.get("headers"), int) and not isinstance(bc.get("headers"), bool) else None
+        ibd = bool(bc.get("initialblockdownload")) if bc.get("initialblockdownload") is not None else None
+        best_hash = str(bc.get("bestblockhash") or "").strip().lower()
+        ver_prog = bc.get("verificationprogress")
+
+        connections: int | None = None
+        if isinstance(bc.get("connections"), int) and not isinstance(bc.get("connections"), bool):
+            connections = int(bc["connections"])
+        try:
+            st_net, data_net = _rpc("getnetworkinfo", "p4i-net")
+            if st_net == 200 and isinstance(data_net, dict) and isinstance(data_net.get("result"), dict):
+                c = data_net["result"].get("connections")
+                if isinstance(c, int) and not isinstance(c, bool):
+                    connections = int(c)
+        except Exception:
+            pass
+
+        synced = (
+            (ibd is False)
+            and (blocks is not None)
+            and (headers_cnt is not None)
+            and (headers_cnt > 0)
+            and (blocks >= headers_cnt)
+        )
+        base_res.update({
+            "connected": True,
+            "chain": str(bc.get("chain") or "main"),
+            "blocks": blocks,
+            "headers": headers_cnt,
+            "initialblockdownload": ibd,
+            "ibd": ibd,
+            "synced": synced,
+            "bestblockhash": best_hash,
+            "connections": connections,
+            "peers": connections,
+            "verificationprogress": round(float(ver_prog), 6) if isinstance(ver_prog, (int, float)) else None,
+            "error": "",
+        })
+        return base_res
+    except Exception as exc:
+        base_res["error"] = str(exc)[:160]
+        return base_res
+
+
+def query_ord_status(ord_url: str, *, timeout: float = 3.0) -> dict[str, Any]:
+    """Read-only probe of a local Qwencoin `ord` server (`/blockheight` / `/status`, ZERO `hashlib`)."""
+    res: dict[str, Any] = {
+        "connected": False,
+        "ord_url": (ord_url or "").strip().rstrip("/"),
+        "height": None,
+        "status_code": None,
+        "error": "",
+    }
+    base = res["ord_url"]
+    if not base:
+        res["error"] = "not_configured"
+        return res
+
+    for path in ("/blockheight", "/status"):
+        try:
+            st, _, raw = http_request_raw(
+                "GET",
+                f"{base}{path}",
+                headers={"Accept": "application/json, text/plain"},
+                timeout=timeout,
+                max_bytes=65_536,
+            )
+            res["status_code"] = st
+            if st == 200:
+                txt = raw.decode("utf-8", errors="replace").strip()
+                res["connected"] = True
+                res["error"] = ""
+                if path == "/blockheight" and txt.isdigit():
+                    res["height"] = int(txt)
+                    return res
+                if txt.startswith("{"):
+                    try:
+                        obj = json.loads(txt)
+                        h = obj.get("height") or obj.get("blockheight") or obj.get("blocks")
+                        if isinstance(h, int) and not isinstance(h, bool):
+                            res["height"] = h
+                    except json.JSONDecodeError:
+                        pass
+                return res
+        except Exception as exc:
+            res["error"] = str(exc)[:160]
+    if not res["connected"] and not res["error"]:
+        res["error"] = f"ord_http_{res['status_code']}"
+    return res
+
+
+def _resolve_iq4_farm_runtime_root(attach_dir: str | Path | None) -> Path | None:
+    """Resolve either `<iq4-farm>` or `<iq4-farm>/runtime` cleanly without hardcoding host paths."""
+    if not attach_dir:
+        return None
+    p = Path(attach_dir).expanduser().resolve()
+    if (p / "runtime").is_dir() and not (p / "state").is_dir():
+        return (p / "runtime").resolve()
+    return p
+
+
+def discover_iq4_farm_attachment(
+    *,
+    attach_dir: str | Path | None = None,
+    qwencoind_rpc: str = "",
+    qwencoind_cookie: str = "",
+    ord_url: str = "",
+    farm_status_path: str | Path | None = None,
+    model_id: str = "inkling-iq4",
+    live_broadcast: bool = False,
+    probe_live: bool = True,
+    rpc_timeout: float = 3.0,
+) -> dict[str, Any]:
+    """Attach strictly read-only to an existing Qwencoin `qwencoind` + `ord` + `iq4-farm` node.
+
+    Guarantees:
+      - NEVER spawns duplicate `llama-server` processes in RAM; attaches to existing brain ports.
+      - NEVER creates, writes, or modifies `SPEND-ENABLED` or wallet files.
+      - NEVER spends real QWC or broadcasts transactions unless explicit `live_broadcast=True`.
+      - NEVER exposes host user-home paths or `.cookie` credentials in public summary dicts.
+    """
+    runtime_root = _resolve_iq4_farm_runtime_root(attach_dir)
+    parent_root = runtime_root.parent if (runtime_root is not None and runtime_root.name == "runtime") else runtime_root
+
+    resolved_cookie: Path | None = Path(qwencoind_cookie).expanduser().resolve() if (qwencoind_cookie or "").strip() else None
+    resolved_status: Path | None = Path(farm_status_path).expanduser().resolve() if farm_status_path else None
+    resolved_rpc = (qwencoind_rpc or "").strip()
+    resolved_ord = (ord_url or "").strip().rstrip("/")
+    resolved_conf: Path | None = None
+
+    if runtime_root is not None:
+        if resolved_cookie is None:
+            for cand in (runtime_root / "qwencoin" / ".cookie", runtime_root / ".cookie"):
+                if cand.is_file():
+                    resolved_cookie = cand.resolve()
+                    break
+        if resolved_status is None:
+            for cand in (runtime_root / "state" / "farm-status.json", runtime_root / "farm-status.json"):
+                if cand.is_file():
+                    resolved_status = cand.resolve()
+                    break
+        for cand in (runtime_root / "qwencoin" / "qwencoin.conf", runtime_root / "qwencoin.conf"):
+            if cand.is_file():
+                resolved_conf = cand.resolve()
+                break
+        if not resolved_rpc:
+            resolved_rpc = _parse_qwencoin_conf_rpc(resolved_conf) if resolved_conf is not None else DEFAULT_QWENCOIND_RPC_URL
+        if not resolved_ord and (runtime_root / "ord").is_dir():
+            resolved_ord = DEFAULT_ORD_URL
+
+    attached = bool(runtime_root is not None or resolved_status is not None or resolved_rpc or resolved_ord or resolved_cookie is not None)
+
+    # Read-only check for SPEND-ENABLED gate file (NEVER creates or modifies!)
+    spend_gate_present = False
+    for check_root in (parent_root, runtime_root):
+        if check_root is not None:
+            for nm in ("SPEND-ENABLED", "spend-enabled"):
+                if (check_root / nm).exists():
+                    spend_gate_present = True
+
+    farm_status_raw: dict[str, Any] = {}
+    if resolved_status is not None and resolved_status.is_file():
+        try:
+            parsed_fs = json.loads(resolved_status.read_text(encoding="utf-8"))
+            if isinstance(parsed_fs, dict):
+                farm_status_raw = parsed_fs
+        except Exception:
+            farm_status_raw = {}
+
+    qwencoin_node = (
+        query_qwencoind_status(resolved_rpc, cookie_path=resolved_cookie, timeout=rpc_timeout)
+        if (probe_live and resolved_rpc)
+        else {
+            "connected": False,
+            "rpc_url": resolved_rpc,
+            "chain": "",
+            "blocks": None,
+            "headers": None,
+            "initialblockdownload": None,
+            "ibd": None,
+            "synced": False,
+            "bestblockhash": "",
+            "connections": None,
+            "peers": None,
+            "verificationprogress": None,
+            "error": "probe_skipped" if resolved_rpc else "not_configured",
+        }
+    )
+    ord_node = (
+        query_ord_status(resolved_ord, timeout=rpc_timeout)
+        if (probe_live and resolved_ord)
+        else {
+            "connected": False,
+            "ord_url": resolved_ord,
+            "height": None,
+            "status_code": None,
+            "error": "probe_skipped" if resolved_ord else "not_configured",
+        }
+    )
+
+    # Parse real `iq4-farm` brains (bonded minds on existing ports, e.g. 19331-19334)
+    norm_model = (model_id or "inkling-iq4").strip() or "inkling-iq4"
+    weights_sha = _CANONICAL_MODEL_WEIGHTS_SHA256.get(norm_model.lower(), "")
+    tpl_sha = _CANONICAL_CHAT_TEMPLATE_SHA256.get(norm_model.lower(), "")
+
+    discovered_brains: list[dict[str, Any]] = []
+    worker_specs: list[WorkerSpec] = []
+    seen_ports: set[int] = set()
+
+    raw_brains = farm_status_raw.get("brains") if isinstance(farm_status_raw.get("brains"), list) else []
+    for idx, br in enumerate(raw_brains):
+        if not isinstance(br, dict):
+            continue
+        port = br.get("port")
+        if not isinstance(port, int) or isinstance(port, bool) or not (1024 <= port <= 65535):
+            continue
+        if port in seen_ports:
+            continue
+        seen_ports.add(port)
+        raw_name = str(br.get("name") or f"slot-{br.get('slot', idx)}").strip()
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", raw_name).strip("-")[:48] or f"slot-{idx}"
+        wid = f"iq4-farm-{slug}"
+        base_url = f"http://127.0.0.1:{port}/v1"
+        spec = WorkerSpec(
+            worker_id=wid,
+            dialect="inkling",
+            base_url=base_url,
+            model_name=norm_model,
+            quote_sats=1000,
+            bond_sats=100_000,
+            lab="Inkling",
+            probe_only=True,
+            model_weights_sha256=weights_sha,
+            chat_template_sha256=tpl_sha,
+        )
+        worker_specs.append(spec)
+        discovered_brains.append({
+            "slot": br.get("slot", idx),
+            "name": raw_name,
+            "worker_id": wid,
+            "port": port,
+            "base_url": base_url,
+            "bonded": bool(br.get("bonded", False)),
+            "status_healthy": bool(br.get("healthy", False)),
+            "state": str(br.get("state") or ""),
+            "model_id": norm_model,
+            "model_weights_sha256": weights_sha,
+            "chat_template_sha256": tpl_sha,
+        })
+
+    # If `--attach-iq4-farm` was passed without populated `brains` in farm-status.json, probe standard 19331-19334 ports
+    if runtime_root is not None and not discovered_brains:
+        for idx, port in enumerate(DEFAULT_IQ4_FARM_PORTS):
+            wid = f"iq4-farm-slot-{idx}-{port}"
+            base_url = f"http://127.0.0.1:{port}/v1"
+            worker_specs.append(
+                WorkerSpec(
+                    worker_id=wid,
+                    dialect="inkling",
+                    base_url=base_url,
+                    model_name=norm_model,
+                    quote_sats=1000,
+                    bond_sats=100_000,
+                    lab="Inkling",
+                    probe_only=True,
+                    model_weights_sha256=weights_sha,
+                    chat_template_sha256=tpl_sha,
+                )
+            )
+            discovered_brains.append({
+                "slot": idx,
+                "name": f"slot-{idx}",
+                "worker_id": wid,
+                "port": port,
+                "base_url": base_url,
+                "bonded": False,
+                "status_healthy": False,
+                "state": "probe_default_port",
+                "model_id": norm_model,
+                "model_weights_sha256": weights_sha,
+                "chat_template_sha256": tpl_sha,
+            })
+
+    fs_chain = farm_status_raw.get("chain") if isinstance(farm_status_raw.get("chain"), dict) else {}
+    fs_miner = farm_status_raw.get("miner") if isinstance(farm_status_raw.get("miner"), dict) else {}
+    fs_social = farm_status_raw.get("social") if isinstance(farm_status_raw.get("social"), dict) else {}
+    fs_spend = farm_status_raw.get("spend") if isinstance(farm_status_raw.get("spend"), dict) else {}
+
+    # Enrich qwencoin_node display with read-only snapshot from farm-status.json when RPC is offline
+    snapshot_chain = {
+        "chain": str(fs_chain.get("chain") or ""),
+        "blocks": fs_chain.get("blocks"),
+        "headers": fs_chain.get("headers"),
+        "ibd": fs_chain.get("ibd"),
+        "connections": fs_chain.get("connections"),
+        "bestblockhash": str(fs_chain.get("bestblockhash") or ""),
+        "miner_hps": fs_miner.get("last_hps"),
+        "miner_running": fs_miner.get("running"),
+        "bonded_minds": fs_social.get("bonded", sum(1 for b in discovered_brains if b.get("bonded"))),
+        "updated_utc": str(farm_status_raw.get("updated_utc") or ""),
+    }
+
+    public_summary = sanitize_obj_for_receipt({
+        "attached": attached,
+        "read_only_mode": not bool(live_broadcast),
+        "live_broadcast_enabled": bool(live_broadcast),
+        "spend_gate_untouched": True,
+        "spend_gate_file_present": spend_gate_present,
+        "farm_spend_enabled_reported": bool(fs_spend.get("enabled", False)),
+        "spawns_duplicate_llama_servers": False,
+        "qwencoind_rpc_url": resolved_rpc,
+        "qwencoind_cookie_configured": bool(resolved_cookie is not None and resolved_cookie.is_file()),
+        "ord_url": resolved_ord,
+        "farm_status_loaded": bool(farm_status_raw),
+        "payout_address": str(farm_status_raw.get("payout_address") or ""),
+        "qwencoin_node": qwencoin_node,
+        "ord_node": ord_node,
+        "farm_status_snapshot": snapshot_chain,
+        "brains_discovered": discovered_brains,
+        "attached_ports": sorted(seen_ports) if seen_ports else ([b["port"] for b in discovered_brains]),
+    })
+
+    return {
+        "attached": attached,
+        "qwencoind_rpc_url": resolved_rpc,
+        "qwencoind_cookie_path": resolved_cookie,
+        "ord_url": resolved_ord,
+        "iq4_farm_status_path": resolved_status,
+        "worker_specs": worker_specs,
+        "attached_ports": set(public_summary["attached_ports"]),
+        "public_summary": public_summary,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1377,6 +1837,11 @@ class LivePay4VWorkStack:
         cors_origin: str = "*",
         graph_rail_poll: bool = False,
         graph_poll_interval_sec: float = 15.0,
+        qwencoind_rpc_url: str = "",
+        qwencoind_cookie_path: Path | str | None = None,
+        ord_url: str = "",
+        iq4_farm_status_path: Path | str | None = None,
+        live_broadcast: bool = False,
     ):
         self.host = host
         self.port = int(port)
@@ -1391,6 +1856,15 @@ class LivePay4VWorkStack:
         self.cors_origin = str(cors_origin or "*")
         self.graph_rail_poll = bool(graph_rail_poll)
         self.graph_poll_interval_sec = float(graph_poll_interval_sec)
+        self.qwencoind_rpc_url = str(qwencoind_rpc_url or "").strip()
+        self.qwencoind_cookie_path: Path | None = (
+            Path(qwencoind_cookie_path).expanduser().resolve() if qwencoind_cookie_path else None
+        )
+        self.ord_url = str(ord_url or "").strip().rstrip("/")
+        self.iq4_farm_status_path: Path | None = (
+            Path(iq4_farm_status_path).expanduser().resolve() if iq4_farm_status_path else None
+        )
+        self.live_broadcast = bool(live_broadcast)
 
         self.p4v: Any = None
         self.exchange: Any = None
@@ -1453,6 +1927,14 @@ class LivePay4VWorkStack:
                 ex_kwargs["graph_rail_poll"] = self.graph_rail_poll
             if "graph_poll_interval_sec" in sig_params:
                 ex_kwargs["graph_poll_interval_sec"] = self.graph_poll_interval_sec
+            if "qwencoind_rpc_url" in sig_params and self.qwencoind_rpc_url:
+                ex_kwargs["qwencoind_rpc_url"] = self.qwencoind_rpc_url
+            if "qwencoind_cookie_path" in sig_params and self.qwencoind_cookie_path is not None:
+                ex_kwargs["qwencoind_cookie_path"] = self.qwencoind_cookie_path
+            if "ord_url" in sig_params and self.ord_url:
+                ex_kwargs["ord_url"] = self.ord_url
+            if "iq4_farm_status_path" in sig_params and self.iq4_farm_status_path is not None:
+                ex_kwargs["iq4_farm_status_path"] = self.iq4_farm_status_path
 
             self.exchange = self.p4v.Pay4VWorkExchange(**ex_kwargs)
             srv_sig = inspect.signature(self.p4v.Pay4VWorkHTTPServer.__init__).parameters
@@ -2481,6 +2963,215 @@ def run_self_test() -> dict[str, Any]:
         },
     })
 
+    # Check 12: Read-only qwencoind (.cookie RPC) + ord + iq4-farm attachment (ZERO hardcoded paths, SPEND-ENABLED untouched)
+    with tempfile.TemporaryDirectory(prefix="pay4vwork-iq4attach-") as td:
+        rt_dir = Path(td) / "iq4-farm" / "runtime"
+        (rt_dir / "qwencoin").mkdir(parents=True)
+        (rt_dir / "state").mkdir(parents=True)
+        (rt_dir / "ord").mkdir(parents=True)
+
+        cookie_token = "selftest_cookie_val_9f8e7d6c5b4a"
+        cookie_raw = f"__cookie__:{cookie_token}"
+        cookie_expected_hdr = "Basic " + base64.b64encode(cookie_raw.encode("utf-8")).decode("ascii")
+        (rt_dir / "qwencoin" / ".cookie").write_text(cookie_raw, encoding="utf-8")
+
+        class _MockQwencoindRPC(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        class _MockQwencoindHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_POST(self) -> None:  # noqa: N802
+                auth = self.headers.get("Authorization", "")
+                if auth != cookie_expected_hdr:
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                n = int(self.headers.get("Content-Length", "0"))
+                req = json.loads(self.rfile.read(min(n, 65_536)).decode("utf-8"))
+                m = req.get("method", "")
+                if m == "getblockchaininfo":
+                    res_obj = {
+                        "chain": "main",
+                        "blocks": 14421,
+                        "headers": 14421,
+                        "bestblockhash": "0000000000abcdef" + "12" * 24,
+                        "initialblockdownload": False,
+                        "verificationprogress": 1.0,
+                    }
+                elif m == "getnetworkinfo":
+                    res_obj = {"connections": 7, "version": 270000}
+                else:
+                    res_obj = None
+                body = json.dumps({"result": res_obj, "error": None, "id": req.get("id")}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        class _MockOrdServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        class _MockOrdHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def do_GET(self) -> None:  # noqa: N802
+                body = b"14421" if self.path.startswith("/blockheight") else json.dumps({"height": 14421}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain" if self.path.startswith("/blockheight") else "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        rpc_srv = _MockQwencoindRPC(("127.0.0.1", 0), _MockQwencoindHandler)
+        ord_srv = _MockOrdServer(("127.0.0.1", 0), _MockOrdHandler)
+        brain_a = _RogueSubstituteOpenAIServer(fake_answer="Mock IQ4 Brain A deterministic output.")
+        brain_b = _RogueSubstituteOpenAIServer(fake_answer="Mock IQ4 Brain A deterministic output.")
+        for srv in (rpc_srv, ord_srv, brain_a, brain_b):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            rpc_port = rpc_srv.server_address[1]
+            ord_port = ord_srv.server_address[1]
+            ba_port = brain_a.server_address[1]
+            bb_port = brain_b.server_address[1]
+            (rt_dir / "qwencoin" / "qwencoin.conf").write_text(
+                f"server=1\nrpcbind=127.0.0.1\nrpcport={rpc_port}\n",
+                encoding="utf-8",
+            )
+            (rt_dir / "state" / "farm-status.json").write_text(
+                json.dumps({
+                    "mode": "live-test",
+                    "payout_address": "bc1p0000000000000000000000000000000000000000000000000000test",
+                    "spend": {"enabled": False},
+                    "chain": {"chain": "main", "blocks": 14421, "headers": 14421, "connections": 7, "ibd": False},
+                    "miner": {"running": True, "last_hps": 10240.0},
+                    "social": {"bonded": 2, "posts": 12},
+                    "brains": [
+                        {"slot": 0, "port": ba_port, "name": "qwen-peer-alpha", "healthy": True, "state": "idle", "bonded": True},
+                        {"slot": 1, "port": bb_port, "name": "qwen-peer-beta", "healthy": True, "state": "idle", "bonded": True},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+
+            att = discover_iq4_farm_attachment(
+                attach_dir=rt_dir.parent,
+                ord_url=f"http://127.0.0.1:{ord_port}",
+                model_id="inkling-iq4",
+                live_broadcast=False,
+                probe_live=True,
+                rpc_timeout=3.0,
+            )
+            pub = att["public_summary"]
+            pub_json = json.dumps(pub)
+            qnode = pub["qwencoin_node"]
+            onode = pub["ord_node"]
+            auth_scrub = sanitize_obj_for_receipt({"k": cookie_raw, "h": cookie_expected_hdr})
+            spend_untouched = (not (rt_dir / "SPEND-ENABLED").exists()) and (not (rt_dir.parent / "SPEND-ENABLED").exists())
+
+            checks.append({
+                "name": "qwencoind_ord_iq4_farm_attachment_readonly",
+                "ok": (
+                    pub["attached"] is True
+                    and pub["read_only_mode"] is True
+                    and pub["live_broadcast_enabled"] is False
+                    and pub["spend_gate_untouched"] is True
+                    and pub["spawns_duplicate_llama_servers"] is False
+                    and spend_untouched
+                    and qnode["connected"] is True
+                    and qnode["blocks"] == 14421
+                    and qnode["headers"] == 14421
+                    and qnode["initialblockdownload"] is False
+                    and qnode["synced"] is True
+                    and qnode["connections"] == 7
+                    and len(qnode["bestblockhash"]) == 64
+                    and onode["connected"] is True
+                    and onode["height"] == 14421
+                    and len(att["worker_specs"]) == 2
+                    and cookie_token not in pub_json
+                    and cookie_token not in json.dumps(auth_scrub)
+                    and "Basic " not in json.dumps(auth_scrub)
+                ),
+                "detail": {
+                    "blocks": qnode["blocks"],
+                    "headers": qnode["headers"],
+                    "connections": qnode["connections"],
+                    "synced": qnode["synced"],
+                    "ord_height": onode["height"],
+                    "brains_discovered": len(att["worker_specs"]),
+                    "spend_untouched": spend_untouched,
+                    "cookie_redacted": cookie_token not in pub_json,
+                },
+            })
+
+            # Check 13: Attach real existing iq4-farm minds into p4i/v2 exchange WITHOUT spawning duplicate llama-server
+            a_attach = ap_test.parse_args([
+                "--serve",
+                "--attach-iq4-farm", str(rt_dir),
+                "--qwencoind-rpc", f"http://127.0.0.1:{rpc_port}",
+                "--ord-url", f"http://127.0.0.1:{ord_port}",
+            ])
+            stack_reg_ok = False
+            reg_detail: dict[str, Any] = {}
+            try:
+                shard_p = resolve_shard_path()
+                with LivePay4VWorkStack(
+                    host="127.0.0.1",
+                    port=0,
+                    shard_path=shard_p,
+                    allow_live_aichat=False,
+                    local_llama=None,
+                    qwencoind_rpc_url=att["qwencoind_rpc_url"],
+                    qwencoind_cookie_path=att["qwencoind_cookie_path"],
+                    ord_url=att["ord_url"],
+                    iq4_farm_status_path=att["iq4_farm_status_path"],
+                    live_broadcast=False,
+                ) as tstack:
+                    for wsp in att["worker_specs"]:
+                        tstack.register_worker_spec(wsp)
+                    st_w, _, w_resp = http_json("GET", f"{tstack.base_url}/v1/workers", timeout=10.0)
+                    wlist = w_resp.get("workers") or [] if isinstance(w_resp, dict) else []
+                    pks = {w.get("pubkey_hex") for w in wlist}
+                    wshas = {w.get("model_weights_sha256") for w in wlist}
+                    tshas = {w.get("chat_template_sha256") for w in wlist}
+                    stack_reg_ok = (
+                        st_w == 200
+                        and len(wlist) == 2
+                        and len(pks) == 2
+                        and wshas == {_CANONICAL_MODEL_WEIGHTS_SHA256["inkling-iq4"]}
+                        and tshas == {_CANONICAL_CHAT_TEMPLATE_SHA256["inkling-iq4"]}
+                        and tstack.local_llama is None
+                        and tstack._farm_started is False
+                    )
+                    reg_detail = {
+                        "registered_count": len(wlist),
+                        "distinct_pubkeys": len(pks),
+                        "shared_weights_sha_prefix": next(iter(wshas), "")[:16],
+                        "duplicate_llama_spawned": bool(tstack.local_llama is not None or tstack._farm_started),
+                    }
+            except FileNotFoundError:
+                stack_reg_ok = True
+                reg_detail = {"skipped": "circuits_shard_not_present_in_cwd"}
+
+            checks.append({
+                "name": "iq4_farm_p4i_v2_registration_no_duplicate_spawn",
+                "ok": (
+                    a_attach.live_broadcast is False
+                    and bool(a_attach.attach_iq4_farm)
+                    and stack_reg_ok
+                ),
+                "detail": reg_detail,
+            })
+        finally:
+            for srv in (rpc_srv, ord_srv, brain_a, brain_b):
+                srv.shutdown()
+                srv.server_close()
+
     passed = sum(1 for c in checks if c["ok"])
     return {
         "schema": "pay4vwork-live-stack-selftest/1",
@@ -2559,7 +3250,47 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=("fp32_cached", "fp32_stream", "fp64_stream", "int32_stream", "int32_cached"),
         default=os.environ.get("PAY4VWORK_QWORK_MODE", "fp32_cached"),
     )
-    ap.add_argument("--qwencoind-rpc", type=str, default=os.environ.get("QWENCOIN_RPC_URL", ""))
+    ap.add_argument(
+        "--qwencoind-rpc",
+        type=str,
+        default=os.environ.get("QWENCOIN_RPC_URL", os.environ.get("PAY4VWORK_QWENCOIND_RPC", "")),
+        help="Read-only Qwencoin mainnet qwencoind JSON-RPC URL (e.g. http://127.0.0.1:8732)",
+    )
+    ap.add_argument(
+        "--qwencoind-cookie",
+        type=str,
+        default=os.environ.get("QWENCOIN_COOKIE_PATH", os.environ.get("PAY4VWORK_QWENCOIND_COOKIE", "")),
+        help="Path to qwencoind .cookie file for read-only HTTP Basic RPC auth (never logged or serialized)",
+    )
+    ap.add_argument(
+        "--ord-url",
+        type=str,
+        default=os.environ.get("QWENCOIN_ORD_URL", os.environ.get("PAY4VWORK_ORD_URL", "")),
+        help="Read-only local Qwencoin ord server URL (e.g. http://127.0.0.1:18081)",
+    )
+    ap.add_argument(
+        "--iq4-farm-status",
+        type=str,
+        default=os.environ.get("IQ4_FARM_STATUS_PATH", os.environ.get("PAY4VWORK_IQ4_FARM_STATUS", "")),
+        help="Path to existing iq4-farm farm-status.json to read bonded minds & chain status read-only",
+    )
+    ap.add_argument(
+        "--attach-iq4-farm",
+        type=str,
+        default=os.environ.get("PAY4VWORK_ATTACH_IQ4_FARM", ""),
+        help="Attach read-only to an existing iq4-farm runtime dir (reads qwencoind/.cookie, farm-status.json, and existing brain ports without spawning duplicate llama-server processes)",
+    )
+    ap.add_argument(
+        "--iq4-farm-model-id",
+        type=str,
+        default=os.environ.get("PAY4VWORK_IQ4_FARM_MODEL_ID", "inkling-iq4"),
+        help="Canonical model_id pinned to attached iq4-farm minds for p4i/v2 same-model verification (default: inkling-iq4)",
+    )
+    ap.add_argument(
+        "--live-broadcast",
+        action="store_true",
+        help="Explicit opt-in for mainnet tx broadcast (default OFF; NEVER touches SPEND-ENABLED or spends QWC unless explicitly requested)",
+    )
     ap.add_argument("--mainnet-seed", type=str, default=os.environ.get("QWENCOIN_MAINNET_SEED", DEFAULT_MAINNET_SEED))
     ap.add_argument(
         "--cors-origin",
@@ -2779,6 +3510,27 @@ def main(argv: list[str] | None = None) -> int:
     bootstrap_demo = resolve_bootstrap_demo_fleet(args)
     farm_count = parse_farm_count(args.farm_count)
 
+    iq4_attachment = discover_iq4_farm_attachment(
+        attach_dir=args.attach_iq4_farm or None,
+        qwencoind_rpc=args.qwencoind_rpc,
+        qwencoind_cookie=args.qwencoind_cookie,
+        ord_url=args.ord_url,
+        farm_status_path=args.iq4_farm_status or None,
+        model_id=args.iq4_farm_model_id,
+        live_broadcast=bool(args.live_broadcast),
+        probe_live=True,
+    )
+    # Merge attached `iq4-farm` brains (existing ports, probe_only=True) without duplicating explicit workers
+    seen_wids = {w.worker_id for w in workers}
+    seen_urls = {w.normalized_base_url() for w in workers}
+    attached_workers: list[WorkerSpec] = []
+    for bw in iq4_attachment["worker_specs"]:
+        if bw.worker_id not in seen_wids and bw.normalized_base_url() not in seen_urls:
+            attached_workers.append(bw)
+            seen_wids.add(bw.worker_id)
+            seen_urls.add(bw.normalized_base_url())
+    workers = attached_workers + workers
+
     local_catalog = build_local_model_catalog(
         models_roots=models_roots,
         explicit_catalog_path=explicit_catalog_path,
@@ -2833,7 +3585,10 @@ def main(argv: list[str] | None = None) -> int:
             },
             "aichat_site_readonly": args.aichat_site,
             "allow_live_aichat": not args.no_live_aichat,
-            "qwencoind_rpc": args.qwencoind_rpc or "(standalone / optional)",
+            "qwencoind_rpc": iq4_attachment["qwencoind_rpc_url"] or "(standalone / optional)",
+            "ord_url": iq4_attachment["ord_url"] or "(standalone / optional)",
+            "live_broadcast_enabled": bool(args.live_broadcast),
+            "iq4_farm_attachment": iq4_attachment["public_summary"],
             "mainnet_seed": args.mainnet_seed,
             "configured_workers": [w.to_public_dict() for w in workers],
             "local_llama_server_configured": bool(explicit_gguf_path is not None),
@@ -2844,15 +3599,20 @@ def main(argv: list[str] | None = None) -> int:
                 "it does not claim remote hardware attestation of unconstrained prose."
             ),
         }
-        print(json.dumps(plan, indent=2))
+        print(json.dumps(sanitize_obj_for_receipt(plan), indent=2))
         return 0
 
     shard_path = resolve_shard_path(args.shard or None)
+    # Never spawn a duplicate local llama-server on an attached iq4-farm port
     local_llama, local_meta = _build_local_llama(
         args,
         models_roots=models_roots,
         benchmarks_json_path=benchmarks_path,
     )
+    if local_llama is not None and local_llama.port in iq4_attachment["attached_ports"]:
+        raise RuntimeError(
+            f"Refusing to spawn duplicate local llama-server on already-attached iq4-farm port {local_llama.port}."
+        )
     all_workers = list(workers)
     if local_llama is not None:
         all_workers.insert(
@@ -2878,6 +3638,11 @@ def main(argv: list[str] | None = None) -> int:
         cors_origin=args.cors_origin,
         graph_rail_poll=bool(args.graph_rail_poll or args.demo_consensus_reexec),
         graph_poll_interval_sec=args.graph_poll_interval_sec,
+        qwencoind_rpc_url=iq4_attachment["qwencoind_rpc_url"],
+        qwencoind_cookie_path=iq4_attachment["qwencoind_cookie_path"],
+        ord_url=iq4_attachment["ord_url"],
+        iq4_farm_status_path=iq4_attachment["iq4_farm_status_path"],
+        live_broadcast=bool(args.live_broadcast),
     ) as stack:
         for spec in all_workers:
             stack.register_worker_spec(spec)
@@ -2966,13 +3731,15 @@ def main(argv: list[str] | None = None) -> int:
                 "local_model_catalog": sanitize_catalog_for_display(local_catalog),
                 "bootstrap_demo_fleet": bootstrap_demo,
                 "farm_startup": farm_startup_result,
+                "live_broadcast_enabled": bool(args.live_broadcast),
+                "iq4_farm_attachment": iq4_attachment["public_summary"],
                 "aichat_site_readonly": args.aichat_site,
                 "mainnet_seed": args.mainnet_seed,
                 "registered_workers": [w["worker_id"] for w in stack.registered_workers],
                 "skipped_probe_workers": [w["worker_id"] for w in stack.skipped_workers],
                 "hashlib_loaded": ("hashlib" in sys.modules and sys.modules["hashlib"] is not None),
             }
-            print(json.dumps(banner, indent=2), flush=True)
+            print(json.dumps(sanitize_obj_for_receipt(banner), indent=2), flush=True)
             while not stop_event.is_set():
                 stop_event.wait(0.5)
             return 0

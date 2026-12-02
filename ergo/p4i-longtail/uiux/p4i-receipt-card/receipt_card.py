@@ -3,13 +3,16 @@
 
 Pure Python 3 standard library module and CLI that renders any `p4i/v2` (or
 `p4i/v1` / `pay4vwork/1.0`) settlement receipt or model-substitution slash proof
-JSON into:
+JSON around radical visual restraint:
 
-  1. A crisp dark-mode standalone SVG badge (`<svg>`) with zero external assets
-     and strict XML 1.0 / `html.escape` XSS neutralization.
-  2. A self-contained, zero-CDN HTML5 audit card with strict CSP, WCAG AA dark
-     theme, responsive layout, expandable JSON/SVG drawers, and zero unsafe DOM
-     HTML injection sinks.
+  - Front face shows ONLY 3 crisp facts:
+      1. Verdict (`Verified by peer` or `Slashed · Refunded`)
+      2. Model (`Inkling-IQ4`)
+      3. Match (`100% · 0-sum settled` or `Mismatch (t*=14) · 0-sum settled`)
+  - All cryptographic hashes (PoGT Merkle root, BIP-340 sig,
+    `model_weights_sha256`, commit-reveal hashes, and exact satoshi ledger) sit
+    quietly inside a collapsible `<details>` block in the HTML card and a
+    minimal 2-line footer in the standalone dark-mode SVG badge.
 
 Exact Integer Accounting:
   All satoshi inflows, outflows, basis-point match ratios, and milli-nat logprob
@@ -45,40 +48,34 @@ from typing import Any, Mapping
 SCHEMA_VERSION = "p4i-receipt-card/2"
 DEFAULT_PROTOCOL = "p4i/v2"
 
-# WCAG AA (>= 6.38:1 verified) dark-mode palette aligned with pay4inference_dash.html
+# WCAG AA (>= 7.13:1 verified) calm obsidian palette matching aichat.fyi / infer
 THEME_PALETTE: dict[str, str] = {
-    "bg": "#07090F",
-    "surface": "#0E1320",
-    "panel": "#131B2E",
-    "panel_alt": "#0A0F1C",
-    "border": "#243049",
-    "border_strong": "#334155",
-    "text": "#F1F5F9",
-    "text_2": "#CBD5E1",
-    "muted": "#94A3B8",
+    "bg": "#0B0C0E",
+    "surface": "#14161A",
+    "panel": "#111317",
+    "border": "#262A33",
+    "divider": "#1E222A",
+    "text": "#F3F4F6",
+    "text_2": "#D1D5DB",
+    "muted": "#9CA3AF",
     "emerald": "#34D399",
-    "emerald_bg": "#063B2C",
+    "emerald_bg": "#0B2B22",
     "emerald_bd": "#10B981",
-    "rose": "#FB7185",
-    "rose_fg_pill": "#FDA4AF",
-    "rose_bg": "#4C0519",
-    "rose_panel": "#250D17",
+    "rose": "#FDA4AF",
+    "rose_bg": "#3B0F1A",
     "rose_bd": "#F43F5E",
-    "amber": "#FBBF24",
-    "amber_fg_pill": "#FCD34D",
-    "amber_bg": "#422006",
+    "amber": "#FCD34D",
+    "amber_bg": "#332109",
     "amber_bd": "#F59E0B",
     "cyan": "#38BDF8",
-    "cyan_bg": "#082F49",
+    "cyan_bg": "#0C2638",
     "cyan_bd": "#0EA5E9",
-    "violet": "#C4B5FD",
-    "violet_bg": "#2E1065",
-    "violet_bd": "#8B5CF6",
 }
 
 # XML 1.0 forbids C0 controls other than TAB (0x09), LF (0x0A), CR (0x0D), plus DEL and surrogates.
 _XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 _MULTISPACE_RE = re.compile(r"[\r\n\t]+")
+_SAFE_MODEL_SLUG_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?$")
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +87,7 @@ def sanitize_control_chars(value: Any, *, single_line: bool = False) -> str:
     """Convert any value to a safe UTF-8 string free of illegal XML 1.0 control bytes."""
     if value is None:
         return ""
-    text = str(value)
-    text = _XML_ILLEGAL_RE.sub("", text)
+    text = _XML_ILLEGAL_RE.sub("", str(value))
     if single_line:
         text = _MULTISPACE_RE.sub(" ", text).strip()
     return text
@@ -110,14 +106,28 @@ def clip_text(value: Any, max_len: int) -> str:
     return clean[: max_len - 3] + "..."
 
 
-def truncate_hash(value: str, head: int = 12, tail: int = 10) -> str:
-    """Format long hex hashes cleanly as `<head>...<tail>` while keeping short strings intact."""
+def truncate_hash(value: str, head: int = 8, tail: int = 6) -> str:
+    """Format long hex hashes cleanly as `<head>..<tail>` while keeping short strings intact."""
     clean = sanitize_control_chars(value, single_line=True)
     if not clean:
         return "n/a"
-    if len(clean) <= head + tail + 3:
+    if len(clean) <= head + tail + 2:
         return clean
-    return f"{clean[:head]}...{clean[-tail:]}"
+    return f"{clean[:head]}..{clean[-tail:]}"
+
+
+def short_model_label(model_id: str) -> str:
+    """Produce a calm, readable front-face model label while preserving unsafe strings for escaping."""
+    clean = sanitize_control_chars(model_id, single_line=True)
+    if not clean:
+        return "Unspecified model"
+    if _SAFE_MODEL_SLUG_RE.fullmatch(clean):
+        base = clean.rsplit("/", 1)[-1]
+        low = base.lower()
+        if "inkling" in low and "iq4" in low:
+            return "Inkling-IQ4"
+        return clip_text(base, 26)
+    return clip_text(clean, 26)
 
 
 def _require_exact_int(value: Any, field_name: str, *, default: int = 0) -> int:
@@ -161,12 +171,26 @@ def format_sats(amount: int) -> str:
 
 
 def format_bps(bps: int | None) -> str:
-    """Format exact integer basis points (0..10000) as a percentage with zero floats."""
+    """Format exact integer basis points (0..10000) as `XX.XX%` with zero floats."""
     if bps is None:
         return "n/a"
     sign = "-" if bps < 0 else ""
     mag = abs(bps)
     return f"{sign}{mag // 100}.{mag % 100:02d}%"
+
+
+def format_bps_compact(bps: int | None) -> str:
+    """Format exact integer basis points concisely (`10000` -> `100%`, `9950` -> `99.5%`, `9925` -> `99.25%`)."""
+    if bps is None:
+        return ""
+    sign = "-" if bps < 0 else ""
+    mag = abs(bps)
+    whole, frac = divmod(mag, 100)
+    if frac == 0:
+        return f"{sign}{whole}%"
+    if frac % 10 == 0:
+        return f"{sign}{whole}.{frac // 10}%"
+    return f"{sign}{whole}.{frac:02d}%"
 
 
 def format_milli_nats(mn: int | None) -> str:
@@ -342,9 +366,15 @@ def _unwrap_receipt_dict(receipt: Mapping[str, Any] | str) -> dict[str, Any]:
     else:
         raise TypeError(f"Expected Mapping or JSON str, got {type(receipt).__name__}")
 
-    # Support wrapper receipts (e.g. live receipt bundles) when top-level lacks job_id/verdict
     if "job_id" not in root and "verdict" not in root:
-        for wrapper_key in ("receipt", "settlement", "slash_proof", "x402_qwork_live_proof"):
+        for wrapper_key in (
+            "receipt",
+            "settlement",
+            "slash_proof",
+            "honest_same_model_reexec_proof",
+            "model_substitution_attack_proof",
+            "x402_qwork_live_proof",
+        ):
             inner = root.get(wrapper_key)
             if isinstance(inner, Mapping):
                 merged = dict(inner)
@@ -397,7 +427,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
     reexec_list = [_as_dict(item) for item in reexec_list_raw if isinstance(item, Mapping)]
     primary_reexec = reexec_list[0] if reexec_list else verifier_obj
 
-    # Fallback worker info from worker_evaluations / registered_workers
     evals_raw = raw.get("worker_evaluations")
     first_eval = _as_dict(evals_raw[0]) if isinstance(evals_raw, list) and evals_raw else {}
     reg_workers_raw = raw.get("registered_workers")
@@ -480,7 +509,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         default="",
     ).lower()
 
-    # Commit-Reveal summary
     worker_commit = _first_str(
         commit_obj.get("worker_commit_sha256"),
         commit_obj.get("commit_a"),
@@ -552,7 +580,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         anchor_block_hash=anchor_hash,
     )
 
-    # Worker Peer A
     worker_id = _first_str(
         worker_obj.get("worker_id"),
         worker_obj.get("peer_id"),
@@ -609,11 +636,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             worker_obj.get("sig_verified"),
         )
     )
-    worker_weights_match = (
-        (worker_weights == model_weights_sha256)
-        if (worker_weights and model_weights_sha256)
-        else None
-    )
     worker_peer = PeerSummary(
         role="Worker Peer A",
         peer_id=worker_id,
@@ -632,28 +654,15 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         max_logprob_gap_milli=None,
         vrf_ticket="",
         distinct_from_worker=None,
-        weights_match_advertised=worker_weights_match,
+        weights_match_advertised=(
+            (worker_weights == model_weights_sha256) if (worker_weights and model_weights_sha256) else None
+        ),
     )
 
-    # Helper to build verifier peer records
     def _build_verifier(src: dict[str, Any], default_role: str, default_id: str, fallback_commit: str = "") -> PeerSummary:
-        v_id = _first_str(
-            src.get("verifier_id"),
-            src.get("peer_id"),
-            src.get("worker_id"),
-            default=default_id,
-        )
-        v_pub = _first_str(
-            src.get("verifier_pubkey"),
-            src.get("pubkey_hex"),
-            src.get("pubkey"),
-            default="",
-        ).lower()
-        v_weights = _first_str(
-            src.get("model_weights_sha256"),
-            src.get("weights_sha256"),
-            default="",
-        ).lower()
+        v_id = _first_str(src.get("verifier_id"), src.get("peer_id"), src.get("worker_id"), default=default_id)
+        v_pub = _first_str(src.get("verifier_pubkey"), src.get("pubkey_hex"), src.get("pubkey"), default="").lower()
+        v_weights = _first_str(src.get("model_weights_sha256"), src.get("weights_sha256"), default="").lower()
         v_tpl = _first_str(src.get("chat_template_sha256"), default="").lower()
         v_out = _first_str(
             src.get("verifier_output_sha256"),
@@ -687,8 +696,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             "max_logprob_gap_milli",
         )
         v_ticket = _first_str(src.get("vrf_ticket"), vrf_ticket if fallback_commit else "", default="").lower()
-        distinct = (v_pub != worker_pub) if (v_pub and worker_pub) else None
-        w_match = (v_weights == model_weights_sha256) if (v_weights and model_weights_sha256) else None
         return PeerSummary(
             role=default_role,
             peer_id=v_id,
@@ -697,7 +704,13 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             chat_template_sha256=v_tpl,
             output_sha256=v_out,
             commit_sha256=v_commit,
-            revealed=_optional_bool(_first_non_none(src.get("revealed"), src.get("reveal_verified"), commit_reveal.verifier_revealed if fallback_commit else None)),
+            revealed=_optional_bool(
+                _first_non_none(
+                    src.get("revealed"),
+                    src.get("reveal_verified"),
+                    commit_reveal.verifier_revealed if fallback_commit else None,
+                )
+            ),
             sig_bip340=v_sig,
             sig_verified=v_sig_ok,
             verdict=raw_v_verdict,
@@ -706,8 +719,10 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             first_divergent_index=v_div,
             max_logprob_gap_milli=v_gap,
             vrf_ticket=v_ticket,
-            distinct_from_worker=distinct,
-            weights_match_advertised=w_match,
+            distinct_from_worker=(v_pub != worker_pub) if (v_pub and worker_pub) else None,
+            weights_match_advertised=(
+                (v_weights == model_weights_sha256) if (v_weights and model_weights_sha256) else None
+            ),
         )
 
     verifier_peer = _build_verifier(primary_reexec, "Verifier Peer B", "verifier-peer-b", fallback_commit=verifier_commit)
@@ -716,7 +731,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         role_label = "Tie-Breaker Peer C" if idx == 1 else f"Committee Peer {idx + 2}"
         extra_verifiers.append(_build_verifier(extra_src, role_label, f"verifier-peer-{idx + 2}"))
 
-    # PoGT summary
     pogt_root = _first_str(
         raw.get("pogt_root"),
         pogt_obj.get("merkle_root"),
@@ -724,46 +738,35 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         first_eval.get("pogt_root"),
         default="",
     ).lower()
-    pogt_commit = _first_str(
-        pogt_obj.get("commitment_hash"),
-        raw.get("pogt_commitment_hash"),
-        default="",
-    ).lower()
-    pogt_verdict = _first_str(
-        pogt_obj.get("verdict"),
-        raw.get("pogt_verdict"),
-        first_eval.get("auditor_verdict"),
-        default="RECORDED" if pogt_root else "UNSPECIFIED",
-    )
-    pogt_steps = _optional_exact_int(
-        _first_non_none(pogt_obj.get("step_count"), raw.get("pogt_step_count")),
-        "pogt_step_count",
-    )
-    pogt_op_ret = _first_str(pogt_obj.get("op_return_hex"), raw.get("pogt_op_return_hex"), default="").lower()
-    pogt_in_weights = _optional_bool(
-        _first_non_none(
-            raw.get("pogt_proof_verified_in_weights"),
-            pogt_obj.get("in_weights"),
-            pogt_obj.get("verified_in_weights"),
-        )
-    )
-    tool_root = _first_str(
-        raw.get("tool_transcript_merkle_root"),
-        pogt_obj.get("tool_transcript_merkle_root"),
-        claim_env.get("tool_transcript_merkle_root"),
-        default="",
-    ).lower()
     pogt = PogtSummary(
         merkle_root=pogt_root,
-        commitment_hash=pogt_commit,
-        verdict=pogt_verdict,
-        step_count=pogt_steps,
-        op_return_hex=pogt_op_ret,
-        verified_in_weights=pogt_in_weights,
-        tool_transcript_merkle_root=tool_root,
+        commitment_hash=_first_str(pogt_obj.get("commitment_hash"), raw.get("pogt_commitment_hash"), default="").lower(),
+        verdict=_first_str(
+            pogt_obj.get("verdict"),
+            raw.get("pogt_verdict"),
+            first_eval.get("auditor_verdict"),
+            default="RECORDED" if pogt_root else "UNSPECIFIED",
+        ),
+        step_count=_optional_exact_int(
+            _first_non_none(pogt_obj.get("step_count"), raw.get("pogt_step_count")),
+            "pogt_step_count",
+        ),
+        op_return_hex=_first_str(pogt_obj.get("op_return_hex"), raw.get("pogt_op_return_hex"), default="").lower(),
+        verified_in_weights=_optional_bool(
+            _first_non_none(
+                raw.get("pogt_proof_verified_in_weights"),
+                pogt_obj.get("in_weights"),
+                pogt_obj.get("verified_in_weights"),
+            )
+        ),
+        tool_transcript_merkle_root=_first_str(
+            raw.get("tool_transcript_merkle_root"),
+            pogt_obj.get("tool_transcript_merkle_root"),
+            claim_env.get("tool_transcript_merkle_root"),
+            default="",
+        ).lower(),
     )
 
-    # Dispute / Slash Proof summary
     dispute_present = bool(dispute_obj)
     slashed_peers_raw = dispute_obj.get("slashed_peers") or raw.get("slashed_peers") or []
     slashed_peers = tuple(
@@ -771,25 +774,16 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         for p in (slashed_peers_raw if isinstance(slashed_peers_raw, (list, tuple)) else [slashed_peers_raw])
         if sanitize_control_chars(p, single_line=True)
     )
-    first_div = _optional_exact_int(
-        _first_non_none(
-            dispute_obj.get("first_divergent_index"),
-            verifier_peer.first_divergent_index,
-            reexec.get("first_divergent_index"),
-        ),
-        "first_divergent_index",
-    )
-    margin_gap = _optional_exact_int(
-        _first_non_none(
-            dispute_obj.get("margin_gap_milli"),
-            dispute_obj.get("margin_gap_mn"),
-            verifier_peer.max_logprob_gap_milli,
-        ),
-        "margin_gap_milli",
-    )
     dispute = DisputeSummary(
         present=dispute_present,
-        first_divergent_index=first_div,
+        first_divergent_index=_optional_exact_int(
+            _first_non_none(
+                dispute_obj.get("first_divergent_index"),
+                verifier_peer.first_divergent_index,
+                reexec.get("first_divergent_index"),
+            ),
+            "first_divergent_index",
+        ),
         prefix_sha256=_first_str(dispute_obj.get("prefix_sha256"), default="").lower(),
         claimed_token=_first_str(dispute_obj.get("claimed_token"), default=""),
         true_top1_token=_first_str(
@@ -798,7 +792,14 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             dispute_obj.get("verifier_token"),
             default="",
         ),
-        margin_gap_milli=margin_gap,
+        margin_gap_milli=_optional_exact_int(
+            _first_non_none(
+                dispute_obj.get("margin_gap_milli"),
+                dispute_obj.get("margin_gap_mn"),
+                verifier_peer.max_logprob_gap_milli,
+            ),
+            "margin_gap_milli",
+        ),
         claimed_output_sha256=_first_str(dispute_obj.get("claimed_output_sha256"), worker_out_sha, default="").lower(),
         true_output_sha256=_first_str(
             dispute_obj.get("true_output_sha256"),
@@ -806,27 +807,12 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
             verifier_peer.output_sha256,
             default="",
         ).lower(),
-        committee_vote=_first_str(
-            dispute_obj.get("committee_vote"),
-            dispute_obj.get("tiebreaker_verdict"),
-            default="",
-        ),
+        committee_vote=_first_str(dispute_obj.get("committee_vote"), dispute_obj.get("tiebreaker_verdict"), default=""),
         slashed_peers=slashed_peers,
-        reason=_first_str(
-            dispute_obj.get("reason"),
-            dispute_obj.get("code"),
-            raw.get("slash_reason"),
-            default="",
-        ),
+        reason=_first_str(dispute_obj.get("reason"), dispute_obj.get("code"), raw.get("slash_reason"), default=""),
     )
 
-    # Exact Integer Zero-Sum Satoshi Accounting (ZERO FLOATS)
-    rail = _first_str(
-        acct_obj.get("rail"),
-        payment_obj.get("rail"),
-        raw.get("rail"),
-        default="x402-qwc",
-    )
+    rail = _first_str(acct_obj.get("rail"), payment_obj.get("rail"), raw.get("rail"), default="x402-qwc")
     escrow_in = _require_exact_int(
         _first_non_none(acct_obj.get("escrow_in"), payment_obj.get("escrow_in"), raw.get("escrow_in")),
         "escrow_in",
@@ -847,7 +833,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         "colluder_bond_slashed",
         default=0,
     )
-    # Only add colluder_bond if caller supplied separate worker_bond_slashed + colluder_bond_slashed
     if colluder_bond > 0 and "slashed_bond" not in acct_obj and "total_slashed_bond" not in acct_obj:
         slashed_bond += colluder_bond
 
@@ -882,11 +867,7 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
     total_out = worker_payout + verifier_payout + buyer_refund + challenger_bounty + slash_burn
     computed_drift = total_in - total_out
     zero_sum_ok = (computed_drift == 0) and (reported_drift == 0)
-
-    if slashed_bond > 0:
-        lhs = f"{escrow_in} + {slashed_bond}"
-    else:
-        lhs = f"{escrow_in}"
+    lhs = f"{escrow_in} + {slashed_bond}" if slashed_bond > 0 else f"{escrow_in}"
     equation_str = (
         f"{lhs} == {worker_payout} + {verifier_payout} + {buyer_refund} "
         f"+ {challenger_bounty} + {slash_burn}"
@@ -909,7 +890,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         equation_str=equation_str,
     )
 
-    # Verdict classification & invariant checks
     raw_verdict = _first_str(
         raw.get("verdict"),
         settle_env.get("verdict"),
@@ -932,9 +912,7 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
 
     warnings: list[str] = []
     if not zero_sum_ok:
-        warnings.append(
-            f"SUPPLY_DRIFT_NONZERO (computed={computed_drift}, reported={reported_drift})"
-        )
+        warnings.append(f"SUPPLY_DRIFT_NONZERO (computed={computed_drift}, reported={reported_drift})")
     if verifier_peer.distinct_from_worker is False:
         warnings.append("SELF_VERIFICATION_VIOLATION (verifier_pubkey == worker_pubkey)")
     if verifier_peer.weights_match_advertised is False:
@@ -945,7 +923,6 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
         if extra.weights_match_advertised is False:
             warnings.append(f"VERIFIER_WEIGHTS_MISMATCH ({extra.peer_id})")
 
-    # Never display clean green verified status if a hard accounting or independence invariant broke
     if status_kind == "verified" and warnings:
         status_kind = "alert"
 
@@ -979,60 +956,72 @@ def normalize_receipt(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> N
 
 
 # ---------------------------------------------------------------------------
-# Status Styling Helpers
+# Front-Face 3-Fact Summary Helpers (Radical Visual Restraint)
 # ---------------------------------------------------------------------------
 
 
-def _status_theme(rec: NormalizedReceipt) -> dict[str, str]:
+def _front_facts(rec: NormalizedReceipt) -> dict[str, str]:
+    """Compute the ONLY 3 front-face facts: Verdict, Model, Match + calm obsidian theme."""
     p = THEME_PALETTE
+    a = rec.accounting
+    model_short = short_model_label(rec.advertised_model_id)
+
     if rec.status_kind == "verified":
+        pct = format_bps_compact(rec.verifier.match_ratio_bps)
+        match_str = f"{pct} · 0-sum settled" if pct else "0-sum settled"
         return {
+            "verdict_text": "Verified by peer",
+            "verdict_prefixed": "\u2713 Verified by peer",
+            "model_text": model_short,
+            "match_text": match_str,
             "accent": p["emerald"],
-            "accent_2": p["cyan"],
-            "pill_fg": p["emerald"],
             "pill_bg": p["emerald_bg"],
             "pill_bd": p["emerald_bd"],
-            "label": f"VERIFIED · {rec.consensus_verdict}",
-            "css_class": "p4i-rc-pill-emerald",
+            "css_state": "verified",
         }
+
     if rec.status_kind == "slashed":
+        verdict_text = "Slashed \u00b7 Refunded" if a.buyer_refund > 0 else "Slashed \u00b7 Mismatch"
+        div_part = f" (t*={rec.dispute.first_divergent_index})" if rec.dispute.first_divergent_index is not None else ""
+        tail = "0-sum settled" if a.zero_sum_conserved else f"drift={a.computed_supply_drift}"
         return {
+            "verdict_text": verdict_text,
+            "verdict_prefixed": verdict_text,
+            "model_text": model_short,
+            "match_text": f"Mismatch{div_part} \u00b7 {tail}",
             "accent": p["rose"],
-            "accent_2": p["amber"],
-            "pill_fg": p["rose_fg_pill"],
             "pill_bg": p["rose_bg"],
             "pill_bd": p["rose_bd"],
-            "label": f"SLASHED · {rec.consensus_verdict}",
-            "css_class": "p4i-rc-pill-rose",
+            "css_state": "slashed",
         }
+
     if rec.status_kind == "alert":
+        match_str = (
+            f"Supply drift ({a.computed_supply_drift})"
+            if not a.zero_sum_conserved
+            else "Peer check failed"
+        )
         return {
+            "verdict_text": "Integrity alert",
+            "verdict_prefixed": "Integrity alert",
+            "model_text": model_short,
+            "match_text": match_str,
             "accent": p["rose"],
-            "accent_2": p["amber"],
-            "pill_fg": p["rose_fg_pill"],
             "pill_bg": p["rose_bg"],
             "pill_bd": p["rose_bd"],
-            "label": "INTEGRITY ALERT",
-            "css_class": "p4i-rc-pill-rose",
+            "css_state": "alert",
         }
+
     return {
+        "verdict_text": "Pending peer check",
+        "verdict_prefixed": "Pending peer check",
+        "model_text": model_short,
+        "match_text": "Awaiting replay \u00b7 0-sum locked" if a.zero_sum_conserved else f"drift={a.computed_supply_drift}",
         "accent": p["amber"],
-        "accent_2": p["violet"],
-        "pill_fg": p["amber_fg_pill"],
         "pill_bg": p["amber_bg"],
         "pill_bd": p["amber_bd"],
-        "label": f"PENDING · {rec.consensus_verdict}",
-        "css_class": "p4i-rc-pill-amber",
+        "css_state": "pending",
     }
-
-
-def _verdict_colors(verdict: str) -> tuple[str, str, str]:
-    p = THEME_PALETTE
-    if verdict == "MATCH":
-        return p["emerald"], p["emerald_bg"], p["emerald_bd"]
-    if verdict == "MISMATCH":
-        return p["rose_fg_pill"], p["rose_bg"], p["rose_bd"]
-    return p["amber_fg_pill"], p["amber_bg"], p["amber_bd"]
 
 
 def _commit_status_label(cr: CommitRevealSummary) -> str:
@@ -1057,339 +1046,139 @@ def render_svg_badge(
     *,
     title: str | None = None,
 ) -> str:
-    """Render any `p4i/v2` receipt or slash proof into a crisp standalone dark-mode `<svg>` badge.
+    """Render a calm, radically minimal dark-mode standalone `<svg>` badge.
 
-    Zero external URLs, zero `<script>`, zero `<foreignObject>`, strict XML 1.0 + `html.escape`.
+    Front face displays ONLY 3 crisp facts (Verdict, Model, Match) plus a quiet
+    2-line cryptographic footer. Zero external assets, zero `<script>`, strict
+    XML 1.0 + `html.escape`.
     """
     rec = normalize_receipt(receipt)
     p = THEME_PALETTE
-    st = _status_theme(rec)
-    v_fg, v_bg, v_bd = _verdict_colors(rec.consensus_verdict)
+    ff = _front_facts(rec)
+    a = rec.accounting
 
-    show_dispute = rec.dispute.present or rec.status_kind in ("slashed", "alert") or bool(rec.invariant_warnings)
-    dy = 86 if show_dispute else 0
-    y3 = 330 + dy
-    y4 = y3 + 98
-    total_h = y4 + 132
-    total_w = 920
-
+    w, h = 560, 176
     sans = "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
     mono = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
 
     svg_title = escape_text(
-        title or f"Pay4Inference {rec.protocol} Proof Card - {rec.job_id} - {rec.verdict}",
+        title or f"{ff['verdict_text']} - {rec.advertised_model_id} - {ff['match_text']}",
         single_line=True,
     )
     svg_desc = escape_text(
-        f"Model {rec.advertised_model_id} (weights {rec.model_weights_sha256 or 'n/a'}); "
-        f"Worker {rec.worker.peer_id} vs Verifier {rec.verifier.peer_id} ({rec.consensus_verdict}); "
-        f"PoGT {rec.pogt.merkle_root or 'n/a'}; supply_drift={rec.accounting.computed_supply_drift}.",
+        f"{rec.protocol} job {rec.job_id}; model {rec.advertised_model_id} "
+        f"(weights {rec.model_weights_sha256 or 'n/a'}); "
+        f"worker {rec.worker.peer_id} vs verifier {rec.verifier.peer_id} ({rec.consensus_verdict}); "
+        f"pogt {rec.pogt.merkle_root or 'n/a'}; sig {rec.sig_bip340 or 'n/a'}; "
+        f"supply_drift={a.computed_supply_drift}.",
         single_line=True,
     )
 
-    # Prepared safely escaped strings
-    proto_esc = escape_text(clip_text(rec.protocol, 14), single_line=True)
-    rail_esc = escape_text(clip_text(rec.accounting.rail, 16), single_line=True)
-    job_esc = escape_text(clip_text(rec.job_id, 38), single_line=True)
-    status_esc = escape_text(clip_text(st["label"], 28), single_line=True)
-    model_esc = escape_text(clip_text(rec.advertised_model_id, 44), single_line=True)
+    proto_esc = escape_text(clip_text(rec.protocol, 12), single_line=True)
+    verdict_esc = escape_text(ff["verdict_text"], single_line=True)
+    model_short_esc = escape_text(ff["model_text"], single_line=True)
     model_full_esc = escape_text(rec.advertised_model_id, single_line=True)
-    weights_short_esc = escape_text(truncate_hash(rec.model_weights_sha256, 16, 12), single_line=True)
-    weights_full_esc = escape_text(rec.model_weights_sha256 or "n/a", single_line=True)
-    tpl_short_esc = escape_text(truncate_hash(rec.chat_template_sha256, 14, 10), single_line=True)
-    ctx_short_esc = escape_text(truncate_hash(rec.context_sha256, 14, 10), single_line=True)
+    match_esc = escape_text(clip_text(ff["match_text"], 34), single_line=True)
 
-    # Peer A fields
-    wa_id_esc = escape_text(clip_text(rec.worker.peer_id, 32), single_line=True)
-    wa_pub_esc = escape_text(truncate_hash(rec.worker.pubkey, 12, 10), single_line=True)
-    wa_com_esc = escape_text(truncate_hash(rec.commit_reveal.worker_commit_sha256, 12, 10), single_line=True)
-    wa_out_esc = escape_text(truncate_hash(rec.worker.output_sha256, 12, 10), single_line=True)
-    wa_w_esc = escape_text(truncate_hash(rec.worker.model_weights_sha256, 12, 10), single_line=True)
-    wa_rev_label = (
-        "Reveal Verified"
-        if rec.commit_reveal.worker_revealed is True
-        else ("Unrevealed" if rec.commit_reveal.worker_revealed is False else "Claim Recorded")
-    )
-
-    # Peer B fields
-    vb_id_esc = escape_text(clip_text(rec.verifier.peer_id, 30), single_line=True)
-    vb_pub_esc = escape_text(truncate_hash(rec.verifier.pubkey, 10, 8), single_line=True)
-    vb_distinct_tag = (
-        "B!=A OK"
-        if rec.verifier.distinct_from_worker is True
-        else ("SELF-VERIFY FAIL" if rec.verifier.distinct_from_worker is False else "ID N/A")
-    )
-    vb_com_esc = escape_text(truncate_hash(rec.commit_reveal.verifier_commit_sha256, 12, 10), single_line=True)
-    vb_out_esc = escape_text(truncate_hash(rec.verifier.output_sha256, 12, 10), single_line=True)
-    vb_verdict_esc = escape_text(rec.consensus_verdict, single_line=True)
-    vb_match_str = escape_text(
-        f"{format_bps(rec.verifier.match_ratio_bps)} · {clip_text(rec.verifier.match_mode or 'reexec', 18)}",
-        single_line=True,
-    )
-    vb_w_tag = (
-        "Same Weights OK"
-        if rec.verifier.weights_match_advertised is True
-        else ("WEIGHTS MISMATCH" if rec.verifier.weights_match_advertised is False else "Weights Pin N/A")
-    )
-    committee_note = (
-        f"+{len(rec.extra_verifiers)} tie-break"
-        if rec.extra_verifiers
-        else (f"VRF {truncate_hash(rec.commit_reveal.vrf_ticket, 6, 4)}" if rec.commit_reveal.vrf_ticket else "Independent Peer")
-    )
-    vb_check_esc = escape_text(f"{vb_w_tag} · {committee_note}", single_line=True)
-
-    # PoGT & BIP-340 fields
-    pogt_root_esc = escape_text(truncate_hash(rec.pogt.merkle_root, 14, 12), single_line=True)
-    pogt_root_full_esc = escape_text(rec.pogt.merkle_root or "n/a", single_line=True)
-    pogt_verdict_esc = escape_text(clip_text(rec.pogt.verdict, 18), single_line=True)
-    pogt_steps_str = f"{rec.pogt.step_count} steps" if rec.pogt.step_count is not None else "steps n/a"
-    pogt_commit_esc = escape_text(
-        f"{truncate_hash(rec.pogt.commitment_hash, 10, 8)} ({pogt_steps_str})",
-        single_line=True,
-    )
-    pogt_tool_esc = escape_text(truncate_hash(rec.pogt.tool_transcript_merkle_root, 12, 10), single_line=True)
-    pogt_pill_fg = p["emerald"] if "PASS" in rec.pogt.verdict.upper() else p["amber_fg_pill"]
-    pogt_pill_bg = p["emerald_bg"] if "PASS" in rec.pogt.verdict.upper() else p["amber_bg"]
-    pogt_pill_bd = p["emerald_bd"] if "PASS" in rec.pogt.verdict.upper() else p["amber_bd"]
-
-    sig_w_esc = escape_text(truncate_hash(rec.sig_bip340, 14, 12), single_line=True)
-    sig_w_full_esc = escape_text(rec.sig_bip340 or "n/a", single_line=True)
-    sig_v_esc = escape_text(truncate_hash(rec.verifier_sig_bip340, 14, 12), single_line=True)
-    sig_badge_txt = (
-        "BIP-340 VERIFIED"
-        if rec.sig_verified is True
-        else ("SIG FAILED" if rec.sig_verified is False else "BIP-340 ATTACHED")
-    )
-    sig_pill_fg = p["emerald"] if rec.sig_verified is True else (p["rose_fg_pill"] if rec.sig_verified is False else p["cyan"])
-    sig_pill_bg = p["emerald_bg"] if rec.sig_verified is True else (p["rose_bg"] if rec.sig_verified is False else p["cyan_bg"])
-    sig_pill_bd = p["emerald_bd"] if rec.sig_verified is True else (p["rose_bd"] if rec.sig_verified is False else p["cyan_bd"])
-    cr_label_esc = escape_text(_commit_status_label(rec.commit_reveal), single_line=True)
-
-    # Zero-sum accounting fields
-    a = rec.accounting
-    drift_ok = a.zero_sum_conserved
-    drift_pill_txt = (
-        f"supply_drift=0 · CONSERVED"
-        if drift_ok
-        else f"supply_drift={a.computed_supply_drift} · DRIFT ALERT"
-    )
-    drift_fg = p["emerald"] if drift_ok else p["rose_fg_pill"]
-    drift_bg = p["emerald_bg"] if drift_ok else p["rose_bg"]
-    drift_bd = p["emerald_bd"] if drift_ok else p["rose_bd"]
-    acct_border = p["emerald_bd"] if drift_ok else p["rose_bd"]
-    eq_esc = escape_text(
-        f"IN ({a.total_in:,}) == OUT ({a.total_out:,})  |  {a.equation_str}  |  supply_drift={a.computed_supply_drift}",
+    # Minimal 2-line footer: compact cryptographic anchors without crowding
+    w_short = escape_text(truncate_hash(rec.model_weights_sha256, 8, 6), single_line=True)
+    pogt_short = escape_text(truncate_hash(rec.pogt.merkle_root, 8, 6), single_line=True)
+    sig_short = escape_text(truncate_hash(rec.sig_bip340, 8, 6), single_line=True)
+    commit_short = escape_text(
+        truncate_hash(rec.commit_reveal.worker_commit_sha256 or rec.commit_reveal.verifier_commit_sha256, 6, 4),
         single_line=True,
     )
 
-    footer_right_esc = escape_text(
-        f"{rec.timestamp_display} · env {truncate_hash(rec.envelope_id or rec.job_id, 8, 6)}",
-        single_line=True,
-    )
+    footer_line_1 = f"weights {w_short} \u00b7 pogt {pogt_short} \u00b7 sig {sig_short}"
 
-    lines: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{total_w}" height="{total_h}" '
-        f'viewBox="0 0 {total_w} {total_h}" role="img" aria-label="{svg_title}">',
-        f"  <title>{svg_title}</title>",
-        f"  <desc>{svg_desc}</desc>",
-        "  <defs>",
-        '    <linearGradient id="p4i-top-accent" x1="0%" y1="0%" x2="100%" y2="0%">',
-        f'      <stop offset="0%" stop-color="{st["accent"]}"/>',
-        f'      <stop offset="100%" stop-color="{st["accent_2"]}"/>',
-        "    </linearGradient>",
-        '    <clipPath id="p4i-card-clip">',
-        f'      <rect x="8" y="8" width="{total_w - 16}" height="{total_h - 16}" rx="16"/>',
-        "    </clipPath>",
-        "  </defs>",
-        # Outer canvas & card surface
-        f'  <rect x="0" y="0" width="{total_w}" height="{total_h}" fill="{p["bg"]}"/>',
-        f'  <rect x="8" y="8" width="{total_w - 16}" height="{total_h - 16}" rx="16" fill="{p["surface"]}" stroke="{p["border_strong"]}" stroke-width="1.2"/>',
-        f'  <rect x="8" y="8" width="{total_w - 16}" height="4" fill="url(#p4i-top-accent)" clip-path="url(#p4i-card-clip)"/>',
-        # Header shield mark
-        f'  <rect x="24" y="26" width="40" height="40" rx="10" fill="{st["pill_bg"]}" stroke="{st["pill_bd"]}" stroke-width="1.2"/>',
-        f'  <path d="M44 33 L55 38 L55 47 C55 54 50 58 44 60 C38 58 33 54 33 47 L33 38 Z" fill="none" stroke="{st["accent"]}" stroke-width="2" stroke-linejoin="round"/>',
-        (
-            f'  <path d="M39 46 L43 50 L50 42" fill="none" stroke="{st["accent"]}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
-            if rec.status_kind == "verified"
-            else (
-                f'  <path d="M40 42 L48 50 M48 42 L40 50" fill="none" stroke="{st["accent"]}" stroke-width="2.2" stroke-linecap="round"/>'
-                if rec.status_kind in ("slashed", "alert")
-                else f'  <circle cx="44" cy="46" r="3" fill="{st["accent"]}"/>'
-            )
-        ),
-        # Header title & protocol/rail pills
-        f'  <text x="76" y="44" fill="{p["text"]}" font-family="{sans}" font-size="15" font-weight="700" letter-spacing="0.4">PAY4INFERENCE</text>',
-        f'  <rect x="214" y="29" width="66" height="20" rx="10" fill="{p["cyan_bg"]}" stroke="{p["cyan_bd"]}" stroke-width="1"/>',
-        f'  <text x="247" y="43" text-anchor="middle" fill="{p["cyan"]}" font-family="{mono}" font-size="10.5" font-weight="700">{proto_esc}</text>',
-        f'  <rect x="288" y="29" width="96" height="20" rx="10" fill="{p["violet_bg"]}" stroke="{p["violet_bd"]}" stroke-width="1"/>',
-        f'  <text x="336" y="43" text-anchor="middle" fill="{p["violet"]}" font-family="{mono}" font-size="10.5" font-weight="700">{rail_esc}</text>',
-        f'  <text x="76" y="64" fill="{p["muted"]}" font-family="{mono}" font-size="11">Job: {job_esc} · PoGT &amp; Consensus Proof</text>',
-        # Verdict pill (top right)
-        f'  <rect x="616" y="27" width="280" height="38" rx="19" fill="{st["pill_bg"]}" stroke="{st["pill_bd"]}" stroke-width="1.2"/>',
-        f'  <text x="756" y="51" text-anchor="middle" fill="{st["pill_fg"]}" font-family="{mono}" font-size="12" font-weight="700">{status_esc}</text>',
-        f'  <line x1="24" y1="82" x2="896" y2="82" stroke="{p["border"]}" stroke-width="1"/>',
-        # Section 1: Advertised Model & Weights Pin
-        f'  <rect x="24" y="94" width="872" height="72" rx="10" fill="{p["panel"]}" stroke="{p["border"]}" stroke-width="1"/>',
-        f'  <text x="38" y="114" fill="{p["muted"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">ADVERTISED MODEL &amp; WEIGHTS PIN</text>',
-        f'  <rect x="708" y="101" width="174" height="19" rx="9" fill="{p["cyan_bg"]}" stroke="{p["cyan_bd"]}" stroke-width="0.9"/>',
-        f'  <text x="795" y="114" text-anchor="middle" fill="{p["cyan"]}" font-family="{mono}" font-size="9.5" font-weight="700">SAME-AS-ADVERTISED PIN</text>',
-        f'  <text x="38" y="137" fill="{p["text"]}" font-family="{sans}" font-size="14" font-weight="700"><title>{model_full_esc}</title>{model_esc}</text>',
-        f'  <text x="430" y="137" fill="{p["muted"]}" font-family="{mono}" font-size="11">model_weights_sha256: <tspan fill="{p["cyan"]}"><title>{weights_full_esc}</title>{weights_short_esc}</tspan></text>',
-        f'  <text x="38" y="156" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">chat_template_sha256: {tpl_short_esc}</text>',
-        f'  <text x="430" y="156" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">context_sha256: {ctx_short_esc}</text>',
-        # Section 2: Worker Peer A vs Independent Verifier Peer B
-        f'  <rect x="24" y="178" width="424" height="140" rx="10" fill="{p["panel"]}" stroke="{p["border"]}" stroke-width="1"/>',
-        f'  <text x="38" y="198" fill="{p["cyan"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">WORKER PEER A</text>',
-        f'  <rect x="372" y="185" width="64" height="18" rx="9" fill="{p["cyan_bg"]}" stroke="{p["cyan_bd"]}" stroke-width="0.9"/>',
-        f'  <text x="404" y="197" text-anchor="middle" fill="{p["cyan"]}" font-family="{mono}" font-size="9.5" font-weight="700">CLAIM</text>',
-        f'  <text x="38" y="219" fill="{p["text"]}" font-family="{sans}" font-size="12.5" font-weight="700">{wa_id_esc}</text>',
-        f'  <text x="38" y="238" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">Pubkey:  {wa_pub_esc}</text>',
-        f'  <text x="38" y="256" fill="{p["violet"]}" font-family="{mono}" font-size="10.5">CommitA: {wa_com_esc}</text>',
-        f'  <text x="38" y="274" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">OutputA: {wa_out_esc}</text>',
-        f'  <text x="38" y="292" fill="{p["muted"]}" font-family="{mono}" font-size="10.5">Weights: {wa_w_esc}</text>',
-        f'  <text x="38" y="309" fill="{p["muted"]}" font-family="{sans}" font-size="10">Commit-Reveal: {escape_text(wa_rev_label)}</text>',
-        # Connector bridge
-        f'  <line x1="448" y1="248" x2="472" y2="248" stroke="{v_bd}" stroke-width="2"/>',
-        f'  <circle cx="460" cy="248" r="4" fill="{v_fg}"/>',
-        # Verifier Peer B card
-        f'  <rect x="472" y="178" width="424" height="140" rx="10" fill="{p["panel"]}" stroke="{v_bd}" stroke-width="1.2"/>',
-        f'  <text x="486" y="198" fill="{v_fg}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">INDEPENDENT VERIFIER PEER B</text>',
-        f'  <rect x="794" y="185" width="90" height="18" rx="9" fill="{v_bg}" stroke="{v_bd}" stroke-width="0.9"/>',
-        f'  <text x="839" y="197" text-anchor="middle" fill="{v_fg}" font-family="{mono}" font-size="9.5" font-weight="700">{vb_verdict_esc}</text>',
-        f'  <text x="486" y="219" fill="{p["text"]}" font-family="{sans}" font-size="12.5" font-weight="700">{vb_id_esc}</text>',
-        f'  <text x="486" y="238" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">Pubkey:  {vb_pub_esc}  [{escape_text(vb_distinct_tag)}]</text>',
-        f'  <text x="486" y="256" fill="{p["violet"]}" font-family="{mono}" font-size="10.5">CommitB: {vb_com_esc}</text>',
-        f'  <text x="486" y="274" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">OutputB: {vb_out_esc}</text>',
-        f'  <text x="486" y="292" fill="{v_fg}" font-family="{mono}" font-size="10.5">Replay:  {vb_match_str}</text>',
-        f'  <text x="486" y="309" fill="{p["muted"]}" font-family="{sans}" font-size="10">{vb_check_esc}</text>',
-    ]
-
-    # Optional Dispute / Slash Proof / Invariant Alert Strip
-    if show_dispute:
-        d = rec.dispute
-        t_star = str(d.first_divergent_index) if d.first_divergent_index is not None else "n/a"
-        tok_claimed = escape_text(clip_text(d.claimed_token or "n/a", 20), single_line=True)
-        tok_true = escape_text(clip_text(d.true_top1_token or "n/a", 20), single_line=True)
-        gap_str = escape_text(format_milli_nats(d.margin_gap_milli), single_line=True)
-        pref_str = escape_text(truncate_hash(d.prefix_sha256, 12, 10), single_line=True)
-        vote_badge = escape_text(
-            clip_text(d.committee_vote or ("INVARIANT ALERT" if rec.invariant_warnings else "SLASH PROOF"), 22),
+    if rec.status_kind == "slashed":
+        t_part = f"t*={rec.dispute.first_divergent_index}" if rec.dispute.first_divergent_index is not None else "mismatch"
+        footer_line_2 = (
+            f"peer A&#8596;B MISMATCH \u00b7 {escape_text(t_part)} \u00b7 "
+            f"refund {a.buyer_refund:,} sats \u00b7 supply_drift={a.computed_supply_drift}"
+        )
+    elif rec.status_kind == "alert":
+        warn_short = escape_text(
+            clip_text(rec.invariant_warnings[0] if rec.invariant_warnings else "invariant_alert", 44),
             single_line=True,
         )
-        reason_str = escape_text(
-            clip_text(
-                d.reason or ("; ".join(rec.invariant_warnings) if rec.invariant_warnings else "Model substitution mismatch"),
-                56,
-            ),
-            single_line=True,
-        )
-        banner_heading = (
-            "MODEL SUBSTITUTION FRAUD PROOF (p4i_dispute_step)"
-            if (d.present or rec.status_kind == "slashed")
-            else "CONSENSUS / ACCOUNTING INTEGRITY ALERT"
-        )
-        lines.extend(
-            [
-                f'  <rect x="24" y="330" width="872" height="74" rx="10" fill="{p["rose_panel"]}" stroke="{p["rose_bd"]}" stroke-width="1.2"/>',
-                f'  <text x="38" y="350" fill="{p["rose_fg_pill"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">{banner_heading}</text>',
-                f'  <rect x="716" y="337" width="166" height="19" rx="9" fill="{p["rose_bg"]}" stroke="{p["rose_bd"]}" stroke-width="0.9"/>',
-                f'  <text x="799" y="350" text-anchor="middle" fill="{p["rose_fg_pill"]}" font-family="{mono}" font-size="9.5" font-weight="700">{vote_badge}</text>',
-                f'  <text x="38" y="371" fill="{p["text"]}" font-family="{mono}" font-size="11">Divergent Token t*={escape_text(t_star)}  |  Claimed: &quot;{tok_claimed}&quot;  vs  True Top-1: &quot;{tok_true}&quot;  |  Gap: {gap_str}</text>',
-                f'  <text x="38" y="391" fill="{p["rose_fg_pill"]}" font-family="{mono}" font-size="10.5">prefix_sha256: {pref_str}  |  {reason_str}</text>',
-            ]
+        footer_line_2 = f"alert {warn_short} \u00b7 supply_drift={a.computed_supply_drift}"
+    else:
+        footer_line_2 = (
+            f"peer A&#8596;B {escape_text(rec.consensus_verdict)} \u00b7 commit {commit_short} \u00b7 "
+            f"{a.escrow_in:,} sats \u00b7 supply_drift={a.computed_supply_drift}"
         )
 
-    # Section 3: PoGT Merkle Root & BIP-340 Signature
-    lines.extend(
-        [
-            f'  <rect x="24" y="{y3}" width="424" height="86" rx="10" fill="{p["panel"]}" stroke="{p["border"]}" stroke-width="1"/>',
-            f'  <text x="38" y="{y3 + 20}" fill="{p["muted"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">PoGT MERKLE ROOT</text>',
-            f'  <rect x="304" y="{y3 + 7}" width="132" height="19" rx="9" fill="{pogt_pill_bg}" stroke="{pogt_pill_bd}" stroke-width="0.9"/>',
-            f'  <text x="370" y="{y3 + 20}" text-anchor="middle" fill="{pogt_pill_fg}" font-family="{mono}" font-size="9.5" font-weight="700">{pogt_verdict_esc}</text>',
-            f'  <text x="38" y="{y3 + 42}" fill="{p["cyan"]}" font-family="{mono}" font-size="11.5"><title>{pogt_root_full_esc}</title>Root:   {pogt_root_esc}</text>',
-            f'  <text x="38" y="{y3 + 60}" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">Commit: {pogt_commit_esc}</text>',
-            f'  <text x="38" y="{y3 + 76}" fill="{p["muted"]}" font-family="{mono}" font-size="10">Tools:  {pogt_tool_esc}</text>',
-            f'  <rect x="472" y="{y3}" width="424" height="86" rx="10" fill="{p["panel"]}" stroke="{p["border"]}" stroke-width="1"/>',
-            f'  <text x="486" y="{y3 + 20}" fill="{p["muted"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">BIP-340 SCHNORR SIGNATURE</text>',
-            f'  <rect x="752" y="{y3 + 7}" width="132" height="19" rx="9" fill="{sig_pill_bg}" stroke="{sig_pill_bd}" stroke-width="0.9"/>',
-            f'  <text x="818" y="{y3 + 20}" text-anchor="middle" fill="{sig_pill_fg}" font-family="{mono}" font-size="9.5" font-weight="700">{escape_text(sig_badge_txt)}</text>',
-            f'  <text x="486" y="{y3 + 42}" fill="{p["violet"]}" font-family="{mono}" font-size="11.5"><title>{sig_w_full_esc}</title>Worker:   {sig_w_esc}</text>',
-            f'  <text x="486" y="{y3 + 60}" fill="{p["text_2"]}" font-family="{mono}" font-size="10.5">Verifier: {sig_v_esc}</text>',
-            f'  <text x="486" y="{y3 + 76}" fill="{p["muted"]}" font-family="{sans}" font-size="10">Commit-Reveal: {cr_label_esc}</text>',
-        ]
-    )
+    if rec.status_kind == "verified":
+        icon_mark = (
+            f'  <path d="M31 36 L34.5 39.5 L41 32.5" fill="none" stroke="{ff["accent"]}" '
+            'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+        )
+    elif rec.status_kind in ("slashed", "alert"):
+        icon_mark = (
+            f'  <path d="M32 32 L40 40 M40 32 L32 40" fill="none" stroke="{ff["accent"]}" '
+            'stroke-width="2.2" stroke-linecap="round"/>'
+        )
+    else:
+        icon_mark = f'  <circle cx="36" cy="36" r="3.5" fill="{ff["accent"]}"/>'
 
-    # Section 4: Exact Zero-Sum Satoshi Breakdown
-    cols = [
-        ("ESCROW IN", f"{a.escrow_in:,} sats", p["text"]),
-        ("SLASHED BOND", f"{a.slashed_bond:,} sats", p["rose_fg_pill"] if a.slashed_bond > 0 else p["muted"]),
-        ("WORKER PAYOUT", f"{a.worker_payout:,} sats", p["emerald"] if a.worker_payout > 0 else p["muted"]),
-        ("VERIFIER PAYOUT", f"{a.verifier_payout:,} sats", p["cyan"] if a.verifier_payout > 0 else p["muted"]),
-        ("BUYER REFUND", f"{a.buyer_refund:,} sats", p["amber_fg_pill"] if a.buyer_refund > 0 else p["muted"]),
-        (
-            "BOUNTY / BURN",
-            f"{a.challenger_bounty:,} / {a.slash_burn:,}",
-            p["violet"] if (a.challenger_bounty > 0 or a.slash_burn > 0) else p["muted"],
-        ),
-    ]
-    lines.extend(
+    return "\n".join(
         [
-            f'  <rect x="24" y="{y4}" width="872" height="96" rx="10" fill="{p["panel"]}" stroke="{acct_border}" stroke-width="1.2"/>',
-            f'  <text x="38" y="{y4 + 20}" fill="{p["muted"]}" font-family="{sans}" font-size="10" font-weight="700" letter-spacing="0.8">EXACT ZERO-SUM SATOSHI BREAKDOWN</text>',
-            f'  <rect x="656" y="{y4 + 7}" width="226" height="19" rx="9" fill="{drift_bg}" stroke="{drift_bd}" stroke-width="0.9"/>',
-            f'  <text x="769" y="{y4 + 20}" text-anchor="middle" fill="{drift_fg}" font-family="{mono}" font-size="9.5" font-weight="700">{escape_text(drift_pill_txt)}</text>',
-        ]
-    )
-    for idx, (lbl, val, color) in enumerate(cols):
-        cx = 38 + idx * 142
-        lines.append(
-            f'  <text x="{cx}" y="{y4 + 44}" fill="{p["muted"]}" font-family="{sans}" font-size="9.5" font-weight="700">{lbl}</text>'
-        )
-        lines.append(
-            f'  <text x="{cx}" y="{y4 + 62}" fill="{color}" font-family="{mono}" font-size="12" font-weight="700">{escape_text(val)}</text>'
-        )
-    lines.extend(
-        [
-            f'  <line x1="38" y1="{y4 + 71}" x2="882" y2="{y4 + 71}" stroke="{p["border"]}" stroke-width="0.8"/>',
-            f'  <text x="38" y="{y4 + 86}" fill="{drift_fg}" font-family="{mono}" font-size="10.5">{eq_esc}</text>',
-            # Footer
-            f'  <text x="24" y="{y4 + 114}" fill="{p["muted"]}" font-family="{sans}" font-size="10">p4i-receipt-card · standalone zero-CDN proof badge · experimental unaudited research software</text>',
-            f'  <text x="896" y="{y4 + 114}" text-anchor="end" fill="{p["muted"]}" font-family="{mono}" font-size="10">{footer_right_esc}</text>',
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{svg_title}">',
+            f"  <title>{svg_title}</title>",
+            f"  <desc>{svg_desc}</desc>",
+            "  <defs>",
+            '    <clipPath id="p4i-card-clip">',
+            f'      <rect x="6" y="6" width="{w - 12}" height="{h - 12}" rx="14"/>',
+            "    </clipPath>",
+            "  </defs>",
+            f'  <rect x="0" y="0" width="{w}" height="{h}" fill="{p["bg"]}"/>',
+            f'  <rect x="6" y="6" width="{w - 12}" height="{h - 12}" rx="14" fill="{p["surface"]}" stroke="{p["border"]}" stroke-width="1"/>',
+            f'  <rect x="6" y="6" width="3" height="{h - 12}" fill="{ff["pill_bd"]}" clip-path="url(#p4i-card-clip)"/>',
+            # Fact 1: Verdict (hero row)
+            f'  <rect x="24" y="24" width="24" height="24" rx="12" fill="{ff["pill_bg"]}" stroke="{ff["pill_bd"]}" stroke-width="1"/>',
+            icon_mark,
+            f'  <text x="58" y="41" fill="{p["text"]}" font-family="{sans}" font-size="16" font-weight="600">{verdict_esc}</text>',
+            f'  <text x="536" y="40" text-anchor="end" fill="{p["muted"]}" font-family="{mono}" font-size="11">{proto_esc}</text>',
+            # Fact 2 (Model) & Fact 3 (Match)
+            f'  <text x="24" y="74" fill="{p["muted"]}" font-family="{sans}" font-size="9.5" font-weight="600" letter-spacing="0.8">MODEL</text>',
+            f'  <text x="24" y="95" fill="{p["text"]}" font-family="{sans}" font-size="14" font-weight="600"><title>{model_full_esc}</title>{model_short_esc}</text>',
+            f'  <text x="260" y="74" fill="{p["muted"]}" font-family="{sans}" font-size="9.5" font-weight="600" letter-spacing="0.8">MATCH</text>',
+            f'  <text x="260" y="95" fill="{ff["accent"]}" font-family="{mono}" font-size="13" font-weight="600">{match_esc}</text>',
+            # Minimal 2-line footer
+            f'  <line x1="24" y1="114" x2="536" y2="114" stroke="{p["divider"]}" stroke-width="1"/>',
+            f'  <text x="24" y="134" fill="{p["muted"]}" font-family="{mono}" font-size="10">{footer_line_1}</text>',
+            f'  <text x="24" y="152" fill="{p["muted"]}" font-family="{mono}" font-size="10">{footer_line_2}</text>',
             "</svg>",
         ]
     )
-    return "\n".join(lines)
 
 
 def render_svg_compact_badge(receipt: NormalizedReceipt | Mapping[str, Any] | str) -> str:
-    """Render a compact dark-mode shield pill `<svg>` for inline Markdown / chat embeds."""
+    """Render a minimal inline obsidian pill `<svg>` with ONLY Verdict, Model, and Match."""
     rec = normalize_receipt(receipt)
     p = THEME_PALETTE
-    st = _status_theme(rec)
+    ff = _front_facts(rec)
     sans = "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif"
     mono = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
 
-    model_short = escape_text(clip_text(rec.advertised_model_id, 24), single_line=True)
-    proto_esc = escape_text(clip_text(rec.protocol, 10), single_line=True)
-    verdict_esc = escape_text(rec.consensus_verdict, single_line=True)
-    drift_esc = escape_text(f"drift={rec.accounting.computed_supply_drift}", single_line=True)
+    verdict_esc = escape_text(ff["verdict_prefixed"], single_line=True)
+    model_esc = escape_text(clip_text(ff["model_text"], 18), single_line=True)
+    match_esc = escape_text(clip_text(ff["match_text"], 22), single_line=True)
     title_esc = escape_text(
-        f"{rec.protocol} | {rec.advertised_model_id} | {rec.consensus_verdict} | supply_drift={rec.accounting.computed_supply_drift}",
+        f"{ff['verdict_text']} | {rec.advertised_model_id} | {ff['match_text']}",
         single_line=True,
     )
 
     return "\n".join(
         [
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="560" height="44" viewBox="0 0 560 44" role="img" aria-label="{title_esc}">',
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="40" viewBox="0 0 480 40" role="img" aria-label="{title_esc}">',
             f"  <title>{title_esc}</title>",
-            f'  <rect x="1" y="1" width="558" height="42" rx="10" fill="{p["surface"]}" stroke="{st["pill_bd"]}" stroke-width="1.2"/>',
-            f'  <rect x="10" y="10" width="60" height="24" rx="6" fill="{p["cyan_bg"]}" stroke="{p["cyan_bd"]}" stroke-width="0.9"/>',
-            f'  <text x="40" y="26" text-anchor="middle" fill="{p["cyan"]}" font-family="{mono}" font-size="11" font-weight="700">{proto_esc}</text>',
-            f'  <text x="82" y="26" fill="{p["text"]}" font-family="{sans}" font-size="12" font-weight="700">{model_short}</text>',
-            f'  <rect x="336" y="10" width="118" height="24" rx="12" fill="{st["pill_bg"]}" stroke="{st["pill_bd"]}" stroke-width="0.9"/>',
-            f'  <text x="395" y="26" text-anchor="middle" fill="{st["pill_fg"]}" font-family="{mono}" font-size="11" font-weight="700">A&#8596;B {verdict_esc}</text>',
-            f'  <rect x="462" y="10" width="88" height="24" rx="6" fill="{p["panel"]}" stroke="{p["border"]}" stroke-width="0.9"/>',
-            f'  <text x="506" y="26" text-anchor="middle" fill="{p["text_2"]}" font-family="{mono}" font-size="11" font-weight="700">{drift_esc}</text>',
+            f'  <rect x="1" y="1" width="478" height="38" rx="10" fill="{p["surface"]}" stroke="{p["border"]}" stroke-width="1"/>',
+            f'  <rect x="8" y="8" width="152" height="24" rx="12" fill="{ff["pill_bg"]}" stroke="{ff["pill_bd"]}" stroke-width="0.9"/>',
+            f'  <text x="84" y="24" text-anchor="middle" fill="{ff["accent"]}" font-family="{sans}" font-size="11.5" font-weight="600">{verdict_esc}</text>',
+            f'  <text x="174" y="24" fill="{p["text"]}" font-family="{sans}" font-size="12" font-weight="600">{model_esc}</text>',
+            f'  <text x="466" y="24" text-anchor="end" fill="{p["muted"]}" font-family="{mono}" font-size="11">{match_esc}</text>',
             "</svg>",
         ]
     )
@@ -1402,31 +1191,25 @@ def render_svg_compact_badge(receipt: NormalizedReceipt | Mapping[str, Any] | st
 
 _CARD_CSS = """
 :root {
-  --p4i-bg: #07090F;
-  --p4i-surface: #0E1320;
-  --p4i-panel: #131B2E;
-  --p4i-panel-alt: #0A0F1C;
-  --p4i-border: #243049;
-  --p4i-border-strong: #334155;
-  --p4i-text: #F1F5F9;
-  --p4i-text-2: #CBD5E1;
-  --p4i-muted: #94A3B8;
+  --p4i-bg: #0B0C0E;
+  --p4i-surface: #14161A;
+  --p4i-panel: #111317;
+  --p4i-border: #262A33;
+  --p4i-divider: #1E222A;
+  --p4i-text: #F3F4F6;
+  --p4i-text-2: #D1D5DB;
+  --p4i-muted: #9CA3AF;
   --p4i-emerald: #34D399;
-  --p4i-emerald-bg: #063B2C;
+  --p4i-emerald-bg: #0B2B22;
   --p4i-emerald-bd: #10B981;
   --p4i-rose: #FDA4AF;
-  --p4i-rose-bg: #4C0519;
-  --p4i-rose-panel: #250D17;
+  --p4i-rose-bg: #3B0F1A;
   --p4i-rose-bd: #F43F5E;
   --p4i-amber: #FCD34D;
-  --p4i-amber-bg: #422006;
+  --p4i-amber-bg: #332109;
   --p4i-amber-bd: #F59E0B;
   --p4i-cyan: #38BDF8;
-  --p4i-cyan-bg: #082F49;
-  --p4i-cyan-bd: #0EA5E9;
-  --p4i-violet: #C4B5FD;
-  --p4i-violet-bg: #2E1065;
-  --p4i-violet-bd: #8B5CF6;
+  --p4i-cyan-bg: #0C2638;
   --p4i-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --p4i-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
@@ -1438,177 +1221,219 @@ html, body {
   color: var(--p4i-text);
   font-family: var(--p4i-sans);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 .p4i-rc-shell {
-  max-width: 980px;
-  margin: 24px auto;
-  padding: 0 16px 32px;
+  max-width: 580px;
+  margin: 40px auto;
+  padding: 0 16px 40px;
 }
 .p4i-rc-card {
   background: var(--p4i-surface);
-  border: 1px solid var(--p4i-border-strong);
+  border: 1px solid var(--p4i-border);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
 }
-.p4i-rc-accent-verified { height: 4px; background: linear-gradient(90deg, #10B981, #38BDF8); }
-.p4i-rc-accent-slashed,
-.p4i-rc-accent-alert { height: 4px; background: linear-gradient(90deg, #F43F5E, #F59E0B); }
-.p4i-rc-accent-pending { height: 4px; background: linear-gradient(90deg, #F59E0B, #8B5CF6); }
-.p4i-rc-body { padding: 20px 22px 22px; display: grid; gap: 16px; }
-.p4i-rc-header {
+.p4i-rc-front {
+  padding: 22px 24px 20px;
+  display: grid;
+  gap: 18px;
+}
+.p4i-rc-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--p4i-border);
 }
-.p4i-rc-title-group { display: flex; flex-direction: column; gap: 4px; }
-.p4i-rc-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.p4i-rc-title { margin: 0; font-size: 1.15rem; font-weight: 700; letter-spacing: 0.01em; }
-.p4i-rc-sub { margin: 0; font-size: 0.82rem; color: var(--p4i-muted); font-family: var(--p4i-mono); }
-.p4i-rc-pill {
+.p4i-rc-verdict {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-family: var(--p4i-mono);
-  font-size: 0.74rem;
-  font-weight: 700;
-  border: 1px solid var(--p4i-border);
-  white-space: nowrap;
-}
-.p4i-rc-pill-lg { padding: 7px 14px; font-size: 0.82rem; }
-.p4i-rc-pill-emerald { background: var(--p4i-emerald-bg); color: var(--p4i-emerald); border-color: var(--p4i-emerald-bd); }
-.p4i-rc-pill-rose { background: var(--p4i-rose-bg); color: var(--p4i-rose); border-color: var(--p4i-rose-bd); }
-.p4i-rc-pill-amber { background: var(--p4i-amber-bg); color: var(--p4i-amber); border-color: var(--p4i-amber-bd); }
-.p4i-rc-pill-cyan { background: var(--p4i-cyan-bg); color: var(--p4i-cyan); border-color: var(--p4i-cyan-bd); }
-.p4i-rc-pill-violet { background: var(--p4i-violet-bg); color: var(--p4i-violet); border-color: var(--p4i-violet-bd); }
-.p4i-rc-panel {
-  background: var(--p4i-panel);
-  border: 1px solid var(--p4i-border);
-  border-radius: 12px;
-  padding: 14px 16px;
-}
-.p4i-rc-panel-danger {
-  background: var(--p4i-rose-panel);
-  border-color: var(--p4i-rose-bd);
-}
-.p4i-rc-panel-ok { border-color: var(--p4i-emerald-bd); }
-.p4i-rc-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.p4i-rc-panel-label {
+  gap: 10px;
   margin: 0;
-  font-size: 0.74rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--p4i-text);
+}
+.p4i-rc-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.78rem;
   font-weight: 700;
+  flex-shrink: 0;
+}
+.p4i-rc-dot-verified { background: var(--p4i-emerald-bg); color: var(--p4i-emerald); border: 1px solid var(--p4i-emerald-bd); }
+.p4i-rc-dot-slashed,
+.p4i-rc-dot-alert { background: var(--p4i-rose-bg); color: var(--p4i-rose); border: 1px solid var(--p4i-rose-bd); }
+.p4i-rc-dot-pending { background: var(--p4i-amber-bg); color: var(--p4i-amber); border: 1px solid var(--p4i-amber-bd); }
+.p4i-rc-proto {
+  font-family: var(--p4i-mono);
+  font-size: 0.75rem;
+  color: var(--p4i-muted);
+}
+.p4i-rc-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.p4i-rc-fact { display: grid; gap: 3px; }
+.p4i-rc-label {
+  font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--p4i-muted);
 }
-.p4i-rc-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.p4i-rc-dl { margin: 0; display: grid; gap: 7px; }
+.p4i-rc-val {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--p4i-text);
+  word-break: break-word;
+}
+.p4i-rc-val-verified { color: var(--p4i-emerald); font-family: var(--p4i-mono); font-size: 0.88rem; }
+.p4i-rc-val-slashed,
+.p4i-rc-val-alert { color: var(--p4i-rose); font-family: var(--p4i-mono); font-size: 0.88rem; }
+.p4i-rc-val-pending { color: var(--p4i-amber); font-family: var(--p4i-mono); font-size: 0.88rem; }
+.p4i-rc-drawer {
+  border-top: 1px solid var(--p4i-divider);
+  background: var(--p4i-panel);
+}
+.p4i-rc-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 24px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--p4i-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+.p4i-rc-summary::-webkit-details-marker { display: none; }
+.p4i-rc-summary:hover { color: var(--p4i-text); }
+.p4i-rc-summary::after {
+  content: "+";
+  font-family: var(--p4i-mono);
+  font-size: 0.95rem;
+  color: var(--p4i-muted);
+}
+.p4i-rc-drawer[open] > .p4i-rc-summary::after { content: "-"; }
+.p4i-rc-summary:focus-visible,
+.p4i-rc-sub-details summary:focus-visible,
+.p4i-rc-copy-btn:focus-visible {
+  outline: 2px solid var(--p4i-cyan);
+  outline-offset: 2px;
+}
+.p4i-rc-drawer-body {
+  padding: 4px 24px 22px;
+  display: grid;
+  gap: 18px;
+}
+.p4i-rc-group {
+  padding-top: 14px;
+  border-top: 1px solid var(--p4i-divider);
+  display: grid;
+  gap: 8px;
+}
+.p4i-rc-group:first-child { padding-top: 2px; border-top: none; }
+.p4i-rc-group-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--p4i-muted);
+}
+.p4i-rc-dl { margin: 0; display: grid; gap: 6px; }
 .p4i-rc-kv {
   display: grid;
-  grid-template-columns: minmax(135px, 170px) minmax(0, 1fr);
+  grid-template-columns: minmax(120px, 150px) minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
 }
-.p4i-rc-kv dt { color: var(--p4i-muted); font-size: 0.8rem; font-weight: 600; }
-.p4i-rc-kv dd { margin: 0; color: var(--p4i-text); font-size: 0.82rem; word-break: break-all; }
+.p4i-rc-kv dt { font-size: 0.78rem; color: var(--p4i-muted); }
+.p4i-rc-kv dd { margin: 0; font-size: 0.79rem; color: var(--p4i-text-2); word-break: break-all; }
 .p4i-rc-mono { font-family: var(--p4i-mono); font-variant-numeric: tabular-nums; }
 .p4i-rc-hash-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .p4i-rc-copy-btn {
   appearance: none;
-  background: var(--p4i-panel-alt);
+  background: transparent;
   color: var(--p4i-cyan);
-  border: 1px solid var(--p4i-border-strong);
+  border: 1px solid var(--p4i-border);
   border-radius: 6px;
-  padding: 2px 8px;
+  padding: 1px 7px;
   font-family: var(--p4i-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: 0.7rem;
   cursor: pointer;
 }
-.p4i-rc-copy-btn:hover { background: var(--p4i-cyan-bg); border-color: var(--p4i-cyan-bd); }
-.p4i-rc-copy-btn:focus-visible,
-summary:focus-visible { outline: 2px solid var(--p4i-cyan); outline-offset: 2px; }
-.p4i-rc-table-wrap { overflow-x: auto; }
-.p4i-rc-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.p4i-rc-copy-btn:hover { background: var(--p4i-cyan-bg); }
+.p4i-rc-table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
 .p4i-rc-table th,
 .p4i-rc-table td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--p4i-divider);
   text-align: left;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--p4i-border);
+  color: var(--p4i-text-2);
 }
-.p4i-rc-table th { color: var(--p4i-muted); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em; }
-.p4i-rc-table td.p4i-rc-num { text-align: right; font-family: var(--p4i-mono); font-weight: 700; }
+.p4i-rc-table th { color: var(--p4i-muted); font-size: 0.72rem; font-weight: 600; }
+.p4i-rc-table td.p4i-rc-num { text-align: right; font-family: var(--p4i-mono); color: var(--p4i-text); }
 .p4i-rc-eq {
-  margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: var(--p4i-panel-alt);
-  border: 1px solid var(--p4i-border);
   font-family: var(--p4i-mono);
-  font-size: 0.79rem;
+  font-size: 0.75rem;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--p4i-surface);
+  border: 1px solid var(--p4i-border);
   word-break: break-all;
 }
-.p4i-rc-eq-ok { color: var(--p4i-emerald); border-color: var(--p4i-emerald-bd); }
-.p4i-rc-eq-bad { color: var(--p4i-rose); border-color: var(--p4i-rose-bd); }
-.p4i-rc-details {
-  background: var(--p4i-panel-alt);
-  border: 1px solid var(--p4i-border);
-  border-radius: 10px;
-  padding: 10px 14px;
+.p4i-rc-eq-ok { color: var(--p4i-emerald); }
+.p4i-rc-eq-bad { color: var(--p4i-rose); }
+.p4i-rc-sub-details {
+  border: 1px solid var(--p4i-divider);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--p4i-surface);
 }
-.p4i-rc-details summary {
+.p4i-rc-sub-details summary {
   cursor: pointer;
-  font-weight: 700;
-  font-size: 0.82rem;
-  color: var(--p4i-text-2);
+  font-size: 0.78rem;
+  color: var(--p4i-muted);
 }
+.p4i-rc-sub-details summary:hover { color: var(--p4i-text); }
+.p4i-rc-svg-box { margin-top: 10px; overflow-x: auto; }
+.p4i-rc-svg-box svg { max-width: 100%; height: auto; display: block; border-radius: 10px; }
 .p4i-rc-pre {
   margin: 10px 0 0;
-  padding: 12px;
+  padding: 10px;
   border-radius: 8px;
   background: var(--p4i-bg);
-  border: 1px solid var(--p4i-border);
+  border: 1px solid var(--p4i-divider);
   color: var(--p4i-text-2);
   font-family: var(--p4i-mono);
-  font-size: 0.76rem;
+  font-size: 0.73rem;
   overflow-x: auto;
-  max-height: 360px;
+  max-height: 280px;
 }
-.p4i-rc-svg-box { margin-top: 12px; overflow-x: auto; }
-.p4i-rc-svg-box svg { max-width: 100%; height: auto; display: block; border-radius: 12px; }
-.p4i-rc-footer {
-  background: var(--p4i-panel-alt);
-  border-top: 1px solid var(--p4i-border);
-  padding: 14px 22px;
-  font-size: 0.79rem;
-  color: var(--p4i-text-2);
+.p4i-rc-candor {
+  padding-top: 12px;
+  border-top: 1px solid var(--p4i-divider);
+  font-size: 0.75rem;
+  color: var(--p4i-muted);
+  display: grid;
+  gap: 6px;
 }
-.p4i-rc-footer h2 {
-  margin: 0 0 6px;
-  font-size: 0.82rem;
-  color: var(--p4i-text);
-  letter-spacing: 0.02em;
-}
-.p4i-rc-footer p { margin: 4px 0; color: var(--p4i-muted); }
-@media (max-width: 720px) {
-  .p4i-rc-grid-2 { grid-template-columns: 1fr; }
+.p4i-rc-candor p { margin: 0; }
+@media (max-width: 560px) {
+  .p4i-rc-shell { margin: 16px auto; }
+  .p4i-rc-front { padding: 18px; }
+  .p4i-rc-summary { padding: 12px 18px; }
+  .p4i-rc-drawer-body { padding: 4px 18px 18px; }
+  .p4i-rc-facts { grid-template-columns: 1fr; gap: 12px; }
   .p4i-rc-kv { grid-template-columns: 1fr; gap: 2px; }
-  .p4i-rc-body { padding: 14px; }
 }
 @media print {
   body { background: #FFFFFF; color: #111827; }
@@ -1642,7 +1467,7 @@ _COPY_SCRIPT = """
 """.strip()
 
 
-def _html_hash_dd(raw_hash: str, *, include_copy: bool, label: str = "Copy") -> str:
+def _html_hash_dd(raw_hash: str, *, include_copy: bool, label: str = "hash") -> str:
     clean = sanitize_control_chars(raw_hash, single_line=True)
     if not clean:
         return '<span class="p4i-rc-mono">n/a</span>'
@@ -1658,79 +1483,9 @@ def _html_hash_dd(raw_hash: str, *, include_copy: bool, label: str = "Copy") -> 
     return f'<code class="p4i-rc-mono">{esc_full}</code>'
 
 
-def _html_peer_card(peer: PeerSummary, *, is_verifier: bool, include_copy: bool) -> str:
-    if is_verifier:
-        pill_cls = (
-            "p4i-rc-pill-emerald"
-            if peer.verdict == "MATCH"
-            else ("p4i-rc-pill-rose" if peer.verdict == "MISMATCH" else "p4i-rc-pill-amber")
-        )
-        pill_text = peer.verdict
-    else:
-        pill_cls = "p4i-rc-pill-cyan"
-        pill_text = "CLAIM"
-
-    distinct_str = (
-        "PASS (Peer B != Peer A)"
-        if peer.distinct_from_worker is True
-        else ("FAIL (Self-Verification)" if peer.distinct_from_worker is False else "Not Checked")
-    )
-    weights_str = (
-        "PASS (Matches Advertised Pin)"
-        if peer.weights_match_advertised is True
-        else ("FAIL (Weights Mismatch)" if peer.weights_match_advertised is False else "Not Checked")
-    )
-    reveal_str = (
-        "Revealed &amp; Verified"
-        if peer.revealed is True
-        else ("Not Revealed" if peer.revealed is False else "Not Reported")
-    )
-
-    rows = [
-        ("Peer ID", f'<span class="p4i-rc-mono">{escape_text(peer.peer_id, single_line=True)}</span>'),
-        ("Public Key", _html_hash_dd(peer.pubkey, include_copy=include_copy, label=f"{peer.role} public key")),
-        ("Weights SHA-256", _html_hash_dd(peer.model_weights_sha256, include_copy=include_copy, label=f"{peer.role} weights hash")),
-        ("Commit Hash", _html_hash_dd(peer.commit_sha256, include_copy=include_copy, label=f"{peer.role} commit hash")),
-        ("Reveal Status", reveal_str),
-        ("Output SHA-256", _html_hash_dd(peer.output_sha256, include_copy=include_copy, label=f"{peer.role} output hash")),
-    ]
-    if is_verifier:
-        rows.extend(
-            [
-                ("Distinct Peer", escape_text(distinct_str)),
-                ("Weights Check", escape_text(weights_str)),
-                (
-                    "Replay Result",
-                    f'<span class="p4i-rc-mono">{escape_text(format_bps(peer.match_ratio_bps))} '
-                    f'({escape_text(peer.match_mode or "reexec")})</span>',
-                ),
-            ]
-        )
-        if peer.first_divergent_index is not None:
-            rows.append(("First Divergent t*", f'<span class="p4i-rc-mono">{peer.first_divergent_index}</span>'))
-        if peer.max_logprob_gap_milli is not None:
-            rows.append(("Max Logprob Gap", f'<span class="p4i-rc-mono">{escape_text(format_milli_nats(peer.max_logprob_gap_milli))}</span>'))
-        if peer.vrf_ticket:
-            rows.append(("VRF Ticket", _html_hash_dd(peer.vrf_ticket, include_copy=include_copy, label="VRF ticket")))
-
-    dl_items = "\n".join(f'          <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows)
-    panel_cls = "p4i-rc-panel"
-    if is_verifier and peer.verdict == "MATCH" and peer.distinct_from_worker is not False and peer.weights_match_advertised is not False:
-        panel_cls += " p4i-rc-panel-ok"
-    elif is_verifier and (peer.verdict == "MISMATCH" or peer.distinct_from_worker is False or peer.weights_match_advertised is False):
-        panel_cls += " p4i-rc-panel-danger"
-
-    return (
-        f'        <div class="{panel_cls}">\n'
-        f'          <div class="p4i-rc-panel-head">\n'
-        f'            <h3 class="p4i-rc-panel-label">{escape_text(peer.role)}</h3>\n'
-        f'            <span class="p4i-rc-pill {pill_cls}">{escape_text(pill_text)}</span>\n'
-        f'          </div>\n'
-        f'          <dl class="p4i-rc-dl">\n'
-        f"{dl_items}\n"
-        f"          </dl>\n"
-        f"        </div>"
-    )
+def _html_dl(rows: list[tuple[str, str]]) -> str:
+    items = "\n".join(f'            <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in rows)
+    return f'          <dl class="p4i-rc-dl">\n{items}\n          </dl>'
 
 
 def render_html_card(
@@ -1741,237 +1496,204 @@ def render_html_card(
     include_copy_script: bool = True,
     title: str | None = None,
 ) -> str:
-    """Render any `p4i/v2` receipt or slash proof into a zero-CDN, self-contained HTML5 audit card."""
-    rec = normalize_receipt(receipt)
-    st = _status_theme(rec)
-    a = rec.accounting
+    """Render a calm, radically minimal zero-CDN HTML5 receipt card.
 
-    doc_title = escape_text(
-        title or f"Pay4Inference {rec.protocol} Consensus Audit Card — {rec.job_id}",
-        single_line=True,
-    )
+    Front face shows ONLY 3 crisp facts (Verdict, Model, Match). All hashes,
+    commit-reveal records, PoGT Merkle root, BIP-340 sigs, fraud-proof steps,
+    and satoshi accounting live cleanly inside one quiet collapsible `<details>`.
+    """
+    rec = normalize_receipt(receipt)
+    ff = _front_facts(rec)
+    a = rec.accounting
+    cr = rec.commit_reveal
     copy_enabled = standalone and include_copy_script
 
-    # Model section
+    doc_title = escape_text(
+        title or f"{ff['verdict_text']} — {ff['model_text']} ({rec.job_id})",
+        single_line=True,
+    )
+    dot_glyph = (
+        "&#10003;"
+        if rec.status_kind == "verified"
+        else ("&#215;" if rec.status_kind in ("slashed", "alert") else "&#8226;")
+    )
+
+    # Group 1: Model & Cryptographic Pinning
     model_rows = [
-        ("Advertised Model", f'<strong>{escape_text(rec.advertised_model_id, single_line=True)}</strong>'),
+        ("Job ID", f'<span class="p4i-rc-mono">{escape_text(rec.job_id, single_line=True)}</span>'),
+        ("Advertised Model", f'<span class="p4i-rc-mono">{escape_text(rec.advertised_model_id, single_line=True)}</span>'),
         ("model_weights_sha256", _html_hash_dd(rec.model_weights_sha256, include_copy=copy_enabled, label="model_weights_sha256")),
         ("chat_template_sha256", _html_hash_dd(rec.chat_template_sha256, include_copy=copy_enabled, label="chat_template_sha256")),
         ("context_sha256", _html_hash_dd(rec.context_sha256, include_copy=copy_enabled, label="context_sha256")),
+        ("Timestamp", escape_text(rec.timestamp_display, single_line=True)),
     ]
-    if rec.commit_reveal.anchor_block_height is not None:
-        model_rows.append(
+
+    # Group 2: Peer Consensus (Worker A vs Verifier B + optional Tie-Breaker C)
+    distinct_str = (
+        "PASS (Peer B != Peer A)"
+        if rec.verifier.distinct_from_worker is True
+        else ("FAIL (Self-Verification)" if rec.verifier.distinct_from_worker is False else "Not Checked")
+    )
+    weights_str = (
+        "PASS (Matches Advertised Pin)"
+        if rec.verifier.weights_match_advertised is True
+        else ("FAIL (Weights Mismatch)" if rec.verifier.weights_match_advertised is False else "Not Checked")
+    )
+    peer_rows = [
+        ("Worker Peer A", f'<span class="p4i-rc-mono">{escape_text(rec.worker.peer_id, single_line=True)}</span>'),
+        ("Worker Pubkey", _html_hash_dd(rec.worker.pubkey, include_copy=copy_enabled, label="worker public key")),
+        ("Worker Output", _html_hash_dd(rec.worker.output_sha256, include_copy=copy_enabled, label="worker output hash")),
+        ("Verifier Peer B", f'<span class="p4i-rc-mono">{escape_text(rec.verifier.peer_id, single_line=True)} ({escape_text(rec.consensus_verdict)})</span>'),
+        ("Verifier Pubkey", _html_hash_dd(rec.verifier.pubkey, include_copy=copy_enabled, label="verifier public key")),
+        ("Verifier Output", _html_hash_dd(rec.verifier.output_sha256, include_copy=copy_enabled, label="verifier output hash")),
+        ("Distinct Peer", escape_text(distinct_str)),
+        ("Weights Check", escape_text(weights_str)),
+        ("Replay Ratio", f'<span class="p4i-rc-mono">{escape_text(format_bps(rec.verifier.match_ratio_bps))} ({escape_text(rec.verifier.match_mode or "reexec")})</span>'),
+    ]
+    for extra in rec.extra_verifiers:
+        peer_rows.append(
             (
-                "Anchor Block",
-                f'<span class="p4i-rc-mono">#{rec.commit_reveal.anchor_block_height} '
-                f'{escape_text(truncate_hash(rec.commit_reveal.anchor_block_hash, 12, 10))}</span>',
+                escape_text(extra.role),
+                f'<span class="p4i-rc-mono">{escape_text(extra.peer_id, single_line=True)} ({escape_text(extra.verdict)})</span>',
             )
         )
-    model_dl = "\n".join(f'          <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in model_rows)
 
-    # Extra tie-breaker / committee verifiers
-    extra_html = ""
-    if rec.extra_verifiers:
-        extra_cards = "\n".join(
-            _html_peer_card(ep, is_verifier=True, include_copy=copy_enabled) for ep in rec.extra_verifiers
-        )
-        extra_html = (
-            '      <section class="p4i-rc-grid-2" aria-label="Tie-Breaker Committee Verifiers">\n'
-            f"{extra_cards}\n"
-            "      </section>\n"
-        )
+    # Group 3: Commit-Reveal, PoGT Root & BIP-340 Signatures
+    crypto_rows = [
+        ("Commit-Reveal", escape_text(_commit_status_label(cr))),
+        ("Worker Commit", _html_hash_dd(cr.worker_commit_sha256, include_copy=copy_enabled, label="worker commit")),
+        ("Verifier Commit", _html_hash_dd(cr.verifier_commit_sha256, include_copy=copy_enabled, label="verifier commit")),
+        ("PoGT Merkle Root", _html_hash_dd(rec.pogt.merkle_root, include_copy=copy_enabled, label="PoGT Merkle root")),
+        ("PoGT Verdict", f'<span class="p4i-rc-mono">{escape_text(rec.pogt.verdict, single_line=True)}</span>'),
+        ("BIP-340 Sig (A)", _html_hash_dd(rec.sig_bip340, include_copy=copy_enabled, label="worker BIP-340 signature")),
+        ("BIP-340 Sig (B)", _html_hash_dd(rec.verifier_sig_bip340, include_copy=copy_enabled, label="verifier BIP-340 signature")),
+    ]
+    if cr.vrf_ticket:
+        crypto_rows.append(("VRF Ticket", _html_hash_dd(cr.vrf_ticket, include_copy=copy_enabled, label="VRF ticket")))
 
-    # Dispute / Slash Proof / Invariant Alerts panel
-    dispute_html = ""
+    # Optional Group 4: Dispute / Slash Proof / Invariant Alerts
+    dispute_group = ""
     if rec.dispute.present or rec.status_kind in ("slashed", "alert") or rec.invariant_warnings:
         d = rec.dispute
         d_rows: list[tuple[str, str]] = []
         if d.first_divergent_index is not None:
-            d_rows.append(("First Divergent Index (t*)", f'<span class="p4i-rc-mono">{d.first_divergent_index}</span>'))
+            d_rows.append(("First Divergent t*", f'<span class="p4i-rc-mono">{d.first_divergent_index}</span>'))
         if d.claimed_token or d.true_top1_token:
             d_rows.append(
                 (
                     "Token Mismatch",
-                    f'Claimed <code class="p4i-rc-mono">&quot;{escape_text(d.claimed_token, single_line=True)}&quot;</code> '
-                    f'vs True Top-1 <code class="p4i-rc-mono">&quot;{escape_text(d.true_top1_token, single_line=True)}&quot;</code>',
+                    f'<code class="p4i-rc-mono">&quot;{escape_text(d.claimed_token, single_line=True)}&quot;</code> '
+                    f'vs <code class="p4i-rc-mono">&quot;{escape_text(d.true_top1_token, single_line=True)}&quot;</code>',
                 )
             )
         if d.margin_gap_milli is not None:
-            d_rows.append(("Logprob Margin Gap", f'<span class="p4i-rc-mono">{escape_text(format_milli_nats(d.margin_gap_milli))}</span>'))
+            d_rows.append(("Margin Gap", f'<span class="p4i-rc-mono">{escape_text(format_milli_nats(d.margin_gap_milli))}</span>'))
         if d.prefix_sha256:
             d_rows.append(("Prefix SHA-256", _html_hash_dd(d.prefix_sha256, include_copy=copy_enabled, label="prefix_sha256")))
         if d.committee_vote:
-            d_rows.append(("Committee Verdict", f'<span class="p4i-rc-mono">{escape_text(d.committee_vote, single_line=True)}</span>'))
-        if d.slashed_peers:
-            d_rows.append(("Slashed Peers", f'<span class="p4i-rc-mono">{escape_text(", ".join(d.slashed_peers), single_line=True)}</span>'))
+            d_rows.append(("Committee Vote", escape_text(d.committee_vote, single_line=True)))
         if d.reason:
-            d_rows.append(("Slash Reason", escape_text(d.reason, single_line=True)))
+            d_rows.append(("Reason", escape_text(d.reason, single_line=True)))
         for warn in rec.invariant_warnings:
-            d_rows.append(("Invariant Alert", f'<span class="p4i-rc-mono">{escape_text(warn, single_line=True)}</span>'))
-        d_dl = "\n".join(f'          <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in d_rows)
-        d_heading = (
-            "Model-Substitution Fraud Proof (p4i_dispute_step)"
-            if (d.present or rec.status_kind == "slashed")
-            else "Consensus &amp; Accounting Integrity Alert"
-        )
-        dispute_html = (
-            '      <section class="p4i-rc-panel p4i-rc-panel-danger" aria-label="Fraud Proof and Integrity Alerts">\n'
-            '        <div class="p4i-rc-panel-head">\n'
-            f'          <h2 class="p4i-rc-panel-label">{d_heading}</h2>\n'
-            '          <span class="p4i-rc-pill p4i-rc-pill-rose">SLASH / ALERT</span>\n'
-            '        </div>\n'
-            '        <dl class="p4i-rc-dl">\n'
-            f"{d_dl}\n"
-            '        </dl>\n'
-            '      </section>\n'
+            d_rows.append(("Integrity Alert", f'<span class="p4i-rc-mono">{escape_text(warn, single_line=True)}</span>'))
+        dispute_group = (
+            '        <section class="p4i-rc-group" aria-label="Dispute and Integrity Details">\n'
+            '          <h2 class="p4i-rc-group-title">Dispute &amp; Integrity</h2>\n'
+            f"{_html_dl(d_rows)}\n"
+            "        </section>\n"
         )
 
-    # Commit-Reveal, PoGT, and BIP-340 sections
-    cr = rec.commit_reveal
-    cr_rows = [
-        ("Commit Scheme", f'<span class="p4i-rc-mono">{escape_text(cr.scheme, single_line=True)}</span>'),
-        ("Worker Commit (C_A)", _html_hash_dd(cr.worker_commit_sha256, include_copy=copy_enabled, label="worker commit")),
-        ("Verifier Commit (C_B)", _html_hash_dd(cr.verifier_commit_sha256, include_copy=copy_enabled, label="verifier commit")),
-        ("Commit-Reveal State", escape_text(_commit_status_label(cr))),
-        ("VRF Ticket", _html_hash_dd(cr.vrf_ticket, include_copy=copy_enabled, label="VRF ticket")),
-    ]
-    cr_dl = "\n".join(f'          <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in cr_rows)
-
-    pogt_rows = [
-        ("PoGT Merkle Root", _html_hash_dd(rec.pogt.merkle_root, include_copy=copy_enabled, label="PoGT Merkle root")),
-        ("PoGT Commitment", _html_hash_dd(rec.pogt.commitment_hash, include_copy=copy_enabled, label="PoGT commitment")),
-        ("PoGT Verdict", f'<span class="p4i-rc-mono">{escape_text(rec.pogt.verdict, single_line=True)}</span>'),
-        ("Trace Steps", f'<span class="p4i-rc-mono">{rec.pogt.step_count if rec.pogt.step_count is not None else "n/a"}</span>'),
-        ("Tool Transcript Root", _html_hash_dd(rec.pogt.tool_transcript_merkle_root, include_copy=copy_enabled, label="tool transcript root")),
-        ("Worker BIP-340 Sig", _html_hash_dd(rec.sig_bip340, include_copy=copy_enabled, label="worker BIP-340 signature")),
-        ("Verifier BIP-340 Sig", _html_hash_dd(rec.verifier_sig_bip340, include_copy=copy_enabled, label="verifier BIP-340 signature")),
-        (
-            "Signature Check",
-            "Verified"
-            if rec.sig_verified is True
-            else ("Verification Failed" if rec.sig_verified is False else "Signature Recorded"),
-        ),
-    ]
-    pogt_dl = "\n".join(f'          <div class="p4i-rc-kv"><dt>{k}</dt><dd>{v}</dd></div>' for k, v in pogt_rows)
-
-    # Zero-sum accounting table
-    acct_panel_cls = "p4i-rc-panel p4i-rc-panel-ok" if a.zero_sum_conserved else "p4i-rc-panel p4i-rc-panel-danger"
-    drift_pill_cls = "p4i-rc-pill-emerald" if a.zero_sum_conserved else "p4i-rc-pill-rose"
-    drift_pill_txt = (
-        "supply_drift=0 · ZERO-SUM CONSERVED"
-        if a.zero_sum_conserved
-        else f"supply_drift={a.computed_supply_drift} · DRIFT DETECTED"
-    )
+    # Group 5: Exact Zero-Sum Satoshi Ledger
     eq_cls = "p4i-rc-eq p4i-rc-eq-ok" if a.zero_sum_conserved else "p4i-rc-eq p4i-rc-eq-bad"
+    drift_tag = "CONSERVED" if a.zero_sum_conserved else "DRIFT DETECTED"
     eq_text = escape_text(
-        f"Total In ({a.total_in:,} sats) == Total Out ({a.total_out:,} sats)  |  "
-        f"{a.equation_str}  |  supply_drift={a.computed_supply_drift}",
+        f"{a.equation_str}  |  supply_drift={a.computed_supply_drift} ({drift_tag})",
         single_line=True,
     )
 
-    # Embedded SVG drawer
-    svg_drawer = ""
+    # Nested quiet sub-drawers for SVG & raw JSON
+    svg_sub = ""
     if include_svg_preview:
-        svg_markup = render_svg_badge(rec)
-        svg_drawer = (
-            '      <details class="p4i-rc-details">\n'
-            '        <summary>Standalone Dark-Mode SVG Proof Badge Preview</summary>\n'
-            '        <div class="p4i-rc-svg-box">\n'
-            f"{svg_markup}\n"
-            '        </div>\n'
-            '      </details>\n'
+        svg_sub = (
+            '        <details class="p4i-rc-sub-details">\n'
+            "          <summary>SVG badge preview</summary>\n"
+            '          <div class="p4i-rc-svg-box">\n'
+            f"{render_svg_badge(rec)}\n"
+            "          </div>\n"
+            "        </details>\n"
         )
 
-    # Raw canonical JSON drawer (strictly escaped)
-    raw_json_pretty = json.dumps(rec.raw_receipt, indent=2, sort_keys=True, ensure_ascii=False)
-    raw_json_escaped = escape_text(raw_json_pretty, single_line=False)
+    raw_json_escaped = escape_text(
+        json.dumps(rec.raw_receipt, indent=2, sort_keys=True, ensure_ascii=False),
+        single_line=False,
+    )
 
     article_html = (
-        '    <article class="p4i-rc-card" aria-label="Pay4Inference Consensus Proof Audit Card">\n'
-        f'      <div class="p4i-rc-accent-{escape_text(rec.status_kind)}" aria-hidden="true"></div>\n'
-        '      <div class="p4i-rc-body">\n'
-        '        <header class="p4i-rc-header">\n'
-        '          <div class="p4i-rc-title-group">\n'
-        '            <div class="p4i-rc-title-row">\n'
-        '              <h1 class="p4i-rc-title">Pay4Inference Consensus Audit Card</h1>\n'
-        f'              <span class="p4i-rc-pill p4i-rc-pill-cyan">{escape_text(rec.protocol, single_line=True)}</span>\n'
-        f'              <span class="p4i-rc-pill p4i-rc-pill-violet">{escape_text(a.rail, single_line=True)}</span>\n'
-        '            </div>\n'
-        f'            <p class="p4i-rc-sub">Job: {escape_text(rec.job_id, single_line=True)} · {escape_text(rec.timestamp_display, single_line=True)}</p>\n'
-        '          </div>\n'
-        f'          <span class="p4i-rc-pill p4i-rc-pill-lg {st["css_class"]}">{escape_text(st["label"], single_line=True)}</span>\n'
-        '        </header>\n'
-        '        <section class="p4i-rc-panel" aria-label="Advertised Model Pinning">\n'
-        '          <div class="p4i-rc-panel-head">\n'
-        '            <h2 class="p4i-rc-panel-label">Advertised Model &amp; Cryptographic Pin</h2>\n'
-        '            <span class="p4i-rc-pill p4i-rc-pill-cyan">SAME-AS-ADVERTISED</span>\n'
-        '          </div>\n'
-        '          <dl class="p4i-rc-dl">\n'
-        f"{model_dl}\n"
-        '          </dl>\n'
-        '        </section>\n'
-        '        <section class="p4i-rc-grid-2" aria-label="Worker Peer A and Independent Verifier Peer B">\n'
-        f'{_html_peer_card(rec.worker, is_verifier=False, include_copy=copy_enabled)}\n'
-        f'{_html_peer_card(rec.verifier, is_verifier=True, include_copy=copy_enabled)}\n'
-        '        </section>\n'
-        f"{extra_html}"
-        f"{dispute_html}"
-        '        <section class="p4i-rc-grid-2" aria-label="Commit-Reveal, PoGT Root, and BIP-340 Signature">\n'
-        '          <div class="p4i-rc-panel">\n'
-        '            <div class="p4i-rc-panel-head">\n'
-        '              <h2 class="p4i-rc-panel-label">Sealed Commit-Reveal &amp; VRF</h2>\n'
-        f'              <span class="p4i-rc-pill p4i-rc-pill-violet">{escape_text(_commit_status_label(cr))}</span>\n'
-        '            </div>\n'
-        '            <dl class="p4i-rc-dl">\n'
-        f"{cr_dl}\n"
-        '            </dl>\n'
-        '          </div>\n'
-        '          <div class="p4i-rc-panel">\n'
-        '            <div class="p4i-rc-panel-head">\n'
-        '              <h2 class="p4i-rc-panel-label">PoGT Root &amp; BIP-340 Signature</h2>\n'
-        f'              <span class="p4i-rc-pill p4i-rc-pill-cyan">{escape_text(rec.pogt.verdict, single_line=True)}</span>\n'
-        '            </div>\n'
-        '            <dl class="p4i-rc-dl">\n'
-        f"{pogt_dl}\n"
-        '            </dl>\n'
-        '          </div>\n'
-        '        </section>\n'
-        f'        <section class="{acct_panel_cls}" aria-label="Zero-Sum Satoshi Breakdown">\n'
-        '          <div class="p4i-rc-panel-head">\n'
-        '            <h2 class="p4i-rc-panel-label">Exact Zero-Sum Satoshi Breakdown</h2>\n'
-        f'            <span class="p4i-rc-pill {drift_pill_cls}">{escape_text(drift_pill_txt)}</span>\n'
-        '          </div>\n'
-        '          <div class="p4i-rc-table-wrap">\n'
+        '    <article class="p4i-rc-card" aria-label="Pay4Inference Proof Card">\n'
+        '      <div class="p4i-rc-front">\n'
+        '        <header class="p4i-rc-head">\n'
+        '          <h1 class="p4i-rc-verdict">\n'
+        f'            <span class="p4i-rc-dot p4i-rc-dot-{ff["css_state"]}" aria-hidden="true">{dot_glyph}</span>\n'
+        f'            <span>{escape_text(ff["verdict_text"], single_line=True)}</span>\n'
+        "          </h1>\n"
+        f'          <span class="p4i-rc-proto">{escape_text(rec.protocol, single_line=True)}</span>\n'
+        "        </header>\n"
+        '        <div class="p4i-rc-facts">\n'
+        '          <div class="p4i-rc-fact">\n'
+        '            <span class="p4i-rc-label">Model</span>\n'
+        f'            <span class="p4i-rc-val" title="{escape_text(rec.advertised_model_id, single_line=True)}">{escape_text(ff["model_text"], single_line=True)}</span>\n'
+        "          </div>\n"
+        '          <div class="p4i-rc-fact">\n'
+        '            <span class="p4i-rc-label">Match</span>\n'
+        f'            <span class="p4i-rc-val p4i-rc-val-{ff["css_state"]}">{escape_text(ff["match_text"], single_line=True)}</span>\n'
+        "          </div>\n"
+        "        </div>\n"
+        "      </div>\n"
+        '      <details class="p4i-rc-drawer">\n'
+        '        <summary class="p4i-rc-summary">Proof details</summary>\n'
+        '        <div class="p4i-rc-drawer-body">\n'
+        '          <section class="p4i-rc-group" aria-label="Model and Weights Pin">\n'
+        '            <h2 class="p4i-rc-group-title">Model &amp; Pinning</h2>\n'
+        f"{_html_dl(model_rows)}\n"
+        "          </section>\n"
+        '          <section class="p4i-rc-group" aria-label="Peer Consensus">\n'
+        '            <h2 class="p4i-rc-group-title">Peer Consensus</h2>\n'
+        f"{_html_dl(peer_rows)}\n"
+        "          </section>\n"
+        '          <section class="p4i-rc-group" aria-label="Commit-Reveal, PoGT Root, and BIP-340 Signatures">\n'
+        '            <h2 class="p4i-rc-group-title">Commit-Reveal, PoGT &amp; Signatures</h2>\n'
+        f"{_html_dl(crypto_rows)}\n"
+        "          </section>\n"
+        f"{dispute_group}"
+        '          <section class="p4i-rc-group" aria-label="Exact Zero-Sum Satoshi Ledger">\n'
+        f'            <h2 class="p4i-rc-group-title">Satoshi Ledger ({escape_text(a.rail, single_line=True)})</h2>\n'
         '            <table class="p4i-rc-table">\n'
-        '              <thead>\n'
-        '                <tr><th>Flow</th><th>Category</th><th>Amount (Exact Integer Sats)</th></tr>\n'
-        '              </thead>\n'
-        '              <tbody>\n'
-        f'                <tr><td>Inflow</td><td>Buyer Escrow In</td><td class="p4i-rc-num">{a.escrow_in:,} sats</td></tr>\n'
-        f'                <tr><td>Inflow</td><td>Slashed Bond In</td><td class="p4i-rc-num">{a.slashed_bond:,} sats</td></tr>\n'
-        f'                <tr><td>Outflow</td><td>Worker Peer A Payout</td><td class="p4i-rc-num">{a.worker_payout:,} sats</td></tr>\n'
-        f'                <tr><td>Outflow</td><td>Independent Verifier Peer B Payout</td><td class="p4i-rc-num">{a.verifier_payout:,} sats</td></tr>\n'
-        f'                <tr><td>Outflow</td><td>Buyer Refund</td><td class="p4i-rc-num">{a.buyer_refund:,} sats</td></tr>\n'
-        f'                <tr><td>Outflow</td><td>Challenger Slash Bounty</td><td class="p4i-rc-num">{a.challenger_bounty:,} sats</td></tr>\n'
-        f'                <tr><td>Outflow</td><td>Protocol Slash Burn</td><td class="p4i-rc-num">{a.slash_burn:,} sats</td></tr>\n'
-        '              </tbody>\n'
-        '            </table>\n'
-        '          </div>\n'
-        f'          <div class="{eq_cls}">{eq_text}</div>\n'
-        '        </section>\n'
-        f"{svg_drawer}"
-        '        <details class="p4i-rc-details">\n'
-        '          <summary>Canonical Receipt JSON (Escaped Read-Only Inspection)</summary>\n'
-        f'          <pre class="p4i-rc-pre"><code>{raw_json_escaped}</code></pre>\n'
-        '        </details>\n'
-        '      </div>\n'
-        '      <footer class="p4i-rc-footer">\n'
-        '        <!-- ## In Plain English -->\n'
-        '        <h2>In Plain English &amp; Verification Scope</h2>\n'
-        '        <p>This offline audit card summarizes one AI inference job: which model file fingerprint was requested, whether an independent second peer running that same model matched the answer, and how every satoshi moved with zero rounding drift.</p>\n'
-        '        <p>Verification boundary (unaudited beta): receipt structure and exact integer zero-sum accounting are verified locally by this card renderer on an experimental, unaudited open-source research beta — not financial or investment advice, and no promise of price, liquidity, or return. Valid signatures prove key possession only, not distinct human operators; public addresses do not prove real-world identity. A valid QWork hash proves the work-function output, not which GPU ran chat. Same-as-advertised peer checking relies on honest bonded verifiers and does not claim hardware enclave attestation.</p>\n'
-        '      </footer>\n'
-        '    </article>'
+        "              <thead><tr><th>Account</th><th>Exact Sats</th></tr></thead>\n"
+        "              <tbody>\n"
+        f'                <tr><td>Escrow In</td><td class="p4i-rc-num">{a.escrow_in:,} sats</td></tr>\n'
+        f'                <tr><td>Slashed Bond In</td><td class="p4i-rc-num">{a.slashed_bond:,} sats</td></tr>\n'
+        f'                <tr><td>Worker Payout</td><td class="p4i-rc-num">{a.worker_payout:,} sats</td></tr>\n'
+        f'                <tr><td>Verifier Payout</td><td class="p4i-rc-num">{a.verifier_payout:,} sats</td></tr>\n'
+        f'                <tr><td>Buyer Refund</td><td class="p4i-rc-num">{a.buyer_refund:,} sats</td></tr>\n'
+        f'                <tr><td>Challenger Bounty</td><td class="p4i-rc-num">{a.challenger_bounty:,} sats</td></tr>\n'
+        f'                <tr><td>Slash Burn</td><td class="p4i-rc-num">{a.slash_burn:,} sats</td></tr>\n'
+        "              </tbody>\n"
+        "            </table>\n"
+        f'            <div class="{eq_cls}">{eq_text}</div>\n'
+        "          </section>\n"
+        f"{svg_sub}"
+        '          <details class="p4i-rc-sub-details">\n'
+        "            <summary>Raw receipt JSON</summary>\n"
+        f'            <pre class="p4i-rc-pre"><code>{raw_json_escaped}</code></pre>\n'
+        "          </details>\n"
+        '          <footer class="p4i-rc-candor">\n'
+        "            <!-- ## In Plain English -->\n"
+        "            <p>In plain English: this offline receipt shows which model fingerprint was requested, whether an independent second peer matched it, and that every satoshi balanced with zero drift.</p>\n"
+        "            <p>Verification boundary (unaudited beta): receipt structure and exact integer conservation are verified locally on experimental, unaudited open-source research software — not financial or investment advice, and no promise of price, liquidity, or return. Valid signatures prove key possession only, not distinct human operators; public addresses do not prove real-world identity. A valid QWork hash proves the work-function output, not which GPU ran chat. Same-as-advertised checking relies on honest bonded peers and does not claim hardware enclave attestation.</p>\n"
+        "          </footer>\n"
+        "        </div>\n"
+        "      </details>\n"
+        "    </article>"
     )
 
     if not standalone:
@@ -2244,7 +1966,7 @@ def make_demo_receipt(kind: str = "settled") -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Render a p4i/v2 consensus receipt or slash proof JSON into standalone SVG and HTML audit cards."
+        description="Render a p4i/v2 consensus receipt or slash proof JSON into minimal SVG and HTML audit cards."
     )
     parser.add_argument("input_json", nargs="?", help="Path to receipt or slash proof JSON file.")
     parser.add_argument(

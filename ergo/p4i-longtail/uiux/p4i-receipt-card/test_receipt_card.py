@@ -2,14 +2,15 @@
 """Comprehensive Verification Suite for `p4i-receipt-card` (`receipt_card.py`).
 
 Tests:
-  1. `p4i/v2` CONSENSUS_VERIFIED_SETTLED SVG badge + HTML audit card rendering
-  2. `p4i/v2` MODEL_SUBSTITUTION_SLASHED fraud proof (`p4i_dispute_step`) rendering
+  1. Radical visual restraint: front face shows ONLY 3 crisp facts (Verdict, Model, Match);
+     hashes & ledger sit inside closed `<details>` in HTML and minimal 2-line footer in SVG
+  2. `p4i/v2` MODEL_SUBSTITUTION_SLASHED fraud proof (`Slashed · Refunded`, `t*`) rendering
   3. Legacy `p4i/v1` (`reexec_consensus`), live receipt wrappers, and minimal JSON inputs
   4. Exact-integer zero-sum satoshi conservation, supply-drift detection, and zero-float AST
   5. Self-verification (`B == A`) and verifier weights-mismatch invariant alerting
   6. Adversarial XSS & XML 1.0 injection payloads across every string field
   7. HTML5 well-formedness, unique IDs, zero external CDNs, zero unsafe DOM/JS sinks, `node --check`
-  8. WCAG 2.1 AA contrast ratio verification across the entire dark-mode theme palette
+  8. WCAG 2.1 AA contrast ratio verification across the entire obsidian theme palette
   9. CLI end-to-end execution (`--demo`, `--svg-out`, `--compact-svg-out`, `--html-out`)
  10. Strict hygiene (`candor_hygiene_gate.py --fail-on warn` = PASS 0/0/0, 0 `__pycache__`)
 """
@@ -76,7 +77,6 @@ class _StrictHTMLAuditParser(HTMLParser):
         self.tag_counts: dict[str, int] = {}
         self._in_script = False
         self._in_style = False
-        self._in_svg = 0
         self._buf: list[str] = []
 
     def _audit_attrs(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -102,8 +102,6 @@ class _StrictHTMLAuditParser(HTMLParser):
         t = tag.lower()
         self.tag_counts[t] = self.tag_counts.get(t, 0) + 1
         line, _ = self.getpos()
-        if t == "svg":
-            self._in_svg += 1
         if t not in VOID_HTML_TAGS:
             self.stack.append((t, line))
         if t == "script":
@@ -123,8 +121,6 @@ class _StrictHTMLAuditParser(HTMLParser):
         t = tag.lower()
         if t in VOID_HTML_TAGS:
             return
-        if t == "svg" and self._in_svg > 0:
-            self._in_svg -= 1
         if t == "script" and self._in_script:
             self.script_blocks.append("".join(self._buf))
             self._in_script = False
@@ -163,11 +159,12 @@ def _wcag_contrast_ratio(fg: str, bg: str) -> float:
 
 
 class TestP4IReceiptCard(unittest.TestCase):
-    def test_01_settled_consensus_v2_svg_and_html(self) -> None:
+    def test_01_settled_minimal_front_face_and_collapsible_details(self) -> None:
         receipt = rc.make_demo_receipt("settled")
         bundle = rc.render_both(receipt)
         norm: rc.NormalizedReceipt = bundle["normalized"]
         svg: str = bundle["svg"]
+        compact_svg: str = bundle["compact_svg"]
         html_doc: str = bundle["html"]
 
         self.assertEqual(norm.protocol, "p4i/v2")
@@ -177,30 +174,43 @@ class TestP4IReceiptCard(unittest.TestCase):
         self.assertEqual(norm.accounting.computed_supply_drift, 0)
         self.assertEqual(norm.invariant_warnings, ())
 
-        # SVG parses cleanly as standalone XML
+        # SVG parses cleanly, displays ONLY 3 front-face facts + minimal 2-line footer
         root = ET.fromstring(svg)
         self.assertTrue(root.tag.endswith("svg"))
+        text_nodes = [el for el in root.iter() if el.tag.rsplit("}", 1)[-1] == "text"]
+        self.assertEqual(len(text_nodes), 8, f"Expected crisp minimal 8 SVG text nodes (header+facts+2-line footer), got {len(text_nodes)}")
         for expected in (
-            "staccs/Inkling-2-Mini-QWork-IQ4",
-            "140d1f59087adc50",
-            "farm-inkling-iq4-peer-a",
-            "farm-inkling-iq4-peer-b",
+            "Verified by peer",
+            "Inkling-IQ4",
+            "100% · 0-sum settled",
+            "weights 140d1f59..d2a4da",
+            "pogt a841a736..411762",
+            "sig 2a826b53..8ba1bf",
             "MATCH",
-            "100.00%",
-            "112233445566",
-            "ffeeddccbbaa",
-            "a841a736720c43",
-            "2a826b5387864d",
-            "1,250 sats",
-            "1,000 sats",
-            "250 sats",
             "supply_drift=0",
         ):
-            self.assertIn(expected, svg, f"Missing expected content in settled SVG: {expected}")
+            self.assertIn(expected, svg, f"Missing expected content in minimal SVG: {expected}")
 
-        # HTML contains full unclipped hashes & zero-sum accounting
-        for expected_html in (
-            "<!DOCTYPE html>",
+        ET.fromstring(compact_svg)
+        self.assertIn("Verified by peer", compact_svg)
+        self.assertIn("Inkling-IQ4", compact_svg)
+
+        # HTML front face is radically uncluttered (zero 64-char hashes above <details>)
+        m_front = re.search(r'<div class="p4i-rc-front">(.*?)</div>\s*<details class="p4i-rc-drawer">', html_doc, re.DOTALL)
+        self.assertIsNotNone(m_front, "Front face container followed by closed details drawer not found")
+        front_html = m_front.group(1)
+        self.assertIn("Verified by peer", front_html)
+        self.assertIn("Inkling-IQ4", front_html)
+        self.assertIn("100% · 0-sum settled", front_html)
+        self.assertNotIn(receipt["model_weights_sha256"], front_html)
+        self.assertNotIn(receipt["pogt_commitment"]["merkle_root"], front_html)
+        self.assertNotIn(receipt["worker_signature_hex"], front_html)
+        self.assertNotIn('<details class="p4i-rc-drawer" open', html_doc)
+
+        # All cryptographic hashes & satoshi ledger live cleanly inside <details>
+        details_part = html_doc.split('<details class="p4i-rc-drawer">', 1)[1]
+        for expected_detail in (
+            "Proof details",
             "staccs/Inkling-2-Mini-QWork-IQ4",
             receipt["model_weights_sha256"],
             receipt["commit_reveal"]["worker_commit_sha256"],
@@ -214,7 +224,7 @@ class TestP4IReceiptCard(unittest.TestCase):
             "1,000 sats",
             "250 sats",
         ):
-            self.assertIn(expected_html, html_doc, f"Missing expected content in settled HTML: {expected_html}")
+            self.assertIn(expected_detail, details_part, f"Missing expected detail in HTML drawer: {expected_detail}")
 
     def test_02_model_substitution_slash_proof_svg_and_html(self) -> None:
         receipt = rc.make_demo_receipt("slash")
@@ -236,33 +246,31 @@ class TestP4IReceiptCard(unittest.TestCase):
         root = ET.fromstring(svg)
         self.assertTrue(root.tag.endswith("svg"))
         for expected in (
-            "SLASHED",
+            "Slashed · Refunded",
+            "Inkling-IQ4",
+            "Mismatch (t*=14) · 0-sum settled",
             "MISMATCH",
-            "MODEL SUBSTITUTION FRAUD PROOF",
             "t*=14",
-            "approx",
-            "481763aa",
-            "4.820 nats",
-            "10,000 sats",
-            "1,250 sats",
-            "5,000 / 5,000",
+            "refund 1,250 sats",
             "supply_drift=0",
         ):
             self.assertIn(expected, svg, f"Missing expected slash proof field in SVG: {expected}")
 
         for expected_html in (
+            "Slashed · Refunded",
+            "Inkling-IQ4",
             "MODEL_SUBSTITUTION_DETECTED",
             "tiebreaker-inkling-iq4-peer-c",
             "Tie-Breaker Peer C",
             receipt["dispute_step"]["prefix_sha256"],
             "10,000 sats",
             "5,000 sats",
+            "4.820 nats",
             "supply_drift=0",
         ):
             self.assertIn(expected_html, html_doc, f"Missing expected slash proof field in HTML: {expected_html}")
 
     def test_03_legacy_v1_wrapper_and_minimal_json(self) -> None:
-        # p4i/v1 reexec_consensus layout from p4i_graph_rail.py
         v1_receipt = {
             "verdict": "CONSENSUS_VERIFIED_SETTLED",
             "reexec_consensus": {
@@ -324,22 +332,20 @@ class TestP4IReceiptCard(unittest.TestCase):
         self.assertEqual(v1_norm.status_kind, "verified")
         ET.fromstring(rc.render_svg_badge(v1_norm))
 
-        # Minimal sparse receipt renders safely without raising
         sparse_bundle = rc.render_both({"job_id": "job-minimal"})
         self.assertEqual(sparse_bundle["normalized"].status_kind, "pending")
         ET.fromstring(sparse_bundle["svg"])
+        self.assertIn("Pending peer check", sparse_bundle["html"])
         self.assertIn("job-minimal", sparse_bundle["html"])
 
-        # Embeddable fragment mode (standalone=False) has no <html> wrapper
         frag = rc.render_html_card(v1_norm, standalone=False)
         self.assertTrue(frag.lstrip().startswith("<article "))
         self.assertNotIn("<!DOCTYPE html>", frag)
 
     def test_04_supply_drift_detection_and_zero_float_ast(self) -> None:
-        # Independent conservation check catches tampered satoshi totals even if receipt claims drift=0
         tampered = rc.make_demo_receipt("settled")
-        tampered["escrow_accounting"]["worker_payout"] = 1001  # 1 sat inflation
-        tampered["escrow_accounting"]["supply_drift"] = 0  # liar claims 0
+        tampered["escrow_accounting"]["worker_payout"] = 1001
+        tampered["escrow_accounting"]["supply_drift"] = 0
         norm = rc.normalize_receipt(tampered)
         self.assertFalse(norm.accounting.zero_sum_conserved)
         self.assertEqual(norm.accounting.computed_supply_drift, -1)
@@ -349,17 +355,15 @@ class TestP4IReceiptCard(unittest.TestCase):
         svg = rc.render_svg_badge(norm)
         html_doc = rc.render_html_card(norm)
         ET.fromstring(svg)
-        self.assertIn("DRIFT ALERT", svg)
-        self.assertIn("INTEGRITY ALERT", svg)
+        self.assertIn("Integrity alert", svg)
+        self.assertIn("Supply drift (-1)", svg)
         self.assertIn("DRIFT DETECTED", html_doc)
 
-        # Reject floats in exact integer accounting fields
         float_bad = rc.make_demo_receipt("settled")
         float_bad["escrow_accounting"]["worker_payout"] = 999.5
         with self.assertRaises(ValueError):
             rc.normalize_receipt(float_bad)
 
-        # AST audit: receipt_card.py itself uses ZERO float literals and ZERO float() calls
         tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"), filename=str(MODULE_PATH))
         float_nodes: list[str] = []
         for node in ast.walk(tree):
@@ -370,23 +374,25 @@ class TestP4IReceiptCard(unittest.TestCase):
         self.assertEqual(float_nodes, [], f"Float usage detected in receipt_card.py: {float_nodes}")
 
     def test_05_self_verification_and_weights_mismatch_alerts(self) -> None:
-        # Case A: Verifier uses same pubkey as worker (self-verification violation)
         self_ver = rc.make_demo_receipt("settled")
         self_ver["reexec_envelopes"][0]["verifier_pubkey"] = self_ver["worker"]["worker_pubkey"]
         norm_a = rc.normalize_receipt(self_ver)
         self.assertEqual(norm_a.verifier.distinct_from_worker, False)
         self.assertEqual(norm_a.status_kind, "alert")
         self.assertTrue(any("SELF_VERIFICATION_VIOLATION" in w for w in norm_a.invariant_warnings))
-        self.assertIn("SELF-VERIFY FAIL", rc.render_svg_badge(norm_a))
+        svg_a = rc.render_svg_badge(norm_a)
+        self.assertIn("Integrity alert", svg_a)
+        self.assertIn("SELF_VERIFICATION_VIOLATION", svg_a)
 
-        # Case B: Verifier ran a different model_weights_sha256 than advertised
         wrong_w = rc.make_demo_receipt("settled")
         wrong_w["reexec_envelopes"][0]["model_weights_sha256"] = "00" * 32
         norm_b = rc.normalize_receipt(wrong_w)
         self.assertEqual(norm_b.verifier.weights_match_advertised, False)
         self.assertEqual(norm_b.status_kind, "alert")
         self.assertTrue(any("VERIFIER_WEIGHTS_MISMATCH" in w for w in norm_b.invariant_warnings))
-        self.assertIn("WEIGHTS MISMATCH", rc.render_svg_badge(norm_b))
+        svg_b = rc.render_svg_badge(norm_b)
+        self.assertIn("Integrity alert", svg_b)
+        self.assertIn("VERIFIER_WEIGHTS_MISMATCH", svg_b)
 
     def test_06_adversarial_xss_and_xml_injection_neutralization(self) -> None:
         xss_1 = 'Inkling"><script>alert(1)</script><svg onload=alert(2)>'
@@ -411,7 +417,6 @@ class TestP4IReceiptCard(unittest.TestCase):
         compact_svg = bundle["compact_svg"]
         html_doc = bundle["html"]
 
-        # 1. Both SVGs MUST parse cleanly as strict XML 1.0 with zero injected tags or event handlers
         for label, xml_str in (("svg", svg), ("compact_svg", compact_svg)):
             root = ET.fromstring(xml_str)
             forbidden_tags = {"script", "foreignobject", "iframe", "img", "object", "embed", "a"}
@@ -434,7 +439,6 @@ class TestP4IReceiptCard(unittest.TestCase):
             if label == "svg":
                 self.assertIn("&lt;img src=x onerror=alert(4)&gt;", xml_str)
 
-        # 2. HTML audit card MUST parse cleanly with zero injected tags, zero on* attrs, zero unescaped payloads
         parser = _StrictHTMLAuditParser()
         parser.feed(html_doc)
         parser.close()
@@ -465,7 +469,6 @@ class TestP4IReceiptCard(unittest.TestCase):
         self.assertIn("Content-Security-Policy", html_doc)
         self.assertIn("default-src 'none'", html_doc)
 
-        # Check zero forbidden DOM/JS sinks in BOTH receipt_card.py source AND rendered HTML/SVG
         forbidden_sinks = (
             ("inner" + "HTML"),
             ("outer" + "HTML"),
@@ -491,7 +494,6 @@ class TestP4IReceiptCard(unittest.TestCase):
         ):
             self.assertNotIn(cdn_host, html_doc.lower())
 
-        # Verify progressive enhancement JS with `node --check` if node is available
         node_bin = shutil.which("node")
         if node_bin is not None:
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -500,7 +502,6 @@ class TestP4IReceiptCard(unittest.TestCase):
                 proc = subprocess.run([str(node_bin), "--check", str(js_path)], capture_output=True, text=True)
                 self.assertEqual(proc.returncode, 0, f"node --check failed:\n{proc.stderr}")
 
-        # Verify no-script mode emits zero <script> tags and strict script-src 'none'
         no_js_html = rc.render_html_card(rc.make_demo_receipt("settled"), include_copy_script=False)
         p2 = _StrictHTMLAuditParser()
         p2.feed(no_js_html)
@@ -516,19 +517,19 @@ class TestP4IReceiptCard(unittest.TestCase):
             (pal["text"], pal["panel"]),
             (pal["text_2"], pal["surface"]),
             (pal["text_2"], pal["panel"]),
+            (pal["muted"], pal["bg"]),
             (pal["muted"], pal["surface"]),
             (pal["muted"], pal["panel"]),
-            (pal["muted"], pal["panel_alt"]),
             (pal["emerald"], pal["emerald_bg"]),
+            (pal["emerald"], pal["surface"]),
             (pal["emerald"], pal["panel"]),
-            (pal["rose_fg_pill"], pal["rose_bg"]),
-            (pal["rose_fg_pill"], pal["rose_panel"]),
-            (pal["amber_fg_pill"], pal["amber_bg"]),
+            (pal["rose"], pal["rose_bg"]),
+            (pal["rose"], pal["surface"]),
+            (pal["rose"], pal["panel"]),
+            (pal["amber"], pal["amber_bg"]),
+            (pal["amber"], pal["surface"]),
             (pal["cyan"], pal["cyan_bg"]),
             (pal["cyan"], pal["panel"]),
-            (pal["cyan"], pal["panel_alt"]),
-            (pal["violet"], pal["violet_bg"]),
-            (pal["violet"], pal["panel"]),
         )
         for fg, bg in text_pairs:
             ratio = _wcag_contrast_ratio(fg, bg)
@@ -565,7 +566,6 @@ class TestP4IReceiptCard(unittest.TestCase):
             ET.fromstring(svg_a.read_text(encoding="utf-8"))
             ET.fromstring(compact_a.read_text(encoding="utf-8"))
 
-            # Determinism: rendering the same JSON input twice yields byte-identical SVG and HTML
             in_json = tmp / "slash.json"
             in_json.write_text(json.dumps(rc.make_demo_receipt("slash")), encoding="utf-8")
             svg_b1, svg_b2 = tmp / "s1.svg", tmp / "s2.svg"
@@ -584,7 +584,6 @@ class TestP4IReceiptCard(unittest.TestCase):
         self.assertTrue(CANDOR_GATE.is_file(), "candor_hygiene_gate.py not found")
         self.assertTrue(README_PATH.is_file(), "README.md not found")
 
-        # Verify zero __pycache__ / .pyc clutter inside pack directory
         pycache_hits = list(HERE.rglob("__pycache__")) + list(HERE.rglob("*.pyc"))
         self.assertEqual(pycache_hits, [], f"Bytecode clutter found: {pycache_hits}")
 

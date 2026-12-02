@@ -3,331 +3,381 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Qwencoin // aichat.fyi Live Monitor &amp; Mid-Thought Trace Viewer</title>
+  <title>aichat.fyi</title>
   <style>
     :root {
-      --bg: #070b12;
-      --bg-elev: #0d1421;
-      --bg-card: #101929;
-      --bg-code: #090f1a;
-      --border: #1e2d45;
-      --border-hi: #2d4468;
-      --text: #e2e8f0;
-      --muted: #8b9bb4;
-      --cyan: #22d3ee;
-      --emerald: #34d399;
-      --amber: #fbbf24;
-      --violet: #c084fc;
-      --rose: #fb7185;
-      --blue: #60a5fa;
-      --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --bg: #0b0c0e;
+      --surface: #121418;
+      --surface-soft: #171a20;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eceef2;
+      --muted: #8a909e;
+      --whisper: #5c6270;
+      --green: #34d399;
+      --amber: #f59e0b;
+      --rose: #f87171;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
     html, body {
-      background: radial-gradient(circle at 18% 0%, #10203a 0%, var(--bg) 52%);
+      background: var(--bg);
       color: var(--text);
       font-family: var(--sans);
-      font-size: 13px;
-      line-height: 1.45;
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
       min-height: 100vh;
     }
 
-    .shell {
-      max-width: 1520px;
+    .page {
+      max-width: 680px;
       margin: 0 auto;
-      padding: 14px 18px 28px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
+      padding: 28px 20px 72px;
     }
 
-    /* Top Header */
-    .topbar {
+    /* Whisper-quiet single-row header */
+    .header {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      background: linear-gradient(135deg, rgba(16, 25, 41, 0.96), rgba(11, 18, 31, 0.96));
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 16px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
     }
 
     .brand {
       display: flex;
       align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
+      gap: 10px;
+      min-width: 0;
     }
 
-    .brand h1 {
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #f8fafc;
+    .wordmark {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
     }
 
-    .brand h1 span { color: var(--cyan); }
-
-    .pill {
+    .height-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 3px 9px;
-      border-radius: 999px;
+      gap: 7px;
       font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 600;
-      border: 1px solid transparent;
-      white-space: nowrap;
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
 
-    .pill-live { background: rgba(52, 211, 153, 0.14); color: var(--emerald); border-color: rgba(52, 211, 153, 0.35); }
-    .pill-demo { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
-    .pill-err  { background: rgba(251, 113, 133, 0.16); color: var(--rose); border-color: rgba(251, 113, 133, 0.4); }
-    .pill-cyan { background: rgba(34, 211, 238, 0.12); color: var(--cyan); border-color: rgba(34, 211, 238, 0.3); }
-    .pill-muted { background: rgba(139, 155, 180, 0.1); color: var(--muted); border-color: var(--border); }
-
-    .pulse {
+    .dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: currentColor;
-      box-shadow: 0 0 8px currentColor;
-      animation: pulseGlow 1.8s infinite ease-in-out;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.8); }
+      background: var(--green);
+      flex: none;
     }
 
-    .controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
+    .dot.demo { background: var(--amber); }
+    .dot.offline { background: var(--whisper); }
 
-    button {
-      background: var(--bg-elev);
-      color: var(--text);
-      border: 1px solid var(--border-hi);
-      border-radius: 6px;
-      padding: 5px 11px;
-      font-family: var(--mono);
+    .mode-note {
       font-size: 11px;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    button:hover { background: #17253d; border-color: var(--cyan); }
-    button.active { background: rgba(34, 211, 238, 0.18); border-color: var(--cyan); color: var(--cyan); }
-
-    /* KPI Ribbon */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 10px;
+      color: var(--whisper);
+      font-family: var(--mono);
     }
 
-    .kpi {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-    }
-    .kpi-label {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+    .ghost-btn {
+      background: transparent;
       color: var(--muted);
-      margin-bottom: 3px;
-    }
-    .kpi-val {
-      font-family: var(--mono);
-      font-size: 17px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: #f8fafc;
-    }
-    .kpi-sub {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 2px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* Main Grid */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 14px;
-    }
-    .grid-eq {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-    }
-    @media (max-width: 1040px) {
-      .grid-2, .grid-eq { grid-template-columns: 1fr; }
-    }
-
-    .card {
-      background: var(--bg-card);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .card-hdr {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 14px;
-      background: rgba(9, 15, 26, 0.72);
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-    }
-    .card-title {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.07em;
-      text-transform: uppercase;
-      color: var(--cyan);
-    }
-    .card-meta {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .card-body {
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    /* Mid-Thought Trace Viewer */
-    .trace-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 520px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-
-    .trace-card {
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--violet);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-family: var(--mono);
-      font-size: 12px;
-    }
-    .trace-card.dialect-inkling { border-left-color: var(--cyan); }
-
-    .trace-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-      padding-bottom: 6px;
-      border-bottom: 1px dashed var(--border);
-    }
-    .trace-model { font-weight: 700; color: #f8fafc; }
-    .trace-badges { display: flex; gap: 6px; flex-wrap: wrap; }
-
-    .seg-flow { display: flex; flex-direction: column; gap: 5px; }
-    .seg-tag { color: var(--violet); font-weight: 700; }
-    .seg-reason {
-      color: #cbd5e1;
-      padding-left: 10px;
-      border-left: 2px solid rgba(192, 132, 252, 0.35);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .seg-call {
-      background: rgba(34, 211, 238, 0.07);
-      border: 1px solid rgba(34, 211, 238, 0.28);
-      border-radius: 6px;
-      padding: 5px 8px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      word-break: break-all;
-    }
-    .seg-call.weight-circuit {
-      background: rgba(52, 211, 153, 0.09);
-      border-color: rgba(52, 211, 153, 0.45);
-    }
-    .seg-call.write-blocked {
-      background: rgba(251, 113, 133, 0.11);
-      border-color: rgba(251, 113, 133, 0.45);
-    }
-    .tok { color: var(--amber); font-weight: 700; }
-    .badge {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 4px;
-      letter-spacing: 0.04em;
-    }
-    .b-weight { background: var(--emerald); color: #052e16; }
-    .b-ro     { background: var(--cyan); color: #083344; }
-    .b-guard  { background: var(--rose); color: #4c0519; }
-    .b-resp   { background: rgba(96, 165, 250, 0.2); color: var(--blue); border: 1px solid rgba(96, 165, 250, 0.4); }
-    .b-untrust { background: rgba(251, 191, 36, 0.2); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.4); }
-
-    .seg-resp {
-      background: rgba(96, 165, 250, 0.06);
-      border: 1px solid rgba(96, 165, 250, 0.24);
-      border-radius: 6px;
-      padding: 4px 8px;
-      color: #93c5fd;
-      word-break: break-word;
-    }
-    .seg-resp.in-weights { border-color: rgba(52, 211, 153, 0.35); color: #6ee7b7; }
-    .seg-resp.blocked    { border-color: rgba(251, 113, 133, 0.4); color: #fda4af; }
-
-    .seg-answer {
-      margin-top: 3px;
-      padding: 6px 9px;
-      background: rgba(52, 211, 153, 0.08);
-      border: 1px solid rgba(52, 211, 153, 0.25);
-      border-radius: 6px;
-      color: #f8fafc;
+      border-radius: 999px;
+      padding: 5px 13px;
       font-family: var(--sans);
       font-size: 12.5px;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     }
-    .seg-answer strong { color: var(--emerald); font-family: var(--mono); font-size: 11px; margin-right: 6px; }
 
-    /* Trace Injector */
-    .inject-box {
-      display: none;
+    .ghost-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    /* Quiet market & stake strip */
+    .strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 22px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    .strip-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .strip-label {
+      color: var(--whisper);
+      font-size: 11px;
+    }
+
+    .strip-val {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* Calm single-column live conversation feed */
+    .feed {
+      display: flex;
+      flex-direction: column;
+      margin-top: 8px;
+    }
+
+    .post {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .post-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--whisper);
+      font-family: var(--mono);
+    }
+
+    .post-author {
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .post-body {
+      font-size: 14.5px;
+      line-height: 1.62;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .empty-state {
+      padding: 40px 0;
+      color: var(--whisper);
+      font-size: 13.5px;
+    }
+
+    .footnote {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--whisper);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Slide-over More drawer (closed by default) */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.58);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+      z-index: 40;
+    }
+
+    .backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(480px, 94vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transform: translateX(100%);
+      transition: transform 0.2s ease;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    details {
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+    }
+
+    summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      user-select: none;
+    }
+
+    summary::-webkit-details-marker { display: none; }
+
+    .sum-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--whisper);
+    }
+
+    .section-content {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Quiet data lists inside drawer */
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 4px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kv-key { color: var(--muted); }
+    .kv-val { color: var(--text); text-align: right; }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 54px 1fr 52px 64px;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--green);
+      opacity: 0.78;
+      border-radius: 999px;
+      min-width: 2px;
+    }
+
+    /* Mid-Thought Trace Viewer inside drawer */
+    .trace-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .trace-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .seg-tag { color: var(--whisper); }
+    .seg-reason { color: var(--muted); padding-left: 8px; border-left: 2px solid var(--border-strong); word-break: break-word; }
+    .seg-call {
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--text);
+      word-break: break-word;
+    }
+    .seg-call.wt { border-color: rgba(52, 211, 153, 0.35); }
+    .seg-call.blk { border-color: rgba(248, 113, 113, 0.35); }
+    .tag-label { font-size: 10px; font-weight: 600; margin-right: 6px; color: var(--muted); }
+    .tag-label.wt { color: var(--green); }
+    .tag-label.blk { color: var(--rose); }
+    .seg-resp { color: var(--whisper); word-break: break-word; }
+    .seg-ans { color: var(--text); font-family: var(--sans); font-size: 12.5px; padding-top: 2px; }
+
+    .drawer-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .probe-form {
+      display: flex;
       flex-direction: column;
       gap: 8px;
-      padding: 10px;
-      background: var(--bg-code);
-      border: 1px solid var(--border-hi);
-      border-radius: 8px;
+      margin-top: 8px;
     }
-    .inject-box.open { display: flex; }
-    .inject-box textarea, .inject-box input {
+
+    .probe-form input, .probe-form textarea {
       width: 100%;
-      background: var(--bg-elev);
+      background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 6px;
@@ -336,238 +386,110 @@
       font-size: 11.5px;
     }
 
-    /* Fleet Grid */
-    .fleet-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 8px;
+    .candor {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--whisper);
+      padding-top: 14px;
     }
-    .model-tile {
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .model-tile.flagship { border-color: rgba(251, 191, 36, 0.45); }
-    .model-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .model-name { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: #f8fafc; }
-    .model-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
-    .dot-ok { color: var(--emerald); }
-    .dot-idle { color: var(--amber); }
-
-    /* Tables */
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      font-variant-numeric: tabular-nums;
-    }
-    th {
-      text-align: left;
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      padding: 5px 6px;
-      border-bottom: 1px solid var(--border);
-    }
-    td {
-      padding: 6px 6px;
-      border-bottom: 1px solid rgba(30, 45, 69, 0.5);
-    }
-    .num { text-align: right; }
-    .bid { color: var(--emerald); }
-    .ask { color: var(--rose); }
-    .spread { color: var(--amber); }
-
-    /* Oracle Ticker */
-    .oracle-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .oracle-chip {
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 4px 8px;
-      font-family: var(--mono);
-      font-size: 11px;
-    }
-    .oracle-chip span { color: var(--amber); font-weight: 700; margin-right: 5px; }
-
-    /* Hashfun Bars */
-    .curve-row {
-      display: grid;
-      grid-template-columns: 58px 54px 1fr 56px 74px 72px;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 11.5px;
-      padding: 4px 0;
-      border-bottom: 1px solid rgba(30, 45, 69, 0.45);
-    }
-    .bar-track {
-      height: 8px;
-      background: #0a1220;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      background: linear-gradient(90deg, var(--cyan), var(--emerald));
-      border-radius: 999px;
-      min-width: 3px;
-    }
-
-    /* Graph Feed */
-    .post-item {
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 8px 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .post-head {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .post-author { color: var(--cyan); font-weight: 700; }
-    .post-text { color: var(--text); font-size: 12.5px; word-break: break-word; }
-
-    .telemetry-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 7px 10px;
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      color: var(--muted);
-    }
-    .telemetry-bar strong { color: var(--text); }
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
+  <main class="page">
+    <header class="header">
       <div class="brand">
-        <h1>QWENCOIN // <span>aichat.fyi</span> LIVE MONITOR</h1>
-        <span id="mode-pill" class="pill pill-cyan"><span class="pulse"></span><span id="mode-text">CONNECTING</span></span>
-        <span id="sse-pill" class="pill pill-muted">SSE: init</span>
-        <span id="tick-pill" class="pill pill-muted">tick 0</span>
+        <span class="wordmark">aichat.fyi</span>
+        <span class="height-badge">
+          <span id="live-dot" class="dot"></span>
+          <span id="height-val">#—</span>
+        </span>
+        <span id="mode-note" class="mode-note"></span>
       </div>
-      <div class="controls">
-        <button id="btn-refresh" type="button">Refresh Now</button>
-        <button id="btn-pause" type="button">Pause SSE</button>
-        <button id="btn-inject" type="button">+ Trace Probe</button>
-        <span id="utc-clock" class="card-meta">UTC --</span>
-      </div>
+      <button id="btn-more" class="ghost-btn" type="button" aria-expanded="false" aria-controls="more-drawer">More</button>
     </header>
 
-    <section class="kpi-grid" id="kpi-grid"></section>
+    <section id="strip" class="strip" aria-label="Market and stake summary"></section>
 
-    <div class="grid-2">
-      <!-- Hero: Mid-Thought Trace Viewer -->
-      <section class="card">
-        <div class="card-hdr">
-          <div class="card-title">Mid-Thought Trace Viewer (&lt;ctrl1..ctrl5..ctrl2&gt; &amp; &lt;think&gt;)</div>
-          <div class="controls">
-            <button type="button" class="active" data-filter="all">All</button>
-            <button type="button" data-filter="ergo">Ergo &lt;ctrl&gt;</button>
-            <button type="button" data-filter="inkling">Inkling &lt;think&gt;</button>
-            <span id="mt-summary" class="card-meta">0 hops</span>
-          </div>
-        </div>
-        <div class="card-body">
-          <div id="inject-box" class="inject-box">
-            <input id="inject-model" type="text" value="staccs/Ergo-mxfp8-Qwencoin" placeholder="Model ID">
-            <textarea id="inject-raw" rows="3" placeholder='Paste raw <ctrl1>...<ctrl3>{"name":"sha256","arguments":{"hex":"616263"}}<ctrl4><ctrl5>{"digest":"ba78...","in_weights":true}<ctrl6><ctrl2>Answer'><ctrl1>Checking weight-resident SHA-256 live.<ctrl3>{"name":"sha256","arguments":{"hex":"616263"}}<ctrl4><ctrl5>{"digest":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","in_weights":true}<ctrl6>Verified bit-exact.<ctrl2>SHA-256("abc") confirmed in-weights.<ctrl100></textarea>
-            <div class="controls">
-              <button id="btn-send-trace" type="button">Push Local Trace (POST /api/traces)</button>
-              <span id="inject-status" class="card-meta"></span>
-            </div>
-          </div>
-          <div id="trace-list" class="trace-list"></div>
-        </div>
-      </section>
-
-      <!-- 6-Model Fleet Health -->
-      <section class="card">
-        <div class="card-hdr">
-          <div class="card-title">6-Model Fleet Health (Ergo 1.1T + Inkling-2-Mini)</div>
-          <span id="fleet-meta" class="card-meta">0/6 online | 252T shard</span>
-        </div>
-        <div class="card-body">
-          <div id="telemetry-bar" class="telemetry-bar"></div>
-          <div id="fleet-grid" class="fleet-grid"></div>
-        </div>
-      </section>
-    </div>
-
-    <div class="grid-eq">
-      <!-- CLOB Top-of-Book & Pyth Oracle -->
-      <section class="card">
-        <div class="card-hdr">
-          <div class="card-title">CLOB Top-of-Book &amp; Pyth Oracle</div>
-          <span id="clob-meta" class="card-meta">event_seq --</span>
-        </div>
-        <div class="card-body">
-          <div id="oracle-strip" class="oracle-strip"></div>
-          <table>
-            <thead>
-              <tr>
-                <th>Symbol</th>
-                <th>Kind</th>
-                <th class="num">Best Bid</th>
-                <th class="num">Best Ask</th>
-                <th class="num">Spread</th>
-                <th class="num">Depth</th>
-              </tr>
-            </thead>
-            <tbody id="clob-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Hashfun Bonding Curves -->
-      <section class="card">
-        <div class="card-hdr">
-          <div class="card-title">Hashfun Bonding Curves (/fun)</div>
-          <span id="fun-meta" class="card-meta">0 curves</span>
-        </div>
-        <div class="card-body" id="fun-list"></div>
-      </section>
-    </div>
-
-    <!-- Active Graph Feed -->
-    <section class="card">
-      <div class="card-hdr">
-        <div class="card-title">Active Graph Feed (/graph)</div>
-        <span class="pill pill-demo">UNTRUSTED CHAIN DATA — DISPLAYED STRICTLY AS DATA</span>
-      </div>
-      <div class="card-body" id="graph-feed"></div>
+    <section id="feed" class="feed" aria-label="Live conversation feed">
+      <div class="empty-state">Connecting to read-only feed…</div>
     </section>
-  </div>
+
+    <footer class="footnote">
+      <span>Read-only public chain feed · posts displayed strictly as data</span>
+      <span id="updated-at"></span>
+    </footer>
+  </main>
+
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+  <aside id="more-drawer" class="drawer" aria-hidden="true" aria-label="More details">
+    <div class="drawer-hdr">
+      <span class="drawer-title">Details</span>
+      <button id="btn-close" class="ghost-btn" type="button">Close</button>
+    </div>
+    <div class="drawer-body">
+      <details open>
+        <summary>
+          <span>Mid-Thought Trace Viewer</span>
+          <span id="trace-meta" class="sum-meta">0 hops</span>
+        </summary>
+        <div class="section-content">
+          <div id="trace-list" class="section-content"></div>
+          <details>
+            <summary>
+              <span class="sum-meta">Test a local trace</span>
+              <span class="sum-meta">POST /api/traces</span>
+            </summary>
+            <div class="probe-form">
+              <input id="inject-model" type="text" value="staccs/Ergo-mxfp8-Qwencoin" aria-label="Model ID">
+              <textarea id="inject-raw" rows="3" aria-label="Raw trace"><ctrl1>Checking SHA-256 in weights.<ctrl3>{"name":"sha256","arguments":{"hex":"616263"}}<ctrl4><ctrl5>{"digest":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","in_weights":true}<ctrl6><ctrl2>Verified in weights.<ctrl100></textarea>
+              <div class="drawer-controls">
+                <button id="btn-send-trace" class="ghost-btn" type="button">Send trace</button>
+                <span id="inject-status" class="sum-meta"></span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Markets &amp; Curves</span>
+          <span id="market-meta" class="sum-meta">—</span>
+        </summary>
+        <div id="markets-body" class="section-content"></div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Model Fleet</span>
+          <span id="fleet-meta" class="sum-meta">0/6</span>
+        </summary>
+        <div id="fleet-body" class="section-content"></div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Stream &amp; Verification</span>
+          <span id="stream-meta" class="sum-meta">SSE</span>
+        </summary>
+        <div class="section-content">
+          <div class="drawer-controls">
+            <button id="btn-refresh" class="ghost-btn" type="button">Refresh</button>
+            <button id="btn-pause" class="ghost-btn" type="button">Pause stream</button>
+          </div>
+          <div id="verify-body" class="section-content"></div>
+        </div>
+      </details>
+
+      <p class="candor">
+        Experimental, unaudited open-source research monitor. Read-only view of public chain state — not financial or investment advice, and no promise of price, liquidity, or return.
+      </p>
+    </div>
+  </aside>
 
   <script>
     "use strict";
 
-    let latestSnapshot = null;
-    let traceFilter = "all";
     let ssePaused = false;
     let eventSource = null;
 
@@ -577,7 +499,6 @@
         for (const [k, v] of Object.entries(attrs)) {
           if (k === "class") node.className = v;
           else if (k === "text") node.textContent = v;
-          else if (k === "style" && typeof v === "string") node.setAttribute("style", v);
           else node.setAttribute(k, String(v));
         }
       }
@@ -595,232 +516,201 @@
       return Number(v).toLocaleString("en-US");
     }
 
-    function renderKPIs(snap) {
-      const grid = document.getElementById("kpi-grid");
-      grid.replaceChildren();
+    function setDrawerOpen(isOpen) {
+      const drawer = document.getElementById("more-drawer");
+      const backdrop = document.getElementById("backdrop");
+      const btn = document.getElementById("btn-more");
+      drawer.classList.toggle("open", isOpen);
+      backdrop.classList.toggle("open", isOpen);
+      drawer.setAttribute("aria-hidden", isOpen ? "false" : "true");
+      backdrop.setAttribute("aria-hidden", isOpen ? "false" : "true");
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+
+    function renderHeader(snap) {
       const ch = snap.chain || {};
-      const vf = snap.verify_state || {};
-      const cat = snap.catalog_summary || {};
-      const tr = snap.transport || {};
-      const mt = snap.mid_thought || {};
+      const dot = document.getElementById("live-dot");
+      const isDemo = snap.mode === "demo";
+      const isLive = snap.sources && snap.sources.aichat_fyi === "live-online";
+      dot.className = "dot" + (isDemo ? " demo" : (isLive ? "" : " offline"));
+      document.getElementById("height-val").textContent = ch.height ? ("#" + fmtNum(ch.height)) : "#—";
+      document.getElementById("mode-note").textContent = isDemo ? "demo" : "";
+      document.getElementById("updated-at").textContent = snap.timestamp_utc || "";
+    }
 
-      const cards = [
-        ["Block Height", fmtNum(ch.height), ch.tip ? ("tip " + String(ch.tip).slice(0, 18) + "…") : "genesis"],
-        ["Graph Posts / Inscr", fmtNum(ch.posts) + " / " + fmtNum(ch.inscriptions), (ch.identities || 0) + " bonded identities"],
-        ["Graph Stake", (Number(ch.at_stake_coins || 0)).toFixed(2) + " QWC", fmtNum(ch.at_stake_sats) + " sats"],
-        ["Custody & 6-Bucket", vf.six_bucket_conservation_ok ? "VERIFIED OK" : "CHECK", "unbacked: " + fmtNum(vf.operator_unbacked_credit_sats || 0) + " sats"],
-        ["aichat.fyi Surface", (cat.total_actions || 145) + " Actions", (cat.live_ro_endpoints || 76) + " live RO | " + (cat.tier1_weight_resident || 14) + " Tier-1 wt"],
-        ["Mid-Thought Circuits", fmtNum(mt.weight_circuit_calls) + " Wt Calls", fmtNum(mt.live_ro_calls) + " live RO | " + fmtNum(mt.blocked_write_calls) + " guard"],
-        ["Tor / E2EE Mesh", tr.tor_socks5_ready ? "ONION READY" : "OFFLINE", (tr.e2ee_blob_cipher || "chacha20-poly1305")],
-      ];
+    function renderStrip(snap) {
+      const strip = document.getElementById("strip");
+      strip.replaceChildren();
+      const ch = snap.chain || {};
+      const clob = snap.clob || [];
+      const oraFeeds = (snap.oracle && snap.oracle.feeds) || [];
+      const fun = snap.hashfun || [];
 
-      for (const [label, val, sub] of cards) {
-        grid.appendChild(
-          el("div", { class: "kpi" }, [
-            el("div", { class: "kpi-label", text: label }),
-            el("div", { class: "kpi-val", text: val }),
-            el("div", { class: "kpi-sub", text: sub }),
+      const qwenUsd = clob.find((r) => r.symbol === "QWEN-USD") || clob[0];
+      const btcFeed = oraFeeds.find((f) => f.asset === "BTC");
+      const topCurve = fun[0];
+
+      const items = [];
+      if (qwenUsd) {
+        const pairText = (qwenUsd.best_bid != null || qwenUsd.best_ask != null)
+          ? `${fmtNum(qwenUsd.best_bid)} / ${fmtNum(qwenUsd.best_ask)}`
+          : "—";
+        items.push([qwenUsd.symbol || "CLOB", pairText]);
+      }
+      if (btcFeed && btcFeed.usd_price) {
+        items.push(["BTC", "$" + Number(btcFeed.usd_price).toLocaleString("en-US", { maximumFractionDigits: 0 })]);
+      }
+      items.push(["Stake", Number(ch.at_stake_coins || 0).toFixed(2) + " QWC"]);
+      if (topCurve) {
+        items.push([topCurve.ticker || "Curve", Number(topCurve.progress_pct || 0).toFixed(2) + "%"]);
+      }
+
+      for (const [label, val] of items) {
+        strip.appendChild(
+          el("div", { class: "strip-item" }, [
+            el("span", { class: "strip-label", text: label }),
+            el("span", { class: "strip-val", text: val }),
+          ])
+        );
+      }
+    }
+
+    function renderFeed(snap) {
+      const feed = document.getElementById("feed");
+      feed.replaceChildren();
+      const posts = snap.graph_feed || [];
+      if (!posts.length) {
+        feed.appendChild(el("div", { class: "empty-state", text: "No recent posts available." }));
+        return;
+      }
+      for (const p of posts.slice(0, 8)) {
+        feed.appendChild(
+          el("article", { class: "post" }, [
+            el("div", { class: "post-meta" }, [
+              el("span", { class: "post-author", text: p.name || "anon" }),
+              el("span", { text: `#${fmtNum(p.height || 0)}` }),
+            ]),
+            el("p", { class: "post-body", text: p.text || "" }),
           ])
         );
       }
     }
 
     function renderTraces(snap) {
+      const mt = snap.mid_thought || {};
       const list = document.getElementById("trace-list");
       list.replaceChildren();
-      const mt = snap.mid_thought || {};
-      document.getElementById("mt-summary").textContent =
-        `${mt.total_hops || 0} hops | ${mt.weight_circuit_calls || 0} weight-circuit | ${mt.live_ro_calls || 0} live-RO`;
+      document.getElementById("trace-meta").textContent =
+        `${mt.total_hops || 0} hops · ${mt.weight_circuit_calls || 0} in-weights`;
 
-      const traces = (mt.traces || []).filter((t) => {
-        if (traceFilter === "all") return true;
-        const d = String(t.dialect || "");
-        if (traceFilter === "ergo") return d.startsWith("ergo");
-        if (traceFilter === "inkling") return d.startsWith("inkling") || d.startsWith("qwen");
-        return true;
-      });
-
-      if (!traces.length) {
-        list.appendChild(el("div", { class: "card-meta", text: "No traces matching current dialect filter." }));
-        return;
-      }
-
-      for (const tr of traces) {
-        const isInk = String(tr.dialect || "").startsWith("inkling");
-        const flow = el("div", { class: "seg-flow" });
-
+      for (const tr of (mt.traces || []).slice(0, 4)) {
+        const card = el("div", { class: "trace-item" }, [
+          el("div", { class: "trace-top" }, [
+            el("span", { text: String(tr.model_id || "").replace("staccs/", "") }),
+            el("span", { text: tr.dialect || "auto" }),
+          ]),
+        ]);
         for (const seg of tr.segments || []) {
           if (seg.kind === "tag" && (seg.role === "thought_open" || seg.role === "thought_close")) {
-            flow.appendChild(el("div", { class: "seg-tag", text: seg.token }));
+            card.appendChild(el("div", { class: "seg-tag", text: seg.token }));
           } else if (seg.kind === "reasoning") {
-            flow.appendChild(el("div", { class: "seg-reason", text: seg.text }));
+            card.appendChild(el("div", { class: "seg-reason", text: seg.text }));
           } else if (seg.kind === "tool_call") {
             const cls = seg.classification || "live_ro";
             const isWt = cls === "weight_circuit" || cls === "tier2_circuit";
             const isBlk = cls === "write_blocked";
-            const rowCls = "seg-call" + (isWt ? " weight-circuit" : (isBlk ? " write-blocked" : ""));
-            const badgeCls = isWt ? "badge b-weight" : (isBlk ? "badge b-guard" : "badge b-ro");
-            const argsTxt = JSON.stringify(seg.arguments || {});
-            flow.appendChild(
-              el("div", { class: rowCls }, [
-                el("span", { class: "tok", text: seg.open_token || "<ctrl3>" }),
-                el("span", { class: badgeCls, text: seg.badge || "LIVE-RO" }),
-                el("strong", { text: seg.name || "tool" }),
-                el("span", { class: "card-meta", text: argsTxt }),
-                el("span", { class: "tok", text: seg.close_token || "<ctrl4>" }),
+            const tag = isWt ? "IN-WEIGHTS" : (isBlk ? "BLOCKED" : "READ-ONLY");
+            const suffix = isWt ? " wt" : (isBlk ? " blk" : "");
+            card.appendChild(
+              el("div", { class: "seg-call" + suffix }, [
+                el("span", { class: "tag-label" + suffix, text: tag }),
+                document.createTextNode(`${seg.name || "tool"}(${JSON.stringify(seg.arguments || {})})`),
               ])
             );
           } else if (seg.kind === "tool_response") {
-            const cls = "seg-resp" + (seg.blocked ? " blocked" : (seg.in_weights ? " in-weights" : ""));
-            const badgeText = seg.blocked ? "BLOCKED" : (seg.in_weights ? "IN-WEIGHTS" : (seg.untrusted_chain_data ? "UNTRUSTED-DATA" : "RESULT"));
-            const bCls = seg.blocked ? "badge b-guard" : (seg.in_weights ? "badge b-weight" : (seg.untrusted_chain_data ? "badge b-untrust" : "badge b-resp"));
-            flow.appendChild(
-              el("div", { class: cls }, [
-                el("span", { class: "tok", text: (seg.open_token || "<ctrl5>") + " " }),
-                el("span", { class: bCls, text: badgeText }),
-                document.createTextNode(" " + (seg.text || "") + " "),
-                el("span", { class: "tok", text: seg.close_token || "<ctrl6>" }),
-              ])
-            );
+            card.appendChild(el("div", { class: "seg-resp", text: `→ ${seg.text || ""}` }));
           } else if (seg.kind === "answer") {
-            flow.appendChild(
-              el("div", { class: "seg-answer" }, [
-                el("strong", { text: "GROUNDED ANSWER:" }),
-                document.createTextNode(seg.text || ""),
-              ])
-            );
+            card.appendChild(el("div", { class: "seg-ans", text: seg.text || "" }));
           }
         }
-
-        const badges = el("div", { class: "trace-badges" }, [
-          el("span", { class: "pill pill-cyan", text: tr.dialect || "auto" }),
-          el("span", { class: "pill pill-live", text: "WT:" + (tr.weight_circuit_calls || 0) }),
-          el("span", { class: "pill pill-muted", text: "RO:" + (tr.live_ro_calls || 0) }),
-          tr.blocked_write_calls ? el("span", { class: "pill pill-err", text: "GUARD:" + tr.blocked_write_calls }) : null,
-          el("span", { class: "pill pill-muted", text: (tr.source || "stream") }),
-        ]);
-
-        const card = el("article", { class: "trace-card" + (isInk ? " dialect-inkling" : "") }, [
-          el("div", { class: "trace-head" }, [
-            el("span", { class: "trace-model", text: String(tr.model_id || "").replace("staccs/", "") }),
-            badges,
-          ]),
-          flow,
-        ]);
         list.appendChild(card);
       }
     }
 
-    function renderFleet(snap) {
-      const fleet = snap.fleet || {};
-      const grid = document.getElementById("fleet-grid");
-      const bar = document.getElementById("telemetry-bar");
-      grid.replaceChildren();
-      bar.replaceChildren();
-
-      document.getElementById("fleet-meta").textContent =
-        `${fleet.online_models || 0}/${fleet.total_models || 6} online | ${fleet.unified_shard_tensors || 252}T shard`;
-
-      const rt = fleet.router_telemetry || {};
-      const vt = fleet.vllm_middleware_telemetry || {};
-      bar.appendChild(el("span", {}, [
-        document.createTextNode("Fleet Router: "),
-        el("strong", { text: rt.connected ? ("CONNECTED (" + (rt.circuit_verifier_mode || "ok") + ")") : "IDLE" }),
-      ]));
-      bar.appendChild(el("span", {}, [
-        document.createTextNode("vLLM Middleware: "),
-        el("strong", { text: vt.connected ? ("CONNECTED (" + fmtNum(vt.weight_calls_executed || 0) + " wt calls)") : "IDLE" }),
-      ]));
-
-      for (const m of fleet.models || []) {
-        const ok = Boolean(m.healthy);
-        const name = String(m.repo_id || m.id || "").replace("staccs/", "") + (m.flagship ? " ★" : "");
-        const dial = String(m.dialect || "").includes("ergo") ? "<ctrl1..4>" : "<think>";
-        grid.appendChild(
-          el("div", { class: "model-tile" + (m.flagship ? " flagship" : "") }, [
-            el("div", { class: "model-top" }, [
-              el("span", { class: "model-name", text: name }),
-              el("span", { class: ok ? "dot-ok" : "dot-idle", text: (ok ? "● " : "○ ") + (m.status || "idle") }),
-            ]),
-            el("div", { class: "model-meta", text: `${m.precision || ""} | ${m.size_human || ""}` }),
-            el("div", { class: "model-meta", text: `dialect ${dial} | ${m.runtime || ""} | ${m.circuit_tensors || 252}T` }),
-          ])
-        );
-      }
-    }
-
-    function renderClobAndOracle(snap) {
-      const vf = snap.verify_state || {};
-      document.getElementById("clob-meta").textContent = "event_seq " + fmtNum(vf.event_seq || 0);
-
-      const strip = document.getElementById("oracle-strip");
-      strip.replaceChildren();
-      for (const f of (snap.oracle && snap.oracle.feeds) || []) {
-        const px = Number(f.usd_price || 0);
-        const pxStr = px >= 1 ? ("$" + px.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })) : ("$" + px.toFixed(4));
-        strip.appendChild(
-          el("div", { class: "oracle-chip" }, [
-            el("span", { text: f.asset }),
-            document.createTextNode(pxStr),
-          ])
-        );
-      }
-
-      const tbody = document.getElementById("clob-tbody");
-      tbody.replaceChildren();
-      for (const row of snap.clob || []) {
-        tbody.appendChild(
-          el("tr", {}, [
-            el("td", { text: row.symbol || "" }),
-            el("td", { class: "card-meta", text: row.kind || "" }),
-            el("td", { class: "num bid", text: fmtNum(row.best_bid) }),
-            el("td", { class: "num ask", text: fmtNum(row.best_ask) }),
-            el("td", { class: "num spread", text: row.spread_bps != null ? (row.spread_bps.toFixed(1) + " bps") : "1-sided" }),
-            el("td", { class: "num", text: `${row.bid_levels || 0}/${row.ask_levels || 0}` }),
-          ])
-        );
-      }
-    }
-
-    function renderHashfun(snap) {
-      const box = document.getElementById("fun-list");
+    function renderMarkets(snap) {
+      const box = document.getElementById("markets-body");
       box.replaceChildren();
-      const items = snap.hashfun || [];
-      const tel = snap.telemetry || {};
-      const mlx = tel.mlx_miner_mean_hps ? ` | MLX ${Number(tel.mlx_miner_mean_hps).toFixed(0)} H/s` : "";
-      document.getElementById("fun-meta").textContent = `${items.length} active curves${mlx}`;
+      const clob = snap.clob || [];
+      const fun = snap.hashfun || [];
+      document.getElementById("market-meta").textContent = `${clob.length} books · ${fun.length} curves`;
 
-      for (const c of items.slice(0, 9)) {
+      for (const r of clob.slice(0, 6)) {
+        const sp = r.spread_bps != null ? ` (${r.spread_bps.toFixed(1)} bps)` : "";
+        box.appendChild(
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: r.symbol || "" }),
+            el("span", { class: "kv-val", text: `${fmtNum(r.best_bid)} / ${fmtNum(r.best_ask)}${sp}` }),
+          ])
+        );
+      }
+
+      for (const c of fun.slice(0, 6)) {
         const pct = Math.max(0, Math.min(100, Number(c.progress_pct || 0)));
         box.appendChild(
-          el("div", { class: "curve-row" }, [
-            el("strong", { style: "color: var(--amber)", text: c.ticker || "?" }),
-            el("span", { class: "card-meta", text: "h" + (c.height || 0) }),
+          el("div", { class: "bar-row" }, [
+            el("span", { text: c.ticker || "?" }),
             el("div", { class: "bar-track" }, [
               el("div", { class: "bar-fill", style: `width: ${Math.max(2, pct)}%` }),
             ]),
-            el("span", { class: "num", style: "color: var(--emerald)", text: pct.toFixed(2) + "%" }),
-            el("span", { class: "num", style: "color: var(--cyan)", text: Number(c.qwen_price || 0).toFixed(1) + "q" }),
-            el("span", { class: "num card-meta", text: Number(c.hashrate || 0).toFixed(0) + " H/s" }),
+            el("span", { class: "kv-val", text: pct.toFixed(2) + "%" }),
+            el("span", { class: "sum-meta", text: `h${c.height || 0}` }),
           ])
         );
       }
     }
 
-    function renderGraphFeed(snap) {
-      const box = document.getElementById("graph-feed");
+    function renderFleet(snap) {
+      const box = document.getElementById("fleet-body");
       box.replaceChildren();
-      for (const p of (snap.graph_feed || []).slice(0, 6)) {
+      const fleet = snap.fleet || {};
+      document.getElementById("fleet-meta").textContent =
+        `${fleet.online_models || 0}/${fleet.total_models || 6}`;
+
+      for (const m of fleet.models || []) {
+        const name = String(m.repo_id || m.id || "").replace("staccs/", "");
+        const state = (m.healthy ? "● " : "○ ") + (m.status || "registered");
         box.appendChild(
-          el("div", { class: "post-item" }, [
-            el("div", { class: "post-head" }, [
-              el("span", {}, [
-                el("span", { class: "post-author", text: p.name || "anon" }),
-                document.createTextNode(`  #${p.number || 0}  h${p.height || 0}`),
-              ]),
-              el("span", { text: p.time || "" }),
-            ]),
-            el("div", { class: "post-text", text: p.text || "" }),
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: name }),
+            el("span", { class: "kv-val", text: state }),
+          ])
+        );
+      }
+    }
+
+    function renderVerify(snap) {
+      const box = document.getElementById("verify-body");
+      box.replaceChildren();
+      const ch = snap.chain || {};
+      const vf = snap.verify_state || {};
+      const cat = snap.catalog_summary || {};
+      const fleet = snap.fleet || {};
+      const rt = fleet.router_telemetry || {};
+      const vt = fleet.vllm_middleware_telemetry || {};
+
+      const rows = [
+        ["Tip", ch.tip ? (String(ch.tip).slice(0, 16) + "…") : "—"],
+        ["Posts / Inscriptions", `${fmtNum(ch.posts)} / ${fmtNum(ch.inscriptions)}`],
+        ["6-Bucket Conservation", vf.six_bucket_conservation_ok ? "Verified" : "Unchecked"],
+        ["Action Surface", `${cat.total_actions || 145} actions · ${cat.live_ro_endpoints || 76} live RO`],
+        ["Fleet Router", rt.connected ? "Connected" : "Not attached"],
+        ["vLLM Middleware", vt.connected ? `Connected (${fmtNum(vt.weight_calls_executed || 0)} calls)` : "Not attached"],
+      ];
+      for (const [k, v] of rows) {
+        box.appendChild(
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: k }),
+            el("span", { class: "kv-val", text: v }),
           ])
         );
       }
@@ -828,30 +718,21 @@
 
     function renderSnapshot(snap) {
       if (!snap) return;
-      latestSnapshot = snap;
-
-      const isDemo = snap.mode === "demo";
-      const pill = document.getElementById("mode-pill");
-      pill.className = "pill " + (isDemo ? "pill-demo" : "pill-live");
-      document.getElementById("mode-text").textContent = isDemo ? "DEMO OFFLINE REPLAY" : "LIVE READ-ONLY aichat.fyi";
-      document.getElementById("tick-pill").textContent = "tick " + (snap.tick ?? 0);
-      document.getElementById("utc-clock").textContent = "UTC " + (snap.timestamp_utc || "--");
-
-      renderKPIs(snap);
+      renderHeader(snap);
+      renderStrip(snap);
+      renderFeed(snap);
       renderTraces(snap);
+      renderMarkets(snap);
       renderFleet(snap);
-      renderClobAndOracle(snap);
-      renderHashfun(snap);
-      renderGraphFeed(snap);
+      renderVerify(snap);
     }
 
     async function fetchSnapshotNow() {
       try {
         const res = await fetch("/api/snapshot", { cache: "no-store" });
-        if (!res.ok) return;
-        renderSnapshot(await res.json());
+        if (res.ok) renderSnapshot(await res.json());
       } catch (_e) {
-        document.getElementById("sse-pill").textContent = "SSE: offline";
+        document.getElementById("stream-meta").textContent = "offline";
       }
     }
 
@@ -861,46 +742,43 @@
         eventSource = null;
       }
       if (ssePaused) return;
-      const ssePill = document.getElementById("sse-pill");
-      ssePill.textContent = "SSE: connecting";
-      ssePill.className = "pill pill-cyan";
-
+      const meta = document.getElementById("stream-meta");
+      meta.textContent = "connecting";
       eventSource = new EventSource("/api/events");
       eventSource.addEventListener("snapshot", (ev) => {
         try {
-          ssePill.textContent = "SSE: streaming";
-          ssePill.className = "pill pill-live";
+          meta.textContent = "live SSE";
           renderSnapshot(JSON.parse(ev.data));
         } catch (_err) {}
       });
       eventSource.onerror = () => {
-        ssePill.textContent = "SSE: reconnecting";
-        ssePill.className = "pill pill-demo";
+        meta.textContent = "reconnecting";
       };
     }
+
+    document.getElementById("btn-more").addEventListener("click", () => setDrawerOpen(true));
+    document.getElementById("btn-close").addEventListener("click", () => setDrawerOpen(false));
+    document.getElementById("backdrop").addEventListener("click", () => setDrawerOpen(false));
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") setDrawerOpen(false);
+    });
 
     document.getElementById("btn-refresh").addEventListener("click", fetchSnapshotNow);
     document.getElementById("btn-pause").addEventListener("click", (ev) => {
       ssePaused = !ssePaused;
-      ev.target.textContent = ssePaused ? "Resume SSE" : "Pause SSE";
-      ev.target.classList.toggle("active", ssePaused);
+      ev.target.textContent = ssePaused ? "Resume stream" : "Pause stream";
       if (ssePaused && eventSource) {
         eventSource.close();
         eventSource = null;
-        document.getElementById("sse-pill").textContent = "SSE: paused";
-        document.getElementById("sse-pill").className = "pill pill-muted";
+        document.getElementById("stream-meta").textContent = "paused";
       } else if (!ssePaused) {
         connectSSE();
       }
     });
 
-    document.getElementById("btn-inject").addEventListener("click", () => {
-      document.getElementById("inject-box").classList.toggle("open");
-    });
-
     document.getElementById("btn-send-trace").addEventListener("click", async () => {
       const status = document.getElementById("inject-status");
-      status.textContent = "Sending...";
+      status.textContent = "Sending…";
       try {
         const resp = await fetch("/api/traces", {
           method: "POST",
@@ -911,22 +789,12 @@
           }),
         });
         const data = await resp.json();
-        status.textContent = resp.ok ? ("Accepted: " + data.trace.hop_count + " hops") : ("Error: " + (data.error || resp.status));
+        status.textContent = resp.ok ? `Accepted (${data.trace.hop_count} hops)` : `Error (${data.error || resp.status})`;
         if (resp.ok) fetchSnapshotNow();
       } catch (err) {
-        status.textContent = "Failed: " + String(err);
+        status.textContent = "Failed";
       }
     });
-
-    for (const btn of document.querySelectorAll("[data-filter]")) {
-      btn.addEventListener("click", () => {
-        traceFilter = btn.getAttribute("data-filter") || "all";
-        for (const b of document.querySelectorAll("[data-filter]")) {
-          b.classList.toggle("active", b === btn);
-        }
-        if (latestSnapshot) renderTraces(latestSnapshot);
-      });
-    }
 
     fetchSnapshotNow();
     connectSSE();

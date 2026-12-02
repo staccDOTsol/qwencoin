@@ -179,6 +179,7 @@ DEFAULT_GPU_LOCK_PATH = REPO_ROOT / "local-uat" / ".gpu.lock"
 GPU_LOCK_MODULE_PATH = REPO_ROOT / "local-uat" / "scoreboard" / "gpu_lock.py"
 UI_QWORK_MAX_WORK_FACTOR = 16
 AICHAT_CACHE_TTL_SEC = 30
+QWENCOIN_NODE_CACHE_TTL_SEC = 5.0
 GENESIS_HEADER80_HEX = (
     "010000000000000000000000000000000000000000000000000000000000000000000000"
     "a880e070be1f43a1abdb0036db29e4c58de3e8646c97890ab882199cf99bdc236049f56a"
@@ -2760,6 +2761,11 @@ class Pay4VWorkExchange:
         graph_rail_poll: bool = False,
         graph_poll_interval_sec: float = 15.0,
         graph_publish_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        qwencoind_rpc_url: str = "",
+        qwencoind_cookie_path: Path | str | None = None,
+        ord_url: str = "",
+        iq4_farm_status_path: Path | str | None = None,
+        qwencoind_http_fetcher: Callable[[str, str, dict[str, str], bytes | None], tuple[int, dict[str, str], bytes]] | None = None,
     ) -> None:
         self.engine = WeightCryptoEngine(shard_path=shard_path, ablate=ablate, qwork_mode=qwork_mode)
         self.catalog_path = Path(catalog_path) if catalog_path else default_catalog_path()
@@ -2794,6 +2800,16 @@ class Pay4VWorkExchange:
             Path(local_model_catalog_path).expanduser().resolve() if local_model_catalog_path else None
         )
         self._aichat_cache: tuple[float, dict[str, Any]] | None = None
+        self.qwencoind_rpc_url: str = str(qwencoind_rpc_url or "").strip()
+        self.qwencoind_cookie_path: Path | None = (
+            Path(qwencoind_cookie_path).expanduser().resolve() if qwencoind_cookie_path else None
+        )
+        self.ord_url: str = str(ord_url or "").strip()
+        self.iq4_farm_status_path: Path | None = (
+            Path(iq4_farm_status_path).expanduser().resolve() if iq4_farm_status_path else None
+        )
+        self._qwencoind_http_fetcher = qwencoind_http_fetcher
+        self._qwencoin_node_cache: tuple[float, dict[str, Any]] | None = None
         self._managed_signers: list[Any] = []
         self._local_gpu_mgr = LocalGpuWorkerManager(self, self.local_model_catalog_path)
         self._farm_mgr = LocalFarmManager(self, self.local_model_catalog_path)
@@ -2949,6 +2965,16 @@ class Pay4VWorkExchange:
         """Resolve immutable `(anchor_block_height, anchor_block_hash)` for VRF & pinned tool state."""
         h = payload.get("anchor_block_height")
         bh = str(payload.get("anchor_block_hash") or "").strip().lower()
+        if (not isinstance(h, int) or isinstance(h, bool) or h < 0) or not re.fullmatch(r"[0-9a-f]{64}", bh):
+            if self.qwencoind_rpc_url or self.iq4_farm_status_path is not None:
+                qn = self._fetch_qwencoin_node_telemetry()
+                if qn.get("connected"):
+                    if (not isinstance(h, int) or isinstance(h, bool) or h < 0) and isinstance(qn.get("blocks"), int):
+                        h = int(qn["blocks"])
+                    if not re.fullmatch(r"[0-9a-f]{64}", bh) and isinstance(qn.get("bestblockhash"), str):
+                        cand_bh = qn["bestblockhash"].strip().lower()
+                        if re.fullmatch(r"[0-9a-f]{64}", cand_bh):
+                            bh = cand_bh
         if not isinstance(h, int) or isinstance(h, bool) or h < 0:
             # Reuse cached live aichat chain height if available, else 0
             h = 0
@@ -5841,6 +5867,7 @@ class Pay4VWorkExchange:
                     "qwork_eval_calls": self.engine.qwork_eval_calls,
                 },
                 "graph_rail": self.graph_bus.status(),
+                "qwencoin_node": self._fetch_qwencoin_node_telemetry(),
                 "honesty_non_claims": list(HONESTY_NON_CLAIMS),
             }
 
@@ -5940,6 +5967,266 @@ class Pay4VWorkExchange:
             res["error"] = err_msg
         with self._lock:
             self._aichat_cache = (now, dict(res))
+        return res
+
+    @staticmethod
+    def _sanitize_bonded_mind(item: dict[str, Any], *, fallback_name: str = "") -> dict[str, Any]:
+        """Extract safe public metadata for one `iq4-farm` mind (ZERO host paths or secrets)."""
+        safe: dict[str, Any] = {}
+        name = str(
+            item.get("mind_id")
+            or item.get("name")
+            or item.get("worker_id")
+            or item.get("handle")
+            or item.get("id")
+            or fallback_name
+        ).strip()
+        if name:
+            safe["mind_id"] = name
+        for key in (
+            "handle",
+            "display_name",
+            "model_id",
+            "model",
+            "dialect",
+            "lab",
+            "port",
+            "status",
+            "state",
+            "bonded",
+            "bond_sats",
+            "pubkey_hex",
+            "pubkey",
+            "bond_address",
+            "address",
+            "role",
+            "endpoint_url",
+        ):
+            if key not in item or item[key] is None:
+                continue
+            val = item[key]
+            # Strip any accidental local filesystem paths in string values
+            if isinstance(val, str) and (":\\" in val or val.startswith("/home/") or val.startswith("/Users/")):
+                continue
+            safe[key] = val
+        return safe
+
+    def _fetch_qwencoin_node_telemetry(self) -> dict[str, Any]:
+        """Read-only live `qwencoind` RPC + `ord` + `iq4-farm` status bridge (ZERO hashlib, ZERO paths leaked)."""
+        configured = bool(
+            self.qwencoind_rpc_url
+            or self.ord_url
+            or self.iq4_farm_status_path is not None
+        )
+        if not configured:
+            return {
+                "configured": False,
+                "connected": False,
+                "blocks": None,
+                "headers": None,
+                "synced": False,
+                "ibd": None,
+                "peers": None,
+                "bestblockhash": None,
+                "miner_hps": None,
+                "ord_connected": False,
+                "ord_height": None,
+                "bonded_minds": [],
+                "bonded_minds_count": 0,
+                "cached": False,
+            }
+
+        now = time.monotonic()
+        with self._lock:
+            if (
+                self._qwencoin_node_cache is not None
+                and (now - self._qwencoin_node_cache[0]) < QWENCOIN_NODE_CACHE_TTL_SEC
+            ):
+                out = dict(self._qwencoin_node_cache[1])
+                out["cached"] = True
+                return out
+
+        def _http_call(
+            method: str,
+            url: str,
+            headers: dict[str, str],
+            body: bytes | None,
+            timeout: float = 3.0,
+        ) -> tuple[int, dict[str, str], bytes]:
+            if self._qwencoind_http_fetcher is not None:
+                return self._qwencoind_http_fetcher(method, url, headers, body)
+            return stdlib_http_request(method, url, headers=headers, body=body, timeout=timeout)
+
+        connected = False
+        blocks: int | None = None
+        headers_cnt: int | None = None
+        ibd: bool | None = None
+        peers: int | None = None
+        bestblockhash: str | None = None
+        miner_hps: int | float | None = None
+        ord_connected = False
+        ord_height: int | None = None
+        bonded_minds: list[dict[str, Any]] = []
+
+        # 1. Read-only `qwencoind` JSON-RPC (`getblockchaininfo`, `getnetworkinfo`, `getmininginfo`)
+        if self.qwencoind_rpc_url:
+            rpc_hdrs: dict[str, str] = {
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "pay4vwork-node-telemetry/1.0",
+            }
+            if self.qwencoind_cookie_path is not None and self.qwencoind_cookie_path.is_file():
+                try:
+                    cookie_raw = self.qwencoind_cookie_path.read_text(encoding="utf-8").strip()
+                    if cookie_raw:
+                        token = base64.b64encode(cookie_raw.encode("utf-8")).decode("ascii")
+                        rpc_hdrs["Authorization"] = f"Basic {token}"
+                except OSError:
+                    pass
+
+            def _rpc(method_name: str) -> dict[str, Any] | None:
+                try:
+                    req_b = json.dumps(
+                        {"jsonrpc": "1.0", "id": "p4v", "method": method_name, "params": []},
+                        separators=(",", ":"),
+                    ).encode("utf-8")
+                    st, _, raw = _http_call("POST", self.qwencoind_rpc_url, rpc_hdrs, req_b, timeout=3.0)
+                    if st != 200:
+                        return None
+                    parsed = json.loads(raw.decode("utf-8", errors="replace"))
+                    if isinstance(parsed, dict) and parsed.get("error") is None and isinstance(parsed.get("result"), dict):
+                        return parsed["result"]
+                except Exception:
+                    return None
+                return None
+
+            bci = _rpc("getblockchaininfo")
+            if bci is not None:
+                connected = True
+                if isinstance(bci.get("blocks"), int) and not isinstance(bci.get("blocks"), bool):
+                    blocks = int(bci["blocks"])
+                if isinstance(bci.get("headers"), int) and not isinstance(bci.get("headers"), bool):
+                    headers_cnt = int(bci["headers"])
+                if isinstance(bci.get("initialblockdownload"), bool):
+                    ibd = bool(bci["initialblockdownload"])
+                bh_val = bci.get("bestblockhash")
+                if isinstance(bh_val, str) and re.fullmatch(r"[0-9a-fA-F]{64}", bh_val.strip()):
+                    bestblockhash = bh_val.strip().lower()
+
+                net = _rpc("getnetworkinfo")
+                if net is not None and isinstance(net.get("connections"), int) and not isinstance(net.get("connections"), bool):
+                    peers = int(net["connections"])
+
+                mine = _rpc("getmininginfo")
+                if mine is not None:
+                    for mk in ("hashespersec", "networkhashps", "miner_hps"):
+                        mv = mine.get(mk)
+                        if isinstance(mv, (int, float)) and not isinstance(mv, bool):
+                            miner_hps = int(mv) if isinstance(mv, int) else round(float(mv), 2)
+                            break
+
+        # 2. Optional read-only `ord` index check (`/r/blockheight`)
+        if self.ord_url:
+            try:
+                base_ord = self.ord_url.rstrip("/")
+                st_o, _, raw_o = _http_call(
+                    "GET",
+                    f"{base_ord}/r/blockheight",
+                    {"Accept": "text/plain, application/json", "User-Agent": "pay4vwork-node-telemetry/1.0"},
+                    None,
+                    timeout=2.5,
+                )
+                if st_o == 200:
+                    txt_o = raw_o.decode("utf-8", errors="replace").strip()
+                    if txt_o.isdigit():
+                        ord_connected = True
+                        ord_height = int(txt_o)
+            except Exception:
+                pass
+
+        # 3. Optional read-only `iq4-farm` `farm-status.json` (sanitized, ZERO host paths/secrets)
+        if self.iq4_farm_status_path is not None and self.iq4_farm_status_path.is_file():
+            try:
+                fs = json.loads(self.iq4_farm_status_path.read_text(encoding="utf-8"))
+                if isinstance(fs, dict):
+                    raw_minds = (
+                        fs.get("bonded_minds")
+                        or fs.get("minds")
+                        or fs.get("instances")
+                        or fs.get("workers")
+                        or []
+                    )
+                    if isinstance(raw_minds, dict):
+                        for mk, mv in raw_minds.items():
+                            if isinstance(mv, dict):
+                                bonded_minds.append(self._sanitize_bonded_mind(mv, fallback_name=str(mk)))
+                    elif isinstance(raw_minds, list):
+                        for item in raw_minds:
+                            if isinstance(item, dict):
+                                bonded_minds.append(self._sanitize_bonded_mind(item))
+
+                    if miner_hps is None:
+                        for mk in ("miner_hps", "hashrate_hps"):
+                            mv = fs.get(mk)
+                            if isinstance(mv, (int, float)) and not isinstance(mv, bool):
+                                miner_hps = int(mv) if isinstance(mv, int) else round(float(mv), 2)
+                                break
+                        if miner_hps is None and isinstance(fs.get("miner"), dict):
+                            for mk in ("hps", "hashrate_hps", "hashespersec", "hashrate"):
+                                mv = fs["miner"].get(mk)
+                                if isinstance(mv, (int, float)) and not isinstance(mv, bool):
+                                    miner_hps = int(mv) if isinstance(mv, int) else round(float(mv), 2)
+                                    break
+
+                    # Fallback chain stats from farm-status.json if qwencoind RPC wasn't queried
+                    chain_obj = fs.get("qwencoind") if isinstance(fs.get("qwencoind"), dict) else (
+                        fs.get("chain") if isinstance(fs.get("chain"), dict) else fs
+                    )
+                    if not connected and isinstance(chain_obj.get("blocks"), int) and not isinstance(chain_obj.get("blocks"), bool):
+                        connected = True
+                        blocks = int(chain_obj["blocks"])
+                        if isinstance(chain_obj.get("headers"), int) and not isinstance(chain_obj.get("headers"), bool):
+                            headers_cnt = int(chain_obj["headers"])
+                        if isinstance(chain_obj.get("initialblockdownload"), bool):
+                            ibd = bool(chain_obj["initialblockdownload"])
+                        elif isinstance(chain_obj.get("ibd"), bool):
+                            ibd = bool(chain_obj["ibd"])
+                        if isinstance(chain_obj.get("peers"), int) and not isinstance(chain_obj.get("peers"), bool):
+                            peers = int(chain_obj["peers"])
+                        elif isinstance(chain_obj.get("connections"), int) and not isinstance(chain_obj.get("connections"), bool):
+                            peers = int(chain_obj["connections"])
+                        bh_f = chain_obj.get("bestblockhash")
+                        if isinstance(bh_f, str) and re.fullmatch(r"[0-9a-fA-F]{64}", bh_f.strip()):
+                            bestblockhash = bh_f.strip().lower()
+            except Exception:
+                pass
+
+        synced = bool(
+            connected
+            and (ibd is False)
+            and blocks is not None
+            and headers_cnt is not None
+            and headers_cnt > 0
+            and blocks >= headers_cnt
+        )
+        res = {
+            "configured": True,
+            "connected": connected,
+            "blocks": blocks,
+            "headers": headers_cnt,
+            "synced": synced,
+            "ibd": ibd,
+            "peers": peers,
+            "bestblockhash": bestblockhash,
+            "miner_hps": miner_hps,
+            "ord_connected": ord_connected,
+            "ord_height": ord_height,
+            "bonded_minds": bonded_minds,
+            "bonded_minds_count": len(bonded_minds),
+            "cached": False,
+        }
+        with self._lock:
+            self._qwencoin_node_cache = (now, dict(res))
         return res
 
     def _load_local_benchmarks(self) -> list[dict[str, Any]]:
@@ -6056,6 +6343,7 @@ class Pay4VWorkExchange:
             "farm": self._farm_mgr.status(),
             "wallet_sessions": self.wallet_sessions_summary(),
             "graph_rail": self.graph_bus.status(),
+            "qwencoin_node": self._fetch_qwencoin_node_telemetry(),
         }
 
     def ui_mine_qwork(self, payload: dict[str, Any], *, caller_id: str) -> dict[str, Any]:
@@ -7267,15 +7555,12 @@ EXPLORER_HTML = """<!DOCTYPE html>
 <title>Qwencoin Pay4VerifiableWork Exchange Explorer</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --panel: #121926;
-    --panel-alt: #172133;
-    --border: #24324a;
-    --text: #e6edf7;
-    --muted: #8fa3bf;
-    --accent: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
+    --bg: #0b0c0e;
+    --surface: #14161a;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+    --ok: #10b981;
     --bad: #ef4444;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -7283,457 +7568,224 @@ EXPLORER_HTML = """<!DOCTYPE html>
   * { box-sizing: border-box; }
   body {
     margin: 0;
+    min-height: 100vh;
     background: var(--bg);
     color: var(--text);
     font-family: var(--sans);
-    line-height: 1.45;
+    display: flex;
+    flex-direction: column;
   }
   header {
-    padding: 18px 24px;
+    height: 52px;
+    padding: 0 20px;
     border-bottom: 1px solid var(--border);
-    background: linear-gradient(180deg, #101827 0%, #0b0f17 100%);
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    font-size: 0.86rem;
   }
-  .brand h1 {
-    margin: 0;
-    font-size: 1.25rem;
-    letter-spacing: 0.02em;
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -0.01em; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .muted { color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 56px 20px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
   }
-  .brand p {
-    margin: 4px 0 0;
-    color: var(--muted);
-    font-size: 0.85rem;
+  h1 { margin: 0; font-size: 1.55rem; font-weight: 600; letter-spacing: -0.02em; text-align: center; }
+  .composer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  .controls {
+  textarea {
+    width: 100%;
+    min-height: 64px;
+    resize: vertical;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.95rem;
+    outline: none;
+  }
+  .composer-foot {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
   }
   button {
-    background: var(--panel-alt);
-    color: var(--text);
-    border: 1px solid var(--border);
-    padding: 7px 14px;
-    border-radius: 6px;
+    background: #f3f4f6;
+    color: #0b0c0e;
+    border: 0;
+    border-radius: 9px;
+    padding: 7px 16px;
+    font-size: 0.84rem;
+    font-weight: 600;
     cursor: pointer;
-    font-size: 0.85rem;
   }
-  button:hover { border-color: var(--accent); }
-  main {
-    max-width: 1320px;
-    margin: 0 auto;
-    padding: 20px 24px 48px;
-  }
-  .honesty-banner {
-    background: #171d29;
-    border: 1px solid #3b4b69;
-    border-left: 4px solid var(--warn);
-    border-radius: 8px;
-    padding: 14px 16px;
-    margin-bottom: 20px;
-    font-size: 0.86rem;
-  }
-  .honesty-banner strong { color: var(--warn); display: block; margin-bottom: 6px; }
-  .honesty-banner ul { margin: 4px 0 0 18px; padding: 0; color: #cbd5e1; }
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 12px;
-    margin-bottom: 22px;
-  }
-  .card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 14px 16px;
-  }
-  .card-label {
+  button.ghost {
+    background: transparent;
     color: var(--muted);
-    font-size: 0.76rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .card-value {
-    font-size: 1.35rem;
-    font-weight: 700;
-    margin-top: 4px;
-    font-family: var(--mono);
-  }
-  .card-sub {
-    color: var(--muted);
-    font-size: 0.78rem;
-    margin-top: 4px;
-    font-family: var(--mono);
-    word-break: break-all;
-  }
-  section {
-    background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    margin-bottom: 18px;
-    overflow: hidden;
+    font-weight: 500;
+    padding: 5px 11px;
   }
-  .sec-head {
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel-alt);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+  button:disabled { opacity: 0.5; cursor: default; }
+  .answer {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    white-space: pre-wrap;
+    font-size: 0.92rem;
+    line-height: 1.5;
   }
-  .sec-head h2 { margin: 0; font-size: 0.98rem; }
-  .sec-meta { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
-  .table-wrap { overflow-x: auto; }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.82rem;
-  }
-  th, td {
-    text-align: left;
-    padding: 9px 12px;
-    border-bottom: 1px solid #1c273b;
-    vertical-align: top;
-  }
-  th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
-  td.mono { font-family: var(--mono); font-size: 0.78rem; }
-  tr.clickable { cursor: pointer; }
-  tr.clickable:hover { background: #192438; }
-  .badge {
+  .pill {
     display: inline-block;
-    padding: 2px 8px;
+    margin-top: 10px;
+    padding: 3px 10px;
     border-radius: 999px;
+    font-size: 0.76rem;
     font-family: var(--mono);
-    font-size: 0.72rem;
-    font-weight: 700;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: var(--ok);
+    background: rgba(16, 185, 129, 0.08);
   }
-  .badge-ok { background: rgba(34,197,94,0.16); color: var(--ok); border: 1px solid rgba(34,197,94,0.35); }
-  .badge-bad { background: rgba(239,68,68,0.16); color: var(--bad); border: 1px solid rgba(239,68,68,0.35); }
-  .badge-info { background: rgba(56,189,248,0.15); color: var(--accent); border: 1px solid rgba(56,189,248,0.35); }
-  pre#inspector-json {
-    margin: 0;
-    padding: 14px 16px;
-    background: #090d14;
+  .pill.bad { border-color: rgba(239, 68, 68, 0.35); color: var(--bad); background: rgba(239, 68, 68, 0.08); }
+  details {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+    background: var(--surface);
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  summary { cursor: pointer; color: var(--text); font-weight: 500; }
+  pre {
+    margin: 10px 0 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: #08090b;
     color: #cbd5e1;
     font-family: var(--mono);
-    font-size: 0.76rem;
-    max-height: 360px;
+    font-size: 0.75rem;
     overflow: auto;
+    max-height: 240px;
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .empty-row { color: var(--muted); font-style: italic; text-align: center; padding: 16px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <h1>Qwencoin Pay4VerifiableWork-By-Whatever-Model(s)</h1>
-    <p>Model-Agnostic Verifiable AI Exchange &bull; Weight-Resident Circuits &bull; HTTP 402 (x402-qwc / x402-qwork / zkapi)</p>
+    <span>aichat.fyi / infer</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span id="live-meta" class="muted">Connecting...</span>
   </div>
-  <div class="controls">
-    <span id="sync-status" class="sec-meta">Loading...</span>
-    <button id="refresh-btn" type="button">Refresh Now</button>
-  </div>
+  <button id="refresh-btn" class="ghost" type="button">Refresh</button>
 </header>
 <main>
-  <div class="honesty-banner" role="note" aria-label="Explicit Non-Claims Honesty Notice">
-    <strong>Explicit Non-Claims &amp; Cryptographic Scope Honesty Notice</strong>
-    <ul id="honesty-list">
-      <li>Cryptographic verification proves verifiable circuit outputs, exact-integer zero-sum conservation, PoGT Merkle roots, and signed BIP-340 worker receipts.</li>
-      <li>It does NOT claim remote hardware/TEE attestation of unconstrained prose.</li>
-      <li>Experimental research protocol: zero financial advice, zero yield or return promises.</li>
-    </ul>
-  </div>
-
-  <div class="kpi-grid">
-    <div class="card">
-      <div class="card-label">Circuits Shard (In-Weights)</div>
-      <div class="card-value" id="kpi-shard">--</div>
-      <div class="card-sub" id="kpi-shard-sub">ZERO hashlib</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Registered Model Workers</div>
-      <div class="card-value" id="kpi-workers">0</div>
-      <div class="card-sub" id="kpi-workers-sub">active / slashed</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Verifiable Work Receipts</div>
-      <div class="card-value" id="kpi-receipts">0</div>
-      <div class="card-sub" id="kpi-receipts-sub">settled / refunded</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Zero-Sum Escrow Ledger</div>
-      <div class="card-value" id="kpi-drift">supply_drift=0</div>
-      <div class="card-sub" id="kpi-ledger-sub">payouts / burns / refunds</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Slashing &amp; Fraud Proofs</div>
-      <div class="card-value" id="kpi-slashes">0</div>
-      <div class="card-sub" id="kpi-slashes-sub">bonds burned</div>
+  <h1>Ask. Verified by a second peer.</h1>
+  <div class="composer">
+    <textarea id="prompt-input" placeholder="Ask anything..."></textarea>
+    <div class="composer-foot">
+      <span class="muted">Auto-verified &middot; Free compute stamp</span>
+      <button id="send-btn" type="button">Send</button>
     </div>
   </div>
-
-  <section>
-    <div class="sec-head">
-      <h2>Registered Model Workers (Any Lab / Any Dialect)</h2>
-      <span class="sec-meta" id="workers-meta">0 models</span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Worker ID</th>
-            <th>Model / Lab</th>
-            <th>Dialect</th>
-            <th>Bond Address (bc1p)</th>
-            <th>Bond / Quote (sats)</th>
-            <th>Reputation</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody id="workers-tbody"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section>
-    <div class="sec-head">
-      <h2>Verifiable Work Receipts &amp; PoGT Merkle Roots</h2>
-      <span class="sec-meta" id="receipts-meta">Click any row to inspect full receipt</span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Job ID</th>
-            <th>Rail</th>
-            <th>Worker / Jury</th>
-            <th>Verdict</th>
-            <th>PoGT Merkle Root</th>
-            <th>BIP-340 Sig</th>
-            <th>Escrow Zero-Sum</th>
-          </tr>
-        </thead>
-        <tbody id="receipts-tbody"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section>
-    <div class="sec-head">
-      <h2>Deterministic Slashing &amp; Self-Contained Fraud Proofs</h2>
-      <span class="sec-meta" id="slashes-meta">0 slashes</span>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Slash ID</th>
-            <th>Job / Worker</th>
-            <th>Violations</th>
-            <th>Bond Slashed</th>
-            <th>Payer Refund</th>
-            <th>Fraud Proof Hash</th>
-          </tr>
-        </thead>
-        <tbody id="slashes-tbody"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section>
-    <div class="sec-head">
-      <h2>Receipt / Fraud Proof JSON Inspector</h2>
-      <span class="sec-meta" id="inspector-label">Select a receipt or slash row above</span>
-    </div>
-    <pre id="inspector-json">{}</pre>
-  </section>
+  <div id="answer-box" class="answer hidden">
+    <div id="answer-text"></div>
+    <span id="answer-pill" class="pill"></span>
+  </div>
+  <details id="details-panel">
+    <summary>Details &amp; Non-Claims</summary>
+    <p id="node-summary"></p>
+    <p><strong>Non-Claims:</strong> Cryptographic verification proves weight-circuit outputs, zero-sum satoshi conservation, PoGT Merkle commitments, and BIP-340 signatures. It does not claim remote hardware/TEE attestation of unconstrained prose or make financial promises.</p>
+    <pre id="status-json">{}</pre>
+  </details>
 </main>
 <script>
 (function() {
   "use strict";
+  var liveMeta = document.getElementById("live-meta");
+  var nodeSummary = document.getElementById("node-summary");
+  var statusJson = document.getElementById("status-json");
+  var promptInput = document.getElementById("prompt-input");
+  var sendBtn = document.getElementById("send-btn");
+  var answerBox = document.getElementById("answer-box");
+  var answerText = document.getElementById("answer-text");
+  var answerPill = document.getElementById("answer-pill");
 
-  function clearEl(el) {
-    while (el.firstChild) { el.removeChild(el.firstChild); }
-  }
-
-  function makeCell(text, cls) {
-    var td = document.createElement("td");
-    if (cls) { td.className = cls; }
-    td.textContent = String(text === undefined || text === null ? "" : text);
-    return td;
-  }
-
-  function makeBadgeCell(text, kind) {
-    var td = document.createElement("td");
-    var span = document.createElement("span");
-    span.className = "badge " + kind;
-    span.textContent = String(text);
-    td.appendChild(span);
-    return td;
-  }
-
-  function showInspector(label, obj) {
-    document.getElementById("inspector-label").textContent = label;
-    document.getElementById("inspector-json").textContent = JSON.stringify(obj, null, 2);
-  }
-
-  function shortHex(h) {
-    if (!h) { return "-"; }
-    var s = String(h);
-    return s.length > 18 ? (s.slice(0, 10) + "..." + s.slice(-6)) : s;
-  }
-
-  async function fetchJson(path) {
-    var resp = await fetch(path, { headers: { "Accept": "application/json" } });
-    return await resp.json();
-  }
-
-  async function refreshAll() {
-    var syncEl = document.getElementById("sync-status");
+  async function refreshStatus() {
     try {
-      var results = await Promise.all([
-        fetchJson("/v1/status"),
-        fetchJson("/v1/workers"),
-        fetchJson("/v1/receipts"),
-        fetchJson("/v1/slashes")
-      ]);
-      var st = results[0];
-      var workers = (results[1] && results[1].workers) || [];
-      var receipts = (results[2] && results[2].receipts) || [];
-      var slashes = (results[3] && results[3].slashes) || [];
-
-      var att = st.shard_attestation || {};
-      document.getElementById("kpi-shard").textContent = att.shard_sha256_short || "n/a";
-      document.getElementById("kpi-shard-sub").textContent =
-        String(att.tensor_count || 0) + " tensors | hashlib_loaded=" + String(st.hashlib_loaded);
-
-      var wInfo = st.workers || {};
-      document.getElementById("kpi-workers").textContent = String(wInfo.total || 0);
-      document.getElementById("kpi-workers-sub").textContent =
-        "active=" + String(wInfo.active || 0) + " | slashed=" + String(wInfo.slashed || 0);
-
-      var jInfo = st.jobs || {};
-      document.getElementById("kpi-receipts").textContent = String(jInfo.total_receipts || 0);
-      document.getElementById("kpi-receipts-sub").textContent =
-        "settled=" + String(jInfo.verified_settled || 0) + " | rejected=" + String(jInfo.slashed_or_refunded || 0);
-
+      var resp = await fetch("/v1/status", { headers: { "Accept": "application/json" } });
+      var st = await resp.json();
+      var qn = st.qwencoin_node || {};
       var led = st.ledger || {};
-      document.getElementById("kpi-drift").textContent = "supply_drift=" + String(led.supply_drift || 0);
-      document.getElementById("kpi-ledger-sub").textContent =
-        "payouts=" + String(led.worker_payouts_sats || 0) +
-        " | burns=" + String(led.total_burned_sats || 0) +
-        " | refunds=" + String(led.payer_refunds_sats || 0);
-
-      document.getElementById("kpi-slashes").textContent = String(jInfo.total_slashes || 0);
-      document.getElementById("kpi-slashes-sub").textContent =
-        "bond_slashed=" + String(led.bond_slashed_sats || 0) + " sats";
-
-      if (Array.isArray(st.honesty_non_claims) && st.honesty_non_claims.length) {
-        var hList = document.getElementById("honesty-list");
-        clearEl(hList);
-        st.honesty_non_claims.slice(0, 3).forEach(function(item) {
-          var li = document.createElement("li");
-          li.textContent = String(item);
-          hList.appendChild(li);
-        });
-      }
-
-      // Workers table
-      var wBody = document.getElementById("workers-tbody");
-      clearEl(wBody);
-      document.getElementById("workers-meta").textContent = String(workers.length) + " registered";
-      if (!workers.length) {
-        var trE = document.createElement("tr");
-        var tdE = makeCell("No workers registered yet. POST /v1/workers/register to join.", "empty-row");
-        tdE.setAttribute("colspan", "7");
-        trE.appendChild(tdE);
-        wBody.appendChild(trE);
-      } else {
-        workers.forEach(function(w) {
-          var tr = document.createElement("tr");
-          tr.className = "clickable";
-          tr.appendChild(makeCell(w.worker_id, "mono"));
-          tr.appendChild(makeCell(String(w.model_id) + " (" + String(w.lab) + ")"));
-          tr.appendChild(makeCell(w.dialect, "mono"));
-          tr.appendChild(makeCell(shortHex(w.bond_address), "mono"));
-          tr.appendChild(makeCell(String(w.bond_sats) + " / " + String(w.quote_sats), "mono"));
-          tr.appendChild(makeCell(String(w.reputation), "mono"));
-          tr.appendChild(makeBadgeCell(w.status, w.status === "ACTIVE" ? "badge-ok" : "badge-bad"));
-          tr.addEventListener("click", function() { showInspector("Worker: " + w.worker_id, w); });
-          wBody.appendChild(tr);
-        });
-      }
-
-      // Receipts table
-      var rBody = document.getElementById("receipts-tbody");
-      clearEl(rBody);
-      document.getElementById("receipts-meta").textContent = String(receipts.length) + " receipts";
-      if (!receipts.length) {
-        var trR = document.createElement("tr");
-        var tdR = makeCell("No work receipts yet. Submit to POST /v1/work/submit or /v1/chat/completions.", "empty-row");
-        tdR.setAttribute("colspan", "7");
-        trR.appendChild(tdR);
-        rBody.appendChild(trR);
-      } else {
-        receipts.forEach(function(r) {
-          var tr = document.createElement("tr");
-          tr.className = "clickable";
-          var esc = r.escrow_accounting || {};
-          var who = (r.jury && r.jury.enabled)
-            ? ("Jury (" + String(r.jury.agreeing_jurors) + "/" + String(r.jury.total_jurors) + ")")
-            : String(r.primary_worker_id || "-");
-          tr.appendChild(makeCell(r.job_id, "mono"));
-          tr.appendChild(makeBadgeCell((r.payment && r.payment.rail) || "-", "badge-info"));
-          tr.appendChild(makeCell(who, "mono"));
-          tr.appendChild(makeBadgeCell(r.verdict, r.settled ? "badge-ok" : "badge-bad"));
-          tr.appendChild(makeCell(shortHex(r.pogt_root), "mono"));
-          tr.appendChild(makeBadgeCell(r.worker_signature_verified ? "VALID" : "INVALID", r.worker_signature_verified ? "badge-ok" : "badge-bad"));
-          tr.appendChild(makeCell((esc.equation_str || "-") + " | drift=" + String(esc.supply_drift || 0), "mono"));
-          tr.addEventListener("click", function() { showInspector("Receipt: " + r.job_id, r); });
-          rBody.appendChild(tr);
-        });
-      }
-
-      // Slashes table
-      var sBody = document.getElementById("slashes-tbody");
-      clearEl(sBody);
-      document.getElementById("slashes-meta").textContent = String(slashes.length) + " fraud proofs";
-      if (!slashes.length) {
-        var trS = document.createElement("tr");
-        var tdS = makeCell("No workers slashed yet.", "empty-row");
-        tdS.setAttribute("colspan", "6");
-        trS.appendChild(tdS);
-        sBody.appendChild(trS);
-      } else {
-        slashes.forEach(function(s) {
-          var tr = document.createElement("tr");
-          tr.className = "clickable";
-          tr.appendChild(makeCell(s.slash_id, "mono"));
-          tr.appendChild(makeCell(String(s.job_id) + " / " + String(s.worker_id), "mono"));
-          tr.appendChild(makeCell((s.violation_codes || []).join(", "), "mono"));
-          tr.appendChild(makeCell(String(s.bond_slashed_sats) + " sats", "mono"));
-          tr.appendChild(makeCell(String(s.payer_refund_sats) + " sats", "mono"));
-          tr.appendChild(makeCell(shortHex(s.fraud_proof_hash), "mono"));
-          tr.addEventListener("click", function() { showInspector("Fraud Proof: " + s.slash_id, s); });
-          sBody.appendChild(tr);
-        });
-      }
-
-      syncEl.textContent = "Synced " + new Date().toLocaleTimeString();
+      var w = st.workers || {};
+      liveMeta.textContent = (qn.connected && qn.blocks !== null)
+        ? ("#" + String(qn.blocks) + " · " + String(w.active || 0) + " peers")
+        : (String(w.active || 0) + " peers · drift=" + String(led.supply_drift || 0));
+      nodeSummary.textContent =
+        "Workers: " + String(w.active || 0) + " active | Receipts: " + String((st.jobs || {}).total_receipts || 0) +
+        " | supply_drift=" + String(led.supply_drift || 0) +
+        (qn.connected ? (" | Qwencoin blocks=" + String(qn.blocks) + "/" + String(qn.headers) + " peers=" + String(qn.peers || 0)) : "");
+      statusJson.textContent = JSON.stringify(st, null, 2);
     } catch (err) {
-      syncEl.textContent = "Sync error: " + String(err);
+      liveMeta.textContent = "Offline";
     }
   }
 
-  document.getElementById("refresh-btn").addEventListener("click", refreshAll);
-  refreshAll();
-  setInterval(refreshAll, 3000);
+  async function sendPrompt() {
+    var text = (promptInput.value || "").trim();
+    if (!text) { return; }
+    sendBtn.disabled = true;
+    answerBox.classList.remove("hidden");
+    answerText.textContent = "Verifying...";
+    answerPill.textContent = "";
+    try {
+      var mResp = await fetch("/v1/ui/mine-qwork", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: text })
+      });
+      var mined = await mResp.json();
+      var sResp = await fetch("/v1/work/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: text, payment: mined.payment })
+      });
+      var rec = await sResp.json();
+      answerText.textContent = rec.final_answer || rec.message || JSON.stringify(rec);
+      answerPill.className = rec.settled ? "pill" : "pill bad";
+      answerPill.textContent = rec.settled ? "Verified · 0-sum settled" : (rec.verdict || "Rejected");
+      statusJson.textContent = JSON.stringify(rec, null, 2);
+      refreshStatus();
+    } catch (err) {
+      answerText.textContent = String(err);
+      answerPill.className = "pill bad";
+      answerPill.textContent = "Error";
+    } finally {
+      sendBtn.disabled = false;
+    }
+  }
+
+  document.getElementById("refresh-btn").addEventListener("click", refreshStatus);
+  sendBtn.addEventListener("click", sendPrompt);
+  refreshStatus();
 })();
 </script>
 </body>
@@ -8148,6 +8200,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=15.0,
         help="Polling interval in seconds when --graph-rail-poll is enabled (default: 15.0)",
     )
+    ap.add_argument(
+        "--qwencoind-rpc",
+        default="",
+        help="Optional read-only qwencoind JSON-RPC URL (e.g. http://127.0.0.1:8732)",
+    )
+    ap.add_argument(
+        "--qwencoind-cookie",
+        type=Path,
+        default=None,
+        help="Optional path to qwencoind .cookie file for read-only RPC authentication",
+    )
+    ap.add_argument(
+        "--ord-url",
+        default="",
+        help="Optional read-only ord server URL (e.g. http://127.0.0.1:18081)",
+    )
+    ap.add_argument(
+        "--iq4-farm-status",
+        type=Path,
+        default=None,
+        help="Optional path to iq4-farm farm-status.json for read-only bonded minds telemetry",
+    )
     ap.add_argument("--self-test", action="store_true", help="Print shard attestation & status JSON and exit")
     return ap
 
@@ -8170,6 +8244,10 @@ def main(argv: list[str] | None = None) -> int:
         cors_origin=args.cors_origin,
         graph_rail_poll=args.graph_rail_poll,
         graph_poll_interval_sec=args.graph_poll_interval_sec,
+        qwencoind_rpc_url=args.qwencoind_rpc,
+        qwencoind_cookie_path=args.qwencoind_cookie,
+        ord_url=args.ord_url,
+        iq4_farm_status_path=args.iq4_farm_status,
     )
     if args.self_test:
         print(json.dumps(exchange.status_snapshot(), indent=2, ensure_ascii=False))

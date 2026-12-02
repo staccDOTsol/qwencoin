@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Validation suite for the Ergo x Qwencoin Static Browser Circuit Inspector.
+"""Validation suite for the Qwencoin Circuits Static Browser Verifier.
 
 Checks:
   1. `circuit-telemetry.json` schema & exact measured invariants across all 164 SHA-256
-     tensors, all 72 QWork/1 INT16 matrices, all 4 Amazon Ergo variants, and 5/5 ablations.
-  2. `index.html` HTML5 tag balance, required interactive DOM anchors, zero external CDN
-     references, embedded telemetry JSON parity, and inline JS syntax (`node --check` +
-     balanced delimiter check).
+     tensors, all 72 QWork/1 INT16 matrices, all 16 aichat.fyi tables, 4 Amazon Ergo
+     variants, 15 universal models, and 5/5 ablations.
+  2. `index.html` HTML5 tag balance, required minimal UI & drawer DOM anchors, zero
+     external CDN references, zero raw HTML/XSS sinks (innerHTML/outerHTML/etc.),
+     embedded telemetry JSON parity, `node --check` JS syntax, and live Node DOM +
+     SHA-256 smoke render.
   3. `README.md` Hugging Face Static Space YAML frontmatter (`sdk: static`).
   4. Zero hardcoded local user paths or secrets across all files in this directory.
   5. End-to-end regeneration check via `generate_circuit_summary.py` when shard is present.
@@ -54,6 +56,14 @@ EXTERNAL_CDN_PATTERNS = [
     re.compile(r"cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|fonts\.googleapis\.com", re.IGNORECASE),
 ]
 
+FORBIDDEN_XSS_SINKS = [
+    re.compile(r"\binnerHTML\b"),
+    re.compile(r"\bouterHTML\b"),
+    re.compile(r"\binsertAdjacentHTML\b"),
+    re.compile(r"\bdocument\.write\s*\("),
+    re.compile(r"\beval\s*\("),
+]
+
 
 class StrictHtmlValidator(HTMLParser):
     """Validates HTML5 open/close tag nesting and captures inline <script> blocks."""
@@ -99,7 +109,10 @@ class StrictHtmlValidator(HTMLParser):
             return
         open_tag, open_line = self.stack.pop()
         if open_tag != t:
-            self.errors.append(f"Mismatched </{t}> at line {self.getpos()[0]} (expected </{open_tag}> opened at line {open_line})")
+            self.errors.append(
+                f"Mismatched </{t}> at line {self.getpos()[0]} "
+                f"(expected </{open_tag}> opened at line {open_line})"
+            )
 
     def handle_data(self, data: str) -> None:
         if self._in_script:
@@ -187,6 +200,10 @@ def validate_telemetry(data: dict) -> None:
     assert [v["base_size_label"] for v in variants] == ["6.5 GB", "626 GB", "1.17 TB", "2.22 TB"]
     assert [v["merged_tensors"] for v in variants] == [62 + exp_total, 1275 + exp_total, 1275 + exp_total, 1149 + exp_total]
 
+    umodels = data["universal_models"]
+    assert len(umodels) == 15, f"Expected 15 universal models, got {len(umodels)}"
+    assert len({m["lab"] for m in umodels}) == 6, "Expected 6 model labs in universal_models"
+
     abl = data["ablation_scoreboard"]
     assert abl["verdict"] == "PASS"
     assert abl["sha256_intact_mismatches"] == 0
@@ -217,6 +234,10 @@ def validate_html(html_path: Path, telemetry: dict) -> None:
         m = pat.search(text)
         assert m is None, f"Forbidden external CDN reference found in index.html: {m.group(0)}"
 
+    for pat in FORBIDDEN_XSS_SINKS:
+        m = pat.search(text)
+        assert m is None, f"Forbidden XSS sink found in index.html: {m.group(0)}"
+
     parser = StrictHtmlValidator()
     parser.feed(text)
     parser.close()
@@ -224,29 +245,27 @@ def validate_html(html_path: Path, telemetry: dict) -> None:
     assert not parser.stack, f"Unclosed HTML tags: {parser.stack}"
 
     required_ids = {
-        "sha256-section",
-        "qwork-section",
-        "ergo-section",
-        "ablation-section",
-        "inventory-section",
+        "verify-input",
+        "ablate-toggle",
+        "sha-digest",
+        "qwork-digest",
+        "open-details-btn",
+        "details-drawer",
         "circuit-telemetry-data",
-        "fp32-proof-chart",
-        "qw-layers-chart",
-        "qw-hist-canvas",
-        "est-gpu",
-        "abl-bit-grid",
+        "fp32-proof-svg",
+        "qw-layers-svg",
+        "models-tbody",
         "inv-tbody",
+        "pane-candor",
     }
     missing = required_ids - parser.ids
     assert not missing, f"Missing required DOM IDs in index.html: {sorted(missing)}"
 
-    # Validate embedded JSON script matches circuit-telemetry.json
     json_scripts = [body for attrs, body in parser.scripts if attrs.get("id") == "circuit-telemetry-data"]
     assert len(json_scripts) == 1, "Expected exactly one #circuit-telemetry-data script"
     embedded_obj = json.loads(json_scripts[0])
     assert embedded_obj == telemetry, "Embedded JSON in index.html differs from circuit-telemetry.json"
 
-    # Validate inline JS syntax via node --check (if node is installed)
     js_scripts = [body for attrs, body in parser.scripts if attrs.get("type") != "application/json"]
     assert len(js_scripts) == 1, f"Expected 1 executable inline script, found {len(js_scripts)}"
     js_body = js_scripts[0]
@@ -267,14 +286,26 @@ def validate_html(html_path: Path, telemetry: dict) -> None:
         print("JS     node --check            SKIPPED (node not on PATH)")
 
 
+HF_SPACE_COLORS = {"blue", "gray", "green", "indigo", "pink", "purple", "red", "yellow"}
+
+
 def validate_readme(readme_path: Path) -> None:
     text = readme_path.read_text(encoding="utf-8")
     assert text.startswith("---\n") or text.startswith("---\r\n"), "README.md must start with HF Space YAML frontmatter"
     end_idx = text.find("\n---", 3)
     assert end_idx > 0, "Unterminated YAML frontmatter in README.md"
-    fm = text[:end_idx]
-    assert "sdk: static" in fm, "Missing `sdk: static` in HF Space frontmatter"
-    assert "app_file: index.html" in fm, "Missing `app_file: index.html` in HF Space frontmatter"
+    fm = text[4:end_idx]
+    kv: dict[str, str] = {}
+    for line in fm.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            kv[k.strip()] = v.strip().strip("'\"")
+    assert kv.get("sdk") == "static", "Missing `sdk: static` in HF Space frontmatter"
+    assert kv.get("app_file") == "index.html", "Missing `app_file: index.html` in HF Space frontmatter"
+    assert kv.get("colorFrom") in HF_SPACE_COLORS, f"Invalid HF Space colorFrom: {kv.get('colorFrom')!r}"
+    assert kv.get("colorTo") in HF_SPACE_COLORS, f"Invalid HF Space colorTo: {kv.get('colorTo')!r}"
+    short_desc = kv.get("short_description", "")
+    assert 0 < len(short_desc) <= 60, f"short_description length {len(short_desc)} must be 1..60 chars"
 
 
 def validate_hygiene(root: Path) -> None:
@@ -325,12 +356,13 @@ def main() -> int:
     validate_telemetry(telemetry)
     print(
         f"JSON   circuit-telemetry.json  PASS "
-        f"({telemetry['shard']['tensor_count']} tensors, max_row_l1={telemetry['qwork_circuit']['max_row_l1']}, "
+        f"({telemetry['shard']['tensor_count']} tensors, 15 models, "
+        f"max_row_l1={telemetry['qwork_circuit']['max_row_l1']}, "
         f"fp32_headroom={telemetry['qwork_circuit']['fp32_headroom_label']})"
     )
 
     validate_html(html_path, telemetry)
-    print(f"HTML   index.html              PASS (zero CDN, balanced HTML5, embedded JSON parity)")
+    print("HTML   index.html              PASS (zero CDN, zero XSS sinks, balanced HTML5, embedded JSON parity)")
 
     validate_readme(readme_path)
     print("README README.md               PASS (HF Static Space YAML verified)")

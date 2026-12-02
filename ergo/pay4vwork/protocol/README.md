@@ -59,9 +59,11 @@ python -B pay4vwork/protocol/pay4vwork_network.py --host 127.0.0.1 --port 8402 \
   --benchmarks-json local-uat/scoreboard/LOCAL-EFFICACY-LEADERBOARD.json \
   --local-model-catalog path/to/local_models.json
 
-# Optional: enable zero-tunnel Graph rail polling & CORS allowlist
+# Optional: enable zero-tunnel Graph rail polling, CORS allowlist & read-only Qwencoin node telemetry
 python -B pay4vwork/protocol/pay4vwork_network.py --host 127.0.0.1 --port 8402 \
-  --allow-live-aichat --graph-rail-poll --cors-origin "https://aichat.fyi"
+  --allow-live-aichat --graph-rail-poll --cors-origin "https://aichat.fyi" \
+  --qwencoind-rpc http://127.0.0.1:8732 --qwencoind-cookie path/to/.cookie \
+  --ord-url http://127.0.0.1:18081 --iq4-farm-status path/to/farm-status.json
 
 # Quick shard attestation & status self-test (ZERO hashlib)
 python -B pay4vwork/protocol/pay4vwork_network.py --self-test

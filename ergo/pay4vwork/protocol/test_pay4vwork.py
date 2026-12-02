@@ -2489,6 +2489,147 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertTrue(gr["consensus_rules"]["single_token_bisection_fraud_proof"])
 
     # ------------------------------------------------------------------
+    # Test 23: Real Qwencoin Node (`qwencoind` RPC + `ord` + `iq4-farm`) Telemetry & Minimal Fallback HTML (`#429`)
+    # ------------------------------------------------------------------
+    def test_23_qwencoin_node_rpc_ord_iq4_farm_telemetry_and_minimal_fallback(self) -> None:
+        # 23a. Unconfigured node fails gracefully with `connected=False` in both `/v1/status` and `/v1/telemetry/universe`
+        st_s, _, status_j = _http_json(self.base_url, "GET", "/v1/status")
+        self.assertEqual(st_s, 200)
+        qn0 = status_j["qwencoin_node"]
+        self.assertFalse(qn0["configured"])
+        self.assertFalse(qn0["connected"])
+        self.assertIsNone(qn0["blocks"])
+        self.assertEqual(qn0["bonded_minds"], [])
+
+        st_u, _, uni_j = _http_json(self.base_url, "GET", "/v1/telemetry/universe")
+        self.assertEqual(st_u, 200)
+        self.assertEqual(uni_j["qwencoin_node"]["connected"], False)
+
+        # 23b. Connected mock `qwencoind` RPC (.cookie Basic Auth) + `ord` + `iq4-farm` `farm-status.json`
+        best_hash = "ab" * 32
+        cookie_secret = "__cookie__:deadbeef0123456789abcdef"
+        seen_auth: list[str] = []
+        rpc_methods: list[str] = []
+
+        def _mock_node_http(
+            method: str, url: str, hdrs: dict[str, str], body: bytes | None
+        ) -> tuple[int, dict[str, str], bytes]:
+            if url.endswith("/r/blockheight"):
+                return 200, {"content-type": "text/plain"}, b"14421"
+            seen_auth.append(hdrs.get("Authorization", ""))
+            req_obj = json.loads((body or b"{}").decode("utf-8"))
+            m = req_obj.get("method", "")
+            rpc_methods.append(m)
+            if m == "getblockchaininfo":
+                res = {
+                    "blocks": 14421,
+                    "headers": 14421,
+                    "initialblockdownload": False,
+                    "bestblockhash": best_hash,
+                }
+            elif m == "getnetworkinfo":
+                res = {"connections": 12}
+            elif m == "getmininginfo":
+                res = {"networkhashps": 4200}
+            else:
+                res = None
+            return 200, {"content-type": "application/json"}, json.dumps({"result": res, "error": None}).encode("utf-8")
+
+        with tempfile.TemporaryDirectory() as td:
+            cookie_file = Path(td) / ".cookie"
+            cookie_file.write_text(cookie_secret + "\n", encoding="utf-8")
+            farm_json = Path(td) / "farm-status.json"
+            farm_json.write_text(
+                json.dumps(
+                    {
+                        "minds": [
+                            {
+                                "mind_id": "mind-alpha",
+                                "handle": "@alpha",
+                                "model_id": "Inkling-2-Mini-QWork-IQ4",
+                                "port": 19331,
+                                "status": "running",
+                                "bonded": True,
+                                "gguf_path": "X:\\secret-dir\\model.gguf",
+                            },
+                            {
+                                "mind_id": "mind-beta",
+                                "handle": "@beta",
+                                "model_id": "Inkling-2-Mini-QWork-IQ4",
+                                "port": 19332,
+                                "status": "running",
+                                "bonded": True,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            node_ex = p4v.Pay4VWorkExchange(
+                qwencoind_rpc_url="http://127.0.0.1:8732",
+                qwencoind_cookie_path=cookie_file,
+                ord_url="http://127.0.0.1:18081",
+                iq4_farm_status_path=farm_json,
+                qwencoind_http_fetcher=_mock_node_http,
+            )
+            try:
+                st_snap = node_ex.status_snapshot()
+                qn = st_snap["qwencoin_node"]
+                self.assertTrue(qn["configured"])
+                self.assertTrue(qn["connected"])
+                self.assertEqual(qn["blocks"], 14421)
+                self.assertEqual(qn["headers"], 14421)
+                self.assertTrue(qn["synced"])
+                self.assertFalse(qn["ibd"])
+                self.assertEqual(qn["peers"], 12)
+                self.assertEqual(qn["bestblockhash"], best_hash)
+                self.assertEqual(qn["miner_hps"], 4200)
+                self.assertTrue(qn["ord_connected"])
+                self.assertEqual(qn["ord_height"], 14421)
+                self.assertEqual(qn["bonded_minds_count"], 2)
+                self.assertEqual([m["mind_id"] for m in qn["bonded_minds"]], ["mind-alpha", "mind-beta"])
+                # Verify Basic auth header used, while cookie secret & host paths NEVER leak in JSON!
+                self.assertTrue(any(a.startswith("Basic ") for a in seen_auth))
+                dumped = json.dumps(st_snap)
+                self.assertNotIn("deadbeef0123456789abcdef", dumped)
+                self.assertNotIn("secret-dir", dumped)
+
+                # Cached on immediate 2nd read via telemetry_universe()
+                u_snap = node_ex.telemetry_universe()
+                self.assertTrue(u_snap["qwencoin_node"]["cached"])
+                self.assertEqual(rpc_methods.count("getblockchaininfo"), 1)
+
+                # Auto-anchors p4i/v2 VRF block height & hash to connected qwencoind!
+                ah, abh = node_ex._anchor_block_info({})
+                self.assertEqual(ah, 14421)
+                self.assertEqual(abh, best_hash)
+            finally:
+                node_ex.close()
+
+        # 23c. Offline RPC degrades cleanly without raising
+        def _fail_http(m: str, u: str, h: dict[str, str], b: bytes | None) -> tuple[int, dict[str, str], bytes]:
+            raise ConnectionRefusedError("node offline")
+
+        off_ex = p4v.Pay4VWorkExchange(qwencoind_rpc_url="http://127.0.0.1:8732", qwencoind_http_fetcher=_fail_http)
+        try:
+            qn_off = off_ex.status_snapshot()["qwencoin_node"]
+            self.assertTrue(qn_off["configured"])
+            self.assertFalse(qn_off["connected"])
+            self.assertFalse(qn_off["synced"])
+        finally:
+            off_ex.close()
+
+        # 23d. Slim fallback EXPLORER_HTML matches calm minimalist ethos + strict XSS/zero-CDN rules
+        fb_html = p4v.EXPLORER_HTML
+        self.assertIn("Ask. Verified by a second peer.", fb_html)
+        self.assertIn("Non-Claims", fb_html)
+        self.assertIn("<details", fb_html)
+        self.assertIn("textContent", fb_html)
+        for bad_sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            self.assertNotIn(bad_sink, fb_html)
+        self.assertLess(len(fb_html), 10_000)
+
+    # ------------------------------------------------------------------
     # Test 10: OPSEC, Zero-Local-Paths, Zero-Hashlib & Zero-Pycache Hygiene
     # ------------------------------------------------------------------
     def test_10_opsec_zero_local_paths_and_hygiene(self) -> None:

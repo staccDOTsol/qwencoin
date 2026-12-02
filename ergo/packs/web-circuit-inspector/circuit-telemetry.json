@@ -1,6 +1,6 @@
 {
-  "schema_version": "1.1.0",
-  "generated_utc": "2026-12-01T20:03:34.557945+00:00",
+  "schema_version": "1.2.0",
+  "generated_utc": "2026-12-02T03:03:03.004701+00:00",
   "shard": {
     "filename": "model-qwencoin-circuits.safetensors",
     "bytes": 529619912,
@@ -3589,6 +3589,173 @@
       "chat_template_mode": "50 Qwencoin + aichat.fyi tools baked (145 atomic actions, mid-thought <ctrl1>/<ctrl3>)",
       "recommended_hardware": "16x B200 (192 GB) or 16x MI325X (256 GB) or 32x H100 (80 GB)",
       "vllm_cmd": "vllm serve staccs/Ergo-bf16-Qwencoin --speculative-config '{\"method\":\"dspark\",\"model\":\"staccs/Ergo-dspark-Qwencoin\",\"num_speculative_tokens\":8}'"
+    }
+  ],
+  "universal_models": [
+    {
+      "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+      "lab": "Amazon FMR",
+      "family": "Amazon Ergo",
+      "role": "Flagship 1.1T (55B active)",
+      "size_label": "1.17 TB",
+      "precision": "MXFP8",
+      "tier": "cluster",
+      "flagship": true,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Ergo-Qwencoin",
+      "lab": "Amazon FMR",
+      "family": "Amazon Ergo",
+      "role": "Compact 1.1T (55B active)",
+      "size_label": "626 GB",
+      "precision": "MXFP4",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Ergo-bf16-Qwencoin",
+      "lab": "Amazon FMR",
+      "family": "Amazon Ergo",
+      "role": "Full-precision 1.1T",
+      "size_label": "2.22 TB",
+      "precision": "BF16",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Ergo-dspark-Qwencoin",
+      "lab": "Amazon FMR",
+      "family": "Amazon Ergo",
+      "role": "3.24B speculative draft",
+      "size_label": "6.5 GB",
+      "precision": "BF16",
+      "tier": "edge",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+      "lab": "Thinking Machines",
+      "family": "Inkling",
+      "role": "Local desktop model (4-bit)",
+      "size_label": "17.6 GB",
+      "precision": "IQ4_NL / MLX 4-bit",
+      "tier": "edge",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+      "lab": "Thinking Machines",
+      "family": "Inkling",
+      "role": "Workstation model (8-bit)",
+      "size_label": "27.8 GB",
+      "precision": "Q8_0",
+      "tier": "edge",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Frontier 397B (17B active)",
+      "size_label": "406.7 GB",
+      "precision": "FP8",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3.8-27B-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Dense 27B",
+      "size_label": "56.1 GB",
+      "precision": "BF16",
+      "tier": "workstation",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Fast 35B (3B active)",
+      "size_label": "72.5 GB",
+      "precision": "BF16",
+      "tier": "workstation",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Coder 30B (3B active)",
+      "size_label": "61.6 GB",
+      "precision": "BF16",
+      "tier": "workstation",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-9B-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Compact 9B",
+      "size_label": "19.9 GB",
+      "precision": "BF16",
+      "tier": "edge",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "lab": "Qwen",
+      "family": "Qwen",
+      "role": "Ultra-compact 4B",
+      "size_label": "8.6 GB",
+      "precision": "BF16",
+      "tier": "edge",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/DeepSeek-V3.1-Qwencoin",
+      "lab": "DeepSeek",
+      "family": "DeepSeek",
+      "role": "Frontier 671B",
+      "size_label": "689.1 GB",
+      "precision": "FP8",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/GLM-5.3-Flash-Qwencoin",
+      "lab": "Zhipu / GLM",
+      "family": "GLM",
+      "role": "Frontier Flash",
+      "size_label": "328.9 GB",
+      "precision": "BF16",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
+    },
+    {
+      "repo_id": "staccs/gpt-oss-120b-Qwencoin",
+      "lab": "OpenAI",
+      "family": "gpt-oss",
+      "role": "Open-weights 120B",
+      "size_label": "196.3 GB",
+      "precision": "MXFP4",
+      "tier": "cluster",
+      "flagship": false,
+      "circuit_tensors": 252
     }
   ],
   "ablation_scoreboard": {

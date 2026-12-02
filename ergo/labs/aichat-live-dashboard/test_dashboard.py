@@ -255,15 +255,21 @@ class TestAichatLiveDashboard(unittest.TestCase):
         thread = threading.Thread(target=srv.serve_forever, daemon=True)
         thread.start()
         try:
-            # 1. GET / -> sleek dark-mode dashboard.html (zero external CDN dependencies)
+            # 1. GET / -> calm dark-mode dashboard.html (less-is-more UI, zero CDNs, zero innerHTML)
             with urllib.request.urlopen(f"{base}/", timeout=5) as r:
                 self.assertEqual(r.status, 200)
                 ct = r.headers.get("Content-Type", "")
                 self.assertIn("text/html", ct)
                 html = r.read().decode("utf-8")
+            self.assertIn("aichat.fyi", html)
+            self.assertIn('id="btn-more"', html)
+            self.assertIn('id="more-drawer" class="drawer" aria-hidden="true"', html)
+            self.assertIn('id="strip"', html)
+            self.assertIn('id="feed"', html)
             self.assertIn("Mid-Thought Trace Viewer", html)
             self.assertIn('EventSource("/api/events")', html)
-            self.assertNotIn("innerHTML", html)
+            for forbidden_dom in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+                self.assertNotIn(forbidden_dom, html)
             self.assertNotRegex(html, r'<(?:script|link)[^>]+https?://')
 
             # 2. GET /health

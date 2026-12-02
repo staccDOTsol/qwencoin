@@ -414,6 +414,7 @@ def is_child_synced(
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 WS_MAX = 1 << 20
 WS_CHUNK = 16384
+WS_PING_INTERVAL_S = 15.0
 
 
 def ws_relay_url(site_url: str, ticker: str) -> str:
@@ -551,7 +552,7 @@ def _ws_carry(
             if first:
                 _ws_send(ws, 2, first, client, lock)
             while not done.is_set():
-                r, _, _ = select.select([tcp], [], [], 25.0)
+                r, _, _ = select.select([tcp], [], [], WS_PING_INTERVAL_S)
                 if not r:
                     if client:
                         _ws_send(ws, 9, b"", True, lock)
@@ -687,6 +688,73 @@ class _WsP2PRelay:
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=3.0)
         self._thread = None
+
+
+def ensure_relay_peer(
+    child_dir: Path,
+    rpc_port: int,
+    relay_port: int,
+    *,
+    cookie_path: Path | None = None,
+    registered_relays: set[tuple[str, int]] | None = None,
+    ticker: str = "",
+) -> dict[str, Any]:
+    """Register `127.0.0.1:<relay_port>` as a persistent `addnode` peer (once per `(ticker, relay_port)`)
+    AND trigger an immediate `onetry` dial so `hashfund.exe`'s native `addcon` thread auto-redials
+    immediately if Cloudflare ever drops an upstream WebSocket mid-slice.
+    """
+    rp = int(rpc_port or 0)
+    lp = int(relay_port or 0)
+    cpath = Path(cookie_path) if cookie_path is not None else find_child_cookie(Path(child_dir))
+    if cpath is None or rp <= 0 or lp <= 0:
+        return {"ok": False, "target": "", "added": False, "already_added": False, "onetry": False}
+
+    target = f"127.0.0.1:{lp}"
+    reg_key = (str(ticker or "").strip().upper(), lp)
+    added = False
+    already_added = False
+    onetry = False
+
+    if registered_relays is None or reg_key not in registered_relays:
+        try:
+            _qwen_http_rpc(
+                "addnode",
+                [target, "add"],
+                datadir=cpath.parent,
+                cookie_path=cpath,
+                rpcport=rp,
+                timeout=8.0,
+            )
+            added = True
+            if registered_relays is not None:
+                registered_relays.add(reg_key)
+        except Exception as e:
+            err_l = str(e).lower()
+            if "-23" in err_l or "already added" in err_l:
+                already_added = True
+                if registered_relays is not None:
+                    registered_relays.add(reg_key)
+
+    try:
+        _qwen_http_rpc(
+            "addnode",
+            [target, "onetry"],
+            datadir=cpath.parent,
+            cookie_path=cpath,
+            rpcport=rp,
+            timeout=8.0,
+        )
+        onetry = True
+    except Exception:
+        pass
+
+    return {
+        "ok": bool(added or already_added or onetry),
+        "target": target,
+        "added": added,
+        "already_added": already_added,
+        "onetry": onetry,
+    }
 
 
 def _qwen_http_rpc(
@@ -1138,6 +1206,7 @@ def run_fun_dual_miner(
         site_url=site_url,
     )
     relays: dict[str, _WsP2PRelay] = {}
+    registered_relays: set[tuple[str, int]] = set()
     settlers: dict[str, Any] = {}
     settler_child_keys: dict[str, tuple[int, str, int]] = {}
     qwen_locked_rpc: _LockedRPCProxy | None = None
@@ -1281,17 +1350,14 @@ def run_fun_dual_miner(
                                 rel.start()
                                 relays[ct] = rel
                             c_relay_port = rel.port
-                            try:
-                                _qwen_http_rpc(
-                                    "addnode",
-                                    [f"127.0.0.1:{c_relay_port}", "onetry"],
-                                    datadir=c_cookie.parent,
-                                    cookie_path=c_cookie,
-                                    rpcport=c_rpc_p,
-                                    timeout=8.0,
-                                )
-                            except Exception:
-                                pass
+                            ensure_relay_peer(
+                                c_dir,
+                                c_rpc_p,
+                                c_relay_port,
+                                cookie_path=c_cookie,
+                                registered_relays=registered_relays,
+                                ticker=ct,
+                            )
                     c_synced = (c_cookie is not None) and is_child_synced(
                         peers=c_peers,
                         blocks=c_blocks,

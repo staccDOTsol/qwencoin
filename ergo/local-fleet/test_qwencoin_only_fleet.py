@@ -4719,6 +4719,82 @@ class TestFullAgencyAndFunDualMiner562(unittest.TestCase):
         self.assertIn("QWEN-BTC", line_l)
         self.assertIn("LANT-BTC", line_l)
 
+    def test_591_ensure_relay_peer_persistent_add_onetry_and_ws_ping(self) -> None:
+        """#591: ensure_relay_peer() registers addnode 'add' once per (ticker, relay_port) tolerating -23, always dials 'onetry', and keeps WS ping at 15.0s."""
+        self.assertEqual(fun_miner.WS_PING_INTERVAL_S, 15.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td) / "LANT"
+            sub = cdir / "launch_lant_28a10291"
+            sub.mkdir(parents=True)
+            cfile = sub / ".cookie"
+            cfile.write_text("__cookie__:test", encoding="utf-8")
+
+            calls: list[tuple[str, list[Any]]] = []
+
+            def _ok_rpc(method: str, params: Any = None, **kwargs: Any) -> Any:
+                calls.append((method, list(params or [])))
+                return None
+
+            reg: set[tuple[str, int]] = set()
+            with mock.patch.object(fun_miner, "_qwen_http_rpc", side_effect=_ok_rpc):
+                # 1. First call executes BOTH "add" and "onetry" and records ("LANT", 51234)
+                r1 = fun_miner.ensure_relay_peer(cdir, 26061, 51234, registered_relays=reg, ticker="lant")
+                self.assertEqual(r1, {"ok": True, "target": "127.0.0.1:51234", "added": True, "already_added": False, "onetry": True})
+                self.assertIn(("LANT", 51234), reg)
+                self.assertEqual(
+                    calls,
+                    [
+                        ("addnode", ["127.0.0.1:51234", "add"]),
+                        ("addnode", ["127.0.0.1:51234", "onetry"]),
+                    ],
+                )
+
+                # 2. Second call on same (ticker, relay_port) skips "add" and only fires "onetry"
+                calls.clear()
+                r2 = fun_miner.ensure_relay_peer(cdir, 26061, 51234, registered_relays=reg, ticker="LANT")
+                self.assertEqual(r2, {"ok": True, "target": "127.0.0.1:51234", "added": False, "already_added": False, "onetry": True})
+                self.assertEqual(calls, [("addnode", ["127.0.0.1:51234", "onetry"])])
+
+                # 3. New relay_port on same ticker registers "add" again + "onetry"
+                calls.clear()
+                r3 = fun_miner.ensure_relay_peer(cdir, 26061, 51235, registered_relays=reg, ticker="LANT")
+                self.assertTrue(r3["added"] and r3["onetry"])
+                self.assertEqual(
+                    calls,
+                    [
+                        ("addnode", ["127.0.0.1:51235", "add"]),
+                        ("addnode", ["127.0.0.1:51235", "onetry"]),
+                    ],
+                )
+
+            # 4. RPC -23 ("Error: Node already added") is tolerated, marks registered, and still fires "onetry"
+            calls_23: list[tuple[str, list[Any]]] = []
+
+            def _rpc_dup(method: str, params: Any = None, **kwargs: Any) -> Any:
+                plist = list(params or [])
+                calls_23.append((method, plist))
+                if len(plist) >= 2 and plist[1] == "add":
+                    raise RuntimeError("RPC addnode error -23: Error: Node already added")
+                return None
+
+            reg2: set[tuple[str, int]] = set()
+            with mock.patch.object(fun_miner, "_qwen_http_rpc", side_effect=_rpc_dup):
+                r_dup = fun_miner.ensure_relay_peer(cdir, 26061, 51234, registered_relays=reg2, ticker="CNY")
+                self.assertEqual(r_dup, {"ok": True, "target": "127.0.0.1:51234", "added": False, "already_added": True, "onetry": True})
+                self.assertIn(("CNY", 51234), reg2)
+                self.assertEqual(
+                    calls_23,
+                    [
+                        ("addnode", ["127.0.0.1:51234", "add"]),
+                        ("addnode", ["127.0.0.1:51234", "onetry"]),
+                    ],
+                )
+
+            # 5. Missing cookie / invalid port returns ok=False safely
+            r_bad = fun_miner.ensure_relay_peer(Path(td) / "missing", 26061, 51234, ticker="XCU")
+            self.assertFalse(r_bad["ok"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

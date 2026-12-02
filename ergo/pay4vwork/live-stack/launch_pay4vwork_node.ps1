@@ -7,6 +7,8 @@
     Zero hardcoded user paths, zero secrets.
 .EXAMPLE
     .\launch_pay4vwork_node.ps1 --dashboard
+    .\launch_pay4vwork_node.ps1 --dashboard --graph-rail-poll --models-root path\to\models --farm-model inkling-iq4 --farm-count max_feasible
+    .\launch_pay4vwork_node.ps1 --demo-consensus-reexec --models-root path\to\models --farm-model inkling-iq4 --farm-ctx-size 8192
     .\launch_pay4vwork_node.ps1 --dashboard --models-root path\to\models --local-llama-server path\to\llama-server.exe
     .\launch_pay4vwork_node.ps1 --serve
     .\launch_pay4vwork_node.ps1 --demo-live

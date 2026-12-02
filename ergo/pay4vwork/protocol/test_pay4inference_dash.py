@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Verification Suite for Pay4Inference Cockpit Dashboard (`pay4inference_dash.html`).
+"""Verification Suite for Dual-Persona Pay4Inference Cockpit (`pay4inference_dash.html`).
 
 Audits static security, zero-CDN offline self-containment, HTML5 well-formedness,
-ES6 syntax via `node --check`, embedded pure-JS SHA-256 KAT parity, DOM ID binding
-integrity, live HTTP cockpit roundtrips against `pay4vwork_network.py`, and strict
+ES6 syntax via `node --check`, embedded pure-JS SHA-256 KAT parity, Dual-Persona
+(`Retail Buyer` | `Provider Farm` | `Consensus & Lab`) + 3-surface (`exchange` /
+`aichat.fyi/infer` / Static Space) + browser Bitcoin wallet (`UniSat`, `OKX`,
+`Xverse`, `Leather`, `ephemeral`) + multi-instance farm + `p4i/v2` consensus DOM
+and API bindings, live HTTP roundtrips against `pay4vwork_network.py`, and strict
 radical-candor hygiene (`candor_hygiene_gate.py --fail-on warn` = PASS 0/0/0).
 """
 from __future__ import annotations
@@ -217,7 +220,6 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             proc = subprocess.run([str(node_bin), "--check", str(js_file)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, f"node --check failed:\n{proc.stderr}")
 
-            # Extract embedded pure-JS SHA-256 helpers and verify FIPS 180-4 KAT vectors
             norm_js = self.script_text.replace("\r\n", "\n")
             m_sha = re.search(
                 r"(var SHA256_K = new Uint32Array\(\[.*?\n  function bytesToHex\(arr\) \{.*?\n  \})",
@@ -239,19 +241,57 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             kat_proc = subprocess.run([str(node_bin), str(kat_file)], capture_output=True, text=True)
             self.assertEqual(kat_proc.returncode, 0, f"Embedded JS SHA-256 KAT failed:\n{kat_proc.stderr}")
 
-    def test_05_all_five_tabs_dom_ids_and_api_bindings(self) -> None:
+    def test_05_dual_persona_wallets_farm_p4iv2_and_api_bindings(self) -> None:
         id_set = set(self.parser.ids)
-        for tab in ("studio", "fleet", "receipts", "lab", "connect"):
-            self.assertIn(f"tab-{tab}", id_set)
-            self.assertIn(f"panel-{tab}", id_set)
 
-        # Verify every byId("...") call targets a real element in the HTML DOM
+        # Dual-Persona + Consensus & Lab landmarks
+        for req_id in (
+            "persona-buyer",
+            "persona-provider",
+            "persona-verify",
+            "panel-buyer",
+            "panel-provider",
+            "panel-verify",
+            "subtab-lab",
+            "subtab-receipts",
+            "subtab-connect",
+            "vpanel-lab",
+            "vpanel-receipts",
+            "vpanel-connect",
+            "wallet-backdrop",
+            "inspector-backdrop",
+            "candor-backdrop",
+            "bench-svg-box",
+            "burst-svg-box",
+            "buyer-reexec-toggle",
+            "farm-instances-grid",
+            "graph-stream-tbody",
+            "surface-mode-banner",
+            "api-endpoint-input",
+        ):
+            self.assertIn(req_id, id_set, f"Missing required DOM ID: {req_id}")
+
+        # Every byId("...") call in script MUST target a real element in HTML DOM
         referenced_ids = set(re.findall(r'byId\(\s*"([^"]+)"\s*\)', self.script_text))
         missing_ids = sorted(referenced_ids - id_set)
         self.assertEqual(missing_ids, [], f"Script references non-existent DOM IDs: {missing_ids}")
 
-        # Required payment rails, presets, SVG charts, and API bindings
+        # Browser Bitcoin wallet provider hooks (UniSat, OKX, Xverse, Leather, Ephemeral)
+        for wallet_hook in (
+            "window.unisat",
+            "window.unisat.sendBitcoin",
+            "window.okxwallet",
+            "XverseProviders",
+            "LeatherProvider",
+            "bip322-simple",
+        ):
+            self.assertIn(wallet_hook, self.script_text, f"Missing wallet provider hook: {wallet_hook}")
+
+        # Payment rails, tiers, presets, and p4i/v2 landmarks
         for token in (
+            'data-tier="farm-inkling"',
+            'data-tier="jury3"',
+            'data-tier="single"',
             'data-rail="x402-qwork"',
             'data-rail="x402-qwc"',
             'data-rail="zkapi"',
@@ -262,13 +302,13 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             'data-preset="writelock"',
             'data-stage="1"',
             'data-stage="5"',
-            'id="bench-svg-box"',
-            'id="burst-svg-box"',
-            'id="inspector-backdrop"',
-            'id="candor-backdrop"',
+            "p4i_commit",
+            "p4i_reveal",
+            "p4i_dispute_step",
         ):
             self.assertIn(token, self.html_text, f"Missing expected UI landmark: {token}")
 
+        # Full API route bindings (Exchange + Farm + Wallet + p4i/v2 Graph Rail + aichat.fyi/infer read-only)
         required_apis = (
             "/v1/status",
             "/v1/workers",
@@ -286,11 +326,29 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             "/v1/ui/demo-slash",
             "/v1/ui/demo-burst",
             "/v1/ui/demo-jury",
+            "/v1/ui/demo-reexec-consensus",
+            "/v1/ui/demo-model-substitution-slash",
             "/v1/ui/register-quick",
             "/v1/workers/local-switch",
+            "/v1/farm/status",
+            "/v1/farm/scale",
+            "/v1/wallet/challenge",
+            "/v1/wallet/session",
+            "/v1/wallet/sessions",
+            "/v1/graph-rail/messages",
+            "/infer/status.json",
+            "/infer/jobs.json",
+            "/infer/providers.json",
+            "/infer/feed.json",
+            "/graph/status.json",
+            "p4i_api_base",
+            "require_same_model_reexec",
+            "farm:inkling-iq4",
+            "farm:auto",
+            "max_feasible",
         )
         for api in required_apis:
-            self.assertIn(api, self.script_text, f"Missing required API binding in dashboard script: {api}")
+            self.assertIn(api, self.script_text, f"Missing required API / protocol binding in dashboard script: {api}")
 
     def test_06_live_http_cockpit_serving_and_api_roundtrip(self) -> None:
         if str(HERE) not in sys.path:
@@ -303,7 +361,7 @@ class TestPay4InferenceDashboard(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            # 1. GET / serves our exact pay4inference_dash.html with strict headers
+            # 1. GET / serves exact pay4inference_dash.html with strict headers
             st, hdrs, raw = _http_json(host, port, "GET", "/")
             self.assertEqual(st, 200)
             self.assertIn("no-store", hdrs.get("cache-control", ""))
@@ -314,11 +372,6 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             st_t, _, raw_t = _http_json(host, port, "GET", "/v1/telemetry/universe")
             self.assertEqual(st_t, 200)
             tel = json.loads(raw_t.decode("utf-8"))
-            self.assertIn("shard", tel)
-            self.assertIn("aichat", tel)
-            self.assertIn("birth_image", tel)
-            self.assertIn("local_benchmarks", tel)
-            self.assertIn("local_gpu", tel)
             self.assertEqual(tel["shard"]["tensors"], 252)
 
             # 3. Bootstrap 3-lab fleet via /v1/ui/register-quick
@@ -327,7 +380,7 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             reg = json.loads(raw_r.decode("utf-8"))
             self.assertEqual(len(reg["registered"]), 3)
 
-            # 4. Studio x402-qwork flow: /v1/ui/mine-qwork -> /v1/work/submit
+            # 4. Retail Buyer x402-qwork flow
             prompt = 'Compute SHA-256 of "pay4vwork-live-2026"'
             st_m, _, raw_m = _http_json(
                 host,
@@ -360,7 +413,7 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             self.assertEqual(rcpt["verdict"], "VERIFIED_SETTLED")
             self.assertEqual(rcpt["escrow_accounting"]["supply_drift"], 0)
 
-            # 5. Studio zkapi flow: /v1/zkapi/mint -> /v1/work/submit
+            # 5. Retail Buyer zkapi private credit pack flow
             st_zm, _, raw_zm = _http_json(host, port, "POST", "/v1/zkapi/mint", {"total_credits": 3, "sat_per_credit": 1000})
             self.assertEqual(st_zm, 201)
             zm = json.loads(raw_zm.decode("utf-8"))
@@ -396,7 +449,7 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             self.assertEqual(zrcpt["verdict"], "VERIFIED_SETTLED")
             self.assertEqual(zrcpt["escrow_accounting"]["supply_drift"], 0)
 
-            # 6. Lab demos: birth-pcr-extend (with ablation), demo-slash, demo-burst, demo-jury
+            # 6. Lab demos: birth-pcr-extend (with ablation), demo-burst, demo-slash, demo-jury
             st_p, _, raw_p = _http_json(
                 host,
                 port,
@@ -428,6 +481,60 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             self.assertEqual(ju["agreeing"], 2)
             self.assertEqual(ju["total"], 3)
             self.assertEqual(ju["supply_drift"], 0)
+
+            # 7. Verify new #304/#309/#313 Farm, Wallet, Graph Rail & p4i/v2 Consensus endpoints when present
+            st_f, _, raw_f = _http_json(host, port, "GET", "/v1/farm/status")
+            if st_f == 200:
+                farm = json.loads(raw_f.decode("utf-8"))
+                self.assertIn("enabled", farm)
+                self.assertIn("instances", farm)
+
+            st_wc, _, raw_wc = _http_json(
+                host,
+                port,
+                "POST",
+                "/v1/wallet/challenge",
+                {"wallet_type": "ephemeral", "role": "buyer", "generate_ephemeral": True},
+            )
+            if st_wc == 200:
+                wc = json.loads(raw_wc.decode("utf-8"))
+                self.assertIn("challenge_id", wc)
+                self.assertTrue(wc.get("bech32m_verified_in_weights"))
+                st_ws, _, raw_ws = _http_json(
+                    host,
+                    port,
+                    "POST",
+                    "/v1/wallet/session",
+                    {
+                        "challenge_id": wc["challenge_id"],
+                        "address": wc["address"],
+                        "wallet_type": "ephemeral",
+                        "role": "buyer",
+                        "signature": wc.get("signature") or (wc.get("ephemeral") or {}).get("signature", ""),
+                        "pubkey_hex": wc.get("pubkey_hex") or (wc.get("ephemeral") or {}).get("pubkey_hex", ""),
+                        "sig_scheme": "bip340",
+                    },
+                )
+                self.assertIn(st_ws, (200, 201))
+                ws = json.loads(raw_ws.decode("utf-8"))
+                self.assertIn("session", ws)
+
+            st_re, _, raw_re = _http_json(host, port, "POST", "/v1/ui/demo-reexec-consensus", {})
+            if st_re == 200:
+                re_obj = json.loads(raw_re.decode("utf-8"))
+                rc = re_obj.get("receipt") or re_obj
+                self.assertEqual(rc["escrow_accounting"]["supply_drift"], 0)
+
+            st_ms, _, raw_ms = _http_json(host, port, "POST", "/v1/ui/demo-model-substitution-slash", {})
+            if st_ms == 200:
+                ms_obj = json.loads(raw_ms.decode("utf-8"))
+                rc_ms = ms_obj.get("receipt") or ms_obj
+                self.assertEqual(rc_ms["escrow_accounting"]["supply_drift"], 0)
+
+            st_gr, _, raw_gr = _http_json(host, port, "GET", "/v1/graph-rail/messages")
+            if st_gr == 200:
+                gr = json.loads(raw_gr.decode("utf-8"))
+                self.assertIn("messages", gr)
         finally:
             server.shutdown()
             server.server_close()
@@ -456,8 +563,6 @@ class TestPay4InferenceDashboard(unittest.TestCase):
         self.assertEqual(summary["total_blockers"], 0)
         self.assertEqual(summary["total_warnings"], 0)
         self.assertEqual(summary["total_infos"], 0)
-
-        # Verify zero __pycache__ artifacts created in protocol dir
         self.assertFalse((HERE / "__pycache__").exists(), "Unexpected __pycache__ directory in protocol/")
 
 

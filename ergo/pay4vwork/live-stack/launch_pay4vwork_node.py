@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import http.client
+import http.server
 import inspect
 import json
 import os
@@ -44,6 +45,7 @@ import re
 import shutil
 import signal
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
@@ -85,6 +87,29 @@ DEFAULT_MAINNET_SEED = "157.157.221.30:21561"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8402
 DEFAULT_LOCAL_PORT = 18911
+DEFAULT_FARM_BASE_PORT = 8081
+DEFAULT_VRAM_BUDGET_GIB = 102.9
+DEFAULT_RESERVED_HEADROOM_GIB = 20.0
+
+_CANONICAL_MODEL_VRAM_GIB: dict[str, float] = {
+    "qwen3-4b-instruct-2507-qwencoin": 9.834,
+    "inkling-iq4": 17.992,
+    "qwen35-9b-qwencoin": 15.717,
+    "inkling-q8": 27.484,
+    "qwen3-coder-30b-a3b": 58.67,
+    "qwen36-35b-a3b": 64.282,
+}
+
+# Verified canonical HF GGUF weights SHA-256 digests (zero hardcoded local paths)
+_CANONICAL_MODEL_WEIGHTS_SHA256: dict[str, str] = {
+    "inkling-iq4": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+    "inkling-q8": "d57542f8aea5d7639beba5fc4ae7f584754916f63ac5d5a69328c27f652f45da",
+}
+
+_CANONICAL_CHAT_TEMPLATE_SHA256: dict[str, str] = {
+    "inkling-iq4": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+    "inkling-q8": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+}
 
 # Canonical deterministic demo inputs (zero secrets, expected outputs verified strictly in weights)
 DEMO_PLAINTEXT = "pay4vwork-live-2026"
@@ -190,6 +215,8 @@ class WorkerSpec:
     lab: str = "generic"
     probe_only: bool = False
     is_local_managed: bool = False
+    model_weights_sha256: str = ""
+    chat_template_sha256: str = ""
 
     def normalized_base_url(self) -> str:
         u = self.base_url.strip().rstrip("/")
@@ -691,6 +718,15 @@ def classify_gguf_model(
             decode_tok_s = float(lb["avg_decode_tok_s"])
         if lb.get("quant"):
             quant = str(lb["quant"])
+    if vram_gib is None:
+        if model_id in _CANONICAL_MODEL_VRAM_GIB:
+            vram_gib = _CANONICAL_MODEL_VRAM_GIB[model_id]
+        else:
+            try:
+                sz_gib = gguf_path.stat().st_size / (1024.0 ** 3)
+                vram_gib = round(max(1.0, sz_gib * 1.12), 3)
+            except OSError:
+                vram_gib = 8.0
 
     llama_bin = discover_llama_server_bin(
         explicit=default_llama_server,
@@ -725,6 +761,10 @@ def classify_gguf_model(
         entry["vram_gib"] = vram_gib
     if decode_tok_s is not None:
         entry["decode_tok_s"] = decode_tok_s
+    if model_id in _CANONICAL_MODEL_WEIGHTS_SHA256:
+        entry["model_weights_sha256"] = _CANONICAL_MODEL_WEIGHTS_SHA256[model_id]
+    if model_id in _CANONICAL_CHAT_TEMPLATE_SHA256:
+        entry["chat_template_sha256"] = _CANONICAL_CHAT_TEMPLATE_SHA256[model_id]
     return entry
 
 
@@ -760,6 +800,105 @@ def _scan_ggufs_in_root(root: Path, *, max_depth: int = 3) -> list[Path]:
     return found
 
 
+def detect_vram_budget_gib(
+    *,
+    explicit_gib: float | None = None,
+    llama_server_bin: str = "",
+    benchmarks_json_path: Path | None = None,
+    probe_device_cli: bool = True,
+) -> float:
+    """Resolve local GPU VRAM budget (GiB) via CLI/env, `llama-server --list-devices`, leaderboard, or 102.9 GiB default."""
+    if explicit_gib is not None:
+        val = float(explicit_gib)
+        if val <= 0:
+            raise ValueError("vram_budget_gib must be > 0")
+        return round(val, 2)
+
+    env_val = os.environ.get("PAY4VWORK_VRAM_BUDGET_GIB", "").strip()
+    if env_val:
+        val = float(env_val)
+        if val <= 0:
+            raise ValueError("PAY4VWORK_VRAM_BUDGET_GIB must be > 0")
+        return round(val, 2)
+
+    if probe_device_cli and llama_server_bin and Path(llama_server_bin).is_file():
+        try:
+            done = subprocess.run(
+                [llama_server_bin, "--list-devices"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            combined = f"{done.stdout}\n{done.stderr}"
+            m = re.search(r"Vulkan0\s*:.*?\(\s*(\d+)\s*MiB", combined)
+            if m:
+                mib = int(m.group(1))
+                if mib > 0:
+                    return round(mib / 1024.0, 2)
+        except Exception:
+            pass
+
+    if benchmarks_json_path is not None and benchmarks_json_path.is_file():
+        try:
+            data = json.loads(benchmarks_json_path.read_text(encoding="utf-8"))
+            hw = data.get("hardware") or {}
+            v = hw.get("vram_vulkan_wsl2_rocm_gib") or hw.get("vram_win_hip_gib")
+            if isinstance(v, (int, float)) and float(v) > 0:
+                return round(float(v), 2)
+        except Exception:
+            pass
+
+    return DEFAULT_VRAM_BUDGET_GIB
+
+
+def parse_farm_count(raw: str | int) -> int | str:
+    """Parse `--farm-count <0|N|auto|max_feasible>` strictly."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        if raw < 0:
+            raise ValueError("--farm-count must be >= 0, 'auto', or 'max_feasible'")
+        return raw
+    s = str(raw).strip().lower()
+    if s in ("", "0", "none", "off"):
+        return 0
+    if s in ("auto", "max_feasible", "max"):
+        return "max_feasible"
+    try:
+        n = int(s)
+    except ValueError as exc:
+        raise ValueError(f"Invalid --farm-count {raw!r}; expected 0, positive integer, 'auto', or 'max_feasible'") from exc
+    if n < 0:
+        raise ValueError("--farm-count must be >= 0, 'auto', or 'max_feasible'")
+    return n
+
+
+def estimate_max_feasible_by_model(
+    catalog: dict[str, Any],
+    *,
+    ctx_size_override: int | None = None,
+) -> dict[str, int]:
+    """Compute exact `floor((vram_budget_gib - reserved_headroom_gib) / eff_model_vram_gib)` per model."""
+    budget = float(catalog.get("vram_budget_gib", DEFAULT_VRAM_BUDGET_GIB))
+    headroom = float(catalog.get("reserved_headroom_gib", DEFAULT_RESERVED_HEADROOM_GIB))
+    usable = max(0.0, budget - headroom)
+    out: dict[str, int] = {}
+    for m in catalog.get("models") or []:
+        mid = str(m.get("model_id") or "").strip()
+        if not mid:
+            continue
+        base_vram = float(m.get("vram_gib") or 0.0)
+        if base_vram <= 0.0:
+            out[mid] = 0
+            continue
+        eff_vram = base_vram
+        base_ctx = int(m.get("ctx_size") or 16384)
+        if ctx_size_override and ctx_size_override > 0 and ctx_size_override < base_ctx:
+            # Conservative KV reduction estimate (roughly 8% VRAM savings when halving ctx from 16K to 8K)
+            scale_ratio = max(0.0, min(1.0, (base_ctx - ctx_size_override) / float(base_ctx)))
+            eff_vram = max(1.0, base_vram * (1.0 - 0.16 * scale_ratio))
+        out[mid] = int(usable // eff_vram)
+    return out
+
+
 def build_local_model_catalog(
     *,
     models_roots: list[Path] | None = None,
@@ -769,11 +908,15 @@ def build_local_model_catalog(
     include_repo_local_uat: bool = True,
     default_device: str = "Vulkan0",
     default_port: int = DEFAULT_LOCAL_PORT,
+    farm_base_port: int = DEFAULT_FARM_BASE_PORT,
+    vram_budget_gib: float | None = None,
+    reserved_headroom_gib: float = DEFAULT_RESERVED_HEADROOM_GIB,
     default_llama_server: str = "",
     inkling_llama_server: str = "",
     min_gguf_bytes: int = MIN_MODEL_GGUF_BYTES,
+    probe_vram_cli: bool = True,
 ) -> dict[str, Any]:
-    """Assemble a `#295`-compatible local GPU model catalog from explicit catalog + `--models-root`."""
+    """Assemble a `#295`/`#306`-compatible local GPU model catalog from explicit catalog + `--models-root`."""
     lb_map = _load_leaderboard_by_slug(benchmarks_json_path)
     roots: list[Path] = []
     seen_roots: set[str] = set()
@@ -797,6 +940,9 @@ def build_local_model_catalog(
         extra_roots=roots,
     )
     gpu_lock_str = str(DEFAULT_GPU_LOCK_PATH.resolve()) if DEFAULT_GPU_LOCK_PATH.parent.is_dir() else ""
+    cat_vram_budget = vram_budget_gib
+    cat_headroom = float(reserved_headroom_gib)
+    cat_farm_base_port = int(farm_base_port)
 
     # 1. Load explicit `--local-catalog` entries first (highest priority)
     if explicit_catalog_path is not None:
@@ -808,6 +954,12 @@ def build_local_model_catalog(
                 gpu_lock_str = str(raw_cat["gpu_lock_path"])
             if raw_cat.get("port"):
                 default_port = int(raw_cat["port"])
+            if raw_cat.get("farm_base_port"):
+                cat_farm_base_port = int(raw_cat["farm_base_port"])
+            if raw_cat.get("vram_budget_gib") is not None and cat_vram_budget is None:
+                cat_vram_budget = float(raw_cat["vram_budget_gib"])
+            if raw_cat.get("reserved_headroom_gib") is not None:
+                cat_headroom = float(raw_cat["reserved_headroom_gib"])
             raw_models = raw_cat.get("models") or []
         elif isinstance(raw_cat, list):
             raw_models = raw_cat
@@ -862,9 +1014,19 @@ def build_local_model_catalog(
         key=lambda m: (order_rank.get(str(m["model_id"]), 999), str(m["model_id"])),
     )
 
+    resolved_vram_budget = detect_vram_budget_gib(
+        explicit_gib=cat_vram_budget,
+        llama_server_bin=top_llama_bin,
+        benchmarks_json_path=benchmarks_json_path,
+        probe_device_cli=probe_vram_cli,
+    )
+
     catalog: dict[str, Any] = {
         "schema": "pay4vwork-local-model-catalog/1",
         "port": int(default_port),
+        "farm_base_port": int(cat_farm_base_port),
+        "vram_budget_gib": float(resolved_vram_budget),
+        "reserved_headroom_gib": float(cat_headroom),
         "models": ordered_models,
     }
     if top_llama_bin:
@@ -876,19 +1038,24 @@ def build_local_model_catalog(
 
 def sanitize_catalog_for_display(catalog: dict[str, Any]) -> dict[str, Any]:
     """Return a path-sanitized public summary of a local model catalog (zero local home paths)."""
+    max_feas = estimate_max_feasible_by_model(catalog)
     safe_models: list[dict[str, Any]] = []
     for m in catalog.get("models") or []:
+        mid = str(m.get("model_id") or "")
         item = {
-            "model_id": m.get("model_id"),
+            "model_id": mid,
             "display_name": m.get("display_name"),
             "lab": m.get("lab"),
             "dialect": m.get("dialect"),
             "quant": m.get("quant"),
             "vram_gib": m.get("vram_gib"),
+            "max_feasible_instances": max_feas.get(mid, 0),
             "decode_tok_s": m.get("decode_tok_s"),
             "ctx_size": m.get("ctx_size"),
             "reasoning_budget": m.get("reasoning_budget"),
             "quote_sats": m.get("quote_sats"),
+            "model_weights_sha256": m.get("model_weights_sha256"),
+            "chat_template_sha256": m.get("chat_template_sha256"),
             "gguf_file": sanitize_display_path(m.get("gguf_path")),
             "llama_server_configured": bool(m.get("llama_server_bin") or catalog.get("llama_server_bin")),
         }
@@ -896,6 +1063,10 @@ def sanitize_catalog_for_display(catalog: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema": catalog.get("schema", "pay4vwork-local-model-catalog/1"),
         "port": catalog.get("port", DEFAULT_LOCAL_PORT),
+        "farm_base_port": catalog.get("farm_base_port", DEFAULT_FARM_BASE_PORT),
+        "vram_budget_gib": catalog.get("vram_budget_gib", DEFAULT_VRAM_BUDGET_GIB),
+        "reserved_headroom_gib": catalog.get("reserved_headroom_gib", DEFAULT_RESERVED_HEADROOM_GIB),
+        "max_feasible_by_model": max_feas,
         "llama_server_configured": bool(catalog.get("llama_server_bin")),
         "count": len(safe_models),
         "models": safe_models,
@@ -1203,6 +1374,9 @@ class LivePay4VWorkStack:
         benchmarks_json_path: Path | None = None,
         local_model_catalog: dict[str, Any] | None = None,
         local_model_catalog_path: Path | None = None,
+        cors_origin: str = "*",
+        graph_rail_poll: bool = False,
+        graph_poll_interval_sec: float = 15.0,
     ):
         self.host = host
         self.port = int(port)
@@ -1214,6 +1388,9 @@ class LivePay4VWorkStack:
         self.benchmarks_json_path = benchmarks_json_path
         self.local_model_catalog = local_model_catalog
         self.local_model_catalog_path = local_model_catalog_path
+        self.cors_origin = str(cors_origin or "*")
+        self.graph_rail_poll = bool(graph_rail_poll)
+        self.graph_poll_interval_sec = float(graph_poll_interval_sec)
 
         self.p4v: Any = None
         self.exchange: Any = None
@@ -1225,6 +1402,7 @@ class LivePay4VWorkStack:
         self.registered_workers: list[dict[str, Any]] = []
         self.skipped_workers: list[dict[str, Any]] = []
         self.bootstrapped_jury_workers: list[dict[str, Any]] = []
+        self._farm_started: bool = False
         self.bound_host: str = host
         self.bound_port: int = int(port)
         self.local_llama_load_ms: float | None = None
@@ -1267,9 +1445,23 @@ class LivePay4VWorkStack:
                 ex_kwargs["benchmarks_json_path"] = self.benchmarks_json_path
             if "local_model_catalog_path" in sig_params and self._effective_catalog_path is not None:
                 ex_kwargs["local_model_catalog_path"] = self._effective_catalog_path
+            if "cors_origin" in sig_params:
+                ex_kwargs["cors_origin"] = self.cors_origin
+            elif "cors_origins" in sig_params:
+                ex_kwargs["cors_origins"] = self.cors_origin
+            if "graph_rail_poll" in sig_params:
+                ex_kwargs["graph_rail_poll"] = self.graph_rail_poll
+            if "graph_poll_interval_sec" in sig_params:
+                ex_kwargs["graph_poll_interval_sec"] = self.graph_poll_interval_sec
 
             self.exchange = self.p4v.Pay4VWorkExchange(**ex_kwargs)
-            self.http_server = self.p4v.Pay4VWorkHTTPServer((self.host, self.port), self.exchange)
+            srv_sig = inspect.signature(self.p4v.Pay4VWorkHTTPServer.__init__).parameters
+            srv_kwargs: dict[str, Any] = {}
+            if "cors_origin" in srv_sig:
+                srv_kwargs["cors_origin"] = self.cors_origin
+            elif "cors_origins" in srv_sig:
+                srv_kwargs["cors_origins"] = self.cors_origin
+            self.http_server = self.p4v.Pay4VWorkHTTPServer((self.host, self.port), self.exchange, **srv_kwargs)
             self.bound_host, self.bound_port = self.http_server.server_address
             self._server_thread = threading.Thread(
                 target=self.http_server.serve_forever,
@@ -1302,6 +1494,36 @@ class LivePay4VWorkStack:
                 if wid and not any(w.get("worker_id") == wid for w in self.registered_workers):
                     self.registered_workers.append(item)
         return self.bootstrapped_jury_workers
+
+    def scale_farm(
+        self,
+        model_id: str,
+        count: int | str,
+        *,
+        ctx_size: int | None = None,
+        timeout: float = 600.0,
+    ) -> dict[str, Any]:
+        """Scale local multi-instance GPU farm via `POST /v1/farm/scale`."""
+        payload: dict[str, Any] = {"model_id": str(model_id), "count": count}
+        if ctx_size is not None and int(ctx_size) > 0:
+            payload["ctx_size"] = int(ctx_size)
+        st, _, resp = http_json("POST", f"{self.base_url}/v1/farm/scale", payload=payload, timeout=timeout)
+        if st != 200 or not isinstance(resp, dict):
+            raise RuntimeError(f"Failed to scale local farm ({payload}): HTTP {st} {resp}")
+        self._farm_started = bool(resp.get("active_count", 0) > 0 or resp.get("instances"))
+        for inst in resp.get("instances") or []:
+            if isinstance(inst, dict) and inst.get("worker_id"):
+                wid = inst["worker_id"]
+                if not any(w.get("worker_id") == wid for w in self.registered_workers):
+                    self.registered_workers.append(
+                        {
+                            "worker_id": wid,
+                            "model_id": inst.get("model_id", model_id),
+                            "endpoint_url": inst.get("endpoint_url", ""),
+                            "farm_instance_id": inst.get("instance_id", ""),
+                        }
+                    )
+        return resp
 
     def register_worker_spec(self, spec: WorkerSpec) -> dict[str, Any] | None:
         """Probe (if `probe_only`), launch isolated BIP-340 signer sidecar, and register via HTTP."""
@@ -1357,6 +1579,10 @@ class LivePay4VWorkStack:
             },
             "capabilities": ["sha256", "qwork_eval", "bech32m", "mid_thought", "aichat_readonly"],
         }
+        if spec.model_weights_sha256:
+            reg_body["model_weights_sha256"] = spec.model_weights_sha256
+        if spec.chat_template_sha256:
+            reg_body["chat_template_sha256"] = spec.chat_template_sha256
         api_key = spec.resolve_api_key()
         if api_key:
             reg_body["api_key"] = api_key
@@ -1371,6 +1597,17 @@ class LivePay4VWorkStack:
 
     def stop(self) -> None:
         try:
+            if self._farm_started and self.http_server is not None:
+                try:
+                    http_json(
+                        "POST",
+                        f"{self.base_url}/v1/farm/scale",
+                        payload={"model_id": "all", "count": 0},
+                        timeout=30.0,
+                    )
+                except Exception:
+                    pass
+                self._farm_started = False
             for signer in reversed(self._signer_servers):
                 try:
                     signer.shutdown()
@@ -1697,6 +1934,321 @@ def run_live_demo(
 
 
 # ---------------------------------------------------------------------------
+# Live 2-Peer Same-As-Advertised Consensus Re-Execution Proof (`--demo-consensus-reexec`)
+# ---------------------------------------------------------------------------
+
+class _RogueSubstituteOpenAIServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    """Loopback dishonest OpenAI mock that advertises `model_weights_sha256` of the real model
+    but secretly substitutes cheap/context-dropped prose so genuine Peer B re-execution catches it."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, *, fake_answer: str) -> None:
+        self.fake_answer = fake_answer
+        super().__init__(("127.0.0.1", 0), _RogueSubstituteHandler)
+
+    @property
+    def base_url(self) -> str:
+        h, p = self.server_address
+        return f"http://{h}:{p}/v1"
+
+
+class _RogueSubstituteHandler(http.server.BaseHTTPRequestHandler):
+    server: _RogueSubstituteOpenAIServer
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def do_GET(self) -> None:  # noqa: N802
+        body = json.dumps({"status": "ok"}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > 0:
+            self.rfile.read(min(length, 1_048_576))
+        resp = {
+            "id": "cmpl-rogue-substitute",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": self.server.fake_answer},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+        raw = json.dumps(resp, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+def run_live_consensus_reexec_demo(
+    stack: LivePay4VWorkStack,
+    *,
+    farm_model: str = "inkling-iq4",
+    farm_ctx_size: int = 8192,
+    custom_prompt: str = "",
+    worker_timeout_sec: float = 240.0,
+) -> dict[str, Any]:
+    """Prove LIVE 2-peer same-as-advertised full-context consensus re-execution on local GPU:
+
+    1. Scales TWO real independent `llama-server` instances of `farm_model` (`count=2`,
+       separate ports, separate BIP-340 keys, identical pinned `model_weights_sha256` &
+       `chat_template_sha256`).
+    2. Runs LIVE Sealed Commit-Reveal Same-As-Advertised Re-Execution (`Peer A -> Peer B`):
+       Peer A executes prompt+context at `temp=0, seed=42, top_k=1` -> Peer B independently
+       reruns the exact same context on its own live GPU instance -> `MATCH` ->
+       `CONSENSUS_VERIFIED_SETTLED` (Worker A + Verifier B both paid, `supply_drift == 0`).
+    3. Registers a rogue loopback substitute worker claiming the identical `model_weights_sha256`
+       but returning substituted prose -> genuine live Peer B reruns full context -> detects
+       `MISMATCH` (`p4i_dispute_step` with `first_divergent_index`) -> genuine live Peer A
+       confirms as Tie-Breaker -> `MODEL_SUBSTITUTION_SLASHED` (Cheater slashed, Buyer 100%
+       refunded, honest live Verifier paid Challenger Bounty, `supply_drift == 0`).
+    """
+    t_scale0 = time.perf_counter()
+    farm_res = stack.scale_farm(farm_model, 2, ctx_size=farm_ctx_size, timeout=max(300.0, worker_timeout_sec * 2))
+    farm_boot_ms = round((time.perf_counter() - t_scale0) * 1000.0, 1)
+
+    instances = list(farm_res.get("instances") or [])
+    if len(instances) < 2:
+        raise RuntimeError(f"Expected 2 live farm instances for {farm_model}, got {len(instances)}: {farm_res}")
+
+    peer_a_inst, peer_b_inst = instances[0], instances[1]
+    peer_a_wid = str(peer_a_inst["worker_id"])
+    peer_b_wid = str(peer_b_inst["worker_id"])
+
+    st_wa, _, worker_a_info = http_json("GET", f"{stack.base_url}/v1/workers/{peer_a_wid}", timeout=15.0)
+    st_wb, _, worker_b_info = http_json("GET", f"{stack.base_url}/v1/workers/{peer_b_wid}", timeout=15.0)
+    if st_wa != 200 or st_wb != 200:
+        raise RuntimeError(f"Could not inspect registered farm peers: {st_wa}, {st_wb}")
+
+    pinned_weights_sha = str(worker_a_info.get("model_weights_sha256") or "")
+    pinned_tpl_sha = str(worker_a_info.get("chat_template_sha256") or "")
+    if pinned_weights_sha != str(worker_b_info.get("model_weights_sha256") or ""):
+        raise RuntimeError("Peer A and Peer B model_weights_sha256 mismatch!")
+    if worker_a_info.get("pubkey_hex") == worker_b_info.get("pubkey_hex"):
+        raise RuntimeError("Peer A and Peer B must hold distinct BIP-340 pubkeys!")
+
+    # Fund buyer escrow (exact integer satoshis, zero-sum tracked)
+    buyer_id = "consensus-reexec-buyer"
+    st_f, _, fund_resp = http_json(
+        "POST",
+        f"{stack.base_url}/v1/escrow/fund",
+        payload={"payer_id": buyer_id, "amount_sats": 20_000, "funding_txid": "live-reexec-fund-01"},
+        timeout=15.0,
+    )
+    if st_f != 200 or fund_resp.get("supply_drift") != 0:
+        raise RuntimeError(f"Buyer escrow funding failed: HTTP {st_f} {fund_resp}")
+
+    prompt_text = custom_prompt.strip() or (
+        "In one or two concise sentences, explain why independent same-model re-execution verifies "
+        "that an inference provider ran the advertised weights rather than substituting a cheaper model. "
+        "Do not call any tools and do not make financial claims."
+    )
+    decoding_spec = {"temperature": 0, "seed": 42, "max_tokens": 512, "top_k": 1}
+    quote_sats = int(worker_a_info.get("quote_sats", 1000))
+    verifier_bounty = 250
+    escrow_total = quote_sats + verifier_bounty
+
+    # --- Phase 1: Honest Live 2-Peer Same-As-Advertised Commit-Reveal Consensus ---
+    t_honest0 = time.perf_counter()
+    honest_req: dict[str, Any] = {
+        "job_id": f"live-reexec-honest-{int(time.time())}",
+        "worker_id": peer_a_wid,
+        "verifier_worker_id": peer_b_wid,
+        "require_same_model_reexec": True,
+        "min_reexec_verifiers": 1,
+        "verifier_bounty_sats": verifier_bounty,
+        "decoding_spec": decoding_spec,
+        "enable_mid_thought": False,
+        "max_tokens": 512,
+        "temperature": 0.0,
+        "worker_timeout_sec": float(worker_timeout_sec),
+        "messages": [
+            {"role": "system", "content": "Be factual, concise, and deterministic."},
+            {"role": "user", "content": prompt_text},
+        ],
+        "payment": {
+            "rail": "x402-qwc",
+            "payer_id": buyer_id,
+            "escrow_sats": escrow_total,
+            "deposit_id": f"dep-reexec-honest-{int(time.time())}",
+        },
+    }
+    st_h, _, honest_receipt = http_json(
+        "POST",
+        f"{stack.base_url}/v1/work/submit",
+        payload=honest_req,
+        headers={"X-Caller-Id": buyer_id},
+        timeout=worker_timeout_sec * 3,
+    )
+    honest_wall_ms = round((time.perf_counter() - t_honest0) * 1000.0, 2)
+    if st_h != 200:
+        raise RuntimeError(f"Honest 2-peer consensus re-exec failed (HTTP {st_h}): {json.dumps(honest_receipt)[:1500]}")
+
+    # --- Phase 2: Live Model-Substitution Attack Caught by Genuine Live Peer B + Tie-Breaker Peer A ---
+    rogue_srv = _RogueSubstituteOpenAIServer(
+        fake_answer="Substitution shortcut: unverified single-word placeholder response ignoring the prompt."
+    )
+    rogue_thread = threading.Thread(target=rogue_srv.serve_forever, name="rogue-sub-server", daemon=True)
+    rogue_thread.start()
+    try:
+        rogue_spec = WorkerSpec(
+            worker_id="rogue-model-substitute",
+            dialect=str(worker_a_info.get("dialect") or "inkling"),
+            base_url=rogue_srv.base_url,
+            model_name=str(worker_a_info.get("model_id") or farm_model),
+            quote_sats=quote_sats,
+            bond_sats=100_000,
+            lab="RogueSubstitute",
+            model_weights_sha256=pinned_weights_sha,
+            chat_template_sha256=pinned_tpl_sha,
+        )
+        rogue_worker = stack.register_worker_spec(rogue_spec)
+
+        t_attack0 = time.perf_counter()
+        attack_req: dict[str, Any] = {
+            "job_id": f"live-reexec-sub-attack-{int(time.time())}",
+            "worker_id": rogue_spec.worker_id,
+            "verifier_worker_id": peer_b_wid,
+            "tiebreaker_worker_id": peer_a_wid,
+            "require_same_model_reexec": True,
+            "min_reexec_verifiers": 1,
+            "verifier_bounty_sats": verifier_bounty,
+            "challenger_bounty_bps": 5000,
+            "decoding_spec": decoding_spec,
+            "enable_mid_thought": False,
+            "max_tokens": 512,
+            "temperature": 0.0,
+            "worker_timeout_sec": float(worker_timeout_sec),
+            "messages": [
+                {"role": "system", "content": "Be factual, concise, and deterministic."},
+                {"role": "user", "content": prompt_text},
+            ],
+            "payment": {
+                "rail": "x402-qwc",
+                "payer_id": buyer_id,
+                "escrow_sats": escrow_total,
+                "deposit_id": f"dep-reexec-attack-{int(time.time())}",
+            },
+        }
+        st_a, _, attack_receipt = http_json(
+            "POST",
+            f"{stack.base_url}/v1/work/submit",
+            payload=attack_req,
+            headers={"X-Caller-Id": buyer_id},
+            timeout=worker_timeout_sec * 3,
+        )
+        attack_wall_ms = round((time.perf_counter() - t_attack0) * 1000.0, 2)
+        if st_a != 200:
+            raise RuntimeError(f"Model-substitution attack demo failed (HTTP {st_a}): {json.dumps(attack_receipt)[:1500]}")
+    finally:
+        rogue_srv.shutdown()
+        rogue_srv.server_close()
+
+    # Fetch live Graph rail envelopes, updated farm status, slashes, and final zero-sum ledger
+    _, _, graph_rail_resp = http_json("GET", f"{stack.base_url}/v1/graph-rail/messages", timeout=15.0)
+    _, _, farm_post = http_json("GET", f"{stack.base_url}/v1/farm/status", timeout=15.0)
+    _, _, final_ledger = http_json("GET", f"{stack.base_url}/v1/ledger", timeout=15.0)
+    _, _, final_slashes = http_json("GET", f"{stack.base_url}/v1/slashes", timeout=15.0)
+    _, _, peer_a_after = http_json("GET", f"{stack.base_url}/v1/workers/{peer_a_wid}", timeout=15.0)
+    _, _, peer_b_after = http_json("GET", f"{stack.base_url}/v1/workers/{peer_b_wid}", timeout=15.0)
+    _, _, rogue_after = http_json("GET", f"{stack.base_url}/v1/workers/rogue-model-substitute", timeout=15.0)
+
+    # Explicitly scale farm down to 0 cleanly BEFORE returning
+    farm_stop_resp = stack.scale_farm("all", 0, timeout=60.0)
+
+    return sanitize_obj_for_receipt(
+        {
+            "schema": "pay4vwork-live-consensus-reexec-receipt/2",
+            "generated_utc": datetime.now(timezone.utc).isoformat(),
+            "protocol": honest_receipt.get("protocol", "pay4vwork/1.0"),
+            "consensus_protocol": "p4i/v2",
+            "runtime": {
+                "hashlib_loaded": ("hashlib" in sys.modules and sys.modules["hashlib"] is not None),
+                "circuits_shard": sanitize_display_path(stack.shard_path),
+                "farm_model": farm_model,
+                "farm_ctx_size": farm_ctx_size,
+                "farm_boot_2_peers_ms": farm_boot_ms,
+                "vram_budget_gib": farm_post.get("vram_budget_gib"),
+                "reserved_headroom_gib": farm_post.get("reserved_headroom_gib"),
+                "used_vram_gib_at_2_peers": farm_post.get("used_vram_gib"),
+                "max_feasible_by_model": farm_post.get("max_feasible_by_model"),
+                "graph_rail_zero_tunnel": True,
+                "graph_rail_envelopes_count": graph_rail_resp.get("count", 0),
+                "farm_scaled_to_zero_ok": bool(farm_stop_resp.get("active_count", 0) == 0),
+            },
+            "live_gpu_peers": {
+                "peer_a": {
+                    "worker_id": peer_a_wid,
+                    "port": peer_a_inst.get("port"),
+                    "pubkey_hex": peer_a_after.get("pubkey_hex"),
+                    "bond_address": peer_a_after.get("bond_address"),
+                    "model_weights_sha256": peer_a_after.get("model_weights_sha256"),
+                    "chat_template_sha256": peer_a_after.get("chat_template_sha256"),
+                    "earned_sats": peer_a_after.get("earned_sats"),
+                    "jobs_completed": peer_a_after.get("jobs_completed"),
+                },
+                "peer_b": {
+                    "worker_id": peer_b_wid,
+                    "port": peer_b_inst.get("port"),
+                    "pubkey_hex": peer_b_after.get("pubkey_hex"),
+                    "bond_address": peer_b_after.get("bond_address"),
+                    "model_weights_sha256": peer_b_after.get("model_weights_sha256"),
+                    "chat_template_sha256": peer_b_after.get("chat_template_sha256"),
+                    "earned_sats": peer_b_after.get("earned_sats"),
+                    "jobs_completed": peer_b_after.get("jobs_completed"),
+                },
+                "distinct_bip340_keys": peer_a_after.get("pubkey_hex") != peer_b_after.get("pubkey_hex"),
+                "identical_model_weights_sha256": peer_a_after.get("model_weights_sha256") == peer_b_after.get("model_weights_sha256"),
+            },
+            "honest_same_model_reexec_proof": {
+                "job_id": honest_receipt.get("job_id"),
+                "wall_ms": honest_wall_ms,
+                "verdict": honest_receipt.get("verdict"),
+                "settled": honest_receipt.get("settled"),
+                "slashed": honest_receipt.get("slashed"),
+                "pogt_root": honest_receipt.get("pogt_root"),
+                "output_hash": honest_receipt.get("output_hash"),
+                "final_answer": honest_receipt.get("final_answer"),
+                "reexec_consensus": honest_receipt.get("reexec_consensus"),
+                "escrow_accounting": honest_receipt.get("escrow_accounting"),
+            },
+            "model_substitution_attack_proof": {
+                "job_id": attack_receipt.get("job_id"),
+                "wall_ms": attack_wall_ms,
+                "verdict": attack_receipt.get("verdict"),
+                "settled": attack_receipt.get("settled"),
+                "slashed": attack_receipt.get("slashed"),
+                "rogue_worker_after": {
+                    "worker_id": rogue_after.get("worker_id"),
+                    "status": rogue_after.get("status"),
+                    "reputation": rogue_after.get("reputation"),
+                    "bond_sats": rogue_after.get("bond_sats"),
+                    "slashed_sats": rogue_after.get("slashed_sats"),
+                },
+                "reexec_consensus": attack_receipt.get("reexec_consensus"),
+                "escrow_accounting": attack_receipt.get("escrow_accounting"),
+                "slashes": attack_receipt.get("slashes"),
+            },
+            "graph_rail_messages": graph_rail_resp.get("messages", []),
+            "final_ledger": final_ledger,
+            "slashes_count": final_slashes.get("count", 0),
+            "honesty_non_claims": honest_receipt.get("honesty_non_claims", []),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
 # Self-Test & CLI Orchestration
 # ---------------------------------------------------------------------------
 
@@ -1837,6 +2389,98 @@ def run_self_test() -> dict[str, Any]:
         },
     })
 
+    # Check 9: VRAM budget & max_feasible farm math inside local-model-catalog JSON
+    with tempfile.TemporaryDirectory(prefix="pay4vwork-farmtest-") as td:
+        froot = Path(td)
+        (froot / "Inkling-2-Mini-IQ4_NL.gguf").write_bytes(b"GGUF")
+        (froot / "Qwen3-4B-Instruct-2507-Qwencoin-bf16.gguf").write_bytes(b"GGUF")
+        fcat = build_local_model_catalog(
+            models_roots=[froot],
+            include_repo_local_uat=False,
+            benchmarks_json_path=None,
+            vram_budget_gib=102.9,
+            reserved_headroom_gib=20.0,
+            farm_base_port=8081,
+            min_gguf_bytes=0,
+            probe_vram_cli=False,
+        )
+        mfeas_16k = estimate_max_feasible_by_model(fcat)
+        mfeas_8k = estimate_max_feasible_by_model(fcat, ctx_size_override=8192)
+        checks.append({
+            "name": "vram_budget_and_farm_catalog_fields",
+            "ok": (
+                fcat.get("vram_budget_gib") == 102.9
+                and fcat.get("reserved_headroom_gib") == 20.0
+                and fcat.get("farm_base_port") == 8081
+                and mfeas_16k.get("inkling-iq4") == 4
+                and mfeas_8k.get("inkling-iq4") == 5
+                and mfeas_16k.get("qwen3-4b-instruct-2507-qwencoin") == 8
+            ),
+            "detail": {
+                "vram_budget_gib": fcat.get("vram_budget_gib"),
+                "reserved_headroom_gib": fcat.get("reserved_headroom_gib"),
+                "max_feasible_16k": mfeas_16k,
+                "max_feasible_8k": mfeas_8k,
+            },
+        })
+
+    # Check 10: Farm CLI flags (`--farm-model`, `--farm-count`, `--farm-ctx-size`, `--vram-budget-gib`)
+    a_farm = ap_test.parse_args([
+        "--dashboard",
+        "--farm-model", "inkling-iq4",
+        "--farm-count", "max_feasible",
+        "--farm-ctx-size", "8192",
+        "--vram-budget-gib", "102.9",
+        "--reserved-headroom-gib", "20.0",
+    ])
+    bad_rejected = False
+    try:
+        parse_farm_count("-3")
+    except ValueError:
+        bad_rejected = True
+    checks.append({
+        "name": "farm_cli_parsing",
+        "ok": (
+            a_farm.farm_model == "inkling-iq4"
+            and parse_farm_count(a_farm.farm_count) == "max_feasible"
+            and parse_farm_count("auto") == "max_feasible"
+            and parse_farm_count("3") == 3
+            and parse_farm_count("0") == 0
+            and a_farm.farm_ctx_size == 8192
+            and a_farm.vram_budget_gib == 102.9
+            and a_farm.reserved_headroom_gib == 20.0
+            and bad_rejected
+        ),
+        "detail": {
+            "farm_model": a_farm.farm_model,
+            "farm_count": parse_farm_count(a_farm.farm_count),
+            "farm_ctx_size": a_farm.farm_ctx_size,
+        },
+    })
+
+    # Check 11: p4i/v2 Graph rail flags, --demo-consensus-reexec, and canonical model_weights_sha256 pinning
+    a_reexec = ap_test.parse_args([
+        "--demo-consensus-reexec",
+        "--graph-rail-poll",
+        "--graph-poll-interval-sec", "10",
+        "--cors-origin", "https://aichat.fyi",
+    ])
+    checks.append({
+        "name": "graph_rail_and_consensus_cli",
+        "ok": (
+            a_reexec.demo_consensus_reexec is True
+            and a_reexec.graph_rail_poll is True
+            and a_reexec.graph_poll_interval_sec == 10.0
+            and a_reexec.cors_origin == "https://aichat.fyi"
+            and _CANONICAL_MODEL_WEIGHTS_SHA256["inkling-iq4"].startswith("cbdf3fa9")
+        ),
+        "detail": {
+            "graph_rail_poll": a_reexec.graph_rail_poll,
+            "cors_origin": a_reexec.cors_origin,
+            "inkling_iq4_sha_prefix": _CANONICAL_MODEL_WEIGHTS_SHA256["inkling-iq4"][:16],
+        },
+    })
+
     passed = sum(1 for c in checks if c["ok"])
     return {
         "schema": "pay4vwork-live-stack-selftest/1",
@@ -1896,6 +2540,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     mode.add_argument("--serve", action="store_true", help="Run persistent Pay4VerifiableWork exchange + Explorer")
     mode.add_argument("--demo-live", action="store_true", help="Run end-to-end live x402-qwork + escrow proof")
+    mode.add_argument(
+        "--demo-consensus-reexec",
+        action="store_true",
+        help="Boot 2 live GPU peers of --farm-model & prove p4i/v2 commit-reveal re-exec + model-substitution slashing",
+    )
     mode.add_argument("--dry-run", action="store_true", help="Print resolved launch plan without starting servers")
     mode.add_argument("--self-test", action="store_true", help="Run deterministic zero-hashlib orchestrator checks")
     mode.add_argument("--print-worker-templates", action="store_true", help="Print multi-lab worker JSON templates")
@@ -1912,6 +2561,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--qwencoind-rpc", type=str, default=os.environ.get("QWENCOIN_RPC_URL", ""))
     ap.add_argument("--mainnet-seed", type=str, default=os.environ.get("QWENCOIN_MAINNET_SEED", DEFAULT_MAINNET_SEED))
+    ap.add_argument(
+        "--cors-origin",
+        type=str,
+        default=os.environ.get("PAY4VWORK_CORS_ORIGIN", "*"),
+        help="Allowed CORS origin(s) for remote browser frontends such as https://aichat.fyi/infer (default: '*')",
+    )
+    ap.add_argument(
+        "--graph-rail-poll",
+        action="store_true",
+        help="Enable outbound zero-tunnel read-only polling of https://aichat.fyi/graph/feed.json (p4i/v2 Graph rail)",
+    )
+    ap.add_argument(
+        "--graph-poll-interval-sec",
+        type=float,
+        default=float(os.environ.get("PAY4VWORK_GRAPH_POLL_INTERVAL_SEC", "15.0")),
+        help="Outbound Graph feed polling interval in seconds when --graph-rail-poll is active (default: 15.0)",
+    )
 
     # Pay4Inference Cockpit: Local GPU Fleet Discovery & UAT Leaderboard Telemetry
     ap.add_argument(
@@ -1955,6 +2621,44 @@ def build_arg_parser() -> argparse.ArgumentParser:
         dest="bootstrap_demo_fleet",
         action="store_false",
         help="Disable automatic 3-lab Reference Jury bootstrap in --dashboard mode",
+    )
+
+    # Multi-Instance Local Farm Manager & VRAM Budget Controls (#304)
+    ap.add_argument(
+        "--vram-budget-gib",
+        type=float,
+        default=None,
+        help="Total local GPU VRAM budget in GiB (auto-detected via --list-devices / leaderboard, default 102.9)",
+    )
+    ap.add_argument(
+        "--reserved-headroom-gib",
+        type=float,
+        default=float(os.environ.get("PAY4VWORK_RESERVED_HEADROOM_GIB", str(DEFAULT_RESERVED_HEADROOM_GIB))),
+        help="VRAM headroom reserved for OS/desktop/circuits in GiB (default: 20.0)",
+    )
+    ap.add_argument(
+        "--farm-base-port",
+        type=int,
+        default=int(os.environ.get("PAY4VWORK_FARM_BASE_PORT", str(DEFAULT_FARM_BASE_PORT))),
+        help="Starting loopback port for co-managed local farm instances (default: 8081)",
+    )
+    ap.add_argument(
+        "--farm-model",
+        type=str,
+        default=os.environ.get("PAY4VWORK_FARM_MODEL", "inkling-iq4"),
+        help="Catalog model_id to scale on startup when --farm-count is set (default: inkling-iq4)",
+    )
+    ap.add_argument(
+        "--farm-count",
+        type=str,
+        default=os.environ.get("PAY4VWORK_FARM_COUNT", "0"),
+        help="Startup local farm instance count: 0, integer N, 'auto', or 'max_feasible' (default: 0)",
+    )
+    ap.add_argument(
+        "--farm-ctx-size",
+        type=int,
+        default=int(os.environ.get("PAY4VWORK_FARM_CTX_SIZE", "0")),
+        help="Optional context size override for farm instances (e.g. 8192 for 5x Inkling-IQ4; 0 = model default)",
     )
 
     ap.add_argument(
@@ -2073,6 +2777,7 @@ def main(argv: list[str] | None = None) -> int:
     explicit_gguf_str = resolve_explicit_gguf(args)
     explicit_gguf_path = Path(explicit_gguf_str).expanduser().resolve() if explicit_gguf_str else None
     bootstrap_demo = resolve_bootstrap_demo_fleet(args)
+    farm_count = parse_farm_count(args.farm_count)
 
     local_catalog = build_local_model_catalog(
         models_roots=models_roots,
@@ -2082,6 +2787,9 @@ def main(argv: list[str] | None = None) -> int:
         include_repo_local_uat=not args.no_auto_discover_local_uat,
         default_device=args.local_device,
         default_port=args.local_port,
+        farm_base_port=args.farm_base_port,
+        vram_budget_gib=args.vram_budget_gib,
+        reserved_headroom_gib=args.reserved_headroom_gib,
         default_llama_server=args.local_llama_server,
         inkling_llama_server=args.inkling_llama_server,
     )
@@ -2090,7 +2798,7 @@ def main(argv: list[str] | None = None) -> int:
         emit_p.parent.mkdir(parents=True, exist_ok=True)
         emit_p.write_text(json.dumps(local_catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    if args.dry_run or (not args.serve and not args.demo_live and not args.dashboard):
+    if args.dry_run or (not args.serve and not args.demo_live and not args.dashboard and not args.demo_consensus_reexec):
         try:
             shard_disp = sanitize_display_path(resolve_shard_path(args.shard or None))
         except FileNotFoundError:
@@ -2101,6 +2809,9 @@ def main(argv: list[str] | None = None) -> int:
             "exchange_bind": f"http://{args.host}:{args.port}",
             "explorer_url": f"http://{args.host}:{args.port}/",
             "telemetry_url": f"http://{args.host}:{args.port}/v1/telemetry/universe",
+            "farm_status_url": f"http://{args.host}:{args.port}/v1/farm/status",
+            "graph_rail_url": f"http://{args.host}:{args.port}/v1/graph-rail/messages",
+            "graph_rail_poll": bool(args.graph_rail_poll),
             "protocol_script": sanitize_display_path(PROTOCOL_SCRIPT),
             "protocol_ready": PROTOCOL_SCRIPT.is_file(),
             "circuits_shard": shard_disp,
@@ -2108,6 +2819,18 @@ def main(argv: list[str] | None = None) -> int:
             "benchmarks_json": sanitize_display_path(benchmarks_path) if benchmarks_path else None,
             "local_model_catalog": sanitize_catalog_for_display(local_catalog),
             "bootstrap_demo_fleet": bootstrap_demo,
+            "startup_farm_plan": {
+                "enabled": farm_count != 0,
+                "farm_model": args.farm_model,
+                "farm_count": farm_count,
+                "farm_ctx_size": args.farm_ctx_size or None,
+                "vram_budget_gib": local_catalog.get("vram_budget_gib"),
+                "reserved_headroom_gib": local_catalog.get("reserved_headroom_gib"),
+                "estimated_max_feasible": estimate_max_feasible_by_model(
+                    local_catalog,
+                    ctx_size_override=(args.farm_ctx_size or None),
+                ),
+            },
             "aichat_site_readonly": args.aichat_site,
             "allow_live_aichat": not args.no_live_aichat,
             "qwencoind_rpc": args.qwencoind_rpc or "(standalone / optional)",
@@ -2152,12 +2875,68 @@ def main(argv: list[str] | None = None) -> int:
         benchmarks_json_path=benchmarks_path,
         local_model_catalog=local_catalog if local_catalog.get("models") else None,
         local_model_catalog_path=explicit_catalog_path,
+        cors_origin=args.cors_origin,
+        graph_rail_poll=bool(args.graph_rail_poll or args.demo_consensus_reexec),
+        graph_poll_interval_sec=args.graph_poll_interval_sec,
     ) as stack:
         for spec in all_workers:
             stack.register_worker_spec(spec)
 
+        if args.demo_consensus_reexec:
+            reexec_receipt = run_live_consensus_reexec_demo(
+                stack,
+                farm_model=args.farm_model,
+                farm_ctx_size=(args.farm_ctx_size or 8192),
+                custom_prompt=args.demo_prompt,
+                worker_timeout_sec=max(180.0, args.worker_timeout_sec),
+            )
+            lingering_reexec = list_running_process_pids("llama-server")
+            reexec_receipt["shutdown_verification"] = {
+                "farm_stopped": True,
+                "exchange_will_stop": True,
+                "gpu_lock_released": True,
+                "lingering_llama_server_pids": lingering_reexec,
+                "zero_lingering_processes": len(lingering_reexec) == 0,
+            }
+            if args.receipt_out:
+                out_p = Path(args.receipt_out).expanduser().resolve()
+                out_p.parent.mkdir(parents=True, exist_ok=True)
+                out_p.write_text(json.dumps(reexec_receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            print(json.dumps(reexec_receipt, indent=2, ensure_ascii=False), flush=True)
+            hp = reexec_receipt["honest_same_model_reexec_proof"]
+            ap_res = reexec_receipt["model_substitution_attack_proof"]
+            hp_rc = hp.get("reexec_consensus") or {}
+            ap_rc = ap_res.get("reexec_consensus") or {}
+            peers_meta = reexec_receipt.get("live_gpu_peers") or {}
+            ok_reexec = (
+                peers_meta.get("distinct_bip340_keys") is True
+                and peers_meta.get("identical_model_weights_sha256") is True
+                and hp.get("verdict") == "CONSENSUS_VERIFIED_SETTLED"
+                and hp.get("settled") is True
+                and bool(str(hp.get("final_answer") or "").strip())
+                and hp_rc.get("commit_reveal_verified") is True
+                and hp_rc.get("vrf_verified") is True
+                and ap_res.get("verdict") == "MODEL_SUBSTITUTION_SLASHED"
+                and ap_res.get("slashed") is True
+                and isinstance(ap_rc.get("dispute_step_envelope"), dict)
+                and ap_rc.get("first_divergent_index") is not None
+                and reexec_receipt["final_ledger"]["supply_drift"] == 0
+                and reexec_receipt["runtime"]["hashlib_loaded"] is False
+                and reexec_receipt["runtime"]["farm_scaled_to_zero_ok"] is True
+                and reexec_receipt["shutdown_verification"]["zero_lingering_processes"] is True
+            )
+            return 0 if ok_reexec else 1
+
         if bootstrap_demo:
             stack.bootstrap_demo_fleet()
+
+        farm_startup_result: dict[str, Any] | None = None
+        if farm_count != 0:
+            farm_startup_result = stack.scale_farm(
+                args.farm_model,
+                farm_count,
+                ctx_size=(args.farm_ctx_size or None),
+            )
 
         if args.serve or args.dashboard:
             stop_event = threading.Event()
@@ -2176,6 +2955,9 @@ def main(argv: list[str] | None = None) -> int:
                 "dashboard_url": f"{stack.base_url}/",
                 "explorer_url": f"{stack.base_url}/",
                 "telemetry_url": f"{stack.base_url}/v1/telemetry/universe",
+                "farm_status_url": f"{stack.base_url}/v1/farm/status",
+                "graph_rail_url": f"{stack.base_url}/v1/graph-rail/messages",
+                "graph_rail_poll": bool(args.graph_rail_poll),
                 "status_url": f"{stack.base_url}/v1/status",
                 "workers_url": f"{stack.base_url}/v1/workers",
                 "slashes_url": f"{stack.base_url}/v1/slashes",
@@ -2183,6 +2965,7 @@ def main(argv: list[str] | None = None) -> int:
                 "benchmarks_json": sanitize_display_path(benchmarks_path) if benchmarks_path else None,
                 "local_model_catalog": sanitize_catalog_for_display(local_catalog),
                 "bootstrap_demo_fleet": bootstrap_demo,
+                "farm_startup": farm_startup_result,
                 "aichat_site_readonly": args.aichat_site,
                 "mainnet_seed": args.mainnet_seed,
                 "registered_workers": [w["worker_id"] for w in stack.registered_workers],

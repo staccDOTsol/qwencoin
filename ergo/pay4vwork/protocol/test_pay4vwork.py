@@ -342,7 +342,9 @@ def _http_json(
     if body is not None:
         hdrs["Content-Type"] = "application/json"
         raw_body = json.dumps(body, separators=(",", ":")).encode("utf-8")
-    status, resp_headers, raw = p4v.stdlib_http_request(method, f"{base_url}{path}", headers=hdrs, body=raw_body)
+    status, resp_headers, raw = p4v.stdlib_http_request(
+        method, f"{base_url}{path}", headers=hdrs, body=raw_body, timeout=120.0
+    )
     ctype = resp_headers.get("content-type", "")
     if "json" in ctype:
         return status, resp_headers, json.loads(raw.decode("utf-8"))
@@ -488,6 +490,54 @@ assert st_pcr == 200
 pcr_obj = json.loads(raw_pcr.decode("utf-8"))
 assert pcr_obj["pcr_new"] == "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
 assert pcr_obj["ablation_diverges"] is True
+
+st_fs, _, raw_fs = p4v.stdlib_http_request("GET", f"http://{{h}}:{{p}}/v1/farm/status")
+assert st_fs == 200 and json.loads(raw_fs.decode("utf-8"))["enabled"] is False
+
+wch_body = json.dumps({{"wallet_type": "ephemeral", "role": "buyer"}}).encode("utf-8")
+st_wc, _, raw_wc = p4v.stdlib_http_request(
+    "POST", f"http://{{h}}:{{p}}/v1/wallet/challenge",
+    headers={{"Content-Type": "application/json"}}, body=wch_body,
+)
+assert st_wc == 200
+wc = json.loads(raw_wc.decode("utf-8"))
+assert wc["bech32m_verified_in_weights"] is True
+ws_body = json.dumps({{
+    "challenge_id": wc["challenge_id"],
+    "address": wc["address"],
+    "wallet_type": "ephemeral",
+    "role": "buyer",
+    "pubkey_hex": wc["pubkey_hex"],
+    "signature": wc["signature"],
+    "sig_scheme": "bip340",
+}}).encode("utf-8")
+st_ws, _, raw_ws = p4v.stdlib_http_request(
+    "POST", f"http://{{h}}:{{p}}/v1/wallet/session",
+    headers={{"Content-Type": "application/json"}}, body=ws_body,
+)
+assert st_ws == 200
+ws = json.loads(raw_ws.decode("utf-8"))
+assert ws["session"]["signature_verified_in_weights"] is True
+assert ws["session"]["signature_scope"] == "bip340_verified_in_weights"
+
+import p4i_consensus_v2 as p4i2
+import p4i_graph_rail as p4ir
+sec_p, pub_p = p4v.keypair_from_seed(eng, b"poison-p4i-v2")
+c_env = p4i2.make_p4i_v2_commit(
+    eng, job_id="job-p2", role="worker", peer_id="w-p2", pubkey_hex=pub_p.hex(),
+    model_weights_sha256="11"*32, chat_template_sha256="22"*32,
+    salt_hex="aa"*16, output_sha256=eng.sha256_full(b"hello").hex(),
+    logprob_root=p4i2.compute_logprob_root(eng, [-50]), seckey=sec_p,
+)
+r_env = p4i2.make_p4i_v2_reveal(
+    eng, commit_envelope=c_env, salt_hex="aa"*16, output_text="hello",
+    tool_transcript_merkle_root=p4i2.compute_tool_transcript_merkle_root(eng, []),
+    pogt_root="33"*32, logprob_checkpoints=[-50], seckey=sec_p,
+)
+ok_cr, why_cr = p4i2.verify_commit_reveal_pair(eng, c_env, r_env)
+assert ok_cr, why_cr
+st_gm, _, raw_gm = p4v.stdlib_http_request("GET", f"http://{{h}}:{{p}}/v1/graph-rail/messages")
+assert st_gm == 200 and json.loads(raw_gm.decode("utf-8"))["status"]["protocol"] == "p4i/v2"
 
 srv.shutdown()
 srv.server_close()
@@ -1589,6 +1639,813 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
                 cat_ex.close()
 
     # ------------------------------------------------------------------
+    # Test 16: Multi-Instance Local Farm Scaling, VRAM Cap & Round-Robin Auto-Route
+    # ------------------------------------------------------------------
+    def test_16_multi_instance_farm_scaling_vram_cap_and_autoroute(self) -> None:
+        # Default exchange (no catalog) reports farm disabled
+        st, _, dis = _http_json(self.base_url, "GET", "/v1/farm/status")
+        self.assertEqual(st, 200)
+        self.assertFalse(dis["enabled"])
+
+        with tempfile.TemporaryDirectory() as td:
+            cat_path = Path(td) / "farm_catalog.json"
+            cat_path.write_text(
+                json.dumps(
+                    {
+                        "vram_budget_gib": 102.9,
+                        "reserved_headroom_gib": 20.0,
+                        "farm_base_port": 18081,
+                        "llama_server_bin": str(Path(td) / "host-secret-bin" / "llama-server.exe"),
+                        "models": [
+                            {
+                                "model_id": "inkling-iq4",
+                                "display_name": "Inkling-2-Mini-QWork-IQ4",
+                                "lab": "Inkling",
+                                "dialect": "inkling",
+                                "gguf_path": str(Path(td) / "host-secret-dir" / "inkling.gguf"),
+                                "ctx_size": 16384,
+                                "vram_gib": 17.99,
+                                "quote_sats": 1000,
+                                "bond_sats": 100000,
+                                "quant": "IQ4_NL",
+                                "decode_tok_s": 13.9,
+                            },
+                            {
+                                "model_id": "qwen3-4b",
+                                "display_name": "Qwen3-4B-Instruct-2507-Qwencoin",
+                                "lab": "Qwen",
+                                "dialect": "qwen",
+                                "gguf_path": str(Path(td) / "host-secret-dir" / "qwen3-4b.gguf"),
+                                "ctx_size": 16384,
+                                "vram_gib": 9.83,
+                                "quote_sats": 500,
+                                "bond_sats": 100000,
+                                "quant": "BF16",
+                                "decode_tok_s": 19.42,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            farm_ex = p4v.Pay4VWorkExchange(local_model_catalog_path=cat_path)
+            stopped_ports: list[int] = []
+
+            def _mock_spawner(entry: dict[str, Any], port: int, ctx_size: int) -> dict[str, Any]:
+                # Attach our real loopback mock Inkling OpenAI server!
+                base = self.mock_servers["inkling-honest"].base_url
+                return {
+                    "port": port,
+                    "pid": 90000 + (port % 1000),
+                    "endpoint_url": base,
+                    "stop_fn": lambda _p=port: stopped_ports.append(_p),
+                }
+
+            farm_ex._farm_mgr._spawn_instance_fn = _mock_spawner
+            try:
+                st0 = farm_ex.farm_status()
+                self.assertTrue(st0["enabled"])
+                self.assertEqual(st0["vram_budget_gib"], 102.9)
+                self.assertEqual(st0["reserved_headroom_gib"], 20.0)
+                self.assertEqual(st0["max_feasible_by_model"]["inkling-iq4"], 4)
+                # Smaller ctx_size=8192 fits 5 instances!
+                self.assertEqual(farm_ex._farm_mgr.max_feasible_for("inkling-iq4", ctx_size=8192), 5)
+                # Zero host filesystem paths leaked!
+                st0_json = json.dumps(st0)
+                self.assertNotIn("host-secret-dir", st0_json)
+                self.assertNotIn("host-secret-bin", st0_json)
+
+                # Over-budget scale request (5x Inkling-IQ4 at 16384 ctx = 89.95 GiB > 82.9 GiB) MUST be refused!
+                rc_over, resp_over = farm_ex.farm_scale(
+                    {"model_id": "inkling-iq4", "count": 5, "ctx_size": 16384},
+                    remote_ip="127.0.0.1",
+                )
+                self.assertEqual(rc_over, 400)
+                self.assertFalse(resp_over["ok"])
+                self.assertEqual(resp_over["error"], "vram_budget_exceeded")
+                self.assertEqual(resp_over["max_feasible"], 4)
+
+                # Non-loopback scale request rejected (403)
+                rc_rem, resp_rem = farm_ex.farm_scale({"model_id": "inkling-iq4", "count": 1}, remote_ip="198.51.100.5")
+                self.assertEqual(rc_rem, 403)
+                self.assertEqual(resp_rem["error"], "farm_scale_loopback_only")
+
+                # Scale to "max_feasible" -> spawns 4 co-managed Inkling-IQ4 instances on sequential ports!
+                rc_max, resp_max = farm_ex.farm_scale(
+                    {"model_id": "inkling-iq4", "count": "max_feasible"},
+                    remote_ip="127.0.0.1",
+                )
+                self.assertEqual(rc_max, 200, msg=resp_max)
+                self.assertTrue(resp_max["ok"])
+                self.assertEqual(resp_max["active_count"], 4)
+                self.assertEqual([i["port"] for i in resp_max["instances"]], [18081, 18082, 18083, 18084])
+                self.assertAlmostEqual(resp_max["used_vram_gib"], 71.96, places=2)
+
+                # Farm auto-routing ("farm:auto" and "farm:inkling-iq4") load-balances across all 4 instances!
+                farm_ex.fund_payer("farm-buyer", 20_000)
+                routed_workers: list[str] = []
+                for idx in range(4):
+                    target = "farm:auto" if idx % 2 == 0 else "farm:inkling-iq4"
+                    rec = farm_ex.submit_work(
+                        {
+                            "job_id": f"job-farm-rr-{idx}",
+                            "worker_id": target,
+                            "prompt": f"Farm job #{idx} verify sha256(0x616263)",
+                            "payment": {"rail": "x402-qwc", "payer_id": "farm-buyer", "escrow_sats": 1_000},
+                        },
+                        headers={"X-Caller-Id": f"farm-caller-{idx}"},
+                    )
+                    self.assertEqual(rec["verdict"], "VERIFIED_SETTLED")
+                    self.assertEqual(rec["escrow_accounting"]["supply_drift"], 0)
+                    routed_workers.append(rec["primary_worker_id"])
+                self.assertEqual(len(set(routed_workers)), 4, f"Expected all 4 farm instances hit, got {routed_workers}")
+
+                # Scale down 4 -> 2 cleanly stops 2 excess instances
+                rc_dn, resp_dn = farm_ex.farm_scale({"model_id": "inkling-iq4", "count": 2}, remote_ip="127.0.0.1")
+                self.assertEqual(rc_dn, 200)
+                self.assertEqual(resp_dn["active_count"], 2)
+                self.assertEqual(len(stopped_ports), 2)
+
+                # Stop all (count: 0, model_id: "all") cleans up remaining 2 instances!
+                rc_z, resp_z = farm_ex.farm_scale({"model_id": "all", "count": 0}, remote_ip="127.0.0.1")
+                self.assertEqual(rc_z, 200)
+                self.assertEqual(resp_z["active_count"], 0)
+                self.assertEqual(resp_z["used_vram_gib"], 0.0)
+                self.assertEqual(len(stopped_ports), 4)
+            finally:
+                farm_ex.close()
+
+    # ------------------------------------------------------------------
+    # Test 17: Browser Bitcoin Wallet Sessions (`UniSat`, `OKX`, `ephemeral`) & Escrow Binding
+    # ------------------------------------------------------------------
+    def test_17_browser_bitcoin_wallets_and_escrow_binding(self) -> None:
+        # 17a. UniSat Taproot bc1p... challenge + session + replay rejection
+        _, pub_u = p4v.keypair_from_seed(self.exchange.engine, b"unisat-buyer-key")
+        unisat_addr = p4v.encode_p2tr_address(pub_u)
+        st, _, ch_u = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/challenge",
+            {"address": unisat_addr, "wallet_type": "unisat", "role": "buyer"},
+        )
+        self.assertEqual(st, 200, msg=ch_u)
+        self.assertTrue(ch_u["bech32m_verified_in_weights"])
+        self.assertEqual(ch_u["address_spec"], "bech32m")
+        self.assertIn("pay4inference/v1/auth|", ch_u["message"])
+
+        st_s, _, sess_u = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/session",
+            {
+                "challenge_id": ch_u["challenge_id"],
+                "address": unisat_addr,
+                "wallet_type": "unisat",
+                "role": "buyer",
+                "signature": "AkcwRAIgMockBip322ExtensionSigBase64Payload1234567890==",
+                "pubkey_hex": pub_u.hex(),
+                "sig_scheme": "bip322-simple",
+            },
+        )
+        self.assertEqual(st_s, 200, msg=sess_u)
+        self.assertEqual(sess_u["session"]["signature_scope"], "bip322_wallet_sig_recorded")
+        self.assertTrue(sess_u["session"]["bech32m_verified_in_weights"])
+        self.assertGreaterEqual(sess_u["active_sessions_count"], 1)
+
+        # Replay of consumed challenge_id rejected with 409!
+        st_rep, _, rep_err = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/session",
+            {
+                "challenge_id": ch_u["challenge_id"],
+                "address": unisat_addr,
+                "wallet_type": "unisat",
+                "role": "buyer",
+                "signature": "AkcwRAIgMockBip322ExtensionSigBase64Payload1234567890==",
+            },
+        )
+        self.assertEqual(st_rep, 409)
+        self.assertEqual(rep_err["error"], "WALLET_CHALLENGE_REPLAY")
+
+        # 17b. Ephemeral instant keypair -> BIP-340 verified strictly in weights!
+        st_e, _, ch_e = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/challenge",
+            {"wallet_type": "ephemeral", "role": "provider", "generate_ephemeral": True},
+        )
+        self.assertEqual(st_e, 200, msg=ch_e)
+        self.assertTrue(ch_e["bech32m_verified_in_weights"])
+        self.assertIn("signature", ch_e)
+        self.assertIn("pubkey_hex", ch_e)
+
+        # Tampered BIP-340 signature rejected (401)!
+        st_bad, _, bad_sig = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/session",
+            {
+                "challenge_id": ch_e["challenge_id"],
+                "address": ch_e["address"],
+                "wallet_type": "ephemeral",
+                "role": "provider",
+                "pubkey_hex": ch_e["pubkey_hex"],
+                "signature": "00" * 64,
+                "sig_scheme": "bip340",
+            },
+        )
+        self.assertEqual(st_bad, 401)
+        self.assertEqual(bad_sig["error"], "INVALID_WALLET_SIGNATURE")
+
+        # Valid weight-signed BIP-340 ephemeral session succeeds!
+        st_ok, _, sess_e = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/session",
+            {
+                "challenge_id": ch_e["challenge_id"],
+                "address": ch_e["address"],
+                "wallet_type": "ephemeral",
+                "role": "provider",
+                "pubkey_hex": ch_e["pubkey_hex"],
+                "signature": ch_e["signature"],
+                "sig_scheme": "bip340",
+            },
+        )
+        self.assertEqual(st_ok, 200, msg=sess_e)
+        self.assertTrue(sess_e["session"]["signature_verified_in_weights"])
+        self.assertEqual(sess_e["session"]["signature_scope"], "bip340_verified_in_weights")
+
+        # 17c. Invalid address rejected (400)
+        st_inv, _, inv_err = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/wallet/challenge",
+            {"address": "bc1p0000000000000000000000000000000000000000000000000000badbad", "wallet_type": "okx", "role": "buyer"},
+        )
+        self.assertEqual(st_inv, 400)
+        self.assertEqual(inv_err["error"], "INVALID_WALLET_ADDRESS")
+
+        # 17d. Escrow fund with buyer_wallet_address + btc_txid AND register-quick with provider_payout_address
+        st_f, _, fund = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/escrow/fund",
+            {
+                "payer_id": "wallet-funded-buyer",
+                "amount_sats": 5_000,
+                "buyer_wallet_address": unisat_addr,
+                "btc_txid": "ab" * 32,
+            },
+        )
+        self.assertEqual(st_f, 200, msg=fund)
+        self.assertEqual(fund["buyer_wallet_address"], unisat_addr)
+        self.assertTrue(fund["bech32m_verified_in_weights"])
+        self.assertEqual(fund["btc_txid"], "ab" * 32)
+        self.assertEqual(fund["supply_drift"], 0)
+
+        st_rq, _, rq = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/ui/register-quick",
+            {
+                "mode": "reference",
+                "model_name": "wallet-payout-provider",
+                "provider_payout_address": ch_e["address"],
+            },
+        )
+        self.assertEqual(st_rq, 201, msg=rq)
+        self.assertEqual(rq["registered"][0]["payout_address"], ch_e["address"])
+
+        # 17e. GET /v1/wallet/sessions & GET /v1/telemetry/universe include sessions + farm
+        st_ls, _, ls = _http_json(self.base_url, "GET", "/v1/wallet/sessions")
+        self.assertEqual(st_ls, 200)
+        self.assertGreaterEqual(ls["active_sessions_count"], 2)
+
+        st_u, _, uni = _http_json(self.base_url, "GET", "/v1/telemetry/universe")
+        self.assertEqual(st_u, 200)
+        self.assertIn("farm", uni)
+        self.assertIn("wallet_sessions", uni)
+        self.assertGreaterEqual(uni["wallet_sessions"]["active_count"], 2)
+
+    # ------------------------------------------------------------------
+    # Test 18: CORS Preflight (`OPTIONS`) & Configurable `--cors-origin` Allowlist (`#308`)
+    # ------------------------------------------------------------------
+    def test_18_cors_preflight_and_origin_allowlist(self) -> None:
+        # Default wildcard CORS on OPTIONS preflight & GET /v1/status
+        st_opt, hdrs_opt, _ = p4v.stdlib_http_request(
+            "OPTIONS",
+            f"{self.base_url}/v1/work/submit",
+            headers={"Origin": "https://aichat.fyi", "Access-Control-Request-Method": "POST"},
+        )
+        self.assertEqual(st_opt, 204)
+        self.assertEqual(hdrs_opt.get("access-control-allow-origin"), "*")
+        self.assertIn("POST", hdrs_opt.get("access-control-allow-methods", ""))
+        self.assertIn("X-QWork-Stamp", hdrs_opt.get("access-control-allow-headers", ""))
+        self.assertIn("WWW-Authenticate", hdrs_opt.get("access-control-expose-headers", ""))
+
+        st_get, hdrs_get, _ = _http_json(self.base_url, "GET", "/v1/status", headers={"Origin": "https://aichat.fyi"})
+        self.assertEqual(st_get, 200)
+        self.assertEqual(hdrs_get.get("access-control-allow-origin"), "*")
+
+        # Explicit comma-separated origin allowlist echoes allowed origin and omits disallowed origin
+        cors_ex = p4v.Pay4VWorkExchange(cors_origin="https://aichat.fyi,http://127.0.0.1:8402")
+        cors_srv = p4v.Pay4VWorkHTTPServer(("127.0.0.1", 0), cors_ex)
+        threading.Thread(target=cors_srv.serve_forever, daemon=True).start()
+        try:
+            ch, cp = cors_srv.server_address
+            c_url = f"http://{ch}:{cp}"
+            st1, h1, _ = p4v.stdlib_http_request("OPTIONS", f"{c_url}/v1/status", headers={"Origin": "https://aichat.fyi"})
+            self.assertEqual(st1, 204)
+            self.assertEqual(h1.get("access-control-allow-origin"), "https://aichat.fyi")
+            self.assertEqual(h1.get("vary"), "Origin")
+
+            st2, h2, _ = p4v.stdlib_http_request("OPTIONS", f"{c_url}/v1/status", headers={"Origin": "https://untrusted.example"})
+            self.assertEqual(st2, 204)
+            self.assertNotIn("access-control-allow-origin", h2)
+        finally:
+            cors_srv.shutdown()
+            cors_srv.server_close()
+            cors_ex.close()
+
+    # ------------------------------------------------------------------
+    # Test 19: `p4i/v2` Sealed Commit-Reveal, Block-Hash VRF, Eligibility & GraphBusPoller
+    # ------------------------------------------------------------------
+    def test_19_p4i_v2_commit_reveal_vrf_and_graph_poller(self) -> None:
+        import p4i_consensus_v2 as p4i2
+        import p4i_graph_rail as p4ir
+
+        eng = self.exchange.engine
+        sec_a, pub_a = p4v.keypair_from_seed(eng, b"t19-peer-a")
+        sec_b, pub_b = p4v.keypair_from_seed(eng, b"t19-peer-b")
+        w_sha = eng.sha256_full(b"t19-inkling-iq4-weights").hex()
+        t_sha = eng.sha256_full(b"t19-inkling-iq4-template").hex()
+
+        # 19a. Defense 1: Sealed Commit-Reveal verification + tamper & copycat order rejections
+        out_txt = "Exact Inkling deterministic output token1 token2"
+        out_sha = eng.sha256_full(out_txt.encode("utf-8")).hex()
+        lp_root = p4i2.compute_logprob_root(eng, [-12, -35, -8])
+        salt = "ab" * 16
+        c_a = p4i2.make_p4i_v2_commit(
+            eng,
+            job_id="job-t19-cr",
+            role="worker",
+            peer_id="peer-a",
+            pubkey_hex=pub_a.hex(),
+            model_weights_sha256=w_sha,
+            chat_template_sha256=t_sha,
+            salt_hex=salt,
+            output_sha256=out_sha,
+            logprob_root=lp_root,
+            phase_seq=1,
+            seckey=sec_a,
+        )
+        r_a = p4i2.make_p4i_v2_reveal(
+            eng,
+            commit_envelope=c_a,
+            salt_hex=salt,
+            output_text=out_txt,
+            tool_transcript_merkle_root=p4i2.compute_tool_transcript_merkle_root(eng, []),
+            pogt_root="44" * 32,
+            logprob_checkpoints=[-12, -35, -8],
+            phase_seq=2,
+            seckey=sec_a,
+        )
+        ok_cr, why_cr = p4i2.verify_commit_reveal_pair(eng, c_a, r_a)
+        self.assertTrue(ok_cr, msg=why_cr)
+
+        # Tampered output fails commit hash check
+        bad_r = dict(r_a)
+        bad_r["output_text"] = "TAMPERED OUTPUT"
+        bad_r["output_sha256"] = eng.sha256_full(b"TAMPERED OUTPUT").hex()
+        bad_r = p4i2.sign_p4i_v2_envelope(eng, bad_r, sec_a)
+        ok_bad, why_bad = p4i2.verify_commit_reveal_pair(eng, c_a, bad_r)
+        self.assertFalse(ok_bad)
+        self.assertEqual(why_bad, "COMMIT_REVEAL_HASH_MISMATCH")
+
+        # Missing reveal returns COMMIT_WITHOUT_REVEAL_FORFEIT
+        ok_miss, why_miss = p4i2.verify_commit_reveal_pair(eng, c_a, None)
+        self.assertFalse(ok_miss)
+        self.assertEqual(why_miss, "COMMIT_WITHOUT_REVEAL_FORFEIT")
+
+        # Copycat phase order violation (reveal phase_seq <= commit phase_seq) rejected!
+        c_late = dict(c_a)
+        c_late["phase_seq"] = 3
+        ok_ord, why_ord = p4i2.enforce_sealed_commit_order([c_a, c_late], [r_a])
+        self.assertFalse(ok_ord)
+        self.assertEqual(why_ord, "COPYCAT_PHASE_ORDER_VIOLATION")
+
+        # 19b. Defense 2: Block-Hash VRF Selection strictly in weights (excludes self & mismatched weights)
+        cands = [
+            {"worker_id": "self-w", "pubkey_hex": pub_a.hex(), "model_weights_sha256": w_sha, "chat_template_sha256": t_sha, "bond_sats": 999_999, "status": "ACTIVE"},
+            {"worker_id": "wrong-w", "pubkey_hex": "12" * 32, "model_weights_sha256": "99" * 32, "chat_template_sha256": t_sha, "bond_sats": 500_000, "status": "ACTIVE"},
+            {"worker_id": "wrong-t", "pubkey_hex": "34" * 32, "model_weights_sha256": w_sha, "chat_template_sha256": "88" * 32, "bond_sats": 500_000, "status": "ACTIVE"},
+            {"worker_id": "eligible-1", "pubkey_hex": pub_b.hex(), "model_weights_sha256": w_sha, "chat_template_sha256": t_sha, "bond_sats": 100_000, "status": "ACTIVE"},
+            {"worker_id": "eligible-2", "pubkey_hex": "56" * 32, "model_weights_sha256": w_sha, "chat_template_sha256": t_sha, "bond_sats": 200_000, "status": "ACTIVE"},
+        ]
+        picks = p4i2.select_vrf_verifiers(
+            eng,
+            anchor_block_hash="aa" * 32,
+            job_id="job-t19-vrf",
+            worker_pubkey=pub_a.hex(),
+            required_weights_sha256=w_sha,
+            required_template_sha256=t_sha,
+            candidates=cands,
+            count=2,
+        )
+        self.assertEqual(len(picks), 2)
+        picked_ids = {p["candidate"]["worker_id"] for p in picks}
+        self.assertEqual(picked_ids, {"eligible-1", "eligible-2"})
+        self.assertTrue(picks[0]["vrf_ticket"]["in_weights"])
+
+        # 19c. Defense 5: Zero-tunnel `GraphBusPoller.poll_once()` ingests valid P4I/2 & P4I/1, drops forged sig
+        v1_job = p4ir.make_p4i_job(
+            eng,
+            job_id="job-feed-v1",
+            buyer_pubkey=pub_a.hex(),
+            advertised_model_id="Inkling-2-Mini-QWork-IQ4",
+            model_weights_sha256=w_sha,
+            chat_template_sha256=t_sha,
+            context_messages=[{"role": "user", "content": "ping"}],
+            buyer_seckey=sec_a,
+        )
+        forged_v2 = dict(c_a)
+        forged_v2["sig_bip340"] = "ff" * 64
+        feed_posts = [
+            {"id": "post-1", "text": p4ir.format_graph_post_text(c_a)},
+            {"id": "post-2", "text": p4ir.format_graph_post_text(v1_job)},
+            {"id": "post-3", "text": p4ir.format_graph_post_text(forged_v2)},
+            {"id": "post-4", "text": "regular human graph post without p4i envelope"},
+        ]
+
+        def _mock_feed(method: str, url: str, hdrs: dict[str, str], body: bytes | None) -> tuple[int, str, bytes]:
+            return 200, "application/json", json.dumps({"posts": feed_posts}).encode("utf-8")
+
+        poller = p4ir.GraphBusPoller(eng, http_fetcher=_mock_feed)
+        res_poll = poller.poll_once()
+        self.assertTrue(res_poll["ok"])
+        self.assertEqual(res_poll["scanned"], 4)
+        self.assertEqual(res_poll["ingested"], 2)  # Valid v2 + valid v1; forged dropped!
+        self.assertEqual(poller.status()["inbound_ports_required"], 0)
+        self.assertEqual(poller.status()["protocol"], "p4i/v2")
+
+        # 19d. Live HTTP eligibility guards (SELF_VERIFICATION_FORBIDDEN, WEIGHTS/TEMPLATE mismatch) + 100% refund!
+        peer_w1 = "t19-same-a"
+        peer_w2 = "t19-diff-weights"
+        peer_w3 = "t19-diff-template"
+        self.exchange._register_reexec_demo_peer(
+            worker_id=peer_w1, model_id="t19-model", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256=t_sha,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id=peer_w2, model_id="t19-other-model", lab="Inkling", dialect="inkling",
+            model_weights_sha256="77" * 32, chat_template_sha256=t_sha,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id=peer_w3, model_id="t19-model", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256="66" * 32,
+        )
+        _http_json(self.base_url, "POST", "/v1/escrow/fund", {"payer_id": "t19-payer", "amount_sats": 10_000})
+
+        for idx, (bad_ver, exp_code) in enumerate(
+            [
+                (peer_w1, "SELF_VERIFICATION_FORBIDDEN"),
+                (peer_w2, "VERIFIER_WEIGHTS_MISMATCH"),
+                (peer_w3, "VERIFIER_TEMPLATE_MISMATCH"),
+            ]
+        ):
+            st_e, _, err_e = _http_json(
+                self.base_url,
+                "POST",
+                "/v1/work/submit",
+                {
+                    "job_id": f"job-t19-elig-{idx}",
+                    "worker_id": peer_w1,
+                    "verifier_worker_id": bad_ver,
+                    "prompt": f"Eligibility guard check #{idx}: sha256(0x616263)",
+                    "require_same_model_reexec": True,
+                    "payment": {"rail": "x402-qwc", "payer_id": "t19-payer", "escrow_sats": 1_250},
+                },
+                headers={"X-Caller-Id": f"t19-elig-caller-{idx}"},
+            )
+            self.assertEqual(st_e, 400, msg=err_e)
+            self.assertEqual(err_e["error"], exp_code)
+
+        # Verify buyer was refunded 100% on every rejected eligibility call (`supply_drift == 0`)!
+        self.assertEqual(self.exchange.ledger.balance_of("payer:t19-payer"), 10_000)
+        self.assertEqual(self.exchange.ledger.snapshot()["supply_drift"], 0)
+
+        # 19e. Live Commit-Without-Reveal forfeiture (`simulate_unrevealed_commit_peer`)
+        peer_unrev = "t19-unrevealed-a"
+        peer_unrev_v = "t19-unrevealed-v"
+        w_sha_u = eng.sha256_full(b"t19-unrev-weights").hex()
+        t_sha_u = eng.sha256_full(b"t19-unrev-template").hex()
+        self.exchange._register_reexec_demo_peer(
+            worker_id=peer_unrev, model_id="t19-unrev", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha_u, chat_template_sha256=t_sha_u,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id=peer_unrev_v, model_id="t19-unrev", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha_u, chat_template_sha256=t_sha_u,
+        )
+        st_u, _, rec_u = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-t19-unrevealed",
+                "worker_id": peer_unrev,
+                "prompt": "Unrevealed commit test: sha256(0x616263)",
+                "require_same_model_reexec": True,
+                "simulate_unrevealed_commit_peer": peer_unrev,
+                "payment": {"rail": "x402-qwc", "payer_id": "t19-payer", "escrow_sats": 1_250},
+            },
+            headers={"X-Caller-Id": "t19-unrev-caller"},
+        )
+        self.assertEqual(st_u, 200, msg=rec_u)
+        self.assertEqual(rec_u["verdict"], "COMMIT_WITHOUT_REVEAL_SLASHED")
+        self.assertFalse(rec_u["settled"])
+        self.assertEqual(rec_u["escrow_accounting"]["buyer_refund"], 1_250)
+        self.assertEqual(rec_u["escrow_accounting"]["worker_bond_slashed"], p4i2.DEFAULT_REVEAL_BOND_SATS)
+        self.assertEqual(rec_u["escrow_accounting"]["supply_drift"], 0)
+        self.assertEqual(self.exchange.ledger.balance_of("payer:t19-payer"), 10_000)
+
+    # ------------------------------------------------------------------
+    # Test 20: `p4i/v2` Re-Execution Consensus `MATCH` + Dual Logprob Margin + `/v1/chat/completions`
+    # ------------------------------------------------------------------
+    def test_20_p4i_v2_reexec_consensus_match_and_dual_logprob_margin(self) -> None:
+        import p4i_consensus_v2 as p4i2
+
+        eng = self.exchange.engine
+        w_sha = eng.sha256_full(b"t20-inkling-weights").hex()
+        t_sha = eng.sha256_full(b"t20-inkling-template").hex()
+
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t20-peer-a", model_id="Inkling-2-Mini-QWork-IQ4", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256=t_sha, quote_sats=1_000,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t20-peer-b", model_id="Inkling-2-Mini-QWork-IQ4", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256=t_sha, quote_sats=1_000,
+        )
+        _http_json(self.base_url, "POST", "/v1/escrow/fund", {"payer_id": "t20-buyer", "amount_sats": 10_000})
+
+        # 20a. Exact greedy replay MATCH via VRF auto-selection on POST /v1/work/submit
+        st, _, rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-t20-match",
+                "worker_id": "t20-peer-a",
+                "prompt": "Verify sha256(0x616263) with same-as-advertised consensus",
+                "require_same_model_reexec": True,
+                "verifier_bounty_sats": 250,
+                "payment": {"rail": "x402-qwc", "payer_id": "t20-buyer", "escrow_sats": 1_250},
+            },
+            headers={"X-Caller-Id": "t20-caller-1"},
+        )
+        self.assertEqual(st, 200, msg=rec)
+        self.assertEqual(rec["protocol"], "p4i/v2")
+        self.assertEqual(rec["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+        self.assertTrue(rec["settled"])
+        self.assertFalse(rec["slashed"])
+        rc = rec["reexec_consensus"]
+        self.assertTrue(rc["commit_reveal_verified"])
+        self.assertTrue(rc["vrf_verified"])
+        self.assertEqual(rc["verifier_worker_ids"], ["t20-peer-b"])
+        self.assertEqual(rc["match_ratio_bps"], 10_000)
+        self.assertIsNone(rc["first_divergent_index"])
+        esc = rec["escrow_accounting"]
+        self.assertEqual(esc["escrow_in"], 1_250)
+        self.assertEqual(esc["worker_payout"], 1_000)
+        self.assertEqual(esc["verifier_payout"], 250)
+        self.assertEqual(esc["supply_drift"], 0)
+        self.assertTrue(esc["equation_holds"])
+
+        # Verify all p4i/v2 lifecycle envelopes (job, commit, reveal, reexec, settle) appear on Graph Rail!
+        st_m, _, gmsgs = _http_json(self.base_url, "GET", "/v1/graph-rail/messages?job_id=job-t20-match")
+        self.assertEqual(st_m, 200)
+        ops_seen = {m["op"] for m in gmsgs["messages"]}
+        self.assertTrue({"job", "commit", "reveal", "reexec", "settle"}.issubset(ops_seen), msg=ops_seen)
+        self.assertTrue(all(m["sig_verified_in_weights"] for m in gmsgs["messages"]))
+
+        # 20b. OpenAI-compatible POST /v1/chat/completions with `require_same_model_reexec: true`
+        st_c, _, cmpl = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/chat/completions",
+            {
+                "job_id": "job-t20-openai",
+                "model": "t20-peer-a",
+                "messages": [{"role": "user", "content": "Compute sha256(0x616263)"}],
+                "require_same_model_reexec": True,
+                "verifier_bounty_sats": 250,
+                "payment": {"rail": "x402-qwc", "payer_id": "t20-buyer", "escrow_sats": 1_250},
+            },
+            headers={"X-Caller-Id": "t20-caller-2"},
+        )
+        self.assertEqual(st_c, 200, msg=cmpl)
+        self.assertEqual(cmpl["pay4vwork_receipt"]["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+        self.assertEqual(cmpl["pay4vwork_receipt"]["escrow_accounting"]["supply_drift"], 0)
+
+        # 20c. Defense 4: Dual Logprob Margin (exact integer milli-nats) tolerates cross-GPU near-ties, catches real divergence
+        tie_cmp = p4i2.compare_outputs_dual(
+            "answer alpha beta",
+            "answer gamma beta",
+            worker_logprobs_milli=[-100, -710, -50],
+            top1_logprobs_milli=[-100, -690, -50],  # gap = 20 milli-nats <= 250 eps_tie!
+            eps_tie_milli=250,
+        )
+        self.assertEqual(tie_cmp["verdict"], "MATCH")
+        self.assertEqual(tie_cmp["match_mode"], "logprob_margin")
+        self.assertEqual(tie_cmp["margin_gap_milli"], 20)
+
+        div_cmp = p4i2.compare_outputs_dual(
+            "answer alpha beta",
+            "answer gamma beta",
+            worker_logprobs_milli=[-100, -4500, -50],
+            top1_logprobs_milli=[-100, -100, -50],  # gap = 4400 milli-nats >> 250 eps_tie!
+            eps_tie_milli=250,
+        )
+        self.assertEqual(div_cmp["verdict"], "MISMATCH")
+        self.assertEqual(div_cmp["first_divergent_index"], 1)
+        self.assertEqual(div_cmp["claimed_token"], "alpha")
+        self.assertEqual(div_cmp["true_top1_token"], "gamma")
+        self.assertEqual(div_cmp["margin_gap_milli"], 4400)
+
+    # ------------------------------------------------------------------
+    # Test 21: Model Substitution + Colluding Attester Bisection Slash & False Dispute Catch
+    # ------------------------------------------------------------------
+    def test_21_p4i_v2_model_substitution_bisection_collusion_and_false_dispute(self) -> None:
+        eng = self.exchange.engine
+        w_sha = eng.sha256_full(b"t21-subst-weights").hex()
+        t_sha = eng.sha256_full(b"t21-subst-template").hex()
+
+        # 21a. Dishonest Worker A + Colluding Attester B caught by Open Challenger C + 3-Peer VRF Tie-Breaker!
+        rogue_txt = "ROGUE_TINY_SUBSTITUTE: skipped full reasoning chain."
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-cheater", model_id="Inkling-IQ4", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256=t_sha, substituted_answer=rogue_txt,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-colluder", model_id="Inkling-IQ4", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha, chat_template_sha256=t_sha, substituted_answer=rogue_txt,
+        )
+        for wid in ("t21-challenger", "t21-tb1", "t21-tb2", "t21-tb3"):
+            self.exchange._register_reexec_demo_peer(
+                worker_id=wid, model_id="Inkling-IQ4", lab="Inkling", dialect="inkling",
+                model_weights_sha256=w_sha, chat_template_sha256=t_sha,
+            )
+
+        _http_json(self.base_url, "POST", "/v1/escrow/fund", {"payer_id": "t21-buyer", "amount_sats": 10_000})
+        st, _, rec = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-t21-collusion-slash",
+                "worker_id": "t21-cheater",
+                "verifier_worker_id": "t21-colluder",
+                "colluding_verifier_ids": ["t21-colluder"],
+                "open_challenger_worker_id": "t21-challenger",
+                "tiebreaker_worker_ids": ["t21-tb1", "t21-tb2", "t21-tb3"],
+                "prompt": "Audit sha256(0x616263) with collusion detection",
+                "require_same_model_reexec": True,
+                "verifier_bounty_sats": 250,
+                "payment": {"rail": "x402-qwc", "payer_id": "t21-buyer", "escrow_sats": 1_250},
+            },
+            headers={"X-Caller-Id": "t21-caller-1"},
+        )
+        self.assertEqual(st, 200, msg=rec)
+        self.assertEqual(rec["verdict"], "MODEL_SUBSTITUTION_SLASHED")
+        self.assertFalse(rec["settled"])
+        self.assertTrue(rec["slashed"])
+        rc = rec["reexec_consensus"]
+        dstep = rc["dispute_step_envelope"]
+        self.assertIsNotNone(dstep)
+        self.assertEqual(dstep["op"], "dispute_step")
+        self.assertGreaterEqual(dstep["first_divergent_index"], 0)
+        self.assertEqual(dstep["colluding_verifier_ids"], ["t21-colluder"])
+        self.assertEqual(rc["bisection_result"]["verdict"], "FRAUD_CONFIRMED")
+        self.assertEqual(rc["bisection_result"]["confirm_fraud_votes"], 3)
+
+        # BOTH Cheater AND Colluder slashed (200,000 sats total), Buyer 100% refunded, Challenger paid 100,000 sats!
+        esc = rec["escrow_accounting"]
+        self.assertEqual(esc["buyer_refund"], 1_250)
+        self.assertEqual(esc["worker_bond_slashed"], 200_000)
+        self.assertEqual(esc["challenger_bounty"], 100_000)
+        self.assertEqual(esc["bond_burn"], 100_000)
+        self.assertTrue(esc["equation_holds"])
+        self.assertEqual(esc["supply_drift"], 0)
+        self.assertEqual(self.exchange.ledger.balance_of("payer:t21-buyer"), 10_000)
+
+        for bad_wid in ("t21-cheater", "t21-colluder"):
+            st_w, _, wj = _http_json(self.base_url, "GET", f"/v1/workers/{bad_wid}")
+            self.assertEqual(st_w, 200)
+            self.assertEqual(wj["status"], "SLASHED")
+            self.assertEqual(wj["reputation"], 0.0)
+
+        # 21b. False Dispute by Rogue Verifier caught by Honest Tie-Breaker Committee (Worker A vindicated!)
+        w_sha2 = eng.sha256_full(b"t21-false-disp-weights").hex()
+        t_sha2 = eng.sha256_full(b"t21-false-disp-template").hex()
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-honest-a", model_id="Inkling-IQ4-B", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha2, chat_template_sha256=t_sha2,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-rogue-verifier", model_id="Inkling-IQ4-B", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha2, chat_template_sha256=t_sha2,
+            substituted_answer="FALSE_DISPUTE_BOGUS_VERIFIER_OUTPUT",
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-honest-tb1", model_id="Inkling-IQ4-B", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha2, chat_template_sha256=t_sha2,
+        )
+        self.exchange._register_reexec_demo_peer(
+            worker_id="t21-honest-tb2", model_id="Inkling-IQ4-B", lab="Inkling", dialect="inkling",
+            model_weights_sha256=w_sha2, chat_template_sha256=t_sha2,
+        )
+        st_f, _, rec_f = _http_json(
+            self.base_url,
+            "POST",
+            "/v1/work/submit",
+            {
+                "job_id": "job-t21-false-dispute",
+                "worker_id": "t21-honest-a",
+                "verifier_worker_id": "t21-rogue-verifier",
+                "tiebreaker_worker_ids": ["t21-honest-tb1", "t21-honest-tb2"],
+                "prompt": "False dispute resilience check: sha256(0x616263)",
+                "require_same_model_reexec": True,
+                "verifier_bounty_sats": 250,
+                "payment": {"rail": "x402-qwc", "payer_id": "t21-buyer", "escrow_sats": 1_250},
+            },
+            headers={"X-Caller-Id": "t21-caller-2"},
+        )
+        self.assertEqual(st_f, 200, msg=rec_f)
+        self.assertEqual(rec_f["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+        self.assertTrue(rec_f["settled"])
+        self.assertTrue(rec_f["slashed"])
+        self.assertEqual(rec_f["reexec_consensus"]["bisection_result"]["verdict"], "WORKER_VINDICATED")
+        self.assertEqual(rec_f["escrow_accounting"]["worker_payout"], 1_000)
+        self.assertEqual(rec_f["escrow_accounting"]["verifier_payout"], 250)
+        self.assertEqual(rec_f["escrow_accounting"]["worker_bond_slashed"], 100_000)
+        self.assertEqual(rec_f["escrow_accounting"]["challenger_bounty"], 50_000)
+        self.assertEqual(rec_f["escrow_accounting"]["supply_drift"], 0)
+        st_rv, _, rvj = _http_json(self.base_url, "GET", "/v1/workers/t21-rogue-verifier")
+        self.assertEqual(rvj["status"], "SLASHED")
+        self.assertEqual(rvj["reputation"], 0.0)
+
+    # ------------------------------------------------------------------
+    # Test 22: Live UI `p4i/v2` Re-Execution & Model-Substitution Slash Demos + Telemetry
+    # ------------------------------------------------------------------
+    def test_22_ui_reexec_consensus_and_substitution_slash_demos(self) -> None:
+        # 22a. 1-click Sealed Commit-Reveal + VRF Same-As-Advertised Re-Execution demo
+        st1, _, d1 = _http_json(self.base_url, "POST", "/v1/ui/demo-reexec-consensus", {"prefer_farm": False})
+        self.assertEqual(st1, 200, msg=d1)
+        self.assertEqual(d1["protocol"], "p4i/v2")
+        self.assertEqual(d1["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+        self.assertTrue(d1["commit_reveal_verified"])
+        self.assertTrue(d1["vrf_verified"])
+        self.assertEqual(d1["match_ratio_bps"], 10_000)
+        self.assertEqual(d1["worker_payout"], 1_000)
+        self.assertEqual(d1["verifier_payout"], 250)
+        self.assertEqual(d1["supply_drift"], 0)
+        self.assertGreaterEqual(len(d1["graph_envelopes"]), 5)
+
+        # 22b. 1-click Model-Substitution + Collusion Slash via `p4i_dispute_step`
+        st2, _, d2 = _http_json(self.base_url, "POST", "/v1/ui/demo-model-substitution-slash", {"include_colluder": True})
+        self.assertEqual(st2, 200, msg=d2)
+        self.assertEqual(d2["protocol"], "p4i/v2")
+        self.assertEqual(d2["verdict"], "MODEL_SUBSTITUTION_SLASHED")
+        self.assertEqual(len(d2["slashed_worker_ids"]), 2)
+        self.assertEqual(len(d2["colluding_verifier_ids"]), 1)
+        self.assertIsNotNone(d2["dispute_step"])
+        self.assertGreaterEqual(d2["first_divergent_index"], 0)
+        self.assertEqual(d2["slashed_sats"], 200_000)
+        self.assertEqual(d2["buyer_refund_sats"], 1_250)
+        self.assertEqual(d2["challenger_bounty_sats"], 100_000)
+        self.assertEqual(d2["slash_burn_sats"], 100_000)
+        self.assertEqual(d2["supply_drift"], 0)
+
+        # 22c. GET /v1/graph-rail/messages filter & GET /v1/telemetry/universe `graph_rail` block
+        st_gm, _, gm = _http_json(self.base_url, "GET", "/v1/graph-rail/messages?op=dispute_step&limit=20")
+        self.assertEqual(st_gm, 200)
+        self.assertGreaterEqual(gm["count"], 1)
+        self.assertTrue(all(m["op"] == "dispute_step" for m in gm["messages"]))
+
+        st_u, _, uni = _http_json(self.base_url, "GET", "/v1/telemetry/universe")
+        self.assertEqual(st_u, 200)
+        gr = uni["graph_rail"]
+        self.assertEqual(gr["protocol"], "p4i/v2")
+        self.assertEqual(gr["inbound_ports_required"], 0)
+        self.assertFalse(gr["reverse_proxy_required"])
+        self.assertTrue(gr["consensus_rules"]["commit_reveal"])
+        self.assertTrue(gr["consensus_rules"]["vrf_verifier_selection"])
+        self.assertTrue(gr["consensus_rules"]["single_token_bisection_fraud_proof"])
+
+    # ------------------------------------------------------------------
     # Test 10: OPSEC, Zero-Local-Paths, Zero-Hashlib & Zero-Pycache Hygiene
     # ------------------------------------------------------------------
     def test_10_opsec_zero_local_paths_and_hygiene(self) -> None:
@@ -1599,7 +2456,13 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         urllib_req_re = re.compile(r"^\s*(?:import|from)\s+urllib\.request\b", re.MULTILINE)
         secret_re = re.compile(r"\b(?:sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,})\b")
 
-        files_to_scan = [HERE / "pay4vwork_network.py", HERE / "test_pay4vwork.py"]
+        proto_modules = {"pay4vwork_network.py", "p4i_consensus_v2.py", "p4i_graph_rail.py"}
+        files_to_scan = [
+            HERE / "pay4vwork_network.py",
+            HERE / "p4i_consensus_v2.py",
+            HERE / "p4i_graph_rail.py",
+            HERE / "test_pay4vwork.py",
+        ]
         readme = HERE / "README.md"
         if readme.is_file():
             files_to_scan.append(readme)
@@ -1609,9 +2472,9 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
             self.assertIsNone(win_user_re.search(text), f"Hardcoded Windows user path found in {path.name}")
             self.assertIsNone(posix_home_re.search(text), f"Hardcoded POSIX home path found in {path.name}")
             self.assertIsNone(secret_re.search(text), f"Potential hardcoded secret found in {path.name}")
-            if path.name == "pay4vwork_network.py":
-                self.assertIsNone(hashlib_import_re.search(text), "pay4vwork_network.py must NOT import hashlib")
-                self.assertIsNone(urllib_req_re.search(text), "pay4vwork_network.py must NOT import urllib.request")
+            if path.name in proto_modules:
+                self.assertIsNone(hashlib_import_re.search(text), f"{path.name} must NOT import hashlib")
+                self.assertIsNone(urllib_req_re.search(text), f"{path.name} must NOT import urllib.request")
 
         # Verify zero __pycache__ inside pay4vwork/protocol/
         pycaches = list(HERE.rglob("__pycache__"))

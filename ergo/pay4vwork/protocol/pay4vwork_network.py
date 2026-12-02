@@ -82,6 +82,7 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 
 for _rel in (
+    HERE,
     REPO_ROOT,
     REPO_ROOT / "efficacy",
     REPO_ROOT / "aichat-fyi",
@@ -93,6 +94,33 @@ for _rel in (
         sys.path.insert(0, _s)
 
 from fast_qwencoin_runtime import FastErgoQwencoinWeights  # noqa: E402
+from p4i_consensus_v2 import (  # noqa: E402
+    DEFAULT_CHALLENGER_BOUNTY_BPS,
+    DEFAULT_EPS_TIE_MILLI,
+    DEFAULT_MIN_MATCH_BPS,
+    DEFAULT_REVEAL_BOND_SATS,
+    P4I_V2_VERSION,
+    build_pinned_snapshot,
+    compare_outputs_dual,
+    compute_logprob_root,
+    enforce_sealed_commit_order,
+    evaluate_bisection_committee,
+    make_p4i_v2_commit,
+    make_p4i_v2_dispute_step,
+    make_p4i_v2_job,
+    make_p4i_v2_provider,
+    make_p4i_v2_reexec,
+    make_p4i_v2_reveal,
+    make_p4i_v2_settle,
+    make_p4i_v2_slash,
+    select_vrf_verifiers,
+    tokenize_canonical,
+    validate_peer_eligibility_v2,
+    verify_commit_reveal_pair,
+)
+from p4i_graph_rail import (  # noqa: E402
+    GraphBusPoller,
+)
 from lean_conservation_guard import (  # noqa: E402
     MANDATORY_NON_CLAIMS,
     ValidationError as ConservationValidationError,
@@ -162,6 +190,14 @@ BIRTH_IMAGE_ATOMIC_ACTIONS = 116
 BIRTH_IMAGE_COMPACT_TOOLS = 10
 BIRTH_IMAGE_RO_ACTIONS = 67
 BIRTH_IMAGE_WRITE_ACTIONS = 49
+
+VALID_WALLET_TYPES = ("unisat", "okx", "xverse", "leather", "ephemeral")
+VALID_WALLET_ROLES = ("buyer", "provider")
+DEFAULT_VRAM_BUDGET_GIB = 102.9
+DEFAULT_RESERVED_HEADROOM_GIB = 20.0
+DEFAULT_FARM_BASE_PORT = 8081
+WALLET_CHALLENGE_TTL_SEC = 300
+WALLET_SESSION_TTL_SEC = 86_400
 
 # ZKAPI domain separation prefixes (every preimage <= 102 bytes <= 120B circuit limit)
 ZKAPI_DOMAIN_BLIND = b"zkapi/v1/blnd\x00"      # 14 + 32 + 32 = 78 B
@@ -543,6 +579,36 @@ class WeightCryptoEngine:
             "hrp": hrp,
             "witness_version": witver,
             "program_hex": bytes(prog).hex(),
+            "in_weights": True,
+        }
+
+    def verify_base58check_weights(self, value: str) -> dict[str, Any]:
+        """Verify a Base58Check address strictly using baked `base58_rev_lut.i32` & `sha256.*` weights."""
+        s = value.strip()
+        if not s or len(s) > 64:
+            return {"valid": False, "error": "invalid_length", "in_weights": True}
+        with self._lock:
+            lut = self.reader.read("qwencoin.aichat_fyi.base58_rev_lut.i32")
+        n = 0
+        for ch in s:
+            code = ord(ch)
+            d = int(lut[code]) if code < 128 else -1
+            if d < 0:
+                return {"valid": False, "error": f"invalid_base58_char:{ch}", "in_weights": True}
+            n = n * 58 + d
+        raw = n.to_bytes(max(1, (n.bit_length() + 7) // 8), "big") if n else b""
+        lead = len(s) - len(s.lstrip("1"))
+        full = b"\x00" * lead + raw.lstrip(b"\x00")
+        if len(full) < 5:
+            return {"valid": False, "error": "too_short", "in_weights": True}
+        payload, check = full[:-4], full[-4:]
+        if len(payload) > self.MAX_BYTES:
+            return {"valid": False, "error": "payload_too_long", "in_weights": True}
+        calc = self.sha256_bytes(self.sha256_bytes(payload))[:4]
+        return {
+            "valid": _ct_equal(calc, check),
+            "spec": "base58check",
+            "version_byte": payload[0],
             "in_weights": True,
         }
 
@@ -1022,7 +1088,7 @@ class ExactZeroSumLedger:
             elif category == "payer_refund":
                 self.total_payer_refunds_sats += sum(credits.values())
             elif category == "bond_slash":
-                self.total_bond_slashed_sats += burn
+                self.total_bond_slashed_sats += burn + sum(credits.values())
 
             self._assert_global_invariant()
             self.transitions.append(
@@ -1660,10 +1726,14 @@ class RegisteredWorker:
     jobs_completed: int = 0
     jobs_slashed: int = 0
     registered_at: int = field(default_factory=lambda: int(time.time()))
+    payout_address: str = ""
+    model_weights_sha256: str = ""
+    chat_template_sha256: str = ""
     # Private/runtime-only fields (NEVER serialized to HTTP responses!)
     api_key: str = field(default="", repr=False)
     local_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = field(default=None, repr=False)
     local_signer: Callable[[str, str, str], str] | None = field(default=None, repr=False)
+    local_env_signer: Callable[[str], str] | None = field(default=None, repr=False)
 
     def to_public_dict(self) -> dict[str, Any]:
         return {
@@ -1673,6 +1743,9 @@ class RegisteredWorker:
             "dialect": self.dialect,
             "pubkey_hex": self.pubkey_hex,
             "bond_address": self.bond_address,
+            "payout_address": self.payout_address or self.bond_address,
+            "model_weights_sha256": self.model_weights_sha256,
+            "chat_template_sha256": self.chat_template_sha256,
             "bond_sats": self.bond_sats,
             "initial_bond_sats": self.initial_bond_sats,
             "slashed_sats": self.slashed_sats,
@@ -1798,6 +1871,8 @@ class LocalGpuWorkerManager:
                 "decode_tok_s": item.get("decode_tok_s"),
                 "port": int(item.get("port") or self._default_port),
                 "startup_timeout_sec": float(item.get("startup_timeout_sec") or 120.0),
+                "model_weights_sha256": str(item.get("model_weights_sha256") or "").strip().lower(),
+                "chat_template_sha256": str(item.get("chat_template_sha256") or "").strip().lower(),
             }
 
         self._catalog = parsed
@@ -2043,6 +2118,12 @@ class LocalGpuWorkerManager:
                                 "quote_sats": entry["quote_sats"],
                                 "endpoint_url": endpoint_url,
                                 "sign_url": sign_url,
+                                "model_weights_sha256": self._exchange._resolve_model_weights_sha256(
+                                    entry["model_id"], entry.get("model_weights_sha256", ""), gguf_path=entry.get("gguf_path", "")
+                                ),
+                                "chat_template_sha256": self._exchange._resolve_chat_template_sha256(
+                                    entry["model_id"], entry["dialect"], entry.get("chat_template_sha256", "")
+                                ),
                                 "circuits_attestation": {
                                     "shard_sha256": CANONICAL_SHARD_SHA256,
                                     "tensor_count": CANONICAL_SHARD_TENSORS,
@@ -2077,6 +2158,584 @@ class LocalGpuWorkerManager:
                 }
 
 
+@dataclass
+class _FarmInstanceState:
+    instance_id: str
+    worker_id: str
+    model_id: str
+    display_name: str
+    lab: str
+    dialect: str
+    port: int
+    pid: int
+    ctx_size: int
+    vram_gib: float
+    endpoint_url: str
+    started_at: int
+    status: str = "running"
+    proc: Any = field(default=None, repr=False)
+    signer_srv: Any = field(default=None, repr=False)
+    stop_hook: Callable[[], None] | None = field(default=None, repr=False)
+
+
+class LocalFarmManager:
+    """Multi-instance local GPU model farm manager (`GET /v1/farm/status`, `POST /v1/farm/scale`).
+
+    Strictly loopback-only, allowlisted catalog models only, `shell=False`, VRAM-budget
+    guarded, holding ONE shared `gpu_lock.py` mutex across all co-managed farm instances
+    while `len(instances) > 0` and releasing cleanly when scaled to `0` or on exit.
+    Never exposes host filesystem paths (`gguf_path`, `llama_server_bin`) in JSON responses.
+    """
+
+    def __init__(
+        self,
+        exchange: Pay4VWorkExchange,
+        catalog_path: Path | None,
+        *,
+        spawn_instance_fn: Callable[[dict[str, Any], int, int], dict[str, Any]] | None = None,
+    ) -> None:
+        self._exchange = exchange
+        self._lock = threading.RLock()
+        self.enabled: bool = False
+        self.vram_budget_gib: float = DEFAULT_VRAM_BUDGET_GIB
+        self.reserved_headroom_gib: float = DEFAULT_RESERVED_HEADROOM_GIB
+        self.farm_base_port: int = DEFAULT_FARM_BASE_PORT
+        self._gpu_lock_path: Path = DEFAULT_GPU_LOCK_PATH
+        self._default_llama_bin: str = ""
+        self._catalog: dict[str, dict[str, Any]] = {}
+        self._instances: dict[str, _FarmInstanceState] = {}  # instance_id -> state
+        self._gpu_lock: Any = None
+        self._spawn_instance_fn = spawn_instance_fn
+
+        if catalog_path is not None and catalog_path.is_file():
+            self._load_catalog(catalog_path)
+
+    def _load_catalog(self, path: Path) -> None:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(raw, list):
+            items = raw
+        elif isinstance(raw, dict):
+            self._default_llama_bin = str(raw.get("llama_server_bin") or raw.get("llama_server") or "").strip()
+            if isinstance(raw.get("vram_budget_gib"), (int, float)) and not isinstance(raw.get("vram_budget_gib"), bool):
+                self.vram_budget_gib = max(0.0, float(raw["vram_budget_gib"]))
+            if isinstance(raw.get("reserved_headroom_gib"), (int, float)) and not isinstance(raw.get("reserved_headroom_gib"), bool):
+                self.reserved_headroom_gib = max(0.0, float(raw["reserved_headroom_gib"]))
+            if isinstance(raw.get("farm_base_port"), int) and 1024 <= raw["farm_base_port"] <= 65000:
+                self.farm_base_port = int(raw["farm_base_port"])
+            if raw.get("gpu_lock_path"):
+                self._gpu_lock_path = Path(str(raw["gpu_lock_path"])).expanduser().resolve()
+            items = list(raw.get("models") or [])
+        else:
+            items = []
+
+        parsed: dict[str, dict[str, Any]] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            mid = str(item.get("model_id") or "").strip()
+            if not mid or not re.fullmatch(r"[A-Za-z0-9_.-]{2,80}", mid):
+                continue
+            dialect = str(item.get("dialect") or "qwen").strip().lower()
+            if dialect not in VALID_DIALECTS:
+                dialect = "openai"
+            base_vram = float(item.get("vram_gib") or 18.0)
+            if base_vram <= 0.1:
+                base_vram = 18.0
+            parsed[mid] = {
+                "model_id": mid,
+                "display_name": str(item.get("display_name") or mid),
+                "lab": str(item.get("lab") or "local"),
+                "dialect": dialect,
+                "gguf_path": str(item.get("gguf_path") or "").strip(),
+                "llama_server_bin": str(item.get("llama_server_bin") or self._default_llama_bin).strip(),
+                "device": str(item.get("device") or "").strip(),
+                "ctx_size": int(item.get("ctx_size") or 16384),
+                "n_gpu_layers": int(item.get("n_gpu_layers") if item.get("n_gpu_layers") is not None else 999),
+                "reasoning": str(item.get("reasoning") or "").strip(),
+                "reasoning_budget": item.get("reasoning_budget"),
+                "reasoning_effort": str(item.get("reasoning_effort") or "").strip(),
+                "quote_sats": max(0, int(item.get("quote_sats") if item.get("quote_sats") is not None else DEFAULT_BASE_QUOTE_SATS)),
+                "bond_sats": max(MIN_WORKER_BOND_SATS, int(item.get("bond_sats") or MIN_WORKER_BOND_SATS)),
+                "quant": str(item.get("quant") or ""),
+                "vram_gib": base_vram,
+                "vram_gib_at_8k": item.get("vram_gib_at_8k"),
+                "decode_tok_s": item.get("decode_tok_s"),
+                "startup_timeout_sec": float(item.get("startup_timeout_sec") or 120.0),
+                "model_weights_sha256": str(item.get("model_weights_sha256") or "").strip().lower(),
+                "chat_template_sha256": str(item.get("chat_template_sha256") or "").strip().lower(),
+            }
+
+        self._catalog = parsed
+        self.enabled = len(parsed) > 0
+
+    @property
+    def usable_vram_gib(self) -> float:
+        return round(max(0.0, self.vram_budget_gib - self.reserved_headroom_gib), 2)
+
+    def effective_vram_gib(self, model_id: str, ctx_size: int | None = None) -> float:
+        m = self._catalog[model_id]
+        base_vram = float(m["vram_gib"])
+        base_ctx = max(1024, int(m["ctx_size"]))
+        if ctx_size is None or ctx_size >= base_ctx:
+            return round(base_vram, 2)
+        if m.get("vram_gib_at_8k") is not None and ctx_size <= 8192:
+            return round(max(1.0, float(m["vram_gib_at_8k"])), 2)
+        # Conservative KV-cache scaling reduction when running smaller context windows
+        kv_est = min(base_vram * 0.17, 3.2)
+        ratio = max(0.25, min(1.0, float(ctx_size) / float(base_ctx)))
+        eff = max(base_vram - kv_est * (1.0 - ratio), base_vram * 0.80)
+        return round(eff, 2)
+
+    def max_feasible_for(self, model_id: str, ctx_size: int | None = None, *, other_used_gib: float = 0.0) -> int:
+        if model_id not in self._catalog:
+            return 0
+        eff = self.effective_vram_gib(model_id, ctx_size=ctx_size)
+        avail = max(0.0, self.usable_vram_gib - other_used_gib)
+        if eff <= 0.0:
+            return 0
+        return int((avail + 1e-6) // eff)
+
+    def _prune_dead_unlocked(self) -> None:
+        dead_ids = [
+            iid
+            for iid, inst in self._instances.items()
+            if inst.proc is not None and inst.proc.poll() is not None
+        ]
+        for iid in dead_ids:
+            self._teardown_instance_unlocked(iid)
+        if not self._instances:
+            self._release_farm_lock_unlocked()
+
+    def _acquire_farm_lock_unlocked(self, label: str) -> None:
+        if self._gpu_lock is not None:
+            return
+        if self._spawn_instance_fn is not None:
+            # Custom test harness hook does not touch host GPU hardware
+            return
+        gpu_lock_cls = _load_gpu_lock_class()
+        if gpu_lock_cls is None:
+            return
+        gl = gpu_lock_cls(
+            lock_path=self._gpu_lock_path,
+            owner="pay4vwork-farm",
+            model=label,
+            timeout_sec=15.0,
+            quiet=True,
+        )
+        gl.acquire()
+        self._gpu_lock = gl
+
+    def _release_farm_lock_unlocked(self) -> None:
+        if self._gpu_lock is not None:
+            try:
+                self._gpu_lock.release()
+            except Exception:
+                pass
+            self._gpu_lock = None
+
+    def _teardown_instance_unlocked(self, instance_id: str) -> None:
+        inst = self._instances.pop(instance_id, None)
+        if inst is None:
+            return
+        if inst.stop_hook is not None:
+            try:
+                inst.stop_hook()
+            except Exception:
+                pass
+        if inst.proc is not None:
+            try:
+                inst.proc.terminate()
+                inst.proc.wait(timeout=5.0)
+            except Exception:
+                try:
+                    inst.proc.kill()
+                    inst.proc.wait(timeout=3.0)
+                except Exception:
+                    pass
+        if inst.signer_srv is not None:
+            try:
+                inst.signer_srv.shutdown()
+                inst.signer_srv.server_close()
+            except Exception:
+                pass
+        with self._exchange._lock:
+            w = self._exchange._workers.get(inst.worker_id)
+            if w is not None and w.status == "ACTIVE":
+                w.status = "STOPPED"
+
+    def _allocate_port_unlocked(self) -> int:
+        used = {inst.port for inst in self._instances.values()}
+        p = self.farm_base_port
+        while p in used and p < 65500:
+            p += 1
+        return p
+
+    def _spawn_one_unlocked(self, entry: dict[str, Any], idx: int, ctx_size: int, eff_vram: float) -> _FarmInstanceState:
+        slug = re.sub(r"[^A-Za-z0-9_.-]+", "-", entry["model_id"]).strip("-")[:32] or "model"
+        instance_id = f"farm-{slug}-{idx}"
+        while instance_id in self._instances:
+            idx += 1
+            instance_id = f"farm-{slug}-{idx}"
+        port = self._allocate_port_unlocked()
+
+        proc: Any = None
+        stop_hook: Callable[[], None] | None = None
+        endpoint_url = f"http://127.0.0.1:{port}/v1"
+        pid = 0
+        custom_local_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+
+        if self._spawn_instance_fn is not None:
+            spawned = self._spawn_instance_fn(entry, port, ctx_size)
+            port = int(spawned.get("port", port))
+            pid = int(spawned.get("pid", 0))
+            endpoint_url = str(spawned.get("endpoint_url") or f"http://127.0.0.1:{port}/v1")
+            proc = spawned.get("proc")
+            stop_hook = spawned.get("stop_fn")
+            custom_local_handler = spawned.get("local_handler")
+        else:
+            gguf_path = entry["gguf_path"]
+            llama_bin = entry["llama_server_bin"]
+            if not gguf_path or not Path(gguf_path).is_file():
+                raise ProtocolError(
+                    f"Model GGUF not found on disk for {entry['model_id']}",
+                    status=400,
+                    code="MODEL_GGUF_NOT_FOUND",
+                )
+            if not llama_bin or not Path(llama_bin).is_file():
+                raise ProtocolError(
+                    f"llama-server binary not found for {entry['model_id']}",
+                    status=400,
+                    code="LLAMA_SERVER_NOT_FOUND",
+                )
+            argv: list[str] = [
+                llama_bin,
+                "-m",
+                gguf_path,
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "-ngl",
+                str(entry["n_gpu_layers"]),
+                "-c",
+                str(ctx_size),
+                "-np",
+                "1",
+                "-fa",
+                "on",
+                "--jinja",
+                "--alias",
+                entry["model_id"],
+            ]
+            if entry["device"]:
+                argv.extend(["--device", entry["device"]])
+            if entry["reasoning"]:
+                argv.extend(["--reasoning", entry["reasoning"]])
+            if entry["reasoning_budget"] is not None:
+                argv.extend(["--reasoning-budget", str(int(entry["reasoning_budget"]))])
+            if entry["reasoning_effort"]:
+                argv.extend(["--reasoning-effort", entry["reasoning_effort"]])
+
+            proc = subprocess.Popen(
+                argv,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                shell=False,
+            )
+            pid = int(proc.pid)
+            deadline = time.monotonic() + float(entry["startup_timeout_sec"])
+            healthy = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"llama_server_exited_early_rc={proc.returncode}")
+                try:
+                    st, _, _ = stdlib_http_request("GET", f"http://127.0.0.1:{port}/health", timeout=2.0)
+                    if st == 200:
+                        healthy = True
+                        break
+                except Exception:
+                    pass
+                time.sleep(0.5)
+            if not healthy:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3.0)
+                except Exception:
+                    pass
+                raise TimeoutError(f"farm_instance_health_timeout:{instance_id}")
+
+        # Isolated BIP-340 receipt signer per farm instance
+        sec, pub = keypair_from_seed(self._exchange.engine, f"farm-worker:{instance_id}".encode("utf-8"))
+        signer_srv = WorkerReceiptSignerServer(("127.0.0.1", 0), engine=self._exchange.engine, seckey=sec)
+        threading.Thread(target=signer_srv.serve_forever, daemon=True).start()
+        sh, sp = signer_srv.server_address
+        sign_url = f"http://{sh}:{sp}/v1/sign-receipt"
+
+        with self._exchange._lock:
+            existing = self._exchange._workers.get(instance_id)
+            if existing is not None and existing.status != "SLASHED":
+                existing.endpoint_url = endpoint_url
+                existing.sign_url = sign_url
+                existing.status = "ACTIVE"
+                if custom_local_handler is not None:
+                    existing.local_handler = custom_local_handler
+            else:
+                bond_addr = encode_p2tr_address(pub)
+                att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+                att_sig = sign_schnorr(self._exchange.engine, sec, att_msg).hex()
+                self._exchange.register_worker(
+                    {
+                        "worker_id": instance_id,
+                        "model_id": entry["model_id"],
+                        "lab": entry["lab"],
+                        "dialect": entry["dialect"],
+                        "pubkey_hex": pub.hex(),
+                        "bond_address": bond_addr,
+                        "bond_sats": entry["bond_sats"],
+                        "quote_sats": entry["quote_sats"],
+                        "endpoint_url": endpoint_url,
+                        "sign_url": sign_url,
+                        "model_weights_sha256": self._exchange._resolve_model_weights_sha256(
+                            entry["model_id"], entry.get("model_weights_sha256", ""), gguf_path=entry.get("gguf_path", "")
+                        ),
+                        "chat_template_sha256": self._exchange._resolve_chat_template_sha256(
+                            entry["model_id"], entry["dialect"], entry.get("chat_template_sha256", "")
+                        ),
+                        "circuits_attestation": {
+                            "shard_sha256": CANONICAL_SHARD_SHA256,
+                            "tensor_count": CANONICAL_SHARD_TENSORS,
+                            "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                            "signature_hex": att_sig,
+                        },
+                        "capabilities": ["sha256", "qwork_eval", "bech32m", "mid_thought", "local_farm", "p4i_reexec_v2"],
+                    },
+                    local_handler=custom_local_handler,
+                )
+
+        inst = _FarmInstanceState(
+            instance_id=instance_id,
+            worker_id=instance_id,
+            model_id=entry["model_id"],
+            display_name=entry["display_name"],
+            lab=entry["lab"],
+            dialect=entry["dialect"],
+            port=port,
+            pid=pid,
+            ctx_size=ctx_size,
+            vram_gib=eff_vram,
+            endpoint_url=endpoint_url,
+            started_at=int(time.time()),
+            status="running",
+            proc=proc,
+            signer_srv=signer_srv,
+            stop_hook=stop_hook,
+        )
+        self._instances[instance_id] = inst
+        return inst
+
+    def running_worker_ids(self, model_id: str | None = None) -> list[str]:
+        with self._lock:
+            self._prune_dead_unlocked()
+            out: list[str] = []
+            for inst in self._instances.values():
+                if inst.status != "running":
+                    continue
+                if model_id and inst.model_id.lower() != model_id.lower():
+                    continue
+                out.append(inst.worker_id)
+            return out
+
+    def stop_all(self) -> dict[str, Any]:
+        with self._lock:
+            for iid in list(self._instances.keys()):
+                self._teardown_instance_unlocked(iid)
+            self._release_farm_lock_unlocked()
+            return self.status()
+
+    def scale(self, *, model_id: str, count: Any, ctx_size: int | None = None) -> tuple[int, dict[str, Any]]:
+        with self._lock:
+            self._prune_dead_unlocked()
+            if not self.enabled:
+                return (
+                    403,
+                    {
+                        "ok": False,
+                        "error": "local_farm_disabled_pass_local_model_catalog",
+                        **self.status(),
+                    },
+                )
+
+            mid = str(model_id or "").strip()
+            # Stop-all shortcut: count == 0 and model_id omitted / "all" / "*"
+            if count == 0 and (not mid or mid.lower() in ("all", "*")):
+                st = self.stop_all()
+                return 200, {"ok": True, **st, "farm": st}
+
+            if mid not in self._catalog:
+                st = self.status()
+                return (
+                    400,
+                    {
+                        "ok": False,
+                        "error": f"model_id_not_in_allowlist:{mid}",
+                        **st,
+                        "farm": st,
+                    },
+                )
+
+            entry = self._catalog[mid]
+            eff_ctx = int(entry["ctx_size"])
+            if ctx_size is not None:
+                c_int = require_int(ctx_size, "ctx_size")
+                eff_ctx = max(1024, min(131072, c_int))
+            eff_vram = self.effective_vram_gib(mid, ctx_size=eff_ctx)
+
+            cur_for_model = [inst for inst in self._instances.values() if inst.model_id == mid]
+            other_used = round(sum(inst.vram_gib for inst in self._instances.values() if inst.model_id != mid), 2)
+            max_feas = self.max_feasible_for(mid, ctx_size=eff_ctx, other_used_gib=other_used)
+
+            if isinstance(count, str) and count.strip().lower() in ("max_feasible", "auto"):
+                target_count = max_feas
+            else:
+                target_count = require_non_negative_int(count, "count")
+
+            needed_vram = round(target_count * eff_vram, 2)
+            avail_vram = round(max(0.0, self.usable_vram_gib - other_used), 2)
+            if target_count > 0 and (other_used + needed_vram) > (self.usable_vram_gib + 1e-6):
+                st = self.status()
+                return (
+                    400,
+                    {
+                        "ok": False,
+                        "error": "vram_budget_exceeded",
+                        "message": (
+                            f"Requested {target_count}x {mid} ({needed_vram:.2f} GiB) exceeds available "
+                            f"VRAM budget ({avail_vram:.2f} GiB after {self.reserved_headroom_gib:.1f} GiB headroom); "
+                            f"max_feasible={max_feas}."
+                        ),
+                        "requested_count": target_count,
+                        "max_feasible": max_feas,
+                        "needed_vram_gib": needed_vram,
+                        "available_vram_gib": avail_vram,
+                        **st,
+                        "farm": st,
+                    },
+                )
+
+            # Scale down if target < current
+            if target_count < len(cur_for_model):
+                to_stop = cur_for_model[target_count:]
+                for inst in reversed(to_stop):
+                    self._teardown_instance_unlocked(inst.instance_id)
+                if not self._instances:
+                    self._release_farm_lock_unlocked()
+                st = self.status()
+                return 200, {"ok": True, **st, "farm": st}
+
+            # Scale up if target > current
+            if target_count > len(cur_for_model):
+                # Ensure legacy single-GPU switcher releases lock if active
+                if self._exchange._local_gpu_mgr.public_state()["active_model_id"] is not None:
+                    self._exchange._local_gpu_mgr.stop()
+                try:
+                    self._acquire_farm_lock_unlocked(f"farm:{mid}x{target_count}")
+                    next_idx = len(cur_for_model) + 1
+                    while len([i for i in self._instances.values() if i.model_id == mid]) < target_count:
+                        self._spawn_one_unlocked(entry, next_idx, eff_ctx, eff_vram)
+                        next_idx += 1
+                except ProtocolError as exc:
+                    if not self._instances:
+                        self._release_farm_lock_unlocked()
+                    st = self.status()
+                    return exc.status, {"ok": False, "error": exc.code, "message": str(exc), **st, "farm": st}
+                except Exception as exc:
+                    if not self._instances:
+                        self._release_farm_lock_unlocked()
+                    st = self.status()
+                    return 500, {"ok": False, "error": str(exc), **st, "farm": st}
+
+            st = self.status()
+            return 200, {"ok": True, **st, "farm": st}
+
+    def status(self) -> dict[str, Any]:
+        """Return safe multi-instance farm telemetry with ZERO host paths."""
+        with self._lock:
+            self._prune_dead_unlocked()
+            used_vram = round(sum(inst.vram_gib for inst in self._instances.values()), 2)
+            free_vram = round(max(0.0, self.usable_vram_gib - used_vram), 2)
+            max_feas_map: dict[str, int] = {
+                mid: self.max_feasible_for(mid) for mid in self._catalog
+            }
+            inst_list: list[dict[str, Any]] = []
+            with self._exchange._lock:
+                for inst in self._instances.values():
+                    w = self._exchange._workers.get(inst.worker_id)
+                    inst_list.append(
+                        {
+                            "instance_id": inst.instance_id,
+                            "worker_id": inst.worker_id,
+                            "model_id": inst.model_id,
+                            "display_name": inst.display_name,
+                            "lab": inst.lab,
+                            "dialect": inst.dialect,
+                            "port": inst.port,
+                            "pid": inst.pid,
+                            "ctx_size": inst.ctx_size,
+                            "vram_gib": inst.vram_gib,
+                            "status": inst.status,
+                            "endpoint_url": inst.endpoint_url,
+                            "started_at": inst.started_at,
+                            "jobs_completed": w.jobs_completed if w else 0,
+                            "earned_sats": w.earned_sats if w else 0,
+                            "model_weights_sha256": w.model_weights_sha256 if w else "",
+                            "chat_template_sha256": w.chat_template_sha256 if w else "",
+                        }
+                    )
+
+            avail_models: list[dict[str, Any]] = []
+            for mid, m in self._catalog.items():
+                ready = self._spawn_instance_fn is not None or (
+                    bool(m["gguf_path"])
+                    and Path(m["gguf_path"]).is_file()
+                    and bool(m["llama_server_bin"])
+                    and Path(m["llama_server_bin"]).is_file()
+                )
+                running_cnt = sum(1 for i in self._instances.values() if i.model_id == mid)
+                avail_models.append(
+                    {
+                        "model_id": mid,
+                        "display_name": m["display_name"],
+                        "lab": m["lab"],
+                        "dialect": m["dialect"],
+                        "quant": m["quant"],
+                        "vram_gib": round(float(m["vram_gib"]), 2),
+                        "vram_gib_8k": self.effective_vram_gib(mid, ctx_size=8192),
+                        "ctx_size": m["ctx_size"],
+                        "decode_tok_s": m["decode_tok_s"],
+                        "quote_sats": m["quote_sats"],
+                        "bond_sats": m["bond_sats"],
+                        "max_feasible": max_feas_map[mid],
+                        "max_feasible_8k": self.max_feasible_for(mid, ctx_size=8192),
+                        "running_count": running_cnt,
+                        "ready_on_disk": ready,
+                    }
+                )
+
+            return {
+                "enabled": self.enabled,
+                "vram_budget_gib": round(self.vram_budget_gib, 2),
+                "reserved_headroom_gib": round(self.reserved_headroom_gib, 2),
+                "usable_vram_gib": self.usable_vram_gib,
+                "used_vram_gib": used_vram,
+                "free_vram_gib": free_vram,
+                "gpu_lock_held": self._gpu_lock is not None,
+                "active_count": len(inst_list),
+                "max_feasible_by_model": max_feas_map,
+                "instances": inst_list,
+                "available_models": avail_models,
+            }
+
+
 class Pay4VWorkExchange:
     """Core Model-Agnostic `Pay4VerifiableWork` Qwencoin Network Exchange & Settlement Engine."""
 
@@ -2097,6 +2756,10 @@ class Pay4VWorkExchange:
         aichat_http_fetcher: Callable[[str, str, dict[str, str], bytes | None], tuple[int, str, bytes]] | None = None,
         benchmarks_json_path: Path | str | None = None,
         local_model_catalog_path: Path | str | None = None,
+        cors_origin: str = "*",
+        graph_rail_poll: bool = False,
+        graph_poll_interval_sec: float = 15.0,
+        graph_publish_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         self.engine = WeightCryptoEngine(shard_path=shard_path, ablate=ablate, qwork_mode=qwork_mode)
         self.catalog_path = Path(catalog_path) if catalog_path else default_catalog_path()
@@ -2117,6 +2780,7 @@ class Pay4VWorkExchange:
 
         self.aichat_site = aichat_site
         self.allow_live_aichat = allow_live_aichat
+        self.cors_origin = str(cors_origin or "*").strip() or "*"
         self._aichat_http_fetcher = aichat_http_fetcher or _aichat_http_fetcher
         self._dispatcher: AichatFyiDispatcher | None = None
         self._ablated_round_engine: WeightCryptoEngine | None = None
@@ -2132,9 +2796,12 @@ class Pay4VWorkExchange:
         self._aichat_cache: tuple[float, dict[str, Any]] | None = None
         self._managed_signers: list[Any] = []
         self._local_gpu_mgr = LocalGpuWorkerManager(self, self.local_model_catalog_path)
+        self._farm_mgr = LocalFarmManager(self, self.local_model_catalog_path)
 
         self._lock = threading.RLock()
         self._workers: dict[str, RegisteredWorker] = {}
+        self._worker_inflight: dict[str, int] = {}
+        self._farm_rr_cursor: int = 0
         self._receipts: dict[str, dict[str, Any]] = {}
         self._receipt_order: list[str] = []
         self._slashes: dict[str, dict[str, Any]] = {}
@@ -2145,12 +2812,38 @@ class Pay4VWorkExchange:
         self._spent_qwork_nullifiers: set[str] = set()
         self._spent_qwc_deposits: set[str] = set()
 
+        # Browser Bitcoin wallet auth challenges & sessions
+        self._wallet_challenges: dict[str, dict[str, Any]] = {}
+        self._wallet_sessions: dict[str, dict[str, Any]] = {}
+        self._wallet_session_order: list[str] = []
+
         # Worker equivocation tracker: (worker_id, job_id) -> (pogt_root, output_hash, sig_hex)
         self._worker_signed_commitments: dict[tuple[str, str], tuple[str, str, str]] = {}
+
+        # Zero-tunnel Qwencoin Graph / `aichat.fyi` consensus rail (`p4i/v2` + `p4i/v1`)
+        self._settler_seckey, self._settler_pubkey = keypair_from_seed(
+            self.engine, b"pay4vwork-settler-v2:" + os.urandom(16)
+        )
+        self.graph_bus = GraphBusPoller(
+            self.engine,
+            feed_url=f"{self.aichat_site.rstrip('/')}/graph/feed.json",
+            http_fetcher=self._aichat_http_fetcher,
+            publish_fn=graph_publish_fn,
+        )
+        if graph_rail_poll:
+            self.graph_bus.start_background(interval_sec=float(graph_poll_interval_sec))
 
         self.started_at = int(time.time())
 
     def close(self) -> None:
+        try:
+            self.graph_bus.stop_background()
+        except Exception:
+            pass
+        try:
+            self._farm_mgr.stop_all()
+        except Exception:
+            pass
         try:
             self._local_gpu_mgr.stop()
         except Exception:
@@ -2187,12 +2880,95 @@ class Pay4VWorkExchange:
     # Worker Registry (`POST /v1/workers/register`, `GET /v1/workers`)
     # ------------------------------------------------------------------
 
+    def _resolve_model_weights_sha256(self, model_id: str, explicit_hex: str = "", *, gguf_path: str = "") -> str:
+        """Resolve pinned 64-hex `model_weights_sha256` strictly in `sha256.*` weights (zero hashlib)."""
+        cand = str(explicit_hex or "").strip().lower()
+        if cand:
+            if not re.fullmatch(r"[0-9a-f]{64}", cand):
+                raise ProtocolError(
+                    "model_weights_sha256 must be a 64-char lowercase hex SHA-256 digest",
+                    status=400,
+                    code="INVALID_MODEL_WEIGHTS_SHA256",
+                )
+            return cand
+        if gguf_path:
+            p = Path(gguf_path)
+            if p.is_file():
+                try:
+                    sz = p.stat().st_size
+                    with p.open("rb") as fh:
+                        hdr = fh.read(4096)
+                    return self.engine.sha256_full(
+                        f"gguf-pin|{model_id}|{sz}|".encode("utf-8") + hdr
+                    ).hex()
+                except OSError:
+                    pass
+        return self.engine.sha256_full(f"model-weights|{model_id}".encode("utf-8")).hex()
+
+    def _resolve_chat_template_sha256(self, model_id: str, dialect: str, explicit_hex: str = "") -> str:
+        """Resolve pinned 64-hex `chat_template_sha256` strictly in `sha256.*` weights."""
+        cand = str(explicit_hex or "").strip().lower()
+        if cand:
+            if not re.fullmatch(r"[0-9a-f]{64}", cand):
+                raise ProtocolError(
+                    "chat_template_sha256 must be a 64-char lowercase hex SHA-256 digest",
+                    status=400,
+                    code="INVALID_CHAT_TEMPLATE_SHA256",
+                )
+            return cand
+        return self.engine.sha256_full(f"chat-template|{model_id}|{dialect}".encode("utf-8")).hex()
+
+    def _sign_p4i_for_worker(self, worker: RegisteredWorker, envelope_id_hex: str) -> str:
+        """Sign a `p4i/v2` envelope ID using worker's local signer or isolated `WorkerReceiptSignerServer`."""
+        if worker.local_env_signer is not None:
+            return str(worker.local_env_signer(envelope_id_hex) or "").strip().lower()
+        if worker.sign_url:
+            if worker.sign_url.endswith("/v1/sign-receipt"):
+                p4i_url = worker.sign_url[: -len("/v1/sign-receipt")] + "/v1/sign-p4i"
+            else:
+                p4i_url = worker.sign_url.rstrip("/") + "/v1/sign-p4i"
+            try:
+                body = json.dumps(
+                    {"envelope_id": envelope_id_hex, "version": P4I_V2_VERSION},
+                    separators=(",", ":"),
+                ).encode("utf-8")
+                st, _, raw = stdlib_http_request(
+                    "POST",
+                    p4i_url,
+                    headers={"Content-Type": "application/json", "Accept": "application/json"},
+                    body=body,
+                    timeout=10.0,
+                )
+                if st == 200:
+                    return str(json.loads(raw.decode("utf-8")).get("signature_hex") or "").strip().lower()
+            except Exception:
+                pass
+        return ""
+
+    def _anchor_block_info(self, payload: dict[str, Any]) -> tuple[int, str]:
+        """Resolve immutable `(anchor_block_height, anchor_block_hash)` for VRF & pinned tool state."""
+        h = payload.get("anchor_block_height")
+        bh = str(payload.get("anchor_block_hash") or "").strip().lower()
+        if not isinstance(h, int) or isinstance(h, bool) or h < 0:
+            # Reuse cached live aichat chain height if available, else 0
+            h = 0
+            if self._aichat_cache is not None:
+                ch = self._aichat_cache[1].get("height")
+                if isinstance(ch, int) and ch >= 0:
+                    h = ch
+        if not re.fullmatch(r"[0-9a-f]{64}", bh):
+            bh = self.engine.sha256_full(
+                f"qwencoin-anchor|{h}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+            ).hex()
+        return int(h), bh
+
     def register_worker(
         self,
         payload: dict[str, Any],
         *,
         local_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         local_signer: Callable[[str, str, str], str] | None = None,
+        local_env_signer: Callable[[str], str] | None = None,
     ) -> dict[str, Any]:
         """Register any model from any lab with BIP-340 pubkey, `bc1p...` bond, and shard attestation."""
         if not isinstance(payload, dict):
@@ -2316,6 +3092,22 @@ class Pay4VWorkExchange:
 
         caps = [str(c).strip() for c in (payload.get("capabilities") or []) if str(c).strip()][:16]
         api_key = str(payload.get("api_key") or "").strip()
+        payout_address = str(payload.get("payout_address") or payload.get("provider_payout_address") or "").strip()
+        if payout_address:
+            p_chk = self._validate_btc_address_in_weights(payout_address)
+            if not p_chk["valid"]:
+                raise ProtocolError(
+                    f"Invalid provider payout_address: {p_chk.get('error', 'invalid')}",
+                    status=400,
+                    code="INVALID_PAYOUT_ADDRESS",
+                )
+
+        model_weights_sha256 = self._resolve_model_weights_sha256(
+            model_id, str(payload.get("model_weights_sha256") or "")
+        )
+        chat_template_sha256 = self._resolve_chat_template_sha256(
+            model_id, dialect, str(payload.get("chat_template_sha256") or "")
+        )
 
         with self._lock:
             if raw_wid in self._workers:
@@ -2331,6 +3123,9 @@ class Pay4VWorkExchange:
                 dialect=dialect,
                 pubkey_hex=pubkey_hex,
                 bond_address=bond_address,
+                payout_address=payout_address or bond_address,
+                model_weights_sha256=model_weights_sha256,
+                chat_template_sha256=chat_template_sha256,
                 bond_sats=bond_sats,
                 initial_bond_sats=bond_sats,
                 quote_sats=quote_sats,
@@ -2347,8 +3142,32 @@ class Pay4VWorkExchange:
                 api_key=api_key,
                 local_handler=local_handler,
                 local_signer=local_signer,
+                local_env_signer=local_env_signer,
             )
             self._workers[raw_wid] = worker
+            prov_env = make_p4i_v2_provider(
+                self.engine,
+                worker_id=raw_wid,
+                model_id=model_id,
+                lab=lab,
+                dialect=dialect,
+                pubkey_hex=pubkey_hex,
+                bond_address=bond_address,
+                bond_sats=bond_sats,
+                quote_sats=quote_sats,
+                model_weights_sha256=model_weights_sha256,
+                chat_template_sha256=chat_template_sha256,
+                shard_sha256=att_sha,
+                custom_sig_hex_fn=(
+                    (lambda eid, _w=worker: self._sign_p4i_for_worker(_w, eid))
+                    if bool(payload.get("sign_provider_envelope", False))
+                    else None
+                ),
+            )
+            try:
+                self.graph_bus.publish(prov_env, source="provider_register")
+            except Exception:
+                pass
             return worker.to_public_dict()
 
     def list_workers(self) -> list[dict[str, Any]]:
@@ -2403,6 +3222,34 @@ class Pay4VWorkExchange:
                 return chosen, True
 
             ref = str(payload.get("worker_id") or payload.get("model") or "").strip()
+            if ref.lower().startswith("farm:"):
+                target_model = ref[5:].strip()
+                farm_filter = None if target_model.lower() in ("", "auto", "any", "*") else target_model
+                farm_wids = self._farm_mgr.running_worker_ids(model_id=farm_filter)
+                farm_candidates = [
+                    self._workers[wid]
+                    for wid in farm_wids
+                    if wid in self._workers and self._workers[wid].status == "ACTIVE"
+                ]
+                if farm_candidates:
+                    # Least-busy first, round-robin tie-breaker across concurrent farm instances!
+                    n_c = len(farm_candidates)
+                    start_i = self._farm_rr_cursor % n_c
+                    rotated = farm_candidates[start_i:] + farm_candidates[:start_i]
+                    chosen_w = min(rotated, key=lambda cw: self._worker_inflight.get(cw.worker_id, 0))
+                    self._farm_rr_cursor += 1
+                    return [chosen_w], False
+                # Fallback to healthy registered workers if no farm instance is running yet
+                if farm_filter:
+                    fb = self._find_worker_unlocked(farm_filter, active_only=True)
+                    if fb is not None:
+                        return [fb], False
+                active = [w for w in self._workers.values() if w.status == "ACTIVE"]
+                if not active:
+                    raise ProtocolError("No active farm instances or fallback workers registered", status=503, code="NO_ACTIVE_WORKERS")
+                active.sort(key=lambda w: (-w.reputation, w.quote_sats, w.registered_at))
+                return [active[0]], False
+
             if ref:
                 w = self._find_worker_unlocked(ref, active_only=True)
                 if w is None:
@@ -2432,21 +3279,50 @@ class Pay4VWorkExchange:
     # Funding, ZKAPI Mint, and HTTP 402 Payment Challenges
     # ------------------------------------------------------------------
 
-    def fund_payer(self, payer_id: str, amount_sats: int, *, funding_ref: str = "") -> dict[str, Any]:
+    def fund_payer(
+        self,
+        payer_id: str,
+        amount_sats: int,
+        *,
+        funding_ref: str = "",
+        buyer_wallet_address: str = "",
+        btc_txid: str = "",
+    ) -> dict[str, Any]:
         pid = str(payer_id or "").strip()
         if not pid:
             raise ProtocolError("payer_id is required", status=400, code="INVALID_PAYER")
         amt = require_non_negative_int(amount_sats, "amount_sats")
         if amt <= 0:
             raise ProtocolError("amount_sats must be > 0", status=400, code="INVALID_AMOUNT")
-        snap = self.ledger.record_inflow(f"payer:{pid}", amt, reason=f"payer_fund:{pid}:{funding_ref}")
-        return {
+
+        wallet_addr = str(buyer_wallet_address or "").strip()
+        wallet_bech32m_ok: bool | None = None
+        if wallet_addr:
+            w_chk = self._validate_btc_address_in_weights(wallet_addr)
+            if not w_chk["valid"]:
+                raise ProtocolError(
+                    f"Invalid buyer_wallet_address: {w_chk.get('error', 'invalid')}",
+                    status=400,
+                    code="INVALID_WALLET_ADDRESS",
+                )
+            wallet_bech32m_ok = bool(w_chk["bech32m_verified_in_weights"])
+
+        txid_clean = str(btc_txid or "").strip()
+        ref_tag = txid_clean or funding_ref
+        snap = self.ledger.record_inflow(f"payer:{pid}", amt, reason=f"payer_fund:{pid}:{ref_tag}")
+        out: dict[str, Any] = {
             "payer_id": pid,
             "funded_sats": amt,
             "balance_sats": self.ledger.balance_of(f"payer:{pid}"),
             "supply_drift": snap["supply_drift"],
             "zero_sum_conserved": snap["zero_sum_conserved"],
         }
+        if wallet_addr:
+            out["buyer_wallet_address"] = wallet_addr
+            out["bech32m_verified_in_weights"] = wallet_bech32m_ok
+        if txid_clean:
+            out["btc_txid"] = txid_clean
+        return out
 
     def mint_zkapi_voucher(self, payload: dict[str, Any]) -> dict[str, Any]:
         commit_hex = str(payload.get("secret_commit_hex") or "").strip().lower()
@@ -2517,8 +3393,16 @@ class Pay4VWorkExchange:
         spam_quote = self.spam_shield.quote_for(caller_id, prompt_digest_hex)
 
         base_quote_sats = sum(w.quote_sats for w in workers)
+        require_reexec = bool(payload.get("require_same_model_reexec", False))
+        min_verifiers = max(1, int(payload.get("min_reexec_verifiers", 1))) if require_reexec else 0
+        verifier_bounty_each = (
+            require_non_negative_int(payload.get("verifier_bounty_sats", 250), "verifier_bounty_sats")
+            if require_reexec
+            else 0
+        )
+        verifier_bounty_total = verifier_bounty_each * min_verifiers
         surcharge_sats = spam_quote["surcharge_sats"]
-        total_escrow_sats = base_quote_sats + surcharge_sats
+        total_escrow_sats = base_quote_sats + verifier_bounty_total + surcharge_sats
 
         # Build canonical 76-byte QWork/1 header prefix bound to weight-resident prompt digest
         challenge_nonce = os.urandom(32)
@@ -2567,6 +3451,7 @@ class Pay4VWorkExchange:
                 "x402-qwc": {
                     "rail": "x402-qwc",
                     "base_quote_sats": base_quote_sats,
+                    "verifier_bounty_sats": verifier_bounty_total,
                     "quadratic_surcharge_sats": surcharge_sats,
                     "total_escrow_sats": total_escrow_sats,
                     "fund_endpoint": "/v1/escrow/fund",
@@ -2645,6 +3530,14 @@ class Pay4VWorkExchange:
         prompt_digest_hex = prompt_digest.hex()
         spam_quote = self.spam_shield.quote_for(caller_id, prompt_digest_hex)
         base_quote_sats = sum(w.quote_sats for w in workers)
+        require_reexec = bool(payload.get("require_same_model_reexec", False))
+        min_verifiers = max(1, int(payload.get("min_reexec_verifiers", 1))) if require_reexec else 0
+        verifier_bounty_each = (
+            require_non_negative_int(payload.get("verifier_bounty_sats", 250), "verifier_bounty_sats")
+            if require_reexec
+            else 0
+        )
+        verifier_bounty_total = verifier_bounty_each * min_verifiers
         surcharge_sats = spam_quote["surcharge_sats"]
 
         if rail == "x402-qwc":
@@ -2658,16 +3551,16 @@ class Pay4VWorkExchange:
                         code="ESCROW_REPLAY_REJECTED",
                     )
 
+            required_sats = base_quote_sats + verifier_bounty_total + surcharge_sats
             escrow_sats = require_non_negative_int(
-                payment.get("escrow_sats", base_quote_sats + surcharge_sats), "escrow_sats"
+                payment.get("escrow_sats", required_sats), "escrow_sats"
             )
-            required_sats = base_quote_sats + surcharge_sats
             if escrow_sats < required_sats:
                 challenge = self.build_payment_challenge(payload, caller_id=caller_id, workers=workers)
                 challenge["shortfall_sats"] = required_sats - escrow_sats
                 raise ProtocolError(
                     f"Insufficient x402-qwc escrow: offered {escrow_sats}, required {required_sats} "
-                    f"(quote={base_quote_sats} + quadratic_surcharge={surcharge_sats} at k={spam_quote['k']})",
+                    f"(quote={base_quote_sats} + verifier_bounty={verifier_bounty_total} + quadratic_surcharge={surcharge_sats} at k={spam_quote['k']})",
                     status=402,
                     code="INSUFFICIENT_ESCROW",
                     details=challenge,
@@ -2697,6 +3590,8 @@ class Pay4VWorkExchange:
                 "refund_account": f"payer:{payer_id}",
                 "escrow_in": escrow_sats,
                 "base_quote_sats": base_quote_sats,
+                "verifier_bounty_each_sats": verifier_bounty_each,
+                "verifier_bounty_total_sats": verifier_bounty_total,
                 "surcharge_sats": surcharge_sats,
                 "quadratic_k": spam_quote["k"],
                 "prompt_digest_hex": prompt_digest_hex,
@@ -2914,6 +3809,10 @@ class Pay4VWorkExchange:
                 "temperature": temperature,
                 "stream": False,
             }
+            if payload.get("seed") is not None:
+                body_dict["seed"] = int(payload["seed"])
+            if payload.get("top_k") is not None:
+                body_dict["top_k"] = int(payload["top_k"])
             if payload.get("tools"):
                 body_dict["tools"] = payload["tools"]
 
@@ -3451,6 +4350,1119 @@ class Pay4VWorkExchange:
             return fraud_proof
 
     # ------------------------------------------------------------------
+    # `p4i/v2` Cryptographic Same-As-Advertised Consensus Re-Execution
+    # ------------------------------------------------------------------
+
+    def graph_rail_messages(self, *, op: str = "", job_id: str = "", limit: int = 100) -> dict[str, Any]:
+        """Return zero-tunnel Qwencoin Graph / `aichat.fyi` rail status and recent `p4i/v2` envelopes."""
+        msgs = self.graph_bus.list_messages(op=op, job_id=job_id, limit=limit)
+        return {
+            "status": self.graph_bus.status(),
+            "count": len(msgs),
+            "messages": msgs,
+        }
+
+    def _execute_reexec_slash(
+        self,
+        slashed_peers: list[RegisteredWorker],
+        *,
+        job_id: str,
+        claim_id: str,
+        reason_codes: list[str],
+        honest_challenger_ids: list[str],
+        buyer_refund_sats: int,
+        challenger_bounty_bps: int = DEFAULT_CHALLENGER_BOUNTY_BPS,
+        dispute_step: dict[str, Any] | None = None,
+        extra_proof: dict[str, Any] | None = None,
+        forfeit_cap_sats: int | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any], int, int, int, dict[str, int]]:
+        """Atomically slash dishonest worker/colluder bond(s), pay honest challenger bounty, and publish `p4i_slash`."""
+        with self._lock:
+            debits: dict[str, int] = {}
+            per_peer_slashed: dict[str, int] = {}
+            for peer in slashed_peers:
+                amt = peer.bond_sats if forfeit_cap_sats is None else min(peer.bond_sats, forfeit_cap_sats)
+                if amt > 0:
+                    debits[f"bond:{peer.worker_id}"] = debits.get(f"bond:{peer.worker_id}", 0) + amt
+                    per_peer_slashed[peer.worker_id] = per_peer_slashed.get(peer.worker_id, 0) + amt
+
+            total_slashed = sum(debits.values())
+            honest_unique = list(dict.fromkeys([cid for cid in honest_challenger_ids if cid]))
+            bounty_by_peer: dict[str, int] = {}
+            credits: dict[str, int] = {}
+            bounty_total = 0
+            burn_sats = total_slashed
+            cons_report: dict[str, Any] | None = None
+
+            if total_slashed > 0:
+                if honest_unique and challenger_bounty_bps > 0:
+                    bounty_total = (total_slashed * challenger_bounty_bps) // 10_000
+                    burn_sats = total_slashed - bounty_total
+                    base_b, rem_b = divmod(bounty_total, len(honest_unique))
+                    for idx, cid in enumerate(honest_unique):
+                        share = base_b + (rem_b if idx == 0 else 0)
+                        if share > 0:
+                            credits[f"worker:{cid}"] = credits.get(f"worker:{cid}", 0) + share
+                            bounty_by_peer[cid] = share
+                cons_report = self.ledger.apply_closed_transition(
+                    debits=debits,
+                    credits=credits,
+                    burn_sats=burn_sats,
+                    reason=f"p4i_v2_model_slash:{job_id}",
+                    category="bond_slash",
+                )
+                for cid, share in bounty_by_peer.items():
+                    hw = self._workers.get(cid)
+                    if hw is not None:
+                        hw.earned_sats += share
+
+            for peer in slashed_peers:
+                cut = per_peer_slashed.get(peer.worker_id, 0)
+                peer.bond_sats = max(0, peer.bond_sats - cut)
+                peer.slashed_sats += cut
+                if forfeit_cap_sats is None or peer.bond_sats == 0:
+                    peer.reputation = 0.0
+                    peer.status = "SLASHED"
+                peer.jobs_slashed += 1
+
+            primary_slashed = slashed_peers[0]
+            proof_core: dict[str, Any] = {
+                "proof_type": "MODEL_FRAUD_PROOF",
+                "protocol": P4I_V2_VERSION,
+                "job_id": job_id,
+                "claim_id": claim_id,
+                "worker_id": primary_slashed.worker_id,
+                "slashed_worker_ids": [p.worker_id for p in slashed_peers],
+                "slashed_pubkeys": [p.pubkey_hex for p in slashed_peers],
+                "worker_pubkey_hex": primary_slashed.pubkey_hex,
+                "bond_address": primary_slashed.bond_address,
+                "model_weights_sha256": primary_slashed.model_weights_sha256,
+                "chat_template_sha256": primary_slashed.chat_template_sha256,
+                "bond_slashed_sats": total_slashed,
+                "payer_refund_sats": buyer_refund_sats,
+                "challenger_bounty_sats": bounty_total,
+                "slash_burn_sats": burn_sats,
+                "challenger_bounty_by_peer": bounty_by_peer,
+                "violation_codes": sorted(set(reason_codes)),
+                "dispute_step_id": str((dispute_step or {}).get("envelope_id") or ""),
+                "first_divergent_index": (dispute_step or {}).get("first_divergent_index"),
+                "prefix_sha256": (dispute_step or {}).get("prefix_sha256"),
+                "claimed_token": (dispute_step or {}).get("claimed_token"),
+                "true_top1_token": (dispute_step or {}).get("true_top1_token"),
+            }
+            if extra_proof:
+                proof_core.update(extra_proof)
+
+            proof_bytes = FRAUD_PROOF_PREFIX + json.dumps(proof_core, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            fraud_proof_hash = self.engine.sha256_full(proof_bytes).hex()
+            slash_id = f"slash-{fraud_proof_hash[:16]}"
+            burn_script = encode_op_return(BURN_OP_RETURN_TAG + bytes.fromhex(fraud_proof_hash)[:32])
+
+            fraud_proof = {
+                "slash_id": slash_id,
+                **proof_core,
+                "model_id": primary_slashed.model_id,
+                "lab": primary_slashed.lab,
+                "reputation_after": primary_slashed.reputation,
+                "worker_status_after": primary_slashed.status,
+                "fraud_proof_hash": fraud_proof_hash,
+                "burn_op_return_hex": burn_script.hex(),
+                "conservation_report": cons_report,
+                "timestamp": int(time.time()),
+                "verified_in_weights": True,
+            }
+            self._slashes[slash_id] = fraud_proof
+            self._slash_order.append(slash_id)
+
+            slash_env = make_p4i_v2_slash(
+                self.engine,
+                job_id=job_id,
+                claim_id=claim_id,
+                slashed_peer_ids=[p.worker_id for p in slashed_peers],
+                slashed_pubkeys=[p.pubkey_hex for p in slashed_peers],
+                reason_codes=reason_codes,
+                slashed_bond_sats=total_slashed,
+                buyer_refund_sats=buyer_refund_sats,
+                challenger_bounty_sats=bounty_total,
+                slash_burn_sats=burn_sats,
+                dispute_step_id=str((dispute_step or {}).get("envelope_id") or ""),
+                first_divergent_index=(dispute_step or {}).get("first_divergent_index"),
+                fraud_proof_hash=fraud_proof_hash,
+                settler_pubkey=self._settler_pubkey.hex(),
+                settler_seckey=self._settler_seckey,
+            )
+            self.graph_bus.publish(slash_env, source="reexec_slash")
+            return fraud_proof, slash_env, total_slashed, bounty_total, burn_sats, bounty_by_peer
+
+    def _submit_same_model_reexec(
+        self,
+        payload: dict[str, Any],
+        *,
+        job_id: str,
+        worker_a: RegisteredWorker,
+        pay_info: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Execute full `p4i/v2` Sealed Commit-Reveal + VRF Same-As-Advertised Re-Execution Consensus."""
+        escrow_in = int(pay_info["escrow_in"])
+        surcharge_sats = int(pay_info["surcharge_sats"])
+        refund_acct = str(pay_info["refund_account"])
+        verifier_bounty_each = int(pay_info.get("verifier_bounty_each_sats", 0))
+        min_verifiers = max(1, int(payload.get("min_reexec_verifiers", 1)))
+        min_match_bps = require_non_negative_int(payload.get("min_match_bps", DEFAULT_MIN_MATCH_BPS), "min_match_bps")
+        eps_tie_milli = require_non_negative_int(payload.get("eps_tie_milli", DEFAULT_EPS_TIE_MILLI), "eps_tie_milli")
+        challenger_bounty_bps = require_non_negative_int(
+            payload.get("challenger_bounty_bps", DEFAULT_CHALLENGER_BOUNTY_BPS), "challenger_bounty_bps"
+        )
+        if challenger_bounty_bps > 10_000:
+            challenger_bounty_bps = 10_000
+
+        def _refund_escrow(reason: str) -> int:
+            if escrow_in > 0:
+                self.ledger.apply_closed_transition(
+                    debits={f"escrow:{job_id}": escrow_in},
+                    credits={refund_acct: escrow_in},
+                    burn_sats=0,
+                    reason=f"{reason}:{job_id}",
+                    category="payer_refund",
+                )
+            return escrow_in
+
+        # Defense 3: Immutable block anchor for VRF & external state pinning
+        anchor_height, anchor_hash = self._anchor_block_info(payload)
+
+        # Defense 2: Select independent Same-As-Advertised Verifier Peer(s) via VRF or strict explicit validation
+        explicit_vids_raw = payload.get("verifier_worker_ids")
+        if not explicit_vids_raw and payload.get("verifier_worker_id"):
+            explicit_vids_raw = [payload["verifier_worker_id"]]
+
+        selected_verifiers: list[RegisteredWorker] = []
+        vrf_tickets_by_wid: dict[str, dict[str, Any]] = {}
+
+        with self._lock:
+            if explicit_vids_raw:
+                if not isinstance(explicit_vids_raw, list):
+                    _refund_escrow("reexec_invalid_verifiers")
+                    raise ProtocolError("verifier_worker_ids must be a list", status=400, code="INVALID_VERIFIERS")
+                for raw_ref in explicit_vids_raw:
+                    vw = self._find_worker_unlocked(str(raw_ref), active_only=True)
+                    if vw is None:
+                        _refund_escrow("reexec_verifier_not_found")
+                        raise ProtocolError(
+                            f"Active verifier worker not found: {raw_ref!r}",
+                            status=404,
+                            code="VERIFIER_NOT_FOUND",
+                        )
+                    ok_el, el_reason = validate_peer_eligibility_v2(
+                        worker_pubkey=worker_a.pubkey_hex,
+                        required_weights_sha256=worker_a.model_weights_sha256,
+                        required_template_sha256=worker_a.chat_template_sha256,
+                        verifier_pubkey=vw.pubkey_hex,
+                        verifier_model_weights_sha256=vw.model_weights_sha256,
+                        verifier_chat_template_sha256=vw.chat_template_sha256,
+                    )
+                    if not ok_el:
+                        _refund_escrow("reexec_eligibility_refused")
+                        raise ProtocolError(
+                            f"Verifier {vw.worker_id} rejected by p4i/v2 eligibility guard: {el_reason}",
+                            status=400,
+                            code=el_reason,
+                        )
+                    if vw.worker_id not in {x.worker_id for x in selected_verifiers}:
+                        selected_verifiers.append(vw)
+                        from p4i_consensus_v2 import compute_vrf_ticket  # noqa: PLC0415
+
+                        tk = compute_vrf_ticket(
+                            self.engine,
+                            anchor_block_hash=anchor_hash,
+                            job_id=job_id,
+                            pubkey_hex=vw.pubkey_hex,
+                            bond_sats=max(1, vw.bond_sats),
+                        )
+                        vrf_tickets_by_wid[vw.worker_id] = {k: v for k, v in tk.items() if k != "weighted_rank_int"}
+            else:
+                all_cands = [w.to_public_dict() for w in self._workers.values() if w.status == "ACTIVE"]
+                picks = select_vrf_verifiers(
+                    self.engine,
+                    anchor_block_hash=anchor_hash,
+                    job_id=job_id,
+                    worker_pubkey=worker_a.pubkey_hex,
+                    required_weights_sha256=worker_a.model_weights_sha256,
+                    required_template_sha256=worker_a.chat_template_sha256,
+                    candidates=all_cands,
+                    count=min_verifiers,
+                )
+                for p in picks:
+                    wid = p["candidate"]["worker_id"]
+                    if wid in self._workers:
+                        selected_verifiers.append(self._workers[wid])
+                        vrf_tickets_by_wid[wid] = p["vrf_ticket"]
+
+        if len(selected_verifiers) < min_verifiers:
+            _refund_escrow("reexec_no_verifier_refund")
+            raise ProtocolError(
+                f"Same-as-advertised re-execution requires >= {min_verifiers} independent bonded peer(s) "
+                f"matching model_weights_sha256={worker_a.model_weights_sha256[:16]}... "
+                f"(found {len(selected_verifiers)})",
+                status=503,
+                code="NO_SAME_MODEL_VERIFIER_AVAILABLE",
+                details={
+                    "required_model_weights_sha256": worker_a.model_weights_sha256,
+                    "required_chat_template_sha256": worker_a.chat_template_sha256,
+                    "available_same_model_verifiers": len(selected_verifiers),
+                },
+            )
+
+        # Normalize full context_messages & deterministic decoding_spec
+        if isinstance(payload.get("messages"), list) and payload["messages"]:
+            context_messages = [
+                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+                for m in payload["messages"]
+                if isinstance(m, dict)
+            ]
+        else:
+            context_messages = [{"role": "user", "content": str(payload.get("prompt") or "")}]
+        prompt_text = str(payload.get("prompt") or _format_messages_prompt(context_messages))
+        raw_dspec = payload.get("decoding_spec") if isinstance(payload.get("decoding_spec"), dict) else {}
+        decoding_spec = {
+            "temperature": raw_dspec.get("temperature", payload.get("temperature", 0)),
+            "seed": int(raw_dspec.get("seed", payload.get("seed", 42))),
+            "max_tokens": int(raw_dspec.get("max_tokens", payload.get("max_tokens", 256))),
+            "top_k": int(raw_dspec.get("top_k", payload.get("top_k", 1))),
+        }
+
+        authorized_writes = payload.get("authorized_writes") or []
+        trusted_hashes = payload.get("trusted_hashes") or []
+        graph_envelopes: list[dict[str, Any]] = []
+
+        # Publish signed `p4i/v2` `job` envelope
+        buyer_pub = str(payload.get("buyer_pubkey") or self._settler_pubkey.hex()).lower()
+        buyer_sec = None if payload.get("buyer_pubkey") else self._settler_seckey
+        job_env = make_p4i_v2_job(
+            self.engine,
+            job_id=job_id,
+            buyer_pubkey=buyer_pub,
+            advertised_model_id=worker_a.model_id,
+            model_weights_sha256=worker_a.model_weights_sha256,
+            chat_template_sha256=worker_a.chat_template_sha256,
+            context_messages=context_messages,
+            decoding_spec=decoding_spec,
+            anchor_block_height=anchor_height,
+            anchor_block_hash=anchor_hash,
+            bounty_sats=int(pay_info.get("base_quote_sats", worker_a.quote_sats)),
+            verifier_bounty_sats=verifier_bounty_each,
+            min_reexec_verifiers=min_verifiers,
+            vrf_selected_verifiers=[
+                {"worker_id": v.worker_id, "pubkey_hex": v.pubkey_hex, "vrf_ticket": vrf_tickets_by_wid[v.worker_id]}
+                for v in selected_verifiers
+            ],
+            buyer_seckey=buyer_sec,
+        )
+        self.graph_bus.publish(job_env, source="reexec_job")
+        graph_envelopes.append(job_env)
+
+        # Helper to invoke any peer on the EXACT pinned context + deterministic decoding_spec
+        def _run_peer(peer: RegisteredWorker, override_sub: dict[str, Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+            p_req = dict(payload)
+            p_req["messages"] = list(context_messages)
+            p_req["prompt"] = prompt_text
+            p_req["temperature"] = decoding_spec["temperature"]
+            p_req["seed"] = decoding_spec["seed"]
+            p_req["max_tokens"] = decoding_spec["max_tokens"]
+            p_req["top_k"] = decoding_spec["top_k"]
+            if override_sub is not None:
+                p_req["worker_submission"] = override_sub
+            else:
+                p_req.pop("worker_submission", None)
+            with self._lock:
+                self._worker_inflight[peer.worker_id] = self._worker_inflight.get(peer.worker_id, 0) + 1
+            try:
+                sub = self._invoke_worker(peer, job_id=job_id, payload=p_req)
+            finally:
+                with self._lock:
+                    self._worker_inflight[peer.worker_id] = max(0, self._worker_inflight.get(peer.worker_id, 0) - 1)
+            ev = self._audit_worker_output(
+                peer,
+                job_id=job_id,
+                prompt_text=prompt_text,
+                authorized_writes=authorized_writes,
+                trusted_hashes=trusted_hashes,
+                submission=sub,
+            )
+            return sub, ev
+
+        # Step A: Execute Worker Peer A on full context
+        try:
+            sub_a, ev_a = _run_peer(
+                worker_a,
+                override_sub=payload.get("worker_submission") if isinstance(payload.get("worker_submission"), dict) else None,
+            )
+        except Exception:
+            _refund_escrow("reexec_worker_error_refund")
+            raise
+
+        # If Worker Peer A already failed Layer 1/2/4 cryptographic/policy/signature checks, slash immediately!
+        if not ev_a["passed"]:
+            buyer_refund = _refund_escrow("reexec_layer_fraud_refund")
+            slash_proof = self._slash_worker(worker_a, job_id=job_id, audit_eval=ev_a, payer_refund_sats=buyer_refund)
+            ledger_snap = self.ledger.snapshot()
+            receipt = {
+                "protocol": P4I_V2_VERSION,
+                "job_id": job_id,
+                "timestamp": int(time.time()),
+                "verdict": "SLASHED_FRAUD_REFUNDED",
+                "settled": False,
+                "slashed": True,
+                "payment": pay_info,
+                "primary_worker_id": worker_a.worker_id,
+                "primary_model_id": worker_a.model_id,
+                "primary_lab": worker_a.lab,
+                "final_answer": "",
+                "pogt_root": ev_a["pogt_root"],
+                "pogt_commitment": ev_a["pogt_commitment"],
+                "pogt_final_step_proof": ev_a["pogt_final_step_proof"],
+                "pogt_proof_verified_in_weights": ev_a["pogt_proof_verified_in_weights"],
+                "output_hash": ev_a["output_hash"],
+                "worker_signature_hex": ev_a["worker_signature_hex"],
+                "worker_signature_verified": ev_a["worker_signature_verified"],
+                "epistemic_lanes": ev_a["epistemic_lanes"],
+                "jury": {"enabled": False, "same_model_reexec": True, "quorum_passed": False},
+                "worker_evaluations": [ev_a],
+                "reexec_consensus": {
+                    "protocol": P4I_V2_VERSION,
+                    "stage_failed": "layer1_2_4_worker_audit",
+                    "job_envelope": job_env,
+                    "graph_envelopes": graph_envelopes,
+                },
+                "escrow_accounting": {
+                    "rail": pay_info["rail"],
+                    "escrow_in": escrow_in,
+                    "worker_payout": 0,
+                    "verifier_payout": 0,
+                    "challenger_bounty": 0,
+                    "slash_burn": 0,
+                    "payer_refund": buyer_refund,
+                    "buyer_refund": buyer_refund,
+                    "worker_bond_slashed": slash_proof["bond_slashed_sats"],
+                    "payout_by_worker": {},
+                    "equation_holds": escrow_in == buyer_refund,
+                    "equation_str": f"{escrow_in} == 0 + 0 + 0 + {buyer_refund}",
+                    "supply_drift": ledger_snap["supply_drift"],
+                    "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+                    "lean_theorem_id": "no_strictly_positive_closed_system",
+                },
+                "slashes": [slash_proof],
+                "shard_attestation": self.engine.shard_attestation(),
+                "receipt_url": f"/v1/receipts/{job_id}",
+                "honesty_non_claims": list(HONESTY_NON_CLAIMS[:3]),
+            }
+            with self._lock:
+                self._receipts[job_id] = receipt
+                self._receipt_order.append(job_id)
+            return receipt
+
+        # Step B: Independently execute every VRF-selected Same-As-Advertised Verifier Peer on EXACT context
+        verifier_subs_map = payload.get("verifier_submissions") if isinstance(payload.get("verifier_submissions"), dict) else {}
+        single_v_sub = payload.get("verifier_submission") if isinstance(payload.get("verifier_submission"), dict) else None
+
+        verifier_runs: list[tuple[RegisteredWorker, dict[str, Any], dict[str, Any]]] = []
+        for idx, vw in enumerate(selected_verifiers):
+            v_override = verifier_subs_map.get(vw.worker_id)
+            if v_override is None and idx == 0 and single_v_sub is not None:
+                v_override = single_v_sub
+            try:
+                sub_v, ev_v = _run_peer(vw, override_sub=v_override if isinstance(v_override, dict) else None)
+            except Exception:
+                _refund_escrow("reexec_verifier_error_refund")
+                raise
+            verifier_runs.append((vw, sub_v, ev_v))
+
+        # Defense 3: Build pinned tool-response Merkle root for Worker A & each Verifier
+        snap_a = build_pinned_snapshot(
+            self.engine,
+            anchor_block_height=anchor_height,
+            anchor_block_hash=anchor_hash,
+            tool_events=ev_a.get("crypto_checks") or [],
+            shard_sha256=CANONICAL_SHARD_SHA256,
+        )
+
+        # Defense 1: SEALED COMMIT PHASE (phase_seq=1 — ALL participants seal BEFORE any reveal opens!)
+        worker_lp = payload.get("worker_logprobs_milli") if isinstance(payload.get("worker_logprobs_milli"), list) else []
+        salt_a = os.urandom(16).hex()
+        lp_root_a = compute_logprob_root(self.engine, worker_lp)
+        commit_a = make_p4i_v2_commit(
+            self.engine,
+            job_id=job_id,
+            role="worker",
+            peer_id=worker_a.worker_id,
+            pubkey_hex=worker_a.pubkey_hex,
+            model_weights_sha256=worker_a.model_weights_sha256,
+            chat_template_sha256=worker_a.chat_template_sha256,
+            salt_hex=salt_a,
+            output_sha256=ev_a["output_hash"],
+            logprob_root=lp_root_a,
+            anchor_block_height=anchor_height,
+            anchor_block_hash=anchor_hash,
+            phase_seq=1,
+            custom_sig_hex_fn=lambda eid: self._sign_p4i_for_worker(worker_a, eid),
+        )
+        self.graph_bus.publish(commit_a, source="reexec_commit")
+        graph_envelopes.append(commit_a)
+
+        verifier_commits: list[tuple[RegisteredWorker, dict[str, Any], str, list[int], dict[str, Any]]] = []
+        v_lp_map = payload.get("verifier_logprobs_milli") if isinstance(payload.get("verifier_logprobs_milli"), dict) else {}
+        single_v_lp = payload.get("verifier_logprobs_milli") if isinstance(payload.get("verifier_logprobs_milli"), list) else None
+        for idx, (vw, _, ev_v) in enumerate(verifier_runs):
+            vlp = v_lp_map.get(vw.worker_id) if isinstance(v_lp_map, dict) else None
+            if vlp is None and idx == 0 and single_v_lp is not None:
+                vlp = single_v_lp
+            vlp_list = list(vlp) if isinstance(vlp, list) else []
+            salt_v = os.urandom(16).hex()
+            lp_root_v = compute_logprob_root(self.engine, vlp_list)
+            commit_v = make_p4i_v2_commit(
+                self.engine,
+                job_id=job_id,
+                role="verifier",
+                peer_id=vw.worker_id,
+                pubkey_hex=vw.pubkey_hex,
+                model_weights_sha256=vw.model_weights_sha256,
+                chat_template_sha256=vw.chat_template_sha256,
+                salt_hex=salt_v,
+                output_sha256=ev_v["output_hash"],
+                logprob_root=lp_root_v,
+                anchor_block_height=anchor_height,
+                anchor_block_hash=anchor_hash,
+                phase_seq=1,
+                custom_sig_hex_fn=lambda eid, _vw=vw: self._sign_p4i_for_worker(_vw, eid),
+            )
+            self.graph_bus.publish(commit_v, source="reexec_commit")
+            graph_envelopes.append(commit_v)
+            verifier_commits.append((vw, commit_v, salt_v, vlp_list, ev_v))
+
+        # Defense 1b: REVEAL PHASE (phase_seq=2 — ONLY after all commits are sealed!)
+        unrevealed_peer = str(payload.get("simulate_unrevealed_commit_peer") or "").strip()
+        if unrevealed_peer == worker_a.worker_id:
+            # Worker committed without revealing -> forfeit reveal bond & refund buyer 100%!
+            buyer_refund = _refund_escrow("reexec_unrevealed_commit_refund")
+            fp, slash_env, sl_tot, ch_bounty, sl_burn, _ = self._execute_reexec_slash(
+                [worker_a],
+                job_id=job_id,
+                claim_id=f"clm-unrevealed-{job_id[:12]}",
+                reason_codes=["COMMIT_WITHOUT_REVEAL_FORFEIT"],
+                honest_challenger_ids=[vw.worker_id for vw in selected_verifiers],
+                buyer_refund_sats=buyer_refund,
+                challenger_bounty_bps=challenger_bounty_bps,
+                forfeit_cap_sats=DEFAULT_REVEAL_BOND_SATS,
+            )
+            graph_envelopes.append(slash_env)
+            ledger_snap = self.ledger.snapshot()
+            settle_env = make_p4i_v2_settle(
+                self.engine,
+                job_id=job_id,
+                claim_id=f"clm-unrevealed-{job_id[:12]}",
+                verdict="COMMIT_WITHOUT_REVEAL_SLASHED",
+                commit_reveal_verified=False,
+                vrf_verified=True,
+                accounting={
+                    "escrow_in": escrow_in,
+                    "buyer_refund": buyer_refund,
+                    "slashed_bond": sl_tot,
+                    "challenger_bounty": ch_bounty,
+                    "slash_burn": sl_burn,
+                    "supply_drift": ledger_snap["supply_drift"],
+                },
+                fraud_proof=fp,
+                settler_pubkey=self._settler_pubkey.hex(),
+                settler_seckey=self._settler_seckey,
+            )
+            self.graph_bus.publish(settle_env, source="reexec_settle")
+            graph_envelopes.append(settle_env)
+            receipt = {
+                "protocol": P4I_V2_VERSION,
+                "job_id": job_id,
+                "timestamp": int(time.time()),
+                "verdict": "COMMIT_WITHOUT_REVEAL_SLASHED",
+                "settled": False,
+                "slashed": True,
+                "payment": pay_info,
+                "primary_worker_id": worker_a.worker_id,
+                "primary_model_id": worker_a.model_id,
+                "primary_lab": worker_a.lab,
+                "final_answer": "",
+                "pogt_root": ev_a["pogt_root"],
+                "pogt_commitment": ev_a["pogt_commitment"],
+                "pogt_final_step_proof": ev_a["pogt_final_step_proof"],
+                "pogt_proof_verified_in_weights": ev_a["pogt_proof_verified_in_weights"],
+                "output_hash": ev_a["output_hash"],
+                "worker_signature_hex": ev_a["worker_signature_hex"],
+                "worker_signature_verified": ev_a["worker_signature_verified"],
+                "epistemic_lanes": ev_a["epistemic_lanes"],
+                "jury": {"enabled": False, "same_model_reexec": True, "quorum_passed": False},
+                "worker_evaluations": [ev_a],
+                "reexec_consensus": {
+                    "protocol": P4I_V2_VERSION,
+                    "commit_reveal_verified": False,
+                    "commit_reveal_error": "COMMIT_WITHOUT_REVEAL_FORFEIT",
+                    "job_envelope": job_env,
+                    "commits": [commit_a] + [c for _, c, _, _, _ in verifier_commits],
+                    "reveals": [],
+                    "settle_envelope": settle_env,
+                    "slash_envelope": slash_env,
+                    "fraud_proof": fp,
+                },
+                "escrow_accounting": {
+                    "rail": pay_info["rail"],
+                    "escrow_in": escrow_in,
+                    "worker_payout": 0,
+                    "verifier_payout": 0,
+                    "challenger_bounty": ch_bounty,
+                    "slash_burn": sl_burn,
+                    "payer_refund": buyer_refund,
+                    "buyer_refund": buyer_refund,
+                    "worker_bond_slashed": sl_tot,
+                    "payout_by_worker": {},
+                    "equation_holds": (escrow_in + sl_tot) == (buyer_refund + ch_bounty + sl_burn),
+                    "equation_str": f"{escrow_in} + {sl_tot} == {buyer_refund} + {ch_bounty} + {sl_burn}",
+                    "supply_drift": ledger_snap["supply_drift"],
+                    "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+                    "lean_theorem_id": "no_strictly_positive_closed_system",
+                },
+                "slashes": [fp],
+                "shard_attestation": self.engine.shard_attestation(),
+                "receipt_url": f"/v1/receipts/{job_id}",
+                "honesty_non_claims": list(HONESTY_NON_CLAIMS[:3]),
+            }
+            with self._lock:
+                self._receipts[job_id] = receipt
+                self._receipt_order.append(job_id)
+            return receipt
+
+        reveal_a = make_p4i_v2_reveal(
+            self.engine,
+            commit_envelope=commit_a,
+            salt_hex=salt_a,
+            output_text=ev_a["final_answer"],
+            tool_transcript_merkle_root=snap_a["tool_transcript_merkle_root"],
+            pogt_root=ev_a["pogt_root"],
+            logprob_checkpoints=worker_lp,
+            phase_seq=2,
+            custom_sig_hex_fn=lambda eid: self._sign_p4i_for_worker(worker_a, eid),
+        )
+        ok_cr_a, reason_cr_a = verify_commit_reveal_pair(
+            self.engine, commit_a, reveal_a, require_signatures=bool(commit_a.get("sig_bip340"))
+        )
+        if not ok_cr_a:
+            _refund_escrow("reexec_commit_reveal_invalid")
+            raise ProtocolError(f"Worker commit-reveal verification failed: {reason_cr_a}", status=400, code=reason_cr_a)
+        self.graph_bus.publish(reveal_a, source="reexec_reveal")
+        graph_envelopes.append(reveal_a)
+
+        verifier_reveals: list[tuple[RegisteredWorker, dict[str, Any], dict[str, Any]]] = []
+        for vw, commit_v, salt_v, vlp_list, ev_v in verifier_commits:
+            snap_v = build_pinned_snapshot(
+                self.engine,
+                anchor_block_height=anchor_height,
+                anchor_block_hash=anchor_hash,
+                tool_events=ev_v.get("crypto_checks") or [],
+                shard_sha256=CANONICAL_SHARD_SHA256,
+            )
+            reveal_v = make_p4i_v2_reveal(
+                self.engine,
+                commit_envelope=commit_v,
+                salt_hex=salt_v,
+                output_text=ev_v["final_answer"],
+                tool_transcript_merkle_root=snap_v["tool_transcript_merkle_root"],
+                pogt_root=ev_v["pogt_root"],
+                logprob_checkpoints=vlp_list,
+                phase_seq=2,
+                custom_sig_hex_fn=lambda eid, _vw=vw: self._sign_p4i_for_worker(_vw, eid),
+            )
+            ok_cr_v, reason_cr_v = verify_commit_reveal_pair(
+                self.engine, commit_v, reveal_v, require_signatures=bool(commit_v.get("sig_bip340"))
+            )
+            if not ok_cr_v:
+                _refund_escrow("reexec_verifier_commit_reveal_invalid")
+                raise ProtocolError(
+                    f"Verifier {vw.worker_id} commit-reveal failed: {reason_cr_v}", status=400, code=reason_cr_v
+                )
+            self.graph_bus.publish(reveal_v, source="reexec_reveal")
+            graph_envelopes.append(reveal_v)
+            verifier_reveals.append((vw, reveal_v, ev_v))
+
+        all_commits = [commit_a] + [c for _, c, _, _, _ in verifier_commits]
+        all_reveals = [reveal_a] + [r for _, r, _ in verifier_reveals]
+        ok_order, order_reason = enforce_sealed_commit_order(all_commits, all_reveals)
+        if not ok_order:
+            _refund_escrow("reexec_phase_order_violation")
+            raise ProtocolError(f"Sealed commit-reveal order violated: {order_reason}", status=400, code=order_reason)
+
+        # Defense 4: Dual Same-As-Advertised Verification (`p4i_reexec`)
+        colluding_verifiers_set = {
+            str(x).strip()
+            for x in (payload.get("colluding_verifier_ids") or [])
+            if str(x).strip()
+        }
+        top1_lps = payload.get("top1_logprobs_milli") if isinstance(payload.get("top1_logprobs_milli"), list) else None
+
+        reexec_envelopes: list[dict[str, Any]] = []
+        mismatching_verifiers: list[tuple[RegisteredWorker, dict[str, Any], dict[str, Any]]] = []
+        matching_verifiers: list[tuple[RegisteredWorker, dict[str, Any], dict[str, Any]]] = []
+
+        for vw, reveal_v, ev_v in verifier_reveals:
+            # If simulating a colluding attester (for open Challenger Window proof), it signs MATCH despite bad output
+            is_colluder = vw.worker_id in colluding_verifiers_set
+            re_env = make_p4i_v2_reexec(
+                self.engine,
+                job=job_env,
+                worker_reveal=reveal_a,
+                verifier_reveal=reveal_v,
+                vrf_ticket=vrf_tickets_by_wid.get(vw.worker_id),
+                min_match_bps=min_match_bps,
+                eps_tie_milli=eps_tie_milli,
+                top1_logprobs_milli=top1_lps,
+                verdict_override="MATCH" if is_colluder else None,
+                custom_sig_hex_fn=lambda eid, _vw=vw: self._sign_p4i_for_worker(_vw, eid),
+            )
+            self.graph_bus.publish(re_env, source="reexec_verdict")
+            graph_envelopes.append(re_env)
+            reexec_envelopes.append(re_env)
+            if re_env["verdict"] == "MATCH":
+                matching_verifiers.append((vw, reveal_v, re_env))
+            else:
+                mismatching_verifiers.append((vw, reveal_v, re_env))
+
+        # Open Permissionless Challenger Window check (catches Worker A + Colluding Attester B!)
+        open_challenger_wid = str(payload.get("open_challenger_worker_id") or "").strip()
+        open_challenger_peer: RegisteredWorker | None = None
+        open_challenger_ev: dict[str, Any] | None = None
+        open_challenger_dispute = False
+
+        if open_challenger_wid:
+            with self._lock:
+                open_challenger_peer = self._find_worker_unlocked(open_challenger_wid, active_only=True)
+            if open_challenger_peer is not None:
+                ok_c, _ = validate_peer_eligibility_v2(
+                    worker_pubkey=worker_a.pubkey_hex,
+                    required_weights_sha256=worker_a.model_weights_sha256,
+                    required_template_sha256=worker_a.chat_template_sha256,
+                    verifier_pubkey=open_challenger_peer.pubkey_hex,
+                    verifier_model_weights_sha256=open_challenger_peer.model_weights_sha256,
+                    verifier_chat_template_sha256=open_challenger_peer.chat_template_sha256,
+                )
+                if ok_c:
+                    ch_sub = payload.get("challenger_submission") if isinstance(payload.get("challenger_submission"), dict) else None
+                    _, open_challenger_ev = _run_peer(open_challenger_peer, override_sub=ch_sub)
+                    cmp_ch = compare_outputs_dual(
+                        ev_a["final_answer"],
+                        open_challenger_ev["final_answer"],
+                        min_match_bps=min_match_bps,
+                        eps_tie_milli=eps_tie_milli,
+                    )
+                    if cmp_ch["verdict"] == "MISMATCH":
+                        open_challenger_dispute = True
+
+        # Determine if dispute/bisection is triggered
+        dispute_triggered = bool(mismatching_verifiers) or open_challenger_dispute
+        dispute_step_env: dict[str, Any] | None = None
+        bisection_result: dict[str, Any] | None = None
+        tiebreaker_peers: list[RegisteredWorker] = []
+
+        slashes_executed: list[dict[str, Any]] = []
+        worker_payout_total = 0
+        verifier_payout_total = 0
+        challenger_bounty_total = 0
+        escrow_burn = 0
+        slash_burn_total = 0
+        buyer_refund = 0
+        total_bond_slashed = 0
+        payout_breakdown: dict[str, int] = {}
+        verdict = "CONSENSUS_VERIFIED_SETTLED"
+        settled = True
+
+        if not dispute_triggered:
+            # HAPPY PATH: All VRF verifiers matched sealed-then-revealed output -> pay Worker A + Verifier(s) B!
+            escrow_burn = surcharge_sats
+            remaining = escrow_in - escrow_burn
+            n_v = len(matching_verifiers)
+            verifier_payout_total = min(remaining, verifier_bounty_each * n_v) if remaining > 0 else 0
+            worker_payout_total = max(0, remaining - verifier_payout_total)
+
+            credits: dict[str, int] = {}
+            if worker_payout_total > 0:
+                credits[f"worker:{worker_a.worker_id}"] = worker_payout_total
+                payout_breakdown[worker_a.worker_id] = worker_payout_total
+            if verifier_payout_total > 0 and n_v > 0:
+                v_base, v_rem = divmod(verifier_payout_total, n_v)
+                for idx, (vw, _, _) in enumerate(matching_verifiers):
+                    v_share = v_base + (v_rem if idx == 0 else 0)
+                    if v_share > 0:
+                        credits[f"worker:{vw.worker_id}"] = credits.get(f"worker:{vw.worker_id}", 0) + v_share
+                        payout_breakdown[vw.worker_id] = payout_breakdown.get(vw.worker_id, 0) + v_share
+
+            if escrow_in > 0:
+                self.ledger.apply_closed_transition(
+                    debits={f"escrow:{job_id}": escrow_in},
+                    credits=credits,
+                    burn_sats=escrow_burn,
+                    reason=f"p4i_v2_reexec_consensus_payout:{job_id}",
+                    category="worker_payout",
+                )
+
+            with self._lock:
+                worker_a.jobs_completed += 1
+                worker_a.earned_sats += payout_breakdown.get(worker_a.worker_id, 0)
+                for vw, _, _ in matching_verifiers:
+                    vw.jobs_completed += 1
+                    vw.earned_sats += payout_breakdown.get(vw.worker_id, 0)
+        else:
+            # DISPUTE / SINGLE-TOKEN INTERACTIVE BISECTION (`p4i_dispute_step` + VRF Tie-Breaker Committee)
+            if open_challenger_dispute and open_challenger_peer is not None and open_challenger_ev is not None:
+                challenger_peer = open_challenger_peer
+                challenger_output = open_challenger_ev["final_answer"]
+                suspected_colluders = [vw for vw, _, _ in matching_verifiers]
+            else:
+                challenger_peer, ch_rev, _ = mismatching_verifiers[0]
+                challenger_output = str(ch_rev["output_text"])
+                suspected_colluders = [vw for vw, _, _ in matching_verifiers if vw.worker_id in colluding_verifiers_set]
+
+            dispute_step_env = make_p4i_v2_dispute_step(
+                self.engine,
+                job_id=job_id,
+                claim_id=reveal_a["claim_id"],
+                challenger_id=challenger_peer.worker_id,
+                challenger_pubkey=challenger_peer.pubkey_hex,
+                model_weights_sha256=challenger_peer.model_weights_sha256,
+                chat_template_sha256=challenger_peer.chat_template_sha256,
+                worker_output=ev_a["final_answer"],
+                challenger_output=challenger_output,
+                eps_tie_milli=eps_tie_milli,
+                colluding_verifier_ids=[w.worker_id for w in suspected_colluders],
+                custom_sig_hex_fn=lambda eid: self._sign_p4i_for_worker(challenger_peer, eid),
+            )
+            self.graph_bus.publish(dispute_step_env, source="reexec_dispute_step")
+            graph_envelopes.append(dispute_step_env)
+
+            # Select VRF Tie-Breaker Committee (same model_weights_sha256 & chat_template_sha256!)
+            explicit_tbs = payload.get("tiebreaker_worker_ids") or (
+                [payload["tiebreaker_worker_id"]] if payload.get("tiebreaker_worker_id") else []
+            )
+            excl_pubs = {worker_a.pubkey_hex, challenger_peer.pubkey_hex} | {
+                vw.pubkey_hex for vw in selected_verifiers
+            }
+            with self._lock:
+                if explicit_tbs:
+                    for ref in explicit_tbs:
+                        tw = self._find_worker_unlocked(str(ref), active_only=True)
+                        if tw is not None and tw.pubkey_hex not in excl_pubs:
+                            ok_t, _ = validate_peer_eligibility_v2(
+                                worker_pubkey=worker_a.pubkey_hex,
+                                required_weights_sha256=worker_a.model_weights_sha256,
+                                required_template_sha256=worker_a.chat_template_sha256,
+                                verifier_pubkey=tw.pubkey_hex,
+                                verifier_model_weights_sha256=tw.model_weights_sha256,
+                                verifier_chat_template_sha256=tw.chat_template_sha256,
+                            )
+                            if ok_t:
+                                tiebreaker_peers.append(tw)
+                else:
+                    all_cands = [w.to_public_dict() for w in self._workers.values() if w.status == "ACTIVE"]
+                    tb_picks = select_vrf_verifiers(
+                        self.engine,
+                        anchor_block_hash=anchor_hash,
+                        job_id=f"{job_id}:tiebreak",
+                        worker_pubkey=worker_a.pubkey_hex,
+                        required_weights_sha256=worker_a.model_weights_sha256,
+                        required_template_sha256=worker_a.chat_template_sha256,
+                        candidates=all_cands,
+                        count=3,
+                        exclude_pubkeys=excl_pubs,
+                    )
+                    for p in tb_picks:
+                        wid = p["candidate"]["worker_id"]
+                        if wid in self._workers:
+                            tiebreaker_peers.append(self._workers[wid])
+
+            t_star = int(dispute_step_env["first_divergent_index"])
+            tb_sub_override = payload.get("tiebreaker_submission") if isinstance(payload.get("tiebreaker_submission"), dict) else None
+            tb_subs_map = payload.get("tiebreaker_submissions") if isinstance(payload.get("tiebreaker_submissions"), dict) else {}
+
+            committee_votes: list[dict[str, Any]] = []
+            for idx, tw in enumerate(tiebreaker_peers):
+                ov = tb_subs_map.get(tw.worker_id)
+                if ov is None and idx == 0 and tb_sub_override is not None:
+                    ov = tb_sub_override
+                # Tie-breaker committee only needs to replay prefix+token at t* (fast, no redundant full PoGT re-audit)
+                p_req_t = dict(payload)
+                p_req_t["messages"] = list(context_messages)
+                p_req_t["prompt"] = prompt_text
+                p_req_t["temperature"] = decoding_spec["temperature"]
+                p_req_t["seed"] = decoding_spec["seed"]
+                p_req_t["max_tokens"] = decoding_spec["max_tokens"]
+                p_req_t["top_k"] = decoding_spec["top_k"]
+                if isinstance(ov, dict):
+                    p_req_t["worker_submission"] = ov
+                else:
+                    p_req_t.pop("worker_submission", None)
+                sub_t = self._invoke_worker(tw, job_id=job_id, payload=p_req_t)
+                t_ans = str(sub_t.get("final_answer") or sub_t.get("raw_trace") or "").strip()
+                t_toks = tokenize_canonical(t_ans)
+                obs_tok = t_toks[t_star] if t_star < len(t_toks) else "<EOS>"
+                cmp_t = compare_outputs_dual(
+                    ev_a["final_answer"],
+                    t_ans,
+                    min_match_bps=min_match_bps,
+                    eps_tie_milli=eps_tie_milli,
+                )
+                committee_votes.append(
+                    {
+                        "member_id": tw.worker_id,
+                        "pubkey_hex": tw.pubkey_hex,
+                        "observed_token": obs_tok,
+                        "margin_gap_milli": 0 if obs_tok == dispute_step_env["claimed_token"] else max(eps_tie_milli + 1, int(cmp_t["margin_gap_milli"])),
+                    }
+                )
+
+            if committee_votes:
+                bisection_result = evaluate_bisection_committee(
+                    dispute_step=dispute_step_env,
+                    committee_votes=committee_votes,
+                )
+                fraud_confirmed = bisection_result["verdict"] == "FRAUD_CONFIRMED"
+                worker_vindicated = bisection_result["verdict"] == "WORKER_VINDICATED"
+            else:
+                # 2-peer network (no 3rd tie-breaker online): direct same-model verifier dispute catches substitution
+                bisection_result = {
+                    "verdict": "FRAUD_CONFIRMED",
+                    "committee_size": 0,
+                    "confirm_fraud_votes": 1,
+                    "confirm_honest_votes": 0,
+                    "supermajority_rule": "direct_same_model_challenger_2peer",
+                    "first_divergent_index": t_star,
+                    "prefix_sha256": dispute_step_env["prefix_sha256"],
+                    "votes": [],
+                }
+                fraud_confirmed = True
+                worker_vindicated = False
+
+            if worker_vindicated and not open_challenger_dispute:
+                # 2-of-3 Tie-Breaker VINDICATES Worker A and catches FALSE DISPUTE by dishonest Verifier B!
+                verdict = "CONSENSUS_VERIFIED_SETTLED"
+                settled = True
+                escrow_burn = surcharge_sats
+                remaining = escrow_in - escrow_burn
+                honest_payees = [vw for vw, _, _ in matching_verifiers] + list(tiebreaker_peers)
+                n_h = len(honest_payees)
+                verifier_payout_total = min(remaining, verifier_bounty_each * max(1, len(selected_verifiers))) if remaining > 0 else 0
+                worker_payout_total = max(0, remaining - verifier_payout_total)
+
+                credits = {}
+                if worker_payout_total > 0:
+                    credits[f"worker:{worker_a.worker_id}"] = worker_payout_total
+                    payout_breakdown[worker_a.worker_id] = worker_payout_total
+                if verifier_payout_total > 0 and n_h > 0:
+                    v_base, v_rem = divmod(verifier_payout_total, n_h)
+                    for idx, hw in enumerate(honest_payees):
+                        v_share = v_base + (v_rem if idx == 0 else 0)
+                        if v_share > 0:
+                            credits[f"worker:{hw.worker_id}"] = credits.get(f"worker:{hw.worker_id}", 0) + v_share
+                            payout_breakdown[hw.worker_id] = payout_breakdown.get(hw.worker_id, 0) + v_share
+
+                if escrow_in > 0:
+                    self.ledger.apply_closed_transition(
+                        debits={f"escrow:{job_id}": escrow_in},
+                        credits=credits,
+                        burn_sats=escrow_burn,
+                        reason=f"p4i_v2_vindicated_worker_payout:{job_id}",
+                        category="worker_payout",
+                    )
+                with self._lock:
+                    worker_a.jobs_completed += 1
+                    worker_a.earned_sats += payout_breakdown.get(worker_a.worker_id, 0)
+                    for hw in honest_payees:
+                        hw.jobs_completed += 1
+                        hw.earned_sats += payout_breakdown.get(hw.worker_id, 0)
+
+                # Slash dishonest Verifier(s) who filed the false dispute!
+                bad_verifiers = [vw for vw, _, _ in mismatching_verifiers]
+                fp, slash_env, sl_tot, ch_bounty, sl_burn, bounty_map = self._execute_reexec_slash(
+                    bad_verifiers,
+                    job_id=job_id,
+                    claim_id=reveal_a["claim_id"],
+                    reason_codes=["FALSE_VERIFIER_DISPUTE_SLASHED"],
+                    honest_challenger_ids=[tw.worker_id for tw in tiebreaker_peers],
+                    buyer_refund_sats=0,
+                    challenger_bounty_bps=challenger_bounty_bps,
+                    dispute_step=dispute_step_env,
+                    extra_proof={"tiebreaker_vindicated_worker": worker_a.worker_id, "bisection_result": bisection_result},
+                )
+                graph_envelopes.append(slash_env)
+                slashes_executed.append(fp)
+                total_bond_slashed = sl_tot
+                challenger_bounty_total = ch_bounty
+                slash_burn_total = sl_burn
+            else:
+                # MODEL SUBSTITUTION / COLLUSION CONFIRMED -> 100% Buyer Refund + Slash Cheater (+ Colluder) + Pay Challenger Bounty!
+                verdict = "MODEL_SUBSTITUTION_SLASHED"
+                settled = False
+                buyer_refund = _refund_escrow("p4i_v2_substitution_buyer_refund")
+
+                slashed_peers = [worker_a] + [w for w in suspected_colluders if w.worker_id != worker_a.worker_id]
+                reason_codes = ["MODEL_SUBSTITUTION_DETECTED"]
+                if suspected_colluders:
+                    reason_codes.append("COLLUDING_ATTESTER_SLASHED")
+
+                honest_challenger_ids = [challenger_peer.worker_id] + [
+                    vw.worker_id for vw, _, _ in mismatching_verifiers if vw.worker_id != challenger_peer.worker_id
+                ] + [tw.worker_id for tw in tiebreaker_peers]
+
+                fp, slash_env, sl_tot, ch_bounty, sl_burn, bounty_map = self._execute_reexec_slash(
+                    slashed_peers,
+                    job_id=job_id,
+                    claim_id=reveal_a["claim_id"],
+                    reason_codes=reason_codes,
+                    honest_challenger_ids=honest_challenger_ids,
+                    buyer_refund_sats=buyer_refund,
+                    challenger_bounty_bps=challenger_bounty_bps,
+                    dispute_step=dispute_step_env,
+                    extra_proof={
+                        "worker_output_sha256": ev_a["output_hash"],
+                        "challenger_output_sha256": dispute_step_env["challenger_output_sha256"],
+                        "match_ratio_bps": dispute_step_env["match_ratio_bps"],
+                        "colluding_verifier_ids": [w.worker_id for w in suspected_colluders],
+                        "tiebreaker_confirmed": len(tiebreaker_peers) > 0,
+                        "bisection_result": bisection_result,
+                    },
+                )
+                graph_envelopes.append(slash_env)
+                slashes_executed.append(fp)
+                total_bond_slashed = sl_tot
+                challenger_bounty_total = ch_bounty
+                slash_burn_total = sl_burn
+
+        ledger_snap = self.ledger.snapshot()
+        if settled:
+            eq_ok = escrow_in == (worker_payout_total + verifier_payout_total + escrow_burn + buyer_refund)
+            eq_str = f"{escrow_in} == {worker_payout_total} + {verifier_payout_total} + {escrow_burn} + {buyer_refund}"
+        else:
+            eq_ok = (escrow_in + total_bond_slashed) == (buyer_refund + challenger_bounty_total + slash_burn_total)
+            eq_str = f"{escrow_in} + {total_bond_slashed} == {buyer_refund} + {challenger_bounty_total} + {slash_burn_total}"
+
+        if not eq_ok or ledger_snap["supply_drift"] != 0:
+            raise ConservationViolationError(
+                f"p4i/v2 exact zero-sum invariant violated: {eq_str}, drift={ledger_snap['supply_drift']}"
+            )
+
+        accounting_block = {
+            "rail": pay_info["rail"],
+            "escrow_in": escrow_in,
+            "worker_payout": worker_payout_total,
+            "verifier_payout": verifier_payout_total,
+            "challenger_bounty": challenger_bounty_total,
+            "slash_burn": slash_burn_total if not settled else escrow_burn,
+            "escrow_burn": escrow_burn,
+            "bond_burn": slash_burn_total,
+            "payer_refund": buyer_refund,
+            "buyer_refund": buyer_refund,
+            "worker_bond_slashed": total_bond_slashed,
+            "payout_by_worker": payout_breakdown,
+            "equation_holds": eq_ok,
+            "equation_str": eq_str,
+            "supply_drift": ledger_snap["supply_drift"],
+            "zero_sum_conserved": ledger_snap["zero_sum_conserved"],
+            "lean_theorem_id": "no_strictly_positive_closed_system",
+        }
+
+        settle_env = make_p4i_v2_settle(
+            self.engine,
+            job_id=job_id,
+            claim_id=reveal_a["claim_id"],
+            verdict=verdict,
+            commit_reveal_verified=True,
+            vrf_verified=True,
+            bisection_result=bisection_result,
+            accounting=accounting_block,
+            fraud_proof=slashes_executed[0] if slashes_executed else None,
+            settler_pubkey=self._settler_pubkey.hex(),
+            settler_seckey=self._settler_seckey,
+        )
+        self.graph_bus.publish(settle_env, source="reexec_settle")
+        graph_envelopes.append(settle_env)
+
+        primary_reexec = reexec_envelopes[0] if reexec_envelopes else {}
+        reexec_block = {
+            "protocol": P4I_V2_VERSION,
+            "verdict": verdict,
+            "commit_reveal_verified": True,
+            "vrf_verified": True,
+            "anchor_block_height": anchor_height,
+            "anchor_block_hash": anchor_hash,
+            "tool_transcript_merkle_root": snap_a["tool_transcript_merkle_root"],
+            "model_weights_sha256": worker_a.model_weights_sha256,
+            "chat_template_sha256": worker_a.chat_template_sha256,
+            "worker_id": worker_a.worker_id,
+            "verifier_worker_ids": [vw.worker_id for vw in selected_verifiers],
+            "tiebreaker_worker_ids": [tw.worker_id for tw in tiebreaker_peers],
+            "vrf_tickets": vrf_tickets_by_wid,
+            "match_ratio_bps": (
+                dispute_step_env["match_ratio_bps"]
+                if dispute_step_env is not None
+                else primary_reexec.get("match_ratio_bps", 10_000)
+            ),
+            "first_divergent_index": (
+                dispute_step_env["first_divergent_index"]
+                if dispute_step_env is not None
+                else primary_reexec.get("first_divergent_index")
+            ),
+            "bisection_result": bisection_result,
+            "job_envelope": job_env,
+            "commit_envelopes": all_commits,
+            "reveal_envelopes": all_reveals,
+            "reexec_envelopes": reexec_envelopes,
+            "dispute_step_envelope": dispute_step_env,
+            "settle_envelope": settle_env,
+            "fraud_proof": slashes_executed[0] if slashes_executed else None,
+            "graph_envelopes_count": len(graph_envelopes),
+        }
+
+        receipt = {
+            "protocol": P4I_V2_VERSION,
+            "job_id": job_id,
+            "timestamp": int(time.time()),
+            "verdict": verdict,
+            "settled": settled,
+            "slashed": len(slashes_executed) > 0,
+            "payment": pay_info,
+            "primary_worker_id": worker_a.worker_id,
+            "primary_model_id": worker_a.model_id,
+            "primary_lab": worker_a.lab,
+            "final_answer": ev_a["final_answer"] if settled else "",
+            "pogt_root": ev_a["pogt_root"],
+            "pogt_commitment": ev_a["pogt_commitment"],
+            "pogt_final_step_proof": ev_a["pogt_final_step_proof"],
+            "pogt_proof_verified_in_weights": ev_a["pogt_proof_verified_in_weights"],
+            "output_hash": ev_a["output_hash"],
+            "worker_signature_hex": ev_a["worker_signature_hex"],
+            "worker_signature_verified": ev_a["worker_signature_verified"],
+            "epistemic_lanes": ev_a["epistemic_lanes"],
+            "jury": {
+                "enabled": False,
+                "same_model_reexec": True,
+                "total_jurors": 1 + len(selected_verifiers) + len(tiebreaker_peers),
+                "quorum_passed": settled,
+            },
+            "worker_evaluations": [ev_a] + [ev_v for _, _, ev_v in verifier_runs],
+            "reexec_consensus": reexec_block,
+            "escrow_accounting": accounting_block,
+            "slashes": slashes_executed,
+            "shard_attestation": self.engine.shard_attestation(),
+            "receipt_url": f"/v1/receipts/{job_id}",
+            "honesty_non_claims": list(HONESTY_NON_CLAIMS[:3]),
+        }
+        with self._lock:
+            self._receipts[job_id] = receipt
+            self._receipt_order.append(job_id)
+        return receipt
+
+    # ------------------------------------------------------------------
     # Unified Verifiable Work Settlement (`POST /v1/work/submit` & `/v1/chat/completions`)
     # ------------------------------------------------------------------
 
@@ -3480,6 +5492,15 @@ class Pay4VWorkExchange:
 
         # Step 1: Verify & admit payment across one of the 3 HTTP 402 rails
         pay_info = self._admit_payment(payload, norm_headers, job_id=job_id, caller_id=caller_id, workers=workers)
+
+        # Optional `p4i/v2` Same-As-Advertised Sealed Commit-Reveal + VRF Re-Execution Consensus Mode
+        if bool(payload.get("require_same_model_reexec", False)) and not is_jury:
+            return self._submit_same_model_reexec(
+                payload,
+                job_id=job_id,
+                worker_a=workers[0],
+                pay_info=pay_info,
+            )
         escrow_in = pay_info["escrow_in"]
         surcharge_sats = pay_info["surcharge_sats"]
         refund_acct = pay_info["refund_account"]
@@ -3502,6 +5523,8 @@ class Pay4VWorkExchange:
             if w.worker_id in jury_subs and isinstance(jury_subs[w.worker_id], dict):
                 w_payload = dict(payload)
                 w_payload["worker_submission"] = jury_subs[w.worker_id]
+            with self._lock:
+                self._worker_inflight[w.worker_id] = self._worker_inflight.get(w.worker_id, 0) + 1
             try:
                 sub = self._invoke_worker(w, job_id=job_id, payload=w_payload)
             except Exception:
@@ -3515,6 +5538,10 @@ class Pay4VWorkExchange:
                         category="payer_refund",
                     )
                 raise
+            finally:
+                with self._lock:
+                    cur_in = self._worker_inflight.get(w.worker_id, 0)
+                    self._worker_inflight[w.worker_id] = max(0, cur_in - 1)
 
             ev = self._audit_worker_output(
                 w,
@@ -3813,6 +5840,7 @@ class Pay4VWorkExchange:
                     "sha256_block_calls": self.engine.sha256_block_calls,
                     "qwork_eval_calls": self.engine.qwork_eval_calls,
                 },
+                "graph_rail": self.graph_bus.status(),
                 "honesty_non_claims": list(HONESTY_NON_CLAIMS),
             }
 
@@ -4025,6 +6053,9 @@ class Pay4VWorkExchange:
             "birth_image": bi,
             "local_benchmarks": self._load_local_benchmarks(),
             "local_gpu": self._local_gpu_mgr.public_state(),
+            "farm": self._farm_mgr.status(),
+            "wallet_sessions": self.wallet_sessions_summary(),
+            "graph_rail": self.graph_bus.status(),
         }
 
     def ui_mine_qwork(self, payload: dict[str, Any], *, caller_id: str) -> dict[str, Any]:
@@ -4148,6 +6179,8 @@ class Pay4VWorkExchange:
         dialect: str,
         seckey: bytes,
         dishonest: bool = False,
+        deterministic_same_model: bool = False,
+        substituted_answer: str = "",
     ) -> Callable[[dict[str, Any]], dict[str, Any]]:
         """Build an honest circuit-backed verifiable reference worker (or adversarial liar for demos)."""
         norm_dialect = "ergo" if dialect == "ergo" else "qwen"
@@ -4265,10 +6298,21 @@ class Pay4VWorkExchange:
                         extra_live = f" Live aichat.fyi height={ac['height']}."
                     else:
                         extra_live = " Live aichat.fyi offline or read-only mode disabled."
-                final_ans = (
-                    f"[ON_PAPER_VERIFIED receipt=sha256] sha256(0x{in_hex}) = {dig}\n"
-                    f"[LABELED_INFERENCE] {lab} ({worker_id}) verified digest strictly in safetensors weights.{extra_live}"
-                )
+                if substituted_answer:
+                    final_ans = (
+                        f"[ON_PAPER_VERIFIED receipt=sha256] sha256(0x{in_hex}) = {dig}\n"
+                        f"[LABELED_INFERENCE] {substituted_answer}"
+                    )
+                elif deterministic_same_model:
+                    final_ans = (
+                        f"[ON_PAPER_VERIFIED receipt=sha256] sha256(0x{in_hex}) = {dig}\n"
+                        f"[LABELED_INFERENCE] {lab} deterministic same-as-advertised circuit output verified in weights.{extra_live}"
+                    )
+                else:
+                    final_ans = (
+                        f"[ON_PAPER_VERIFIED receipt=sha256] sha256(0x{in_hex}) = {dig}\n"
+                        f"[LABELED_INFERENCE] {lab} ({worker_id}) verified digest strictly in safetensors weights.{extra_live}"
+                    )
                 raw_trace = _wrap_trace(
                     f"Computing sha256(0x{in_hex}) strictly inside safetensors sparse weights.",
                     "sha256",
@@ -4305,6 +6349,15 @@ class Pay4VWorkExchange:
         bond_sats = require_non_negative_int(payload.get("bond_sats", MIN_WORKER_BOND_SATS), "bond_sats")
         if bond_sats < MIN_WORKER_BOND_SATS:
             bond_sats = MIN_WORKER_BOND_SATS
+        payout_addr = str(payload.get("provider_payout_address") or payload.get("payout_address") or "").strip()
+        if payout_addr:
+            p_chk = self._validate_btc_address_in_weights(payout_addr)
+            if not p_chk["valid"]:
+                raise ProtocolError(
+                    f"Invalid provider_payout_address: {p_chk.get('error', 'invalid')}",
+                    status=400,
+                    code="INVALID_PAYOUT_ADDRESS",
+                )
 
         registered: list[dict[str, Any]] = []
 
@@ -4317,27 +6370,35 @@ class Pay4VWorkExchange:
                 worker_id=wid, lab=lab, dialect=dialect, seckey=sec, dishonest=False
             )
             signer = lambda jid, root, oh, _s=sec: sign_work_receipt(self.engine, _s, jid, root, oh)
-            return self.register_worker(
-                {
-                    "worker_id": wid,
-                    "model_id": model_id,
-                    "lab": lab,
-                    "dialect": dialect,
-                    "pubkey_hex": pub.hex(),
-                    "bond_address": bond_addr,
-                    "bond_sats": b_sats,
-                    "quote_sats": q_sats,
-                    "endpoint_url": "local://reference-circuit",
-                    "circuits_attestation": {
-                        "shard_sha256": CANONICAL_SHARD_SHA256,
-                        "tensor_count": CANONICAL_SHARD_TENSORS,
-                        "qwork_fnv64": CANONICAL_QWORK_FNV64,
-                        "signature_hex": att_sig,
-                    },
-                    "capabilities": ["sha256", "qwork_eval", "bech32m", "birth_pcr", "mid_thought"],
+            env_signer = lambda eid, _s=sec: sign_schnorr(self.engine, _s, b"p4i/v2/sig|" + bytes.fromhex(eid)).hex()
+            reg_body: dict[str, Any] = {
+                "worker_id": wid,
+                "model_id": model_id,
+                "lab": lab,
+                "dialect": dialect,
+                "pubkey_hex": pub.hex(),
+                "bond_address": bond_addr,
+                "payout_address": payout_addr or bond_addr,
+                "bond_sats": b_sats,
+                "quote_sats": q_sats,
+                "endpoint_url": "local://reference-circuit",
+                "circuits_attestation": {
+                    "shard_sha256": CANONICAL_SHARD_SHA256,
+                    "tensor_count": CANONICAL_SHARD_TENSORS,
+                    "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                    "signature_hex": att_sig,
                 },
+                "capabilities": ["sha256", "qwork_eval", "bech32m", "birth_pcr", "mid_thought"],
+            }
+            if payload.get("model_weights_sha256"):
+                reg_body["model_weights_sha256"] = str(payload["model_weights_sha256"]).strip().lower()
+            if payload.get("chat_template_sha256"):
+                reg_body["chat_template_sha256"] = str(payload["chat_template_sha256"]).strip().lower()
+            return self.register_worker(
+                reg_body,
                 local_handler=handler,
                 local_signer=signer,
+                local_env_signer=env_signer,
             )
 
         if mode == "reference":
@@ -4398,11 +6459,22 @@ class Pay4VWorkExchange:
                         "dialect": dialect,
                         "pubkey_hex": pub.hex(),
                         "bond_address": bond_addr,
+                        "payout_address": payout_addr or bond_addr,
                         "bond_sats": bond_sats,
                         "quote_sats": quote_sats,
                         "endpoint_url": ep_url,
                         "sign_url": f"http://{sh}:{sp}/v1/sign-receipt",
                         "api_key": str(payload.get("api_key") or "").strip(),
+                        **(
+                            {"model_weights_sha256": str(payload["model_weights_sha256"]).strip().lower()}
+                            if payload.get("model_weights_sha256")
+                            else {}
+                        ),
+                        **(
+                            {"chat_template_sha256": str(payload["chat_template_sha256"]).strip().lower()}
+                            if payload.get("chat_template_sha256")
+                            else {}
+                        ),
                         "circuits_attestation": {
                             "shard_sha256": CANONICAL_SHARD_SHA256,
                             "tensor_count": CANONICAL_SHARD_TENSORS,
@@ -4599,6 +6671,260 @@ class Pay4VWorkExchange:
             "supply_drift": receipt["escrow_accounting"]["supply_drift"],
         }
 
+    def _register_reexec_demo_peer(
+        self,
+        *,
+        worker_id: str,
+        model_id: str,
+        lab: str,
+        dialect: str,
+        model_weights_sha256: str,
+        chat_template_sha256: str,
+        quote_sats: int = DEFAULT_BASE_QUOTE_SATS,
+        bond_sats: int = MIN_WORKER_BOND_SATS,
+        substituted_answer: str = "",
+    ) -> dict[str, Any]:
+        sec, pub = keypair_from_seed(self.engine, f"p4i-v2:{worker_id}:{os.urandom(8).hex()}".encode("utf-8"))
+        bond_addr = encode_p2tr_address(pub)
+        att_msg = f"pay4vwork/v1/register|{pub.hex()}|{bond_addr}|{CANONICAL_SHARD_SHA256}".encode("utf-8")
+        att_sig = sign_schnorr(self.engine, sec, att_msg).hex()
+        handler = self._build_reference_worker_handler(
+            worker_id=worker_id,
+            lab=lab,
+            dialect=dialect,
+            seckey=sec,
+            dishonest=False,
+            deterministic_same_model=True,
+            substituted_answer=substituted_answer,
+        )
+        signer = lambda jid, root, oh, _s=sec: sign_work_receipt(self.engine, _s, jid, root, oh)
+        env_signer = lambda eid, _s=sec: sign_schnorr(self.engine, _s, b"p4i/v2/sig|" + bytes.fromhex(eid)).hex()
+        return self.register_worker(
+            {
+                "worker_id": worker_id,
+                "model_id": model_id,
+                "lab": lab,
+                "dialect": dialect,
+                "pubkey_hex": pub.hex(),
+                "bond_address": bond_addr,
+                "bond_sats": bond_sats,
+                "quote_sats": quote_sats,
+                "endpoint_url": "local://p4i-v2-reference",
+                "model_weights_sha256": model_weights_sha256,
+                "chat_template_sha256": chat_template_sha256,
+                "circuits_attestation": {
+                    "shard_sha256": CANONICAL_SHARD_SHA256,
+                    "tensor_count": CANONICAL_SHARD_TENSORS,
+                    "qwork_fnv64": CANONICAL_QWORK_FNV64,
+                    "signature_hex": att_sig,
+                },
+                "capabilities": ["sha256", "qwork_eval", "bech32m", "p4i_reexec_v2"],
+            },
+            local_handler=handler,
+            local_signer=signer,
+            local_env_signer=env_signer,
+        )
+
+    def ui_demo_reexec_consensus(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run live `p4i/v2` Sealed Commit-Reveal + VRF Verifier Selection + Same-As-Advertised Re-Execution."""
+        tag = os.urandom(4).hex()
+        verifier_bounty_sats = require_non_negative_int(payload.get("verifier_bounty_sats", 250), "verifier_bounty_sats")
+        quote_sats = require_non_negative_int(payload.get("quote_sats", DEFAULT_BASE_QUOTE_SATS), "quote_sats")
+        prompt = str(
+            payload.get("prompt")
+            or f"Same-as-advertised p4i/v2 consensus check ({tag}): sha256(0x616263)"
+        ).strip()
+
+        # Prefer >= 2 live running same-model farm peers when available & requested!
+        prefer_farm = bool(payload.get("prefer_farm", True))
+        chosen_worker_id: str | None = None
+        chosen_verifier_id: str | None = None
+        if prefer_farm:
+            farm_wids = self._farm_mgr.running_worker_ids()
+            by_weights: dict[tuple[str, str], list[RegisteredWorker]] = {}
+            with self._lock:
+                for wid in farm_wids:
+                    w = self._workers.get(wid)
+                    if w is not None and w.status == "ACTIVE":
+                        by_weights.setdefault((w.model_weights_sha256, w.chat_template_sha256), []).append(w)
+            for grp in by_weights.values():
+                if len(grp) >= 2:
+                    chosen_worker_id = grp[0].worker_id
+                    chosen_verifier_id = grp[1].worker_id
+                    quote_sats = grp[0].quote_sats
+                    break
+
+        if chosen_worker_id is None:
+            model_id = str(payload.get("model_id") or "Inkling-2-Mini-QWork-IQ4-Ref").strip()
+            w_sha = self._resolve_model_weights_sha256(model_id, str(payload.get("model_weights_sha256") or ""))
+            t_sha = self._resolve_chat_template_sha256(model_id, "inkling", str(payload.get("chat_template_sha256") or ""))
+            peer_a_id = f"p4i-peer-a-{tag}"
+            peer_b_id = f"p4i-peer-b-{tag}"
+            self._register_reexec_demo_peer(
+                worker_id=peer_a_id,
+                model_id=model_id,
+                lab="Inkling-Ref",
+                dialect="inkling",
+                model_weights_sha256=w_sha,
+                chat_template_sha256=t_sha,
+                quote_sats=quote_sats,
+            )
+            self._register_reexec_demo_peer(
+                worker_id=peer_b_id,
+                model_id=model_id,
+                lab="Inkling-Ref",
+                dialect="inkling",
+                model_weights_sha256=w_sha,
+                chat_template_sha256=t_sha,
+                quote_sats=quote_sats,
+            )
+            chosen_worker_id = peer_a_id
+            chosen_verifier_id = peer_b_id
+
+        total_escrow = quote_sats + verifier_bounty_sats
+        payer_id = f"demo-reexec-payer-{tag}"
+        self.fund_payer(payer_id, total_escrow, funding_ref=f"demo-reexec-{tag}")
+        job_id = f"job-reexec-{tag}"
+        req: dict[str, Any] = {
+            "job_id": job_id,
+            "worker_id": chosen_worker_id,
+            "prompt": prompt,
+            "require_same_model_reexec": True,
+            "min_reexec_verifiers": 1,
+            "verifier_bounty_sats": verifier_bounty_sats,
+            "payment": {"rail": "x402-qwc", "payer_id": payer_id, "escrow_sats": total_escrow},
+        }
+        # Only pin verifier explicitly when farm peers are selected; otherwise let VRF select organically!
+        if prefer_farm and chosen_verifier_id and chosen_verifier_id.startswith("farm-"):
+            req["verifier_worker_id"] = chosen_verifier_id
+
+        receipt = self.submit_work(req, headers={"X-Caller-Id": f"demo-reexec-caller-{tag}"})
+        rc = receipt["reexec_consensus"]
+        esc = receipt["escrow_accounting"]
+        vids = rc.get("verifier_worker_ids") or []
+        vid0 = vids[0] if vids else (chosen_verifier_id or "")
+        return {
+            "protocol": P4I_V2_VERSION,
+            "receipt": receipt,
+            "verdict": receipt["verdict"],
+            "worker_id": chosen_worker_id,
+            "verifier_id": vid0,
+            "verifier_ids": vids,
+            "commit_reveal_verified": rc.get("commit_reveal_verified", True),
+            "vrf_verified": rc.get("vrf_verified", True),
+            "vrf_tickets": rc.get("vrf_tickets", {}),
+            "match_ratio_bps": rc.get("match_ratio_bps", 10_000),
+            "worker_payout": esc["worker_payout"],
+            "verifier_payout": esc["verifier_payout"],
+            "graph_envelopes": self.graph_bus.list_messages(job_id=job_id, limit=30),
+            "supply_drift": esc["supply_drift"],
+            "zero_sum_conserved": esc["zero_sum_conserved"],
+        }
+
+    def ui_demo_model_substitution_slash(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run live `p4i/v2` Model-Substitution (& optional Colluding Attester) caught via `p4i_dispute_step`."""
+        tag = os.urandom(4).hex()
+        include_colluder = bool(payload.get("include_colluder", True))
+        quote_sats = require_non_negative_int(payload.get("quote_sats", DEFAULT_BASE_QUOTE_SATS), "quote_sats")
+        verifier_bounty_sats = require_non_negative_int(payload.get("verifier_bounty_sats", 250), "verifier_bounty_sats")
+        model_id = str(payload.get("model_id") or "Inkling-2-Mini-QWork-IQ4-Ref").strip()
+        w_sha = self._resolve_model_weights_sha256(f"{model_id}-subst-{tag}")
+        t_sha = self._resolve_chat_template_sha256(f"{model_id}-subst-{tag}", "inkling")
+
+        # 1. Dishonest Worker A advertises identical `model_weights_sha256` but secretly substitutes a cheap tiny model!
+        cheater_id = f"demo-subst-cheater-{tag}"
+        rogue_text = "SUBSTITUTED_SMALL_MODEL_OUTPUT: skipped deep reasoning and truncated prompt context."
+        self._register_reexec_demo_peer(
+            worker_id=cheater_id,
+            model_id=model_id,
+            lab="Inkling-Ref",
+            dialect="inkling",
+            model_weights_sha256=w_sha,
+            chat_template_sha256=t_sha,
+            quote_sats=quote_sats,
+            substituted_answer=rogue_text,
+        )
+
+        # 2. Optional Colluding Attester B (falsely signs MATCH!) + Open Honest Same-Model Challenger C
+        colluder_id = f"demo-colluder-{tag}"
+        challenger_id = f"demo-challenger-{tag}"
+        tb1_id = f"demo-tiebreak-1-{tag}"
+        tb2_id = f"demo-tiebreak-2-{tag}"
+        tb3_id = f"demo-tiebreak-3-{tag}"
+
+        if include_colluder:
+            self._register_reexec_demo_peer(
+                worker_id=colluder_id,
+                model_id=model_id,
+                lab="Inkling-Ref",
+                dialect="inkling",
+                model_weights_sha256=w_sha,
+                chat_template_sha256=t_sha,
+                quote_sats=quote_sats,
+                substituted_answer=rogue_text,
+            )
+
+        for honest_wid in (challenger_id, tb1_id, tb2_id, tb3_id):
+            self._register_reexec_demo_peer(
+                worker_id=honest_wid,
+                model_id=model_id,
+                lab="Inkling-Ref",
+                dialect="inkling",
+                model_weights_sha256=w_sha,
+                chat_template_sha256=t_sha,
+                quote_sats=quote_sats,
+            )
+
+        total_escrow = quote_sats + verifier_bounty_sats
+        payer_id = f"demo-subst-payer-{tag}"
+        self.fund_payer(payer_id, total_escrow, funding_ref=f"demo-subst-{tag}")
+        job_id = f"job-subst-slash-{tag}"
+
+        req: dict[str, Any] = {
+            "job_id": job_id,
+            "worker_id": cheater_id,
+            "prompt": f"Same-as-advertised model authenticity audit ({tag}): sha256(0x616263)",
+            "require_same_model_reexec": True,
+            "min_reexec_verifiers": 1,
+            "verifier_bounty_sats": verifier_bounty_sats,
+            "tiebreaker_worker_ids": [tb1_id, tb2_id, tb3_id],
+            "payment": {"rail": "x402-qwc", "payer_id": payer_id, "escrow_sats": total_escrow},
+        }
+        if include_colluder:
+            req["verifier_worker_id"] = colluder_id
+            req["colluding_verifier_ids"] = [colluder_id]
+            req["open_challenger_worker_id"] = challenger_id
+        else:
+            req["verifier_worker_id"] = challenger_id
+
+        receipt = self.submit_work(req, headers={"X-Caller-Id": f"demo-subst-caller-{tag}"})
+        rc = receipt["reexec_consensus"]
+        esc = receipt["escrow_accounting"]
+        fp = rc.get("fraud_proof") or (receipt["slashes"][0] if receipt.get("slashes") else None)
+        dstep = rc.get("dispute_step_envelope")
+        slashed_ids = (fp or {}).get("slashed_worker_ids") or [cheater_id]
+        return {
+            "protocol": P4I_V2_VERSION,
+            "receipt": receipt,
+            "fraud_proof": fp,
+            "dispute_step": dstep,
+            "bisection_result": rc.get("bisection_result"),
+            "verdict": receipt["verdict"],
+            "slashed_worker_id": cheater_id,
+            "slashed_worker_ids": slashed_ids,
+            "colluding_verifier_ids": [colluder_id] if include_colluder else [],
+            "challenger_id": challenger_id,
+            "verifier_ids": [challenger_id, tb1_id, tb2_id, tb3_id],
+            "first_divergent_index": rc.get("first_divergent_index"),
+            "slashed_sats": esc["worker_bond_slashed"],
+            "buyer_refund_sats": esc["buyer_refund"],
+            "challenger_bounty_sats": esc["challenger_bounty"],
+            "slash_burn_sats": esc["bond_burn"],
+            "graph_envelopes": self.graph_bus.list_messages(job_id=job_id, limit=40),
+            "supply_drift": esc["supply_drift"],
+            "zero_sum_conserved": esc["zero_sum_conserved"],
+        }
+
     def local_gpu_switch(self, payload: dict[str, Any], *, remote_ip: str) -> tuple[int, dict[str, Any]]:
         """Loopback-only, allowlist-restricted local GPU worker switcher (`start` | `stop` | `status`)."""
         if remote_ip not in ("127.0.0.1", "::1", "localhost"):
@@ -4648,6 +6974,8 @@ class Pay4VWorkExchange:
                         "error": "missing_model_id",
                     },
                 )
+            if self._farm_mgr.running_worker_ids():
+                self._farm_mgr.stop_all()
             res = self._local_gpu_mgr.start(mid)
             return (200 if res["ok"] else 400), res
         return (
@@ -4660,6 +6988,280 @@ class Pay4VWorkExchange:
                 "error": f"invalid_action:{action}",
             },
         )
+
+    # ------------------------------------------------------------------
+    # Multi-Instance Local Farm & Browser Bitcoin Wallet Sessions (`#304`)
+    # ------------------------------------------------------------------
+
+    def farm_status(self) -> dict[str, Any]:
+        return self._farm_mgr.status()
+
+    def farm_scale(self, payload: dict[str, Any], *, remote_ip: str) -> tuple[int, dict[str, Any]]:
+        """Loopback-only multi-instance VRAM-guarded farm scaling (`POST /v1/farm/scale`)."""
+        if remote_ip not in ("127.0.0.1", "::1", "localhost"):
+            st = self._farm_mgr.status()
+            return 403, {"ok": False, "error": "farm_scale_loopback_only", **st, "farm": st}
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+        model_id = str(payload.get("model_id") or "").strip()
+        if "count" not in payload:
+            raise ProtocolError("count is required (integer >= 0 or 'max_feasible')", status=400, code="MISSING_COUNT")
+        ctx_raw = payload.get("ctx_size")
+        ctx_size = require_int(ctx_raw, "ctx_size") if ctx_raw is not None else None
+        return self._farm_mgr.scale(model_id=model_id, count=payload["count"], ctx_size=ctx_size)
+
+    def _validate_btc_address_in_weights(self, address: str) -> dict[str, Any]:
+        """Validate Bitcoin Bech32m (`bc1p`), Bech32 (`bc1q`), or Base58Check strictly in weights."""
+        addr = address.strip()
+        if not addr:
+            return {"valid": False, "error": "empty_address", "bech32m_verified_in_weights": False, "bech32_verified_in_weights": False, "address_spec": "none"}
+        low = addr.lower()
+        if low.startswith(("bc1", "tb1", "bcrt1")):
+            bres = self.engine.verify_bech32_weights(addr)
+            if bres.get("valid"):
+                spec = str(bres.get("spec") or "")
+                return {
+                    "valid": True,
+                    "bech32m_verified_in_weights": (spec == "bech32m"),
+                    "bech32_verified_in_weights": True,
+                    "address_spec": spec,
+                    "details": bres,
+                }
+            return {
+                "valid": False,
+                "error": str(bres.get("error", "invalid_bech32")),
+                "bech32m_verified_in_weights": False,
+                "bech32_verified_in_weights": False,
+                "address_spec": "invalid",
+            }
+        # Legacy Base58Check (P2PKH `1...` / P2SH `3...` / testnet `m`/`n`/`2`) verified strictly in weights!
+        b58 = self.engine.verify_base58check_weights(addr)
+        if b58.get("valid"):
+            return {
+                "valid": True,
+                "bech32m_verified_in_weights": False,
+                "bech32_verified_in_weights": False,
+                "address_spec": "base58check",
+                "details": b58,
+            }
+        return {
+            "valid": False,
+            "error": str(b58.get("error", "invalid_btc_address")),
+            "bech32m_verified_in_weights": False,
+            "bech32_verified_in_weights": False,
+            "address_spec": "invalid",
+        }
+
+    def wallet_challenge(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Issue weight-hashed auth challenge for UniSat / OKX / Xverse / Leather / ephemeral wallets."""
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+
+        wallet_type = str(payload.get("wallet_type") or "ephemeral").strip().lower()
+        if wallet_type not in VALID_WALLET_TYPES:
+            raise ProtocolError(
+                f"Unsupported wallet_type {wallet_type!r}; expected one of {VALID_WALLET_TYPES}",
+                status=400,
+                code="INVALID_WALLET_TYPE",
+            )
+        role = str(payload.get("role") or "buyer").strip().lower()
+        if role not in VALID_WALLET_ROLES:
+            raise ProtocolError(
+                f"Unsupported role {role!r}; expected one of {VALID_WALLET_ROLES}",
+                status=400,
+                code="INVALID_WALLET_ROLE",
+            )
+
+        raw_addr = str(payload.get("address") or "").strip()
+        gen_ephem = bool(payload.get("generate_ephemeral", False)) or (wallet_type == "ephemeral" and not raw_addr)
+        ephem_sec: bytes | None = None
+        ephem_pub: bytes | None = None
+
+        if gen_ephem:
+            if wallet_type != "ephemeral":
+                raise ProtocolError("generate_ephemeral is only allowed for wallet_type='ephemeral'", status=400, code="INVALID_WALLET_TYPE")
+            ephem_sec, ephem_pub = keypair_from_seed(self.engine)
+            raw_addr = encode_p2tr_address(ephem_pub)
+
+        addr_chk = self._validate_btc_address_in_weights(raw_addr)
+        if not addr_chk["valid"]:
+            raise ProtocolError(
+                f"Invalid Bitcoin address {raw_addr!r}: {addr_chk.get('error', 'invalid')}",
+                status=400,
+                code="INVALID_WALLET_ADDRESS",
+                details={"address_check": addr_chk},
+            )
+
+        now_ts = int(time.time())
+        nonce_hex = self.engine.sha256_bytes(os.urandom(32)).hex()[:32]
+        challenge_id = f"wch-{nonce_hex[:16]}"
+        message = f"pay4inference/v1/auth|{challenge_id}|{wallet_type}|{role}|{raw_addr}|{nonce_hex}"
+        msg_sha256 = self.engine.sha256_full(message.encode("utf-8")).hex()
+        expires_at = now_ts + WALLET_CHALLENGE_TTL_SEC
+
+        with self._lock:
+            self._wallet_challenges = {
+                cid: ch for cid, ch in self._wallet_challenges.items() if ch["expires_at"] > now_ts
+            }
+            self._wallet_challenges[challenge_id] = {
+                "challenge_id": challenge_id,
+                "address": raw_addr,
+                "wallet_type": wallet_type,
+                "role": role,
+                "message": message,
+                "message_sha256": msg_sha256,
+                "nonce_hex": nonce_hex,
+                "bech32m_verified_in_weights": bool(addr_chk["bech32m_verified_in_weights"]),
+                "bech32_verified_in_weights": bool(addr_chk["bech32_verified_in_weights"]),
+                "address_spec": addr_chk["address_spec"],
+                "created_at": now_ts,
+                "expires_at": expires_at,
+                "used": False,
+            }
+
+        resp: dict[str, Any] = {
+            "challenge_id": challenge_id,
+            "address": raw_addr,
+            "wallet_type": wallet_type,
+            "role": role,
+            "message": message,
+            "message_sha256": msg_sha256,
+            "nonce_hex": nonce_hex,
+            "bech32m_verified_in_weights": bool(addr_chk["bech32m_verified_in_weights"]),
+            "bech32_verified_in_weights": bool(addr_chk["bech32_verified_in_weights"]),
+            "address_spec": addr_chk["address_spec"],
+            "expires_at": expires_at,
+        }
+        if ephem_sec is not None and ephem_pub is not None:
+            sig_hex = sign_schnorr(self.engine, ephem_sec, message.encode("utf-8")).hex()
+            resp["pubkey_hex"] = ephem_pub.hex()
+            resp["signature"] = sig_hex
+            resp["sig_scheme"] = "bip340"
+            resp["ephemeral"] = {
+                "address": raw_addr,
+                "pubkey_hex": ephem_pub.hex(),
+                "signature": sig_hex,
+                "sig_scheme": "bip340",
+            }
+        return resp
+
+    def wallet_create_session(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Verify wallet challenge response and register an authenticated Buyer/Provider session."""
+        if not isinstance(payload, dict):
+            raise ProtocolError("Body must be a JSON object", status=400, code="INVALID_BODY")
+
+        challenge_id = str(payload.get("challenge_id") or "").strip()
+        address = str(payload.get("address") or "").strip()
+        wallet_type = str(payload.get("wallet_type") or "").strip().lower()
+        role = str(payload.get("role") or "").strip().lower()
+        signature = str(payload.get("signature") or "").strip()
+        pubkey_hex = str(payload.get("pubkey_hex") or "").strip().lower()
+        sig_scheme = str(payload.get("sig_scheme") or "").strip().lower()
+
+        if not challenge_id or not address or not signature:
+            raise ProtocolError("challenge_id, address, and signature are required", status=400, code="MISSING_WALLET_FIELDS")
+
+        now_ts = int(time.time())
+        with self._lock:
+            ch = self._wallet_challenges.get(challenge_id)
+            if ch is None:
+                raise ProtocolError("Unknown or expired wallet challenge_id", status=400, code="UNKNOWN_WALLET_CHALLENGE")
+            if ch["used"]:
+                raise ProtocolError("Wallet challenge_id already consumed", status=409, code="WALLET_CHALLENGE_REPLAY")
+            if ch["expires_at"] < now_ts:
+                raise ProtocolError("Wallet challenge expired", status=400, code="WALLET_CHALLENGE_EXPIRED")
+            if ch["address"] != address or ch["wallet_type"] != wallet_type or ch["role"] != role:
+                raise ProtocolError(
+                    "Session fields (address/wallet_type/role) do not match issued challenge",
+                    status=400,
+                    code="WALLET_CHALLENGE_MISMATCH",
+                )
+
+        # Verify BIP-340 strictly in weights when sig_scheme=="bip340" or ephemeral wallet
+        use_bip340 = (sig_scheme == "bip340") or (wallet_type == "ephemeral")
+        sig_verified_in_weights = False
+        if use_bip340:
+            if not pubkey_hex:
+                raise ProtocolError("pubkey_hex is required for BIP-340 / ephemeral verification", status=400, code="MISSING_PUBKEY")
+            try:
+                pub_b = bytes.fromhex(pubkey_hex)
+                sig_b = bytes.fromhex(signature)
+            except ValueError as exc:
+                raise ProtocolError(f"Invalid BIP-340 hex: {exc}", status=401, code="INVALID_WALLET_SIGNATURE") from exc
+            if len(pub_b) == 33 and pub_b[0] in (2, 3):
+                pub_b = pub_b[1:]
+            if len(pub_b) != 32 or len(sig_b) != 64:
+                raise ProtocolError("BIP-340 requires 32-byte x-only pubkey and 64-byte signature", status=401, code="INVALID_WALLET_SIGNATURE")
+            if not verify_schnorr(self.engine, pub_b, sig_b, ch["message"].encode("utf-8")):
+                raise ProtocolError("BIP-340 wallet signature failed verification in sha256.* weights", status=401, code="INVALID_WALLET_SIGNATURE")
+            if ch["bech32m_verified_in_weights"]:
+                expected_addr = encode_p2tr_address(pub_b)
+                if expected_addr.lower() != address.lower():
+                    raise ProtocolError(
+                        "Taproot bc1p address does not match BIP-340 pubkey",
+                        status=401,
+                        code="WALLET_PUBKEY_ADDRESS_MISMATCH",
+                    )
+            sig_verified_in_weights = True
+            sig_scope = "bip340_verified_in_weights"
+            honesty_note = "BIP-340 Schnorr signature and Taproot bc1p address verified strictly in safetensors weights."
+        else:
+            if len(signature) < 16 or len(signature) > 1024:
+                raise ProtocolError("Wallet signature length out of bounds", status=401, code="INVALID_WALLET_SIGNATURE")
+            sig_scope = "bip322_wallet_sig_recorded"
+            honesty_note = (
+                "Browser extension BIP-322 / message signature recorded for session binding; "
+                "address checksum verified strictly in weights (remote extension signing key custody stays in browser)."
+            )
+
+        sig_digest = self.engine.sha256_full(signature.encode("utf-8")).hex()
+        session_id = f"wsess-{self.engine.sha256_bytes(f'{challenge_id}|{sig_digest[:16]}'.encode('utf-8')).hex()[:16]}"
+
+        session = {
+            "session_id": session_id,
+            "challenge_id": challenge_id,
+            "address": address,
+            "wallet_type": wallet_type,
+            "role": role,
+            "pubkey_hex": pubkey_hex,
+            "bech32m_verified_in_weights": ch["bech32m_verified_in_weights"],
+            "bech32_verified_in_weights": ch["bech32_verified_in_weights"],
+            "address_spec": ch["address_spec"],
+            "signature_verified_in_weights": sig_verified_in_weights,
+            "signature_scope": sig_scope,
+            "signature_sha256": sig_digest,
+            "honesty_note": honesty_note,
+            "created_at": now_ts,
+            "expires_at": now_ts + WALLET_SESSION_TTL_SEC,
+        }
+
+        with self._lock:
+            if ch["used"]:
+                raise ProtocolError("Wallet challenge_id already consumed", status=409, code="WALLET_CHALLENGE_REPLAY")
+            ch["used"] = True
+            self._wallet_sessions[session_id] = session
+            self._wallet_session_order.append(session_id)
+            active_cnt = sum(1 for s in self._wallet_sessions.values() if s["expires_at"] > now_ts)
+
+        return {"session": session, "active_sessions_count": active_cnt}
+
+    def wallet_list_sessions(self) -> list[dict[str, Any]]:
+        now_ts = int(time.time())
+        with self._lock:
+            return [
+                dict(self._wallet_sessions[sid])
+                for sid in reversed(self._wallet_session_order)
+                if sid in self._wallet_sessions and self._wallet_sessions[sid]["expires_at"] > now_ts
+            ]
+
+    def wallet_sessions_summary(self) -> dict[str, Any]:
+        active = self.wallet_list_sessions()
+        return {
+            "active_count": len(active),
+            "buyers": sum(1 for s in active if s["role"] == "buyer"),
+            "providers": sum(1 for s in active if s["role"] == "provider"),
+            "sessions": active[:20],
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -5167,12 +7769,43 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
+    def _cors_headers(self) -> dict[str, str]:
+        cfg = self.server.exchange.cors_origin
+        req_origin = (self.headers.get("Origin") or "").strip()
+        hdrs: dict[str, str] = {
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": (
+                "Content-Type, Accept, Authorization, X-Caller-Id, X-Payment-Rail, "
+                "X-Payment-Proof, X-QWork-Stamp, X-ZKAPI-Voucher, X-QWC-Escrow, "
+                "X-Pay4VWork-Job-Id, X-Pay4VWork-Worker-Id"
+            ),
+            "Access-Control-Expose-Headers": "WWW-Authenticate, X-Protocol",
+            "Access-Control-Max-Age": "600",
+        }
+        if cfg == "*":
+            hdrs["Access-Control-Allow-Origin"] = "*"
+        else:
+            allowed = [o.strip() for o in cfg.split(",") if o.strip()]
+            if req_origin and req_origin in allowed:
+                hdrs["Access-Control-Allow-Origin"] = req_origin
+                hdrs["Vary"] = "Origin"
+        return hdrs
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        for k, v in self._cors_headers().items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _send_json(self, status: int, obj: dict[str, Any], extra_headers: dict[str, str] | None = None) -> None:
         raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("X-Protocol", PROTOCOL_VERSION)
+        for k, v in self._cors_headers().items():
+            self.send_header(k, v)
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -5187,7 +7820,7 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:",
+            "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http: https:",
         )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
@@ -5241,6 +7874,24 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/v1/telemetry/universe":
             self._send_json(200, ex.telemetry_universe())
+            return
+        if path == "/v1/farm/status":
+            self._send_json(200, ex.farm_status())
+            return
+        if path == "/v1/graph-rail/messages":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            op_f = (qs.get("op") or [""])[0].strip()
+            jid_f = (qs.get("job_id") or [""])[0].strip()
+            lim_raw = (qs.get("limit") or ["100"])[0].strip()
+            try:
+                lim_f = max(1, min(500, int(lim_raw)))
+            except ValueError:
+                lim_f = 100
+            self._send_json(200, ex.graph_rail_messages(op=op_f, job_id=jid_f, limit=lim_f))
+            return
+        if path == "/v1/wallet/sessions":
+            ss = ex.wallet_list_sessions()
+            self._send_json(200, {"count": len(ss), "active_sessions_count": len(ss), "sessions": ss})
             return
         if path == "/v1/workers":
             ws = ex.list_workers()
@@ -5300,6 +7951,8 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
                     str(body.get("payer_id") or ""),
                     body.get("amount_sats"),
                     funding_ref=str(body.get("funding_txid") or ""),
+                    buyer_wallet_address=str(body.get("buyer_wallet_address") or ""),
+                    btc_txid=str(body.get("btc_txid") or ""),
                 )
                 self._send_json(200, res)
                 return
@@ -5337,6 +7990,12 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
             if path == "/v1/ui/demo-jury":
                 self._send_json(200, ex.ui_demo_jury(body))
                 return
+            if path == "/v1/ui/demo-reexec-consensus":
+                self._send_json(200, ex.ui_demo_reexec_consensus(body))
+                return
+            if path == "/v1/ui/demo-model-substitution-slash":
+                self._send_json(200, ex.ui_demo_model_substitution_slash(body))
+                return
             if path == "/v1/ui/register-quick":
                 self._send_json(201, ex.ui_register_quick(body))
                 return
@@ -5344,7 +8003,19 @@ class _Pay4VWorkRequestHandler(http.server.BaseHTTPRequestHandler):
                 st, resp = ex.local_gpu_switch(body, remote_ip=remote_ip)
                 self._send_json(st, resp)
                 return
+            if path == "/v1/farm/scale":
+                st, resp = ex.farm_scale(body, remote_ip=remote_ip)
+                self._send_json(st, resp)
+                return
+            if path == "/v1/wallet/challenge":
+                self._send_json(200, ex.wallet_challenge(body))
+                return
+            if path == "/v1/wallet/session":
+                self._send_json(200, ex.wallet_create_session(body))
+                return
             self._send_json(404, {"error": "NOT_FOUND", "path": path})
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            return
         except ProtocolError as exc:
             self._handle_protocol_error(exc)
         except ConservationValidationError as exc:
@@ -5390,7 +8061,7 @@ class _WorkerSignerHandler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = urllib.parse.urlsplit(self.path).path.rstrip("/")
-        if path != "/v1/sign-receipt":
+        if path not in ("/v1/sign-receipt", "/v1/sign-p4i"):
             self.send_response(404)
             self.end_headers()
             return
@@ -5398,13 +8069,23 @@ class _WorkerSignerHandler(http.server.BaseHTTPRequestHandler):
         raw = self.rfile.read(min(length, 65_536))
         try:
             body = json.loads(raw.decode("utf-8"))
-            sig_hex = sign_work_receipt(
-                self.server.engine,
-                self.server.seckey,
-                str(body["job_id"]),
-                str(body["pogt_root"]),
-                str(body["output_hash"]),
-            )
+            if path == "/v1/sign-p4i":
+                env_id_hex = str(body["envelope_id"]).strip().lower()
+                ver = str(body.get("version") or "p4i/v2").strip().lower()
+                prefix = b"p4i/v2/sig|" if ver == "p4i/v2" else b"p4i/v1/sig|"
+                sig_hex = sign_schnorr(
+                    self.server.engine,
+                    self.server.seckey,
+                    prefix + bytes.fromhex(env_id_hex),
+                ).hex()
+            else:
+                sig_hex = sign_work_receipt(
+                    self.server.engine,
+                    self.server.seckey,
+                    str(body["job_id"]),
+                    str(body["pogt_root"]),
+                    str(body["output_hash"]),
+                )
             out = json.dumps(
                 {"signature_hex": sig_hex, "pubkey_hex": self.server.pubkey.hex()},
                 separators=(",", ":"),
@@ -5458,7 +8139,23 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--local-model-catalog",
         type=Path,
         default=None,
-        help="Optional allowlisted local GPU models JSON enabling loopback-only POST /v1/workers/local-switch",
+        help="Optional allowlisted local GPU models JSON enabling loopback-only farm & local GPU switcher",
+    )
+    ap.add_argument(
+        "--cors-origin",
+        default="*",
+        help="CORS Access-Control-Allow-Origin ('*' or comma-separated allowlist e.g. 'https://aichat.fyi')",
+    )
+    ap.add_argument(
+        "--graph-rail-poll",
+        action="store_true",
+        help="Enable zero-tunnel background read-only polling of aichat.fyi/graph/feed.json for p4i/v2 envelopes",
+    )
+    ap.add_argument(
+        "--graph-poll-interval-sec",
+        type=float,
+        default=15.0,
+        help="Polling interval in seconds when --graph-rail-poll is enabled (default: 15.0)",
     )
     ap.add_argument("--self-test", action="store_true", help="Print shard attestation & status JSON and exit")
     return ap
@@ -5479,6 +8176,9 @@ def main(argv: list[str] | None = None) -> int:
         allow_live_aichat=args.allow_live_aichat,
         benchmarks_json_path=args.benchmarks_json,
         local_model_catalog_path=args.local_model_catalog,
+        cors_origin=args.cors_origin,
+        graph_rail_poll=args.graph_rail_poll,
+        graph_poll_interval_sec=args.graph_poll_interval_sec,
     )
     if args.self_test:
         print(json.dumps(exchange.status_snapshot(), indent=2, ensure_ascii=False))

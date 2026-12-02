@@ -28,6 +28,20 @@ natively baked 50-tool mid-thought Ergo `<ctrl0>`..`<ctrl4>`/`<ctrl100>` chat te
 - `assemble.py` / `merge_ergo_qwencoin.py` — 1-command local/cluster assemblers and vLLM/SGLang launch helpers.
 - `ERGO-QWENCOIN-QUALIFICATION-RECEIPT.json` / `circuits-shard-receipt.json` — Recorded bit-exact qualification and cryptographic provenance receipts.
 
+## Local Qwencoin-Only Swarm Fleet & Cognitive Engine (`ergo/local-fleet/`)
+
+Portable local workstation router, harness-agnostic native cognitive engine, and standalone OS supervisor for running a strict Qwencoin-family-only fleet paired with a pinned `staccs/Ergo-dspark-Qwencoin` native AMD HIP daemon (`:19400`, `62` BF16 tensors) and the unquantized `236`-tensor cryptographic circuit core (`164` SHA-256 + `72` QWork/1, plus `16` `aichat.fyi` tables = `252` tensors in `model-qwencoin-circuits.safetensors`, zero `hashlib`):
+
+- `qwen_goose_router.py` — OpenAI-compatible `:19410` router enforcing Qwencoin-family-only backends (`64K`-context `Inkling-2-Mini-QWork-IQ4` thinking slots, `0-thinking`-rated fast slots including `Qwen3-4B-Instruct-2507-Qwencoin` `Q4_K_M` & `inkling-iq4-zero-think`, and `Qwen3.5-9B-Qwencoin` `Q4_K_M`), KV-warm session pinning, parallel spillover, `/swarm/roster`, `/swarm/classify`, `/swarm/fanout`, and live `huggingface.co/staccs` catalog sync (`/hf/catalog`, `/hf/refresh`).
+- `swarm_topology_classifier.py` — Deterministic `<0.5ms` resource-aware 6-topology classifier (`single-zero`, `single-low`, `single-deep`, `draft-verify`, `parallel-map-reduce`, `best-of-n-consensus`) with KV-safe proactive advisor injection and automatic resource degradation.
+- `qwencoin_thought_engine.py` — Harness-agnostic native cognitive engine working in any OpenAI-compatible client with zero external tools configured (`<sha256>`, `<sha256d>`, `<qwork>`, `<ergo>`, `<btc>`, `<ord>`, `<aichat_routes>`, `<aichat_get>`, `<aichat_post>`, `<graph_post>`, `<swarm_fanout>`, plus Qwen3 `<tool_call>` compatibility; withdrawals always refused, trade writes fail-closed `dry_run=True` unless explicitly enabled locally, zero `hashlib`).
+- `keep_staccs_fleet_alive.py` + `start_qwencoin_fleet.ps1` / `stop_qwencoin_fleet.ps1` / `status_qwencoin_fleet.ps1` / `install_qwencoin_fleet_task.ps1` — Standalone OS service supervisor with RAM headroom guards and optional `qwencoind`/`ord` supervision.
+- `p4i_fleet_worker.py` — Live 2-party bit-exact `p4i/v2` consensus worker for [`https://aichat.fyi/infer`](https://aichat.fyi/infer) (BIP-340 signed asks, commit-reveal + independent re-execution, `75/15/6/4` settlement split).
+- `staccs_self_awareness.py` / `qwencoin_swarm_mcp.py` — Live `huggingface.co/staccs` catalog sync, weight-resident circuit wrapper, and zero-dependency stdio MCP server for Goose/agent harnesses.
+- `test_qwencoin_only_fleet.py` — Regression test suite covering Qwencoin-family policy, 6-topology classification, KV-safe routing, cognitive engine tags & safety gates, and live circuit execution.
+
+Verified quantized GGUF companions on Hugging Face: [`staccs/Qwen3-4B-Instruct-2507-Qwencoin`](https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin) (`Q4_K_M`, `2.33 GiB`), [`staccs/Qwen3.5-9B-Qwencoin`](https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin) (`Q4_K_M`, `5.38 GiB`), [`staccs/inkling-2-mini-iq4nl-qwork-v2`](https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2) (`IQ4_NL`, `16.42 GiB`), and [`staccs/inkling-2-mini-q8-qwork-v2`](https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2) (`Q8_0`, `25.91 GiB`).
+
 ## Quickstart
 
 ```bash

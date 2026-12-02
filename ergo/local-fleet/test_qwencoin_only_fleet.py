@@ -1,0 +1,3051 @@
+#!/usr/bin/env python3
+"""Unit tests for the strict Qwencoin-family-only local Goose/Swarm fleet policy.
+
+Safe to run alongside live coordinator daemons (binds ONLY ephemeral port 0 sockets
+and never touches ports 19400-19410 or kills any running processes).
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import keep_staccs_fleet_alive as keeper  # noqa: E402
+import p4i_fleet_worker as p4i  # noqa: E402
+import qwen_goose_router as router  # noqa: E402
+import qwencoin_thought_engine as thought_eng  # noqa: E402
+import staccs_self_awareness as awareness  # noqa: E402
+import swarm_topology_classifier as topo_cls  # noqa: E402
+
+
+class _MockModelServer:
+    """Ephemeral OpenAI/Ollama-compatible mock server bound to 127.0.0.1:0."""
+
+    def __init__(
+        self,
+        models_payload: dict[str, Any],
+        *,
+        require_auth: bool = False,
+        reply_text: str = "ok-qwencoin",
+        reasoning_text: str = "",
+        delay_s: float = 0.0,
+        stream_delay_s: float = 0.0,
+        ctx_overflow_max_msgs: int = 0,
+        scripted_replies: list[tuple[str, str]] | None = None,
+        scripted_stream_tokens: list[list[tuple[str, str]]] | None = None,
+    ) -> None:
+        self.models_payload = models_payload
+        self.require_auth = require_auth
+        self.reply_text = reply_text
+        self.reasoning_text = reasoning_text
+        self.delay_s = delay_s
+        self.stream_delay_s = stream_delay_s
+        self.ctx_overflow_max_msgs = ctx_overflow_max_msgs
+        self.scripted_replies = list(scripted_replies) if scripted_replies else []
+        self.scripted_stream_tokens = list(scripted_stream_tokens) if scripted_stream_tokens else []
+        self._reply_idx = 0
+        self.last_chat_req: dict[str, Any] | None = None
+        self.chat_reqs: list[dict[str, Any]] = []
+        parent = self
+
+        class _H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                if self.path.split("?")[0] == "/v1/models":
+                    if parent.require_auth and self.headers.get("Authorization") != "Bearer local":
+                        self.send_response(401)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    raw = json.dumps(parent.models_payload).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_POST(self) -> None:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n > 0 else b"{}"
+                req = json.loads(body.decode("utf-8"))
+                parent.last_chat_req = req
+                parent.chat_reqs.append(req)
+                model_id = str(req.get("model") or "inkling-iq4")
+                msgs = req.get("messages") or []
+                if parent.ctx_overflow_max_msgs > 0 and len(msgs) > parent.ctx_overflow_max_msgs:
+                    err = json.dumps({
+                        "error": {
+                            "code": 400,
+                            "message": "request (34582 tokens) exceeds the available context size (32768 tokens), try increasing it",
+                            "type": "exceed_context_size_error",
+                        }
+                    }).encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                    return
+                if req.get("stream") and parent.scripted_stream_tokens:
+                    tok_seq = parent.scripted_stream_tokens[min(parent._reply_idx, len(parent.scripted_stream_tokens) - 1)]
+                    parent._reply_idx += 1
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    for t_rc, t_cc in tok_seq:
+                        dl: dict[str, Any] = {}
+                        if t_rc:
+                            dl["reasoning_content"] = t_rc
+                        if t_cc:
+                            dl["content"] = t_cc
+                        ch = {
+                            "id": "chatcmpl-test",
+                            "object": "chat.completion.chunk",
+                            "created": 1700000000,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": dl, "finish_reason": None}],
+                        }
+                        self.wfile.write(f"data: {json.dumps(ch)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    chunk_done = {
+                        "id": "chatcmpl-test",
+                        "object": "chat.completion.chunk",
+                        "created": 1700000000,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    }
+                    self.wfile.write(f"data: {json.dumps(chunk_done)}\n\n".encode("utf-8"))
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                if parent.scripted_replies:
+                    cur_rc, cur_cc = parent.scripted_replies[min(parent._reply_idx, len(parent.scripted_replies) - 1)]
+                    parent._reply_idx += 1
+                else:
+                    cur_rc, cur_cc = parent.reasoning_text, parent.reply_text
+                if req.get("stream"):
+                    chunks: list[dict[str, Any]] = []
+                    if cur_rc:
+                        chunks.append({
+                            "id": "chatcmpl-test",
+                            "object": "chat.completion.chunk",
+                            "created": 1700000000,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {"reasoning_content": cur_rc}, "finish_reason": None}],
+                        })
+                    if cur_cc or not cur_rc:
+                        chunks.append({
+                            "id": "chatcmpl-test",
+                            "object": "chat.completion.chunk",
+                            "created": 1700000000,
+                            "model": model_id,
+                            "choices": [{"index": 0, "delta": {"content": cur_cc}, "finish_reason": None}],
+                        })
+                    chunk_done = {
+                        "id": "chatcmpl-test",
+                        "object": "chat.completion.chunk",
+                        "created": 1700000000,
+                        "model": model_id,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    }
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    if parent.stream_delay_s > 0:
+                        time.sleep(parent.stream_delay_s)
+                    for ch in chunks:
+                        self.wfile.write(f"data: {json.dumps(ch)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                    self.wfile.write(f"data: {json.dumps(chunk_done)}\n\n".encode("utf-8"))
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                    self.close_connection = True
+                    return
+                if parent.delay_s > 0:
+                    time.sleep(parent.delay_s)
+                msg_out: dict[str, Any] = {"role": "assistant", "content": cur_cc}
+                if cur_rc:
+                    msg_out["reasoning_content"] = cur_rc
+                out = {
+                    "id": "chatcmpl-test",
+                    "object": "chat.completion",
+                    "created": 1700000000,
+                    "model": model_id,
+                    "choices": [{"index": 0, "message": msg_out, "finish_reason": "stop"}],
+                }
+                raw = json.dumps(out).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _H)
+        self.port = int(self.srv.server_address[1])
+        self.th = threading.Thread(target=self.srv.serve_forever, daemon=True)
+
+    def __enter__(self) -> _MockModelServer:
+        self.th.start()
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+class _FakeErgo:
+    ready = True
+    backend = "hip"
+    error = ""
+    audit = {"model": "staccs/Ergo-dspark-Qwencoin", "backend": "hip", "tensors": 62, "circuits_present": True}
+
+    def __init__(self) -> None:
+        self.probes: list[str] = []
+
+    def probe(self, prompt: str) -> dict[str, Any]:
+        self.probes.append(prompt)
+        return {
+            "ok": True,
+            "model": "staccs/Ergo-dspark-Qwencoin",
+            "backend": "hip",
+            "prompt": prompt,
+            "sha256": "e1" * 32,
+            "elapsed_ms": 1.2,
+            "tensors_touched": 62,
+        }
+
+
+class _FakeCircuits:
+    def sha256_bytes(self, data: bytes) -> dict[str, Any]:
+        return {"ok": True, "digest": "0" * 64, "elapsed_ms": 0.1}
+
+    def qwork_eval(self, hdr: str) -> dict[str, Any]:
+        return {"ok": True, "powhash": "0" * 64, "header80_hex": "0" * 160, "elapsed_ms": 0.1}
+
+
+def _make_test_router_state(
+    backends: list[dict[str, Any]],
+    *,
+    request_log_path: Path | None = None,
+    ram_free_gib: float = 36.0,
+    p4i_busy: bool = False,
+    thought_engine: Any = None,
+) -> router.AutoRouterState:
+    """Create an isolated AutoRouterState without touching GPU/disk or scanning live ports."""
+    st = object.__new__(router.AutoRouterState)
+    st.ergo = _FakeErgo()
+    st.circuits = _FakeCircuits()
+    st.circuits_info = {"ready": True, "sha256_tensors": 164, "qwork_tensors": 72, "zero_hashlib": True}
+    st.thought_engine = (
+        thought_engine
+        if thought_engine is not None
+        else thought_eng.QwencoinThoughtEngine(circuits=st.circuits, ergo_callback=st.ergo.probe)
+    )
+    st._thought_summary_cache = (0.0, {})
+    st._skip_node_probes = True
+    st.hf_catalog = {"models": [], "spaces": [], "datasets": [], "collections": []}
+    st.awareness_prompt = awareness.build_self_awareness_prompt(st.hf_catalog)
+    st.lock = threading.Lock()
+    st.backends = list(backends)
+    st.inflight = {b["port"]: 0 for b in backends}
+    st.active_reqs = {}
+    st._req_seq = 0
+    st.prefix_port = {}
+    st.heavy_kv_ports = {}
+    st.cold_prefill_sem = threading.Semaphore(1)
+    st.recent_reqs = []
+    st.request_log_path = request_log_path
+    st._ram_free_override = ram_free_gib
+    st._p4i_busy_override = p4i_busy
+    st.total_requests = 0
+    st.total_circuit_runs = 0
+    st.stop_event = threading.Event()
+    st.write_status = lambda: None  # type: ignore[method-assign]
+    st.refresh_backends = lambda: [b for b in st.backends if router.is_qwencoin_family_model(str(b.get("model") or ""))]  # type: ignore[method-assign]
+    return st
+
+
+class TestQwencoinOnlyFilter(unittest.TestCase):
+    def test_is_qwencoin_family_model_allows_verified_tokens_case_insensitive(self) -> None:
+        allowed = [
+            "inkling-iq4",
+            "inkling-2-mini-qwork-iq4",
+            "Inkling-2-Mini-IQ4_NL",
+            "qwen3-4b-qwencoin",
+            "qwen3.5-9b-qwencoin",
+            "Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+            "Qwen3.6-35B-A3B-Qwencoin",
+            "staccs/Ergo-dspark-Qwencoin",
+            "ERGO-DSPARK-HIP",
+            "qwork-verifier-v2",
+            "QWORK-MINER",
+        ]
+        for mid in allowed:
+            with self.subTest(model_id=mid):
+                self.assertTrue(router.is_qwencoin_family_model(mid))
+
+    def test_is_qwencoin_family_model_rejects_generic_models(self) -> None:
+        rejected = [
+            "llama3",
+            "llama3:latest",
+            "llama-3.1-8b-instruct",
+            "mistral",
+            "mistral-7b-instruct",
+            "mixtral-8x7b",
+            "qwen2.5-7b-instruct",
+            "qwen3-4b-instruct",
+            "deepseek-r1",
+            "gemma2:9b",
+            "phi3:mini",
+            "gpt-4o",
+            "local-model",
+            "",
+            "   ",
+        ]
+        for mid in rejected:
+            with self.subTest(model_id=mid):
+                self.assertFalse(router.is_qwencoin_family_model(mid))
+
+    def test_probe_backend_rejects_non_qwencoin_servers(self) -> None:
+        for payload in (
+            {"data": [{"id": "llama3"}]},
+            {"data": [{"id": "mistral"}]},
+            {"data": [{"id": "qwen2.5-7b-instruct"}]},
+            {"models": [{"name": "llama3:latest"}, {"name": "mistral:7b"}]},
+            {"data": []},
+        ):
+            with _MockModelServer(payload) as srv:
+                res = router.probe_backend(srv.port)
+                self.assertIsNone(res, f"Expected None for generic payload {payload}, got {res}")
+
+    def test_probe_backend_accepts_verified_qwencoin_family_servers(self) -> None:
+        cases = [
+            ({"data": [{"id": "inkling-iq4"}]}, "inkling-iq4"),
+            ({"data": [{"id": "Inkling-2-Mini-QWork-IQ4"}]}, "Inkling-2-Mini-QWork-IQ4"),
+            ({"data": [{"id": "qwen3-4b-qwencoin"}]}, "qwen3-4b-qwencoin"),
+            ({"data": [{"id": "staccs/Ergo-dspark-Qwencoin"}]}, "staccs/Ergo-dspark-Qwencoin"),
+            ({"models": [{"name": "QWork-Verifier-V2"}]}, "QWork-Verifier-V2"),
+            # Multi-model server (e.g. Ollama): skips llama3 and selects ONLY the verified Qwencoin model
+            ({"data": [{"id": "llama3"}, {"id": "staccs/qwen3.5-9b-qwencoin"}]}, "staccs/qwen3.5-9b-qwencoin"),
+        ]
+        for payload, expected_id in cases:
+            with _MockModelServer(payload, require_auth=True) as srv:
+                res = router.probe_backend(srv.port)
+                self.assertIsNotNone(res)
+                assert res is not None
+                self.assertEqual(res["port"], srv.port)
+                self.assertEqual(res["model"], expected_id)
+                self.assertTrue(res["qwencoin_family"])
+
+    def test_probe_backend_rejects_standard_ports_8080_8000_11434_when_generic(self) -> None:
+        class _FakeResp:
+            status = 200
+
+            def __init__(self, body: dict[str, Any]) -> None:
+                self._raw = json.dumps(body).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                pass
+
+        for port, generic_id in ((8080, "llama3"), (8000, "mistral-7b"), (11434, "qwen2.5:14b")):
+            with mock.patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": generic_id}]})):
+                self.assertIsNone(router.probe_backend(port))
+
+        with mock.patch("urllib.request.urlopen", return_value=_FakeResp({"data": [{"id": "qwen3-4b-qwencoin"}]})):
+            ok_11434 = router.probe_backend(11434)
+            self.assertIsNotNone(ok_11434)
+            assert ok_11434 is not None
+            self.assertEqual(ok_11434["farm"], "ollama")
+            self.assertEqual(ok_11434["model"], "qwen3-4b-qwencoin")
+
+
+class TestRouterContractAndHeaders(unittest.TestCase):
+    def test_endpoints_advertise_swarm_autorouter_and_qwencoin_only_policy(self) -> None:
+        with _MockModelServer({"data": [{"id": "inkling-iq4"}]}) as mock_bk:
+            st = _make_test_router_state([
+                {"port": mock_bk.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "Bearer local", "qwencoin_family": True},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "Bearer local", "qwencoin_family": True},
+                {"port": 19404, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "Bearer local", "qwencoin_family": True},
+            ])
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            port = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 1. GET /fleet
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/fleet", timeout=5) as r:
+                    fleet = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Role"), "swarm-subagent-autorouter")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Policy"), "qwencoin-family-only")
+                self.assertTrue(fleet["qwencoin_only_policy"])
+                self.assertEqual(fleet["router_role"], "swarm-subagent-autorouter")
+                self.assertEqual(fleet["router_policy"], "qwencoin-family-only")
+                self.assertTrue(fleet["swarm"]["qwencoin_only_policy"])
+
+                # 2. GET /swarm/roster
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/swarm/roster", timeout=5) as r:
+                    roster = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Role"), "swarm-subagent-autorouter")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Policy"), "qwencoin-family-only")
+                self.assertTrue(roster["qwencoin_only_policy"])
+                self.assertEqual(roster["router_role"], "swarm-subagent-autorouter")
+                self.assertEqual(roster["router_policy"], "qwencoin-family-only")
+
+                # 3. GET /v1/models
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=5) as r:
+                    models = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Role"), "swarm-subagent-autorouter")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Policy"), "qwencoin-family-only")
+                self.assertEqual(models["router_role"], "swarm-subagent-autorouter")
+                self.assertEqual(models["router_policy"], "qwencoin-family-only")
+                self.assertTrue(models["qwencoin_only_policy"])
+                ids = {m["id"] for m in models["data"]}
+                self.assertIn("inkling-iq4", ids)
+                self.assertIn("inkling-2-mini-qwork-iq4", ids)
+                self.assertIn("qwen3-4b-qwencoin", ids)
+
+                # 4. POST /v1/chat/completions (non-streaming) using inkling-2-mini-qwork-iq4 alias
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "inkling-2-mini-qwork-iq4",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "ping"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    body = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Role"), "swarm-subagent-autorouter")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Policy"), "qwencoin-family-only")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Model"), "inkling-iq4")
+                self.assertEqual(body["choices"][0]["message"]["content"], "ok-qwencoin")
+
+                # 5. POST /v1/chat/completions (streaming SSE)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": "swarm-verifier",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "ping"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("X-Qwen-Router-Role"), "swarm-subagent-autorouter")
+                self.assertEqual(resp.getheader("X-Qwen-Router-Policy"), "qwencoin-family-only")
+                raw_sse = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertIn("ok-qwencoin", raw_sse)
+                self.assertIn("[DONE]", raw_sse)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_pick_backend_defense_in_depth_never_routes_non_qwencoin(self) -> None:
+        st = _make_test_router_state([
+            {"port": 8080, "model": "llama3", "farm": "local-qwencoin", "auth": ""},
+            {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "Bearer local"},
+        ])
+        bk, _ = st.pick_backend("llama3")
+        self.assertEqual(bk["port"], 19403)
+        self.assertEqual(bk["model"], "qwen3-4b-qwencoin")
+
+        st_only_bad = _make_test_router_state([
+            {"port": 8080, "model": "llama3", "farm": "local-qwencoin", "auth": ""},
+            {"port": 11434, "model": "mistral", "farm": "ollama", "auth": ""},
+        ])
+        with self.assertRaises(RuntimeError):
+            st_only_bad.pick_backend("qwen-auto", boot_wait_s=0.0)
+
+
+class TestFleetKeeperAndAwareness(unittest.TestCase):
+    def test_keeper_fleet_spec_q4_4b_and_qwencoin_only_guard(self) -> None:
+        by_port = {spec[0]: spec for spec in keeper.FLEET_SPEC}
+        # :19401 + :19402 = 2x Inkling IQ4
+        self.assertIn("inkling", by_port[19401][1].lower())
+        self.assertIn("inkling", by_port[19402][1].lower())
+        # :19403 = quantized Q4_K_M Qwen3-4B (2.33 GiB, NOT 7.50 GiB BF16!)
+        port3, alias3, gguf3, min_gib3, _, _, _ = by_port[19403]
+        self.assertEqual(port3, 19403)
+        self.assertEqual(alias3, "qwen3-4b-qwencoin")
+        self.assertTrue(gguf3.endswith(r"quants\Qwen3-4B-Instruct-2507-Qwencoin-Q4_K_M.gguf"))
+        self.assertNotIn("bf16", gguf3.lower())
+        self.assertLessEqual(min_gib3, 2.3)
+        self.assertTrue(keeper.file_is_ready(gguf3, min_gib3, settle_s=0.0))
+        # :19404 = Qwen3.5-9B Q4_K_M ready on disk
+        self.assertTrue(keeper.file_is_ready(by_port[19404][2], by_port[19404][3], settle_s=0.0))
+        # :19405 + :19406 = hot-loadable Q4_K_M paths inside quants/
+        self.assertTrue(by_port[19405][2].endswith(r"quants\Qwen3-Coder-30B-A3B-Instruct-Qwencoin-Q4_K_M.gguf"))
+        self.assertTrue(by_port[19406][2].endswith(r"quants\Qwen3.6-35B-A3B-Qwencoin-Q4_K_M.gguf"))
+        # Every spec entry passes Qwencoin-family-only guard
+        for _, alias, gguf, *_ in keeper.FLEET_SPEC:
+            self.assertTrue(keeper.is_qwencoin_family_spec(alias, gguf))
+        # Generic models strictly refused
+        self.assertFalse(keeper.is_qwencoin_family_spec("llama3", r"C:\models\llama3-8b.gguf"))
+        self.assertFalse(keeper.is_qwencoin_family_spec("mistral", r"C:\models\mistral-7b.gguf"))
+        self.assertIsNone(keeper.spawn_one(19409, "llama3", r"C:\models\llama3-8b.gguf", 4096, 0))
+
+    def test_keeper_max_packing_fallback_19405_19406_and_headroom(self) -> None:
+        self.assertEqual(keeper.MIN_HEADROOM_GIB, 16.0)
+        self.assertEqual(keeper.FALLBACK_MIN_FREE_GIB, 38.0)
+        by_port = {spec[0]: spec for spec in keeper.FLEET_SPEC}
+        # Primary 30B/35B require >= 40 GiB free RAM (zero spawn/kill thrash!)
+        self.assertEqual(by_port[19405][4], 40.0)
+        self.assertEqual(by_port[19406][4], 40.0)
+
+        # When heavy 30B/35B Q4_K_M files are absent:
+        #   - free RAM >= 38 GiB -> packs :19405 inkling-iq4-zero-think (rbudget=0) & :19406 inkling-iq4 (rbudget=192)
+        #   - free RAM <  38 GiB -> returns None to prevent RAM thrash and preserve >= 16 GiB headroom
+        expected_fallback = {
+            19405: ("inkling-iq4-zero-think", 0, "zero"),
+            19406: ("inkling-iq4", 192, "thinking"),
+        }
+        for port, (exp_alias, exp_budget, exp_rating) in expected_fallback.items():
+            with mock.patch.object(
+                keeper,
+                "file_is_ready",
+                side_effect=lambda p, mg, settle_s=2.0: p == keeper.INKLING_GGUF,
+            ):
+                picked_ok = keeper.resolve_slot_spec(by_port[port], avail_gib=38.0, settle_s=0.0)
+                self.assertIsNotNone(picked_ok)
+                assert picked_ok is not None
+                self.assertEqual(picked_ok[0], port)
+                self.assertEqual(picked_ok[1], exp_alias)
+                self.assertEqual(picked_ok[2], keeper.INKLING_GGUF)
+                self.assertEqual(picked_ok[6], exp_budget)
+                self.assertEqual(keeper.thinking_rating_for_budget(picked_ok[6]), exp_rating)
+
+                picked_low = keeper.resolve_slot_spec(by_port[port], avail_gib=37.9, settle_s=0.0)
+                self.assertIsNone(picked_low)
+
+        # When primary Q4_K_M exists on disk and RAM >= 40 GiB -> prefers 30B Coder / 35B over fallback
+        with mock.patch.object(keeper, "file_is_ready", return_value=True):
+            c30 = keeper.resolve_slot_spec(by_port[19405], avail_gib=40.0, settle_s=0.0)
+            self.assertIsNotNone(c30)
+            assert c30 is not None
+            self.assertEqual(c30[1], "qwen3-coder-30b-qwencoin")
+
+            c35 = keeper.resolve_slot_spec(by_port[19406], avail_gib=40.0, settle_s=0.0)
+            self.assertIsNotNone(c35)
+            assert c35 is not None
+            self.assertEqual(c35[1], "qwen3.6-35b-qwencoin")
+
+    def test_keeper_spawn_flags_zero_think_and_no_reasoning_preserve(self) -> None:
+        captured: list[list[str]] = []
+
+        class _FakeProc:
+            pid = 99999
+
+            def poll(self) -> None:
+                return None
+
+        def _fake_popen(cmd: list[str], **kwargs: Any) -> _FakeProc:
+            captured.append(list(cmd))
+            return _FakeProc()
+
+        with mock.patch.object(keeper.subprocess, "Popen", side_effect=_fake_popen), mock.patch.object(keeper, "healthy", return_value=True):
+            keeper.spawn_one(19403, "qwen3-4b-qwencoin", keeper.QWEN3_4B_Q4, 32768, 0)
+            keeper.spawn_one(19401, "inkling-iq4", keeper.INKLING_GGUF, 32768, 192)
+
+        # Zero-think backend uses --reasoning off --reasoning-budget 0
+        self.assertIn("--reasoning", captured[0])
+        self.assertIn("off", captured[0])
+        self.assertIn("--reasoning-budget", captured[0])
+        self.assertEqual(captured[0][captured[0].index("--reasoning-budget") + 1], "0")
+        # Thinking backend includes --no-reasoning-preserve
+        self.assertIn("--reasoning", captured[1])
+        self.assertIn("on", captured[1])
+        self.assertIn("--no-reasoning-preserve", captured[1])
+
+    def test_self_awareness_prompt_deterministic_and_mentions_policy_and_fleet(self) -> None:
+        p1 = awareness.build_self_awareness_prompt()
+        p2 = awareness.build_self_awareness_prompt()
+        self.assertEqual(p1, p2)  # 100% KV-cache-safe deterministic prompt
+        for needle in (
+            "qwencoin-family-only",
+            "qwencoin_only_policy",
+            "swarm-subagent-autorouter",
+            "Ergo-dspark-Qwencoin",
+            "Inkling-2-Mini-QWork-IQ4",
+            "Qwen3-4B-Qwencoin",
+            "Qwen3.5-9B-Qwencoin",
+            "236-tensor",
+            "SHA-256",
+            "QWork",
+        ):
+            self.assertIn(needle, p1)
+
+
+class TestP4IFleetWorker(unittest.TestCase):
+    def test_select_pair_handles_updated_aliases_and_rejects_generic_models(self) -> None:
+        # 1. Two inkling-iq4 ports
+        pair = p4i.select_pair_from_backends([
+            {"port": 19401, "model": "inkling-iq4"},
+            {"port": 19402, "model": "inkling-iq4"},
+            {"port": 19403, "model": "qwen3-4b-qwencoin"},
+            {"port": 19404, "model": "qwen3.5-9b-qwencoin"},
+        ])
+        self.assertIsNotNone(pair)
+        assert pair is not None
+        self.assertEqual((pair[0]["port"], pair[1]["port"], pair[2]), (19401, 19402, 4))
+
+        # 2. Two inkling-2-mini-qwork-iq4 ports
+        pair2 = p4i.select_pair_from_backends([
+            {"port": 19401, "model": "inkling-2-mini-qwork-iq4"},
+            {"port": 19402, "model": "inkling-2-mini-qwork-iq4"},
+        ])
+        self.assertIsNotNone(pair2)
+        assert pair2 is not None
+        self.assertEqual((pair2[0]["port"], pair2[1]["port"], pair2[2]), (19401, 19402, 2))
+
+        # 3. Mixed rolling aliases (inkling-iq4 + inkling-2-mini-qwork-iq4)
+        pair_mix = p4i.select_pair_from_backends([
+            {"port": 19401, "model": "inkling-iq4"},
+            {"port": 19402, "model": "inkling-2-mini-qwork-iq4"},
+        ])
+        self.assertIsNotNone(pair_mix)
+        assert pair_mix is not None
+        self.assertEqual((pair_mix[0]["port"], pair_mix[1]["port"], pair_mix[2]), (19401, 19402, 2))
+
+        # 4. Never pair mixed thinking inkling-iq4 with zero-think inkling-iq4-zero-think!
+        self.assertIsNone(p4i.select_pair_from_backends([
+            {"port": 19401, "model": "inkling-iq4"},
+            {"port": 19405, "model": "inkling-iq4-zero-think"},
+        ]))
+        pair_clean = p4i.select_pair_from_backends([
+            {"port": 19401, "model": "inkling-iq4"},
+            {"port": 19402, "model": "inkling-iq4"},
+            {"port": 19403, "model": "qwen3-4b-qwencoin"},
+            {"port": 19405, "model": "inkling-iq4-zero-think"},
+        ])
+        self.assertIsNotNone(pair_clean)
+        assert pair_clean is not None
+        self.assertEqual((pair_clean[0]["port"], pair_clean[1]["port"], pair_clean[2]), (19401, 19402, 4))
+
+        # 5. Non-Qwencoin models strictly ignored even when duplicated
+        self.assertIsNone(p4i.select_pair_from_backends([
+            {"port": 8080, "model": "llama3"},
+            {"port": 8081, "model": "llama3"},
+            {"port": 11434, "model": "mistral"},
+        ]))
+
+    def _make_signed_ticket(self, *, max_sats: int, cap_sats: int = 500, spent_sats: int = 25) -> dict[str, Any]:
+        sec, pid = p4i.qwg_win.keypair(b"unit-test-buyer-seed-qwencoin")
+        t: dict[str, Any] = {
+            "v": p4i.P4I_VERSION,
+            "op": "p4i_ticket",
+            "job_id": "p4i-test-001",
+            "buyer_pubkey": pid.hex(),
+            "cap_sats": cap_sats,
+            "spent_sats": spent_sats,
+            "nonce": 1,
+            "prompt_sha256": p4i.sha256_hex("hello qwencoin"),
+            "max_sats": max_sats,
+            "decoding_spec": {"max_tokens": 64},
+            "deposit_txid": "0" * 64,
+            "ts": int(time.time()),
+        }
+        digest = p4i.sha256(p4i.P4I_TAG_TICKET + p4i.canonical({k: t.get(k) for k in p4i.P4I_TICKET_FIELDS}))
+        t["sig"] = p4i.qwg_win.sign_schnorr(sec, digest).hex()
+        return t
+
+    def test_check_ticket_and_spot_drift_resilience(self) -> None:
+        # Valid ticket at floor max_sats=25 accepted
+        t25 = self._make_signed_ticket(max_sats=25, cap_sats=500, spent_sats=25)
+        self.assertEqual(p4i.check_ticket(t25), (True, "ok"))
+        # Minor spot drift (item says 50 sats, ticket signed max_sats=25) -> settles cleanly at 25, NEVER rejected!
+        self.assertEqual(p4i.resolve_settlement_spot(t25, {"spot_sats": 50}), 25)
+        self.assertEqual(p4i.resolve_settlement_spot(t25, {"spot_sats": 25}), 25)
+
+        # Valid ticket with slippage headroom (max_sats=75) settles at clearing spot (25 or 50)
+        t75 = self._make_signed_ticket(max_sats=75, cap_sats=500, spent_sats=75)
+        self.assertEqual(p4i.check_ticket(t75), (True, "ok"))
+        self.assertEqual(p4i.resolve_settlement_spot(t75, {"spot_sats": 25}), 25)
+        self.assertEqual(p4i.resolve_settlement_spot(t75, {"spot_sats": 50}), 50)
+        self.assertEqual(p4i.resolve_settlement_spot(t75, {"spot_sats": 100}), 75)
+
+        # Ticket below 25 sat idle floor rejected cleanly
+        t10 = self._make_signed_ticket(max_sats=10, cap_sats=500, spent_sats=10)
+        self.assertEqual(p4i.check_ticket(t10), (False, "below_idle_floor"))
+
+
+class TestClassifierTopologiesSwarmAndKeepalive(unittest.TestCase):
+    def _healthy_fleet_state(self) -> dict[str, Any]:
+        return {
+            "total_slots": 5,
+            "idle_slots": 5,
+            "zero_think_idle": 2,
+            "thinking_idle": 3,
+            "ram_free_gib": 26.5,
+            "p4i_busy": False,
+            "slots": [
+                {"port": 19401, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19402, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "thinking_rating": "zero", "idle": True, "inflight": 0},
+                {"port": 19404, "model": "qwen3.5-9b-qwencoin", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19405, "model": "inkling-iq4-zero-think", "thinking_rating": "zero", "idle": True, "inflight": 0},
+            ],
+        }
+
+    def test_six_topologies_and_sub_half_ms_latency(self) -> None:
+        fs = self._healthy_fleet_state()
+
+        # 1. single-zero (short greeting/lookup)
+        d0 = topo_cls.classify_topology([{"role": "user", "content": "hey, what is qwencoin?"}], [], "qwen-auto", {}, fs)
+        self.assertEqual(d0["topology"], "single-zero")
+        self.assertEqual((d0["tier"], d0["thinking_budget"], d0["backend_rating_pref"]), ("zero", 0, "zero"))
+        self.assertFalse(d0["swarm_eligible"])
+
+        # 2. single-low (medium 260-char single-goal prompt)
+        med = "Summarize the key differences in how Qwencoin's local Goose fleet caches prompt prefixes across turns for everyday chat sessions without needing multiple passes or external network calls. Keep the summary concise and practical for an operator reviewing logs."
+        self.assertGreaterEqual(len(med), 180)
+        self.assertLessEqual(len(med), 700)
+        d_low = topo_cls.classify_topology([{"role": "user", "content": med}], [], "qwen-auto", {}, fs)
+        self.assertEqual(d_low["topology"], "single-low")
+        self.assertEqual((d_low["tier"], d_low["thinking_budget"]), ("low", 48))
+
+        # 3. single-deep (complex single-thread refactor/code block)
+        d_deep = topo_cls.classify_topology(
+            [{"role": "user", "content": "Refactor this helper:\n```python\ndef add(a, b): return a + b\n```"}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_deep["topology"], "single-deep")
+        self.assertEqual((d_deep["tier"], d_deep["thinking_budget"]), ("deep", 192))
+
+        # 4. draft-verify (high-stakes correctness / proof / audit)
+        d_ver = topo_cls.classify_topology(
+            [{"role": "user", "content": "Prove that sqrt(2) is irrational and verify every step."}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_ver["topology"], "draft-verify")
+        self.assertTrue(d_ver["swarm_eligible"])
+        self.assertEqual(d_ver["swarm_action"], "auto_execute")
+        self.assertEqual(len(d_ver["recommended_slots"]), 2)
+        self.assertEqual(d_ver["recommended_slots"][0]["role"], "author")
+        self.assertEqual(d_ver["recommended_slots"][1]["role"], "verifier")
+        self.assertEqual(d_ver["recommended_slots"][1]["thinking_rating"], "zero")
+
+        # 5. parallel-map-reduce (comparative / numbered multi-item)
+        d_mr = topo_cls.classify_topology(
+            [{"role": "user", "content": "Compare Qwen3-4B-Qwencoin vs Qwen3.5-9B-Qwencoin vs Inkling-2-Mini-QWork-IQ4 on speed and RAM"}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_mr["topology"], "parallel-map-reduce")
+        self.assertTrue(d_mr["swarm_eligible"])
+        self.assertLessEqual(d_mr["max_parallel_width"], 3)
+        self.assertGreaterEqual(len(d_mr["subtasks"]), 2)
+
+        # 6. best-of-n-consensus (architecture / tradeoff / design)
+        d_cons = topo_cls.classify_topology(
+            [{"role": "user", "content": "What is the best way to architect a multi-tenant KV router and what are the tradeoffs?"}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_cons["topology"], "best-of-n-consensus")
+        self.assertTrue(d_cons["swarm_eligible"])
+        self.assertEqual(len(d_cons["recommended_slots"]), 2)
+        # Diverse models preferred (inkling-iq4 + qwen3.5-9b-qwencoin)
+        self.assertNotEqual(d_cons["recommended_slots"][0]["model"], d_cons["recommended_slots"][1]["model"])
+
+        # Latency gate: < 0.5 ms average over 100 classifications
+        t0 = time.perf_counter()
+        for _ in range(100):
+            topo_cls.classify_topology([{"role": "user", "content": "Prove sqrt(2) is irrational"}], [], "qwen-auto", {}, fs)
+        avg_ms = ((time.perf_counter() - t0) * 1000.0) / 100.0
+        self.assertLess(avg_ms, 0.5, f"Classifier too slow: {avg_ms:.3f} ms/call")
+
+    def test_resource_degradation_to_single_deep(self) -> None:
+        prompt = [{"role": "user", "content": "Audit this Schnorr verifier — is this right?"}]
+
+        # idle_slots < 2 -> degrades cleanly
+        fs_busy = dict(self._healthy_fleet_state(), idle_slots=1, thinking_idle=1, zero_think_idle=0)
+        d1 = topo_cls.classify_topology(prompt, [], "qwen-auto", {}, fs_busy)
+        self.assertEqual(d1["topology"], "single-deep")
+        self.assertEqual(d1["degraded_from"], "draft-verify")
+        self.assertFalse(d1["swarm_eligible"])
+        self.assertEqual(d1["swarm_action"], "none")
+
+        # ram_free_gib < 16.0 -> degrades cleanly
+        fs_ram = dict(self._healthy_fleet_state(), ram_free_gib=14.5)
+        d2 = topo_cls.classify_topology(prompt, [], "qwen-auto", {}, fs_ram)
+        self.assertEqual(d2["topology"], "single-deep")
+        self.assertEqual(d2["degraded_from"], "draft-verify")
+        self.assertFalse(d2["swarm_eligible"])
+
+        # p4i_busy == True -> degrades cleanly
+        fs_p4i = dict(self._healthy_fleet_state(), p4i_busy=True)
+        d3 = topo_cls.classify_topology(prompt, [], "qwen-auto", {}, fs_p4i)
+        self.assertEqual(d3["topology"], "single-deep")
+        self.assertEqual(d3["degraded_from"], "draft-verify")
+        self.assertFalse(d3["swarm_eligible"])
+
+    def test_kv_safe_proactive_swarm_advisor_leaves_system_prompt_untouched(self) -> None:
+        fs = self._healthy_fleet_state()
+        sys_text = "SYSTEM PROMPT WITH 51 TOOLS — MUST STAY BYTE-IDENTICAL FOR WARM KV CACHE"
+        msgs = [
+            {"role": "system", "content": sys_text},
+            {"role": "user", "content": "Verify this BIP-340 signature math and check my edge cases."},
+        ]
+        tools = [{"type": "function", "function": {"name": "swarm_fanout"}}]
+        dec = topo_cls.classify_topology(msgs, tools, "qwen-auto", {}, fs)
+        self.assertEqual(dec["topology"], "draft-verify")
+        self.assertTrue(dec["swarm_eligible"])
+        self.assertEqual(dec["swarm_action"], "proactive_advise")
+
+        injected = topo_cls.inject_swarm_advisor_into_last_user(
+            msgs, dec, tool_names=topo_cls.extract_tool_names(tools)
+        )
+        self.assertEqual(injected[0]["content"], sys_text)  # Byte-for-byte untouched!
+        self.assertIn("[Router Swarm Advisor:", injected[-1]["content"])
+        self.assertIn("draft-verify", injected[-1]["content"])
+        self.assertIn("`swarm_fanout`", injected[-1]["content"])
+
+        # Without swarm_fanout tool, advisor points to HTTP endpoint instead of nonexistent tool
+        note_no_fanout = topo_cls.build_swarm_advisor_note(dec, tool_names=["developer__shell"])
+        self.assertNotIn("invoke `swarm_fanout`", note_no_fanout)
+        self.assertIn("POST http://127.0.0.1:19410/swarm/fanout", note_no_fanout)
+
+        # With namespaced Goose MCP tool qwencoin-swarm__swarm_fanout, advisor mentions swarm_fanout
+        note_mcp_fanout = topo_cls.build_swarm_advisor_note(dec, tool_names=["qwencoin-swarm__swarm_fanout"])
+        self.assertIn("invoke `swarm_fanout`", note_mcp_fanout)
+
+    def test_smart_kv_preservation_zero_think_routing_and_parallel_spillover(self) -> None:
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="from-thinking") as bk_think,
+            _MockModelServer({"data": [{"id": "inkling-iq4-zero-think"}]}, reply_text="from-zero-think") as bk_zero,
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                req_log = Path(td) / "router-requests.jsonl"
+                st = _make_test_router_state(
+                    [
+                        {"port": bk_think.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                        {"port": bk_zero.port, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                    ],
+                    request_log_path=req_log,
+                )
+                srv = ThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+                rport = int(srv.server_address[1])
+                th = threading.Thread(target=srv.serve_forever, daemon=True)
+                th.start()
+                try:
+                    # 1. /swarm/roster & /fleet expose thinking_rating + zero_think_backends
+                    with urllib.request.urlopen(f"http://127.0.0.1:{rport}/swarm/roster", timeout=5) as r:
+                        roster = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(roster["zero_think_count"], 1)
+                    self.assertEqual(roster["zero_think_backends"][0]["model"], "inkling-iq4-zero-think")
+
+                    # 2. Tool-less short prompt -> routes directly to 0-thinking rated backend with budget=0
+                    req1 = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "qwen-auto",
+                            "stream": False,
+                            "messages": [{"role": "user", "content": "hi there"}],
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req1, timeout=5) as r:
+                        body1 = json.loads(r.read().decode("utf-8"))
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Topology"), "single-zero")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Tier"), "zero")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Thinking-Budget"), "0")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Backend-Rating"), "zero")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Model"), "inkling-iq4-zero-think")
+                    self.assertEqual(body1["choices"][0]["message"]["content"], "from-zero-think")
+                    assert bk_zero.last_chat_req is not None
+                    self.assertEqual(bk_zero.last_chat_req["reasoning_budget"], 0)
+                    self.assertFalse(bk_zero.last_chat_req["chat_template_kwargs"]["enable_thinking"])
+
+                    # 3. Heavy tool caller (Goose / @amd) with short prompt -> keeps warm sticky-KV thinking slot + budget=0!
+                    tools = [{"type": "function", "function": {"name": "developer__shell"}}]
+                    for turn in range(2):
+                        req_g = urllib.request.Request(
+                            f"http://127.0.0.1:{rport}/v1/chat/completions",
+                            data=json.dumps({
+                                "model": "qwen-auto",
+                                "stream": False,
+                                "tools": tools,
+                                "messages": [
+                                    {"role": "system", "content": "You are @amd"},
+                                    {"role": "user", "content": "status?"},
+                                ],
+                            }).encode("utf-8"),
+                            headers={"Content-Type": "application/json", "X-No-Awareness": "1", "X-Subagent-Id": "goose-main"},
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req_g, timeout=5) as r:
+                            self.assertEqual(r.headers.get("X-Qwen-Router-Tier"), "zero")
+                            self.assertEqual(r.headers.get("X-Qwen-Router-Thinking-Budget"), "0")
+                            self.assertEqual(r.headers.get("X-Qwen-Router-Model"), "inkling-iq4")
+                            if turn == 1:
+                                self.assertEqual(r.headers.get("X-Qwen-Router-KV-Warm"), "1")
+
+                    # 4. X-Thinking-Mode override & explicit caller reasoning_budget preserved
+                    req_ov = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "qwen-auto",
+                            "stream": False,
+                            "reasoning_budget": 77,
+                            "messages": [{"role": "user", "content": "hi"}],
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1", "X-Thinking-Mode": "deep"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_ov, timeout=5) as r:
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Tier"), "deep")
+                        self.assertEqual(r.headers.get("X-Qwen-Router-Thinking-Budget"), "77")
+
+                    # 5. POST /swarm/classify endpoint
+                    req_cls = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/swarm/classify",
+                        data=json.dumps({"prompt": "Prove sqrt(2) is irrational and verify every step."}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req_cls, timeout=5) as r:
+                        cls_res = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(cls_res["topology"], "draft-verify")
+                    self.assertTrue(cls_res["swarm_eligible"])
+                    self.assertIn("elapsed_ms", cls_res)
+
+                    # 6. Rolling router-requests.jsonl + recent_requests contain all required telemetry fields
+                    lines = [json.loads(ln) for ln in req_log.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                    self.assertGreaterEqual(len(lines), 4)
+                    for k in (
+                        "ts", "requested_model", "routed_model", "port", "subagent_id",
+                        "topology", "tier", "thinking_budget", "backend_rating",
+                        "swarm_eligible", "swarm_action", "assign_reason",
+                        "kv_warm", "msgs", "tools", "circuit_runs", "ttft_ms", "total_ms", "status",
+                    ):
+                        self.assertIn(k, lines[-1])
+                finally:
+                    srv.shutdown()
+                    srv.server_close()
+
+        # 7. Parallel spillover: when Inkling slots (:19401/:19402) are busy, qwen-auto spills to idle fast/zero slots!
+        st_spill = _make_test_router_state([
+            {"port": 19401, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19402, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            {"port": 19404, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19405, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+        ])
+        st_spill.inflight[19401] = 1
+        st_spill.inflight[19402] = 1
+        bk_sp1, _ = st_spill.pick_backend("qwen-auto", tier="deep", prefer_zero_backend=False)
+        self.assertEqual(bk_sp1["port"], 19404)  # Spilled to idle thinking 9B instead of queueing behind busy Inkling!
+        self.assertTrue(bk_sp1["assign_reason"].startswith("spillover_idle:"))
+        bk_sp2, _ = st_spill.pick_backend("qwen-auto", tier="low", prefer_zero_backend=False)
+        self.assertEqual(bk_sp2["port"], 19405)  # Spilled to idle 26B Inkling zero-think!
+        bk_sp3, _ = st_spill.pick_backend("qwen-auto", tier="low", prefer_zero_backend=False)
+        self.assertEqual(bk_sp3["port"], 19403)  # Spilled to idle 4B!
+
+    def test_live_draft_verify_auto_execute_and_sse_keepalive_and_inflight(self) -> None:
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="Proof draft: assume p/q in lowest terms...", delay_s=0.15, stream_delay_s=0.25) as bk_author,
+            _MockModelServer({"data": [{"id": "inkling-iq4-zero-think"}]}, reply_text="VERDICT: PASS — proof is airtight.") as bk_verifier,
+        ):
+            st = _make_test_router_state([
+                {"port": bk_author.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_verifier.port, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 1. Live non-streaming draft-verify auto-execution + inflight visibility check
+                box: dict[str, Any] = {}
+
+                def _call_dv() -> None:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "qwen-auto",
+                            "stream": False,
+                            "messages": [{"role": "user", "content": "Prove sqrt(2) is irrational and verify every step."}],
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1", "X-Subagent-Id": "math-lead"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        box["body"] = json.loads(r.read().decode("utf-8"))
+                        box["headers"] = dict(r.headers)
+
+                t_dv = threading.Thread(target=_call_dv)
+                t_dv.start()
+                time.sleep(0.05)
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/swarm/roster", timeout=5) as r:
+                    live_roster = json.loads(r.read().decode("utf-8"))
+                self.assertGreaterEqual(len(live_roster["inflight_requests"]), 1)
+                self.assertEqual(live_roster["inflight_requests"][0]["topology"], "draft-verify")
+                t_dv.join(timeout=10)
+
+                hdrs = {k.lower(): v for k, v in box["headers"].items()}
+                self.assertEqual(hdrs.get("x-qwen-router-topology"), "draft-verify")
+                self.assertEqual(hdrs.get("x-qwen-router-swarm-eligible"), "1")
+                self.assertEqual(hdrs.get("x-qwen-router-swarm-action"), "auto_execute")
+                self.assertEqual(len(box["body"]["swarm_execution"]["participants"]), 2)
+                self.assertIn("Proof draft", box["body"]["choices"][0]["message"]["content"])
+                self.assertIn("VERDICT: PASS", box["body"]["choices"][0]["message"]["reasoning_content"])
+                # Author ran with budget=192, Verifier ran with budget=0
+                self.assertEqual(bk_author.chat_reqs[-1]["reasoning_budget"], 192)
+                self.assertEqual(bk_verifier.chat_reqs[-1]["reasoning_budget"], 0)
+
+                # 2. Live streaming SSE keepalive (: keepalive\n\n) during slow prefill (#502)
+                with mock.patch.object(router, "SSE_KEEPALIVE_S", 0.08):
+                    conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                    conn.request(
+                        "POST",
+                        "/v1/chat/completions",
+                        body=json.dumps({
+                            "model": "inkling-iq4",
+                            "stream": True,
+                            "messages": [{"role": "user", "content": "slow prefill test"}],
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    )
+                    resp = conn.getresponse()
+                    self.assertEqual(resp.status, 200)
+                    raw_sse = resp.read().decode("utf-8", "replace")
+                    conn.close()
+                self.assertIn(": keepalive", raw_sse)
+                self.assertIn("Proof draft", raw_sse)
+                self.assertIn("[DONE]", raw_sse)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_regressions_510_tool_loop_kv_domain_nouns_idle2_sse_swarm_and_quiet_server(self) -> None:
+        fs = self._healthy_fleet_state()
+
+        # Bug 1: Multi-turn tool loop (last_role == "tool") MUST short-circuit BEFORE swarm classification
+        #        to single-low (budget=48, swarm_action="none", ZERO mutation of earlier user message!)
+        tool_loop_msgs = [
+            {"role": "system", "content": "You are @amd"},
+            {"role": "user", "content": "Prove theorem A and verify bug B; also compare X vs Y vs Z."},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "function": {"name": "swarm_roster"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "{\"total_slots\": 5}"},
+        ]
+        tools = [{"type": "function", "function": {"name": "qwencoin-swarm__swarm_fanout"}}]
+        d_tool = topo_cls.classify_topology(tool_loop_msgs, tools, "qwen-auto", {}, fs)
+        self.assertEqual(d_tool["topology"], "single-low")
+        self.assertEqual((d_tool["tier"], d_tool["thinking_budget"]), ("low", 48))
+        self.assertFalse(d_tool["swarm_eligible"])
+        self.assertEqual(d_tool["swarm_action"], "none")
+        # classify_request stays consistent too
+        self.assertEqual(router.classify_request(tool_loop_msgs, tools, "qwen-auto", {})[:2], ("low", 48))
+
+        # Bug 2: Qwencoin domain nouns ("proof of work", "proof of stake", "zero-knowledge proof",
+        #        bare "consensus", bare "cryptography") MUST NOT falsely trigger draft-verify!
+        for q in (
+            "Can you summarize the difference between QWork/1 proof of work and standard Bitcoin double SHA-256?",
+            "Explain Qwencoin consensus and cryptography in two sentences.",
+            "How does proof of stake differ from zero-knowledge proofs?",
+        ):
+            with self.subTest(domain_question=q):
+                dq = topo_cls.classify_topology([{"role": "user", "content": q}], [], "qwen-auto", {}, fs)
+                self.assertNotEqual(dq["topology"], "draft-verify")
+                self.assertEqual(dq["topology"], "single-zero")
+                self.assertEqual(dq["thinking_budget"], 0)
+
+        # Bug 3: parallel-map-reduce with 3 subtasks and idle_slots == 2 MUST NOT degrade!
+        fs_idle2 = {
+            "total_slots": 5,
+            "idle_slots": 2,
+            "zero_think_idle": 1,
+            "thinking_idle": 1,
+            "ram_free_gib": 25.0,
+            "p4i_busy": False,
+            "slots": [
+                {"port": 19401, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": False, "inflight": 1},
+                {"port": 19402, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "thinking_rating": "zero", "idle": True, "inflight": 0},
+            ],
+        }
+        three_part = "1. Check fleet status\n2. Summarize HF catalog\n3. Check p4i market"
+        d_mr2 = topo_cls.classify_topology([{"role": "user", "content": three_part}], [], "qwen-auto", {}, fs_idle2, is_stream=True)
+        self.assertEqual(d_mr2["topology"], "parallel-map-reduce")
+        self.assertTrue(d_mr2["swarm_eligible"])
+        self.assertIsNone(d_mr2["degraded_from"])
+        self.assertEqual(d_mr2["max_parallel_width"], 2)
+        # Bug 4: tools == 0 + stream=True gets auto_execute for ALL 3 swarm topologies!
+        self.assertEqual(d_mr2["swarm_action"], "auto_execute")
+
+        d_cons_sse = topo_cls.classify_topology(
+            [{"role": "user", "content": "Architect a multi-tenant KV cache router and evaluate the tradeoffs."}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+            is_stream=True,
+        )
+        self.assertEqual(d_cons_sse["topology"], "best-of-n-consensus")
+        self.assertEqual(d_cons_sse["swarm_action"], "auto_execute")
+
+        # Bug 4 live SSE execution for BOTH parallel-map-reduce & best-of-n-consensus on mocked backends
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="synthesized-flagship-answer") as bk1,
+            _MockModelServer({"data": [{"id": "qwen3.5-9b-qwencoin"}]}, reply_text="peer-9b-slice-answer") as bk2,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="fast-4b-slice-answer") as bk3,
+        ):
+            st = _make_test_router_state([
+                {"port": bk1.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk2.port, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk3.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 4a. SSE stream=True parallel-map-reduce
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": three_part}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("X-Qwen-Router-Topology"), "parallel-map-reduce")
+                self.assertEqual(resp.getheader("X-Qwen-Router-Swarm-Action"), "auto_execute")
+                sse_mr = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertIn("[swarm:parallel-map-reduce", sse_mr)
+                self.assertIn("synthesized-flagship-answer", sse_mr)
+                self.assertIn("data: [DONE]", sse_mr)
+
+                # 4b. SSE stream=True best-of-n-consensus
+                conn2 = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn2.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "Architect a local swarm router and evaluate the tradeoffs."}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp2 = conn2.getresponse()
+                self.assertEqual(resp2.status, 200)
+                self.assertEqual(resp2.getheader("X-Qwen-Router-Topology"), "best-of-n-consensus")
+                self.assertEqual(resp2.getheader("X-Qwen-Router-Swarm-Action"), "auto_execute")
+                sse_cons = resp2.read().decode("utf-8", "replace")
+                conn2.close()
+                self.assertIn("[swarm:best-of-n-consensus", sse_cons)
+                self.assertIn("synthesized-flagship-answer", sse_cons)
+                self.assertIn("data: [DONE]", sse_cons)
+
+                # 4c. Live tool-loop turn does NOT mutate earlier user message with advisor note
+                req_tl = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": False,
+                        "tools": tools,
+                        "messages": tool_loop_msgs,
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_tl, timeout=5) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Topology"), "single-low")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Thinking-Budget"), "48")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Swarm-Action"), "none")
+                assert bk1.last_chat_req is not None
+                sent_user = bk1.last_chat_req["messages"][1]["content"]
+                self.assertNotIn("[Router Swarm Advisor:", sent_user)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        # Bug 5: QuietThreadingHTTPServer suppresses ConnectionResetError / BrokenPipeError / ConnectionAbortedError
+        import io
+        q_srv = object.__new__(router.QuietThreadingHTTPServer)
+        for err_cls in (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+            buf = io.StringIO()
+            with mock.patch("sys.stderr", buf):
+                try:
+                    raise err_cls("client disconnected")
+                except err_cls:
+                    q_srv.handle_error(None, ("127.0.0.1", 12345))
+            self.assertEqual(buf.getvalue(), "", f"Expected silent stderr for {err_cls.__name__}")
+
+        # Genuine unexpected errors still delegate to ThreadingHTTPServer.handle_error
+        with mock.patch.object(router.ThreadingHTTPServer, "handle_error") as mock_super:
+            try:
+                raise RuntimeError("real server bug")
+            except RuntimeError:
+                q_srv.handle_error(None, ("127.0.0.1", 12345))
+            mock_super.assert_called_once()
+
+    def test_513_64k_flagship_ctx_trimmed_awareness_and_http_400_auto_compaction(self) -> None:
+        # 1. Flagships :19401 and :19402 use 65536 (64K) ctx; :19403..:19405 stay 32768
+        by_port = {spec[0]: spec for spec in keeper.FLEET_SPEC}
+        self.assertEqual(by_port[19401][5], 65536)
+        self.assertEqual(by_port[19402][5], 65536)
+        self.assertEqual(by_port[19403][5], 32768)
+        self.assertEqual(by_port[19404][5], 32768)
+        self.assertEqual(by_port[19405][5], 32768)
+
+        # 2. Trimmed self-awareness prompt <= 6500 chars while keeping ALL 66 cached models!
+        cat = awareness.load_cached_catalog()
+        prompt = awareness.build_self_awareness_prompt(cat)
+        self.assertLessEqual(len(prompt), 6500, f"Self-awareness prompt too long: {len(prompt)} chars")
+        for m in cat.get("models") or []:
+            short_id = m["id"].split("/", 1)[-1]
+            self.assertIn(short_id, prompt, f"Missing HF model in trimmed awareness: {short_id}")
+
+        # 3. compact_messages_for_ctx preserves system, latest user/tool turns, and NEVER orphans tool responses!
+        huge_tool = "X" * 3000
+        long_msgs: list[dict[str, Any]] = [
+            {"role": "system", "content": "KEEP_SYSTEM_INTACT"},
+            {"role": "user", "content": "Initial task prompt"},
+        ]
+        for i in range(1, 13):
+            long_msgs.append({
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": f"call_{i}", "type": "function", "function": {"name": "shell", "arguments": "{}"}}],
+            })
+            long_msgs.append({"role": "tool", "tool_call_id": f"call_{i}", "content": f"res_{i}:" + huge_tool})
+        compacted = router.compact_messages_for_ctx(long_msgs, drop_fraction=0.40, max_tool_chars=1200)
+        self.assertEqual(compacted[0], long_msgs[0])  # system untouched
+        self.assertLess(len(compacted), len(long_msgs))
+        # Verify ZERO orphaned role=="tool" messages (every tool follows assistant(tool_calls) or another tool)
+        for idx, m in enumerate(compacted):
+            if m["role"] == "tool":
+                self.assertGreater(idx, 0)
+                prev = compacted[idx - 1]
+                self.assertTrue(
+                    (prev["role"] == "assistant" and prev.get("tool_calls")) or prev["role"] == "tool",
+                    f"Orphaned tool message at index {idx}: prev={prev}",
+                )
+                self.assertLessEqual(len(m["content"]), 1250)
+                self.assertIn("[compacted", m["content"])
+        # Latest tool turn & initial/latest user turn preserved
+        self.assertEqual(compacted[-1]["tool_call_id"], "call_12")
+        self.assertTrue(any(m["role"] == "user" and "Initial task prompt" in m["content"] for m in compacted))
+
+        # 4. Live HTTP 400 context-overflow auto-compaction & retry on BOTH stream=False AND stream=True!
+        with _MockModelServer(
+            {"data": [{"id": "inkling-iq4"}]},
+            reply_text="recovered-after-compaction",
+            ctx_overflow_max_msgs=14,
+        ) as bk:
+            st = _make_test_router_state([
+                {"port": bk.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 4a. Non-streaming HTTP 400 -> auto-compacted -> HTTP 200 with X-Qwen-Router-Compacted: 1
+                req_ns = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "inkling-iq4",
+                        "stream": False,
+                        "messages": long_msgs,
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_ns, timeout=10) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Compacted"), "1")
+                    body_ns = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(body_ns["choices"][0]["message"]["content"], "recovered-after-compaction")
+                self.assertTrue(st.recent_reqs[-1]["compacted"])
+
+                # 4b. Streaming HTTP 400 -> auto-compacted -> HTTP 200 SSE with X-Qwen-Router-Compacted: 1
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": "inkling-iq4",
+                        "stream": True,
+                        "messages": long_msgs,
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("X-Qwen-Router-Compacted"), "1")
+                sse_txt = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertIn("recovered-after-compaction", sse_txt)
+                self.assertIn("data: [DONE]", sse_txt)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_514_swarm_warm_kv_awareness_synth_budget_zero_and_nonempty_fallback(self) -> None:
+        # Mock synthesizer returns content="" + reasoning_content="synthesized-from-reasoning" to verify non-empty fallback!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="", reasoning_text="synthesized-from-reasoning") as bk_synth,
+            _MockModelServer({"data": [{"id": "qwen3.5-9b-qwencoin"}]}, reply_text="slice-a-result") as bk_w1,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="slice-b-result") as bk_w2,
+        ):
+            st = _make_test_router_state([
+                {"port": bk_synth.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_w1.port, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_w2.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            dec_mr = topo_cls.classify_topology(
+                [{"role": "user", "content": "1. Summarize Ergo-dspark-Qwencoin\n2. Summarize Inkling-2-Mini-QWork-IQ4"}],
+                [],
+                "qwen-auto",
+                {},
+                st.live_fleet_state(),
+                is_stream=True,
+            )
+            self.assertEqual(dec_mr["topology"], "parallel-map-reduce")
+            res_mr = router.execute_swarm_topology(
+                st,
+                dec_mr,
+                [{"role": "system", "content": st.awareness_prompt}, {"role": "user", "content": "1. Summarize Ergo\n2. Summarize Inkling"}],
+                max_tokens=180,
+            )
+            self.assertIsNotNone(res_mr)
+            assert res_mr is not None
+            # (a) Every worker and synthesizer received EXACT st.awareness_prompt as messages[0] (warm KV cache!)
+            for bk_obj in (bk_w1, bk_w2, bk_synth):
+                self.assertTrue(bk_obj.chat_reqs, f"Expected backend {bk_obj.models_payload} to be called")
+                self.assertEqual(bk_obj.chat_reqs[-1]["messages"][0]["role"], "system")
+                self.assertEqual(bk_obj.chat_reqs[-1]["messages"][0]["content"], st.awareness_prompt)
+            # (b) Synthesizer ran with reasoning_budget == 0 and enable_thinking == False
+            self.assertEqual(bk_synth.chat_reqs[-1]["reasoning_budget"], 0)
+            self.assertFalse(bk_synth.chat_reqs[-1]["chat_template_kwargs"]["enable_thinking"])
+            # (c) Even when synthesizer returned content="" + reasoning_content="...", final_content is non-empty!
+            self.assertEqual(res_mr["content"], "synthesized-from-reasoning")
+
+            # Also verify draft-verify verifier receives exact st.awareness_prompt in messages[0]
+            dec_dv = topo_cls.classify_topology(
+                [{"role": "user", "content": "Prove sqrt(2) is irrational and verify every step."}],
+                [],
+                "qwen-auto",
+                {},
+                st.live_fleet_state(),
+            )
+            res_dv = router.execute_swarm_topology(
+                st,
+                dec_dv,
+                [{"role": "system", "content": st.awareness_prompt}, {"role": "user", "content": "Prove sqrt(2) is irrational."}],
+                max_tokens=180,
+            )
+            self.assertIsNotNone(res_dv)
+            assert res_dv is not None
+            self.assertTrue(len(res_dv["content"]) > 0)
+            self.assertEqual(bk_w2.chat_reqs[-1]["messages"][0]["content"], st.awareness_prompt)
+
+    def test_515_heavy_kv_port_protection_and_active_sse_inactivity_timeout(self) -> None:
+        # 1. Verify constants reflect 240s idle timeout, 900s total ceiling, 600s HTTP stream timeout
+        self.assertEqual(router.SSE_IDLE_TIMEOUT_S, 240.0)
+        self.assertEqual(router.SSE_TOTAL_DEADLINE_S, 900.0)
+        self.assertEqual(router.HTTP_STREAM_TIMEOUT_S, 600.0)
+
+        # 2. heavy_kv_ports protection in pick_backend() AND _select_recommended_slots()!
+        st = _make_test_router_state([
+            {"port": 19401, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19402, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            {"port": 19404, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19405, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+        ])
+        # Simulate @amd warming :19401 with heavy 52-tool sticky prefix
+        st.prefix_port["amd-sticky"] = 19401
+        st.mark_heavy_kv(19401, "amd-sticky")
+
+        # (a) @amd itself STILL gets instant warm hit on :19401!
+        bk_amd, warm_amd = st.pick_backend("qwen-auto", sticky_key="amd-sticky", tier="low", prefer_zero_backend=False)
+        self.assertEqual(bk_amd["port"], 19401)
+        self.assertTrue(warm_amd)
+        st.release(19401)
+
+        # (b) Another caller (different sticky_key) MUST avoid :19401 and pick :19402 instead!
+        for other_key in ("other-a", "other-b", "other-c", "default"):
+            bk_other, _ = st.pick_backend("qwen-auto", sticky_key=other_key, tier="deep", prefer_zero_backend=False)
+            self.assertNotEqual(bk_other["port"], 19401, f"Evicted @amd warm KV on :19401 for {other_key}!")
+            st.release(bk_other["port"])
+
+        # (c) classify_topology / _select_recommended_slots avoids :19401 for parallel-map-reduce synthesizer & draft-verify author!
+        fs = st.live_fleet_state()
+        self.assertIn(19401, fs["heavy_kv_ports"])
+        d_mr = topo_cls.classify_topology(
+            [{"role": "user", "content": "1. Check fleet\n2. Check HF\n3. Check p4i"}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        synth = [r for r in d_mr["recommended_slots"] if r["role"] == "synthesizer"][0]
+        self.assertEqual(synth["port"], 19402)  # Avoided :19401!
+
+        d_dv = topo_cls.classify_topology(
+            [{"role": "user", "content": "Prove sqrt(2) is irrational and verify every step."}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(d_dv["recommended_slots"][0]["port"], 19402)  # Author avoided :19401!
+
+        # 3. Active SSE stream emitting lines every 0.06s survives PAST a short idle_timeout (0.15s) without cancelling!
+        class _TrickleResp:
+            def __init__(self) -> None:
+                self._i = 0
+
+            def readline(self) -> bytes:
+                if self._i < 5:
+                    self._i += 1
+                    time.sleep(0.06)  # 5 * 0.06 = 0.30s > 0.15s idle_timeout, but each chunk resets inactivity!
+                    return f"data: {{\"tok\": {self._i}}}\n".encode("utf-8")
+                return b""
+
+        dummy_handler = object.__new__(router.make_handler(st))
+        chunks_written: list[bytes] = []
+        dummy_handler._write_chunk = lambda b: chunks_written.append(b)  # type: ignore[method-assign]
+        with mock.patch.object(router, "SSE_KEEPALIVE_S", 0.04):
+            lines = list(
+                dummy_handler._iter_lines_keepalive(
+                    _TrickleResp(),  # type: ignore[arg-type]
+                    deadline=time.monotonic() + 2.0,
+                    idle_timeout=0.15,
+                )
+            )
+        self.assertEqual(len(lines), 5)  # All 5 chunks received cleanly past 0.15s idle window!
+        self.assertGreaterEqual(len(chunks_written), 1)  # Keepalives emitted between ticks!
+
+    def test_516_heavy_same_sticky_key_stays_pinned_and_cold_prefill_serialized(self) -> None:
+        st = _make_test_router_state([
+            {"port": 19401, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19402, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            {"port": 19405, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+        ])
+        # Request #1 from @amd (tools=52, heavy_prefix=True) picks a flagship slot and marks heavy KV
+        bk1, warm1 = st.pick_backend("qwen-auto", sticky_key="amd-52-tools", tier="low", heavy_prefix=True)
+        self.assertFalse(warm1)
+        st.mark_heavy_kv(bk1["port"], "amd-52-tools")
+
+        # Request #2 from the SAME @amd sticky_key while Request #1 is STILL prefilling (inflight == 1):
+        # MUST stay pinned to bk1["port"] instead of spilling a 2nd 20K cold prefill onto a cold slot!
+        bk2, warm2 = st.pick_backend("qwen-auto", sticky_key="amd-52-tools", tier="low", heavy_prefix=True)
+        self.assertEqual(bk2["port"], bk1["port"])
+        self.assertTrue(warm2)
+        self.assertTrue(bk2["assign_reason"].startswith("sticky_kv_pin_heavy:"))
+
+        # Request #3 from a DIFFERENT subagent_id/sticky_key MUST spread cleanly to another idle slot!
+        bk_other, _ = st.pick_backend("qwen-auto", sticky_key="different-subagent", tier="low", heavy_prefix=True)
+        self.assertNotEqual(bk_other["port"], bk1["port"])
+
+        # Deep queue (inflight >= 2) on pinned slot DOES allow spilling if a 3rd same-key arrives
+        bk3, _ = st.pick_backend("qwen-auto", sticky_key="amd-52-tools", tier="low", heavy_prefix=True)
+        self.assertEqual(bk3["port"], 19405)  # Only remaining idle slot!
+
+        # Cold-prefill semaphore serializes two simultaneous cold heavy prefills on 1 GPU,
+        # releasing as soon as first SSE data: arrives!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="ok-1", stream_delay_s=0.18) as b1,
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="ok-2", stream_delay_s=0.18) as b2,
+        ):
+            st2 = _make_test_router_state([
+                {"port": b1.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": b2.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st2))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                tools = [{"type": "function", "function": {"name": f"tool_{i}"}} for i in range(5)]
+                t_start = time.perf_counter()
+
+                def _fire(sub: str, port_model: str) -> None:
+                    conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                    conn.request(
+                        "POST",
+                        "/v1/chat/completions",
+                        body=json.dumps({
+                            "model": port_model,
+                            "stream": True,
+                            "tools": tools,
+                            "messages": [{"role": "user", "content": "hi"}],
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1", "X-Subagent-Id": sub},
+                    )
+                    resp = conn.getresponse()
+                    _ = resp.read()
+                    conn.close()
+
+                t1 = threading.Thread(target=_fire, args=("sub-1", f"inkling-iq4-{b1.port}"))
+                t2 = threading.Thread(target=_fire, args=("sub-2", f"inkling-iq4-{b2.port}"))
+                t1.start()
+                t2.start()
+                t1.join(timeout=10)
+                t2.join(timeout=10)
+                elapsed = time.perf_counter() - t_start
+                # Serialized cold prefills take >= ~0.34s (2 * 0.18s) instead of overlapping (~0.18s)
+                self.assertGreaterEqual(elapsed, 0.30, f"Expected serialized cold prefills, took only {elapsed:.3f}s")
+                # Semaphore cleanly released after both finish (can acquire non-blocking!)
+                self.assertTrue(st2.cold_prefill_sem.acquire(blocking=False))
+                st2.cold_prefill_sem.release()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_519_boot_wait_zero_503_recovery_and_fast_4b_boot_first(self) -> None:
+        # 1. Boot-wait constants + fast 4B boot-first order in keep_staccs_fleet_alive.FLEET_SPEC
+        self.assertEqual(router.BOOT_WAIT_TIMEOUT_S, 45.0)
+        self.assertEqual(router.BOOT_WAIT_POLL_S, 1.5)
+        boot_ports = [spec[0] for spec in keeper.FLEET_SPEC]
+        self.assertEqual(boot_ports, [19403, 19401, 19402, 19404, 19405, 19406])
+        self.assertEqual(keeper.FLEET_SPEC[0][1], "qwen3-4b-qwencoin")
+
+        # 2. Zero-503 boot-race recovery: backends empty initially, :19403 appears after 0.1s;
+        #    also verifies any generic model seen mid-boot is ignored!
+        st = _make_test_router_state([])
+        t0 = time.monotonic()
+        calls = 0
+
+        def _staged_refresh() -> list[dict[str, Any]]:
+            nonlocal calls
+            calls += 1
+            if time.monotonic() - t0 < 0.10:
+                return [{"port": 8080, "model": "llama3", "farm": "generic", "auth": ""}]
+            ready = [
+                {
+                    "port": 19403,
+                    "model": "qwen3-4b-qwencoin",
+                    "farm": "ergo-iq4-fleet",
+                    "auth": "Bearer local",
+                    "thinking_rating": "zero",
+                }
+            ]
+            with st.lock:
+                st.backends = list(ready)
+            return list(ready)
+
+        st.refresh_backends = _staged_refresh  # type: ignore[method-assign]
+        bk, warm = st.pick_backend("qwen-auto", boot_wait_s=0.3)
+        elapsed = time.monotonic() - t0
+        self.assertEqual(bk["port"], 19403)
+        self.assertEqual(bk["model"], "qwen3-4b-qwencoin")
+        self.assertFalse(warm)
+        self.assertGreaterEqual(calls, 2)
+        self.assertLess(elapsed, 0.35)
+
+        # 3. Still raises RuntimeError (-> HTTP 503) if no verified Qwencoin backend appears within boot_wait_s
+        st_empty = _make_test_router_state([])
+        t1 = time.monotonic()
+        with self.assertRaises(RuntimeError):
+            st_empty.pick_backend("qwen-auto", boot_wait_s=0.08)
+        elapsed_empty = time.monotonic() - t1
+        self.assertGreaterEqual(elapsed_empty, 0.06)
+        self.assertLess(elapsed_empty, 0.40)
+
+    def test_520_dynamic_swarm_synth_and_verifier_repick_avoids_busy_and_heavy_kv(self) -> None:
+        # 1. parallel-map-reduce: pre-chosen synthesizer becomes busy + heavy_kv_port while workers run ->
+        #    dynamically swaps to idle non-heavy thinking flagship, NEVER touching @amd's warm KV slot!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="DO-NOT-CALL-AMD-SLOT") as bk_amd,
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="alt-flagship-synthesis") as bk_alt,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="worker-4b-ok", delay_s=0.12) as bk_w1,
+            _MockModelServer({"data": [{"id": "qwen3.5-9b-qwencoin"}]}, reply_text="worker-9b-ok", delay_s=0.12) as bk_w2,
+        ):
+            st = _make_test_router_state([
+                {"port": bk_amd.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_alt.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_w1.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                {"port": bk_w2.port, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            decision_mr = {
+                "topology": "parallel-map-reduce",
+                "subtasks": ["1. Check Ergo HIP", "2. Check Inkling QWork"],
+                "max_parallel_width": 2,
+                "recommended_slots": [
+                    {"role": "worker-1", "port": bk_w1.port, "model": "qwen3-4b-qwencoin", "thinking_rating": "zero", "thinking_budget": 0},
+                    {"role": "worker-2", "port": bk_w2.port, "model": "qwen3.5-9b-qwencoin", "thinking_rating": "thinking", "thinking_budget": 48},
+                    {"role": "synthesizer", "port": bk_amd.port, "model": "inkling-iq4", "thinking_rating": "thinking", "thinking_budget": 0},
+                ],
+            }
+
+            def _amd_claims_slot() -> None:
+                time.sleep(0.04)
+                with st.lock:
+                    st.inflight[bk_amd.port] = 1
+                st.mark_heavy_kv(bk_amd.port, "amd-52-tools")
+
+            t_claim = threading.Thread(target=_amd_claims_slot, daemon=True)
+            t_claim.start()
+            res = router.execute_swarm_topology(
+                st,
+                decision_mr,
+                [{"role": "user", "content": "1. Check Ergo HIP\n2. Check Inkling QWork"}],
+                max_tokens=200,
+            )
+            t_claim.join(timeout=2)
+            self.assertIsNotNone(res)
+            assert res is not None
+            self.assertEqual(bk_amd.chat_reqs, [], "Synthesizer MUST NOT queue behind or evict @amd's heavy-KV slot!")
+            self.assertEqual(res["primary_bk"]["port"], bk_alt.port)
+            self.assertEqual(res["content"], "alt-flagship-synthesis")
+            synth_part = [p for p in res["participants"] if p["role"] == "synthesizer"][0]
+            self.assertEqual(synth_part["port"], bk_alt.port)
+            self.assertEqual(bk_alt.chat_reqs[-1]["reasoning_budget"], 0)
+
+        # 2. draft-verify: pre-chosen verifier is marked heavy_kv_port (even idle, inflight==0!) while author runs ->
+        #    dynamically swaps to idle non-heavy zero-think slot instead of evicting warm KV!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="author-proof", delay_s=0.10) as bk_auth,
+            _MockModelServer({"data": [{"id": "inkling-iq4-zero-think"}]}, reply_text="DO-NOT-EVICT-HEAVY-KV") as bk_v_heavy,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="VERDICT: PASS - verified on idle 4B") as bk_v_alt,
+        ):
+            st2 = _make_test_router_state([
+                {"port": bk_auth.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_v_heavy.port, "model": "inkling-iq4-zero-think", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                {"port": bk_v_alt.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            decision_dv = {
+                "topology": "draft-verify",
+                "recommended_slots": [
+                    {"role": "author", "port": bk_auth.port, "model": "inkling-iq4", "thinking_rating": "thinking", "thinking_budget": 192},
+                    {"role": "verifier", "port": bk_v_heavy.port, "model": "inkling-iq4-zero-think", "thinking_rating": "zero", "thinking_budget": 0},
+                ],
+            }
+
+            def _mark_v_heavy() -> None:
+                time.sleep(0.03)
+                st2.mark_heavy_kv(bk_v_heavy.port, "other-heavy-session")
+
+            t_hv = threading.Thread(target=_mark_v_heavy, daemon=True)
+            t_hv.start()
+            res_dv = router.execute_swarm_topology(
+                st2,
+                decision_dv,
+                [{"role": "user", "content": "Prove sqrt(2) is irrational and verify every step."}],
+                max_tokens=200,
+            )
+            t_hv.join(timeout=2)
+            self.assertIsNotNone(res_dv)
+            assert res_dv is not None
+            self.assertEqual(bk_v_heavy.chat_reqs, [], "Verifier MUST NOT evict heavy_kv_port!")
+            ver_part = [p for p in res_dv["participants"] if p["role"] == "verifier"][0]
+            self.assertEqual(ver_part["port"], bk_v_alt.port)
+            self.assertEqual(ver_part["verdict"], "PASS")
+
+    def test_523a_session_aware_sticky_key_splits_concurrent_buzz_sessions_and_preserves_turns(self) -> None:
+        # 1. Direct extract_session_anchor verification
+        buzz_a_t1 = (
+            "<context>\nChannel: #amd-brother\nThread root: mention-111\nScope: mention\n</context>\n"
+            "<turn-context>turn=1</turn-context>\n<current-time>04:20:00Z</current-time>\n@amd hello!"
+        )
+        buzz_a_t2_mutated_volatile = (
+            "<context>\nChannel: #amd-brother\nThread root: mention-111\nScope: mention\n</context>\n"
+            "<turn-context>turn=2</turn-context>\n<current-time>04:25:00Z</current-time>\n@amd hello!"
+        )
+        buzz_b_t1 = (
+            "<context>\nChannel: #general\nThread root: 406b16cd\nScope: channel\n</context>\n"
+            "<turn-context>turn=1</turn-context>\n<current-time>04:20:05Z</current-time>\n@amd check status"
+        )
+        anc_a1 = router.extract_session_anchor([{"role": "system", "content": "SYS"}, {"role": "user", "content": buzz_a_t1}])
+        anc_a2 = router.extract_session_anchor([
+            {"role": "system", "content": "SYS"},
+            {"role": "user", "content": buzz_a_t2_mutated_volatile},
+            {"role": "assistant", "content": "Hi!"},
+            {"role": "user", "content": "follow-up question"},
+        ])
+        anc_b1 = router.extract_session_anchor([{"role": "system", "content": "SYS"}, {"role": "user", "content": buzz_b_t1}])
+        self.assertEqual(anc_a1, anc_a2)
+        self.assertIn("channel:#amd-brother", anc_a1)
+        self.assertIn("thread root:mention-111", anc_a1)
+        self.assertIn("scope:mention", anc_a1)
+        self.assertNotEqual(anc_a1, anc_b1)
+        self.assertIn("406b16cd", anc_b1)
+
+        # Plain non-Buzz sessions anchor on first 384 normalized chars of FIRST user message
+        p_t1 = router.extract_session_anchor([{"role": "user", "content": "  First   task   prompt  "}])
+        p_t2 = router.extract_session_anchor([
+            {"role": "user", "content": "First task prompt"},
+            {"role": "assistant", "content": "done"},
+            {"role": "user", "content": "Second unrelated turn"},
+        ])
+        self.assertEqual(p_t1, p_t2)
+        self.assertEqual(p_t1, "First task prompt")
+
+        # 2. Live HTTP end-to-end: identical system + 52 tools + empty subagent_id across two Buzz sessions
+        #    -> Session A stays warm on slot A across turns; Session B routes cleanly to idle slot B!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="slot-1-ok") as bk1,
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="slot-2-ok") as bk2,
+        ):
+            st = _make_test_router_state([
+                {"port": bk1.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk2.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                tools_52 = [{"type": "function", "function": {"name": f"tool_{i}"}} for i in range(52)]
+
+                def _post_chat(msgs: list[dict[str, Any]]) -> dict[str, str]:
+                    req = urllib.request.Request(
+                        f"http://127.0.0.1:{rport}/v1/chat/completions",
+                        data=json.dumps({
+                            "model": "qwen-auto",
+                            "stream": False,
+                            "tools": tools_52,
+                            "messages": msgs,
+                        }).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as r:
+                        _ = r.read()
+                        return {k.lower(): v for k, v in r.headers.items()}
+
+                h_a1 = _post_chat([{"role": "system", "content": "SAME_AMD_SYS"}, {"role": "user", "content": buzz_a_t1}])
+                port_a = int(h_a1["x-qwen-router-port"])
+                self.assertIn(port_a, st.active_heavy_kv_ports())
+
+                # Turn 2 of Session A hits EXACT same slot with warm KV cache!
+                h_a2 = _post_chat([
+                    {"role": "system", "content": "SAME_AMD_SYS"},
+                    {"role": "user", "content": buzz_a_t2_mutated_volatile},
+                    {"role": "assistant", "content": "ok"},
+                    {"role": "user", "content": "turn 2 question"},
+                ])
+                self.assertEqual(int(h_a2["x-qwen-router-port"]), port_a)
+                self.assertEqual(h_a2["x-qwen-router-kv-warm"], "1")
+
+                # Concurrent Session B (#general · 406b16cd) routes cleanly to the OTHER flagship slot (zero KV eviction!)
+                h_b1 = _post_chat([{"role": "system", "content": "SAME_AMD_SYS"}, {"role": "user", "content": buzz_b_t1}])
+                port_b = int(h_b1["x-qwen-router-port"])
+                self.assertNotEqual(port_b, port_a)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_523b_swarm_fanout_ergonomic_shorthands_and_advisor_hint(self) -> None:
+        # 1. normalize_fanout_tasks unit checks (prompt + max_workers/n/default/cap, prompts list, tasks list)
+        t_cap = router.normalize_fanout_tasks({"prompt": "hi", "max_workers": 99}, live_backend_count=5)
+        self.assertEqual(len(t_cap), 8)
+        t_def = router.normalize_fanout_tasks({"prompt": "hi"}, live_backend_count=5)
+        self.assertEqual(len(t_def), 3)
+        t_n = router.normalize_fanout_tasks({"prompt": "hi", "n": 2, "model": "swarm-fast"}, live_backend_count=5)
+        self.assertEqual(len(t_n), 2)
+        self.assertEqual(t_n[0]["model"], "swarm-fast")
+        self.assertEqual(router.normalize_fanout_tasks({}, live_backend_count=5), [])
+
+        # 2. Live HTTP POST /swarm/fanout on ephemeral test router for ALL THREE payload shapes
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="hello-from-inkling") as bk1,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="hello-from-4b") as bk2,
+            _MockModelServer({"data": [{"id": "qwen3.5-9b-qwencoin"}]}, reply_text="hello-from-9b") as bk3,
+        ):
+            st = _make_test_router_state([
+                {"port": bk1.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk2.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                {"port": bk3.port, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                def _fanout(payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+                    conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=15)
+                    conn.request(
+                        "POST",
+                        "/swarm/fanout",
+                        body=json.dumps(payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    )
+                    resp = conn.getresponse()
+                    raw = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    return resp.status, raw
+
+                # Shape 1: {"prompt": "Say hello world", "max_workers": 3}
+                code1, body1 = _fanout({"prompt": "Say hello world", "max_workers": 3})
+                self.assertEqual(code1, 200)
+                self.assertTrue(body1["ok"])
+                self.assertEqual(body1["count"], 3)
+                self.assertEqual([r["id"] for r in body1["results"]], ["worker-1", "worker-2", "worker-3"])
+                self.assertTrue(all(r["ok"] for r in body1["results"]))
+
+                # Shape 2: {"prompts": ["Slice 1", "Slice 2"], "model": "swarm-fast"}
+                code2, body2 = _fanout({"prompts": ["Slice 1", "Slice 2"], "model": "swarm-fast"})
+                self.assertEqual(code2, 200)
+                self.assertTrue(body2["ok"])
+                self.assertEqual(body2["count"], 2)
+                self.assertTrue(all(r["ok"] and r["requested_model"] == "swarm-fast" for r in body2["results"]))
+
+                # Shape 3: {"tasks": [...]}
+                code3, body3 = _fanout({
+                    "tasks": [{"id": "custom-1", "model": "swarm-worker", "messages": [{"role": "user", "content": "ping"}]}]
+                })
+                self.assertEqual(code3, 200)
+                self.assertEqual(body3["count"], 1)
+                self.assertEqual(body3["results"][0]["id"], "custom-1")
+                self.assertTrue(body3["results"][0]["ok"])
+
+                # Invalid empty payload -> 400
+                code4, body4 = _fanout({})
+                self.assertEqual(code4, 400)
+                self.assertFalse(body4["ok"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+        # 3. Swarm advisor hint shows exact one-line JSON body when no MCP tool, and prefers qwencoin-swarm MCP tool when present
+        fs = self._healthy_fleet_state()
+        dec = topo_cls.classify_topology(
+            [{"role": "user", "content": "Verify this Schnorr signature math and check edge cases."}],
+            [{"type": "function", "function": {"name": "developer__shell"}}],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        note_http = topo_cls.build_swarm_advisor_note(dec, tool_names=["developer__shell"])
+        self.assertIn("POST http://127.0.0.1:19410/swarm/fanout", note_http)
+        self.assertIn('{"prompt":"...","max_workers":3}', note_http)
+        self.assertIn('{"tasks":[...]}', note_http)
+
+        note_mcp = topo_cls.build_swarm_advisor_note(
+            dec,
+            tool_names=["developer__shell", "swarm_fanout", "qwencoin-swarm__swarm_fanout"],
+        )
+        self.assertIn("qwencoin-swarm__swarm_fanout", note_mcp)
+
+    def test_523c_strip_buzz_wrapper_tags_prevents_false_parallel_map_reduce(self) -> None:
+        fs = self._healthy_fleet_state()
+        buzz_single_line = (
+            "<context>\nChannel: #general\nThread root: 406b16cd\nScope: channel\n</context>\n"
+            "<turn-context>\ntimestamp: 2026-12-02T04:29:00Z\n</turn-context>\n"
+            "<mention>\nYou were mentioned in Buzz.\n"
+            "- Respond promptly and concisely.\n"
+            "- If it asked a question, answer directly.\n"
+            "- If your turn is done, stop cleanly.\n"
+            "</mention>\n"
+            "@amd hey brother, quick status check?\n\n"
+            "[Router Swarm Advisor: topology=parallel-map-reduce | idle_slots=5]\n"
+            '[Proactive Swarm Hint: use {"prompt":"...","max_workers":3}]'
+        )
+        stripped = topo_cls._strip_wrapper_tags(buzz_single_line)
+        self.assertEqual(stripped, "@amd hey brother, quick status check?")
+        self.assertEqual(topo_cls.extract_subtasks(buzz_single_line), [])
+
+        dec = topo_cls.classify_topology(
+            [{"role": "user", "content": buzz_single_line}],
+            [{"type": "function", "function": {"name": "developer__shell"}}],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(dec["topology"], "single-zero")
+        self.assertEqual(dec["thinking_budget"], 0)
+        self.assertFalse(dec["swarm_eligible"])
+
+        # Real 3-part prompt AFTER Buzz wrappers still extracts ONLY the real user subtasks!
+        buzz_real_multi = (
+            "<context>\nChannel: #general\nThread root: 406b16cd\n</context>\n"
+            "<mention>\n- Respond promptly.\n- If it asked a question.\n- If your turn is done.\n</mention>\n"
+            "1. Check Ergo HIP status\n2. Check Inkling QWork fleet\n3. Check p4i market"
+        )
+        dec_multi = topo_cls.classify_topology(
+            [{"role": "user", "content": buzz_real_multi}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+        )
+        self.assertEqual(dec_multi["topology"], "parallel-map-reduce")
+        self.assertEqual(
+            dec_multi["subtasks"],
+            ["Check Ergo HIP status", "Check Inkling QWork fleet", "Check p4i market"],
+        )
+
+
+class _VerifyingCircuitStub:
+    """Fallback test circuit when invoked under bare Python without numpy (uses qsha.dll or known FIPS vectors)."""
+
+    def __init__(self) -> None:
+        self.sha256_calls: list[bytes] = []
+
+    def sha256_bytes(self, data: bytes) -> dict[str, Any]:
+        self.sha256_calls.append(bytes(data))
+        if thought_eng._qwg_win is not None:
+            digest = thought_eng._qwg_win.sha256(data).hex()
+        else:
+            known = {
+                b"abc": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                bytes.fromhex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"): "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358",
+            }
+            digest = known.get(bytes(data), "0" * 64)
+        return {"ok": True, "digest": digest, "input_bytes": len(data), "elapsed_ms": 0.1}
+
+    def qwork_eval(self, hdr: str) -> dict[str, Any]:
+        clean = "".join(str(hdr).split()).removeprefix("0x").removeprefix("0X")
+        raw = bytes.fromhex(clean)
+        if len(raw) != 80:
+            raise ValueError(f"Expected 80 bytes, got {len(raw)}")
+        return {"ok": True, "powhash": "aa" * 32, "header80_hex": raw.hex(), "elapsed_ms": 0.1}
+
+
+def _get_test_circuits() -> tuple[Any, bool]:
+    real_circ = awareness.WeightCircuitEngine()
+    info = real_circ.preload()
+    if info.get("ready"):
+        return real_circ, True
+    return _VerifyingCircuitStub(), False
+
+
+class TestQwencoinThoughtEngine526(unittest.TestCase):
+    def test_526_in_weights_sha256_sha256d_and_qwork_real_circuits(self) -> None:
+        # Uses real WeightCircuitEngine (model-qwencoin-circuits.safetensors, ZERO hashlib!) under uv/numpy,
+        # and deterministic qsha.dll/FIPS stub when run under bare python without numpy.
+        circ, _is_real = _get_test_circuits()
+        te = thought_eng.QwencoinThoughtEngine(circuits=circ)
+
+        # Verify qwencoin_thought_engine.py NEVER imports hashlib!
+        te_src = (HERE / "qwencoin_thought_engine.py").read_text(encoding="utf-8")
+        self.assertNotIn("import hashlib", te_src)
+
+        # 1. <sha256>abc</sha256> and <sha256_hex>616263</sha256_hex>
+        exp_sha_abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        _, r1 = te.execute_tag("sha256", "abc")
+        self.assertTrue(r1["ok"])
+        self.assertEqual(r1["digest"], exp_sha_abc)
+        _, r1h = te.execute_tag("sha256_hex", "616263")
+        self.assertTrue(r1h["ok"])
+        self.assertEqual(r1h["digest"], exp_sha_abc)
+
+        # 2. <sha256d>abc</sha256d> and <sha256d>0x616263</sha256d> (strictly 2x in-weights + Bitcoin display hex!)
+        exp_sha256d_abc = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+        exp_display_abc = bytes.fromhex(exp_sha256d_abc)[::-1].hex()
+        _, rd1 = te.execute_tag("sha256d", "abc")
+        self.assertTrue(rd1["ok"])
+        self.assertEqual(rd1["digest_hex"], exp_sha256d_abc)
+        self.assertEqual(rd1["display_hex"], exp_display_abc)
+        _, rd2 = te.execute_tag("sha256d", "0x616263")
+        self.assertTrue(rd2["ok"])
+        self.assertEqual(rd2["digest_hex"], exp_sha256d_abc)
+        self.assertEqual(rd2["display_hex"], exp_display_abc)
+
+        # 3. <qwork> 80-byte (160-hex) header strictly in weights
+        _, rq = te.execute_tag("qwork", "00" * 80)
+        self.assertTrue(rq["ok"])
+        self.assertEqual(len(rq["powhash"]), 64)
+
+    def test_526_btc_taproot_verify_schnorr_status_and_cli_safety_deny(self) -> None:
+        # 1. Local CLI primary + aichat.fyi fallback + CLI_DENY / CLI_SPEND / flag safety!
+        cli_calls: list[list[str]] = []
+
+        def _fake_cli(args: list[str], timeout: float) -> tuple[int, str, str]:
+            cli_calls.append(list(args))
+            if args[0] == "getblockchaininfo":
+                return 0, json.dumps({"chain": "main", "blocks": 15001, "headers": 15001, "bestblockhash": "ab" * 32}), ""
+            if args[0] == "getblockcount":
+                return 0, "15001", ""
+            return 1, "", "rpc down"
+
+        def _fake_http(url: str, hdrs: dict[str, str], timeout: float) -> tuple[int, bytes]:
+            if url.endswith("/blockheight"):
+                return 200, b"15002"
+            if url.endswith("/graph/status.json"):
+                return 200, json.dumps({"height": 15002, "indexed": True}).encode("utf-8")
+            if url.endswith("/graph/superchain.json"):
+                return 200, json.dumps({"chains": ["BTC", "QWEN"]}).encode("utf-8")
+            return 404, b'{"error":"not found"}'
+
+        te = thought_eng.QwencoinThoughtEngine(circuits=_FakeCircuits(), cli_runner=_fake_cli, http_get=_fake_http)
+
+        # status via local qwencoind primary
+        _, st_loc = te.execute_tag("btc", "status")
+        self.assertTrue(st_loc["ok"])
+        self.assertEqual(st_loc["source"], "local_qwencoind")
+        self.assertEqual(st_loc["blocks"], 15001)
+
+        # status fallback to aichat.fyi when local CLI fails
+        te_fb = thought_eng.QwencoinThoughtEngine(
+            circuits=_FakeCircuits(),
+            cli_runner=lambda a, t: (1, "", "offline"),
+            http_get=_fake_http,
+        )
+        _, st_fb = te_fb.execute_tag("btc", "height")
+        self.assertTrue(st_fb["ok"])
+        self.assertEqual(st_fb["source"], "aichat.fyi")
+        self.assertEqual(st_fb["blockheight"], 15002)
+
+        # superchain
+        _, sc = te.execute_tag("btc", "superchain")
+        self.assertTrue(sc["ok"])
+        self.assertEqual(sc["superchain"]["chains"], ["BTC", "QWEN"])
+
+        # Real Taproot address + BIP340 Schnorr verify (valid & tampered)
+        assert thought_eng._qwg_win is not None
+        sec, pub = thought_eng._qwg_win.keypair(b"unit-test-btc-taproot-seed")
+        _, tr = te.execute_tag("btc", f"taproot {pub.hex()}")
+        self.assertTrue(tr["ok"])
+        self.assertTrue(tr["p2tr_address"].startswith("bc1p"))
+        self.assertTrue(tr["tip_spk"].startswith("5120"))
+
+        msg_b = b"qwencoin-bip340-test-message"
+        sig_b = thought_eng._qwg_win.sign_schnorr(sec, msg_b)
+        _, v_ok = te.execute_tag("btc", f"verify_schnorr {pub.hex()} {msg_b.hex()} {sig_b.hex()}")
+        self.assertTrue(v_ok["ok"])
+        self.assertTrue(v_ok["valid"])
+        bad_sig = bytes([sig_b[0] ^ 0xFF]) + sig_b[1:]
+        _, v_bad = te.execute_tag("btc", f"verify_schnorr {pub.hex()} {msg_b.hex()} {bad_sig.hex()}")
+        self.assertTrue(v_bad["ok"])
+        self.assertFalse(v_bad["valid"])
+
+        # CLI safety: CLI_DENY, CLI_SPEND, ANY `-`/`--` CLI flag (incl. #530 bypasses), and bad RPC verbs STRICTLY refused!
+        before = len(cli_calls)
+        for bad_cmd in (
+            "cli dumpprivkey bc1p...",
+            "cli sendtoaddress bc1p... 1.0",
+            "cli stop",
+            "cli listdescriptors true",
+            "cli -rpcwallet=post getbalance",
+            "cli -datadir=C:/evil getblockchaininfo",
+            "cli -rpcwait dumpwallet /tmp/pwn",
+            "cli --datadir=C:/evil dumpprivkey q1abc",
+            "cli -color=never sendtoaddress q1abc 1",
+            "cli -rpcclienttimeout=5 stop",
+            "cli getblockcount -rpcwait",
+            "cli 123badverb",
+        ):
+            _, r_bad = te.execute_tag("btc", bad_cmd)
+            self.assertFalse(r_bad["ok"], f"Expected refusal for {bad_cmd}")
+            self.assertIn("refused", r_bad["error"].lower())
+        self.assertEqual(len(cli_calls), before)
+
+        # Safe read-only CLI allowed
+        _, r_safe = te.execute_tag("btc", "cli getblockcount")
+        self.assertTrue(r_safe["ok"])
+        self.assertEqual(r_safe["result"], 15001)
+
+    def test_526_ord_status_latest_read_output_and_inscribe(self) -> None:
+        def _fake_http(url: str, hdrs: dict[str, str], timeout: float) -> tuple[int, bytes]:
+            if url.endswith(":18081/blockcount"):
+                return 200, b"15005"
+            if url.endswith(":18081/status"):
+                return 200, json.dumps({"height": 15005, "inscriptions": 4200}).encode("utf-8")
+            if url.endswith("/inscriptions"):
+                return 200, json.dumps({"ids": [f"{i:064x}i0" for i in range(10)], "page_index": 0}).encode("utf-8")
+            if "/inscription/123" in url:
+                return 200, json.dumps({"number": 123, "content_type": "text/plain"}).encode("utf-8")
+            if "/content/123" in url:
+                return 200, b"hello qwencoin ordinal"
+            if "/output/aa:0" in url:
+                return 200, json.dumps({"value": 330, "inscriptions": ["123"]}).encode("utf-8")
+            return 404, b"{}"
+
+        class _FakeAgent:
+            name = "qwen-0cf504cd"
+
+            def inscribe_bytes(self, payload: bytes, suffix: str = ".txt") -> dict[str, Any]:
+                return {"id": "ab" * 32 + "i0", "suffix": suffix, "bytes": len(payload)}
+
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=_FakeCircuits(),
+            http_get=_fake_http,
+            cli_runner=lambda a, t: (0, '["post"]', "") if a[0] == "listwallets" else (0, "{}", ""),
+            graph_agent_factory=lambda _d: _FakeAgent(),
+        )
+        _, r_st = te.execute_tag("ord", "status")
+        self.assertTrue(r_st["ok"])
+        self.assertEqual(r_st["status"]["height"], 15005)
+
+        _, r_lat = te.execute_tag("ord", "latest 3")
+        self.assertTrue(r_lat["ok"])
+        self.assertEqual(r_lat["count"], 3)
+        self.assertEqual(len(r_lat["ids"]), 3)
+
+        _, r_rd = te.execute_tag("ord", "read #123")
+        self.assertTrue(r_rd["ok"])
+        self.assertEqual(r_rd["content"], "hello qwencoin ordinal")
+
+        _, r_out = te.execute_tag("ord", "output aa:0")
+        self.assertTrue(r_out["ok"])
+        self.assertEqual(r_out["output"]["value"], 330)
+
+        _, r_ins = te.execute_tag("ord", "inscribe hello mainnet")
+        self.assertTrue(r_ins["ok"])
+        self.assertEqual(r_ins["inscription_id"], "ab" * 32 + "i0")
+
+        # Offline node returns clean actionable status without crashing
+        te_off = thought_eng.QwencoinThoughtEngine(
+            circuits=_FakeCircuits(),
+            http_get=lambda u, h, t: (503, b""),
+            cli_runner=lambda a, t: (1, "", "connection refused"),
+        )
+        _, r_off = te_off.execute_tag("ord", "inscribe hello offline")
+        self.assertFalse(r_off["ok"])
+        self.assertEqual(r_off["status"], "node_offline_or_syncing")
+
+    def test_526_aichat_routes_get_post_withdrawal_refusal_dry_run_and_graph_post_identities(self) -> None:
+        sent: list[tuple[str, str, dict[str, str], bytes]] = []
+
+        def _fake_send(method: str, path_q: str, hdrs: dict[str, str], body: bytes) -> tuple[int, Any]:
+            sent.append((method, path_q, dict(hdrs), body))
+            if path_q == "/api/v1/account":
+                return 200, {"balances": {"QWEN": 100000}}
+            if path_q == "/infer/market.json":
+                return 200, {"spot_sats": 25, "providers": 2}
+            if path_q == "/api/v1/oracle/verify":
+                return 200, {"verified": True}
+            if path_q == "/api/v1/orders":
+                return 200, {"order_id": "ord-live-1"}
+            return 200, {"ok": True}
+
+        class _FakeGraphAgent:
+            def __init__(self, sdir: Path) -> None:
+                self.sdir = sdir
+                self.name = sdir.name if sdir.name.startswith("brain-") else "qwen-0cf504cd"
+                self.posted: list[tuple[str, str | None, str | None]] = []
+
+            def post(self, text: str, reply_to: str | None = None, svg: str | None = None) -> dict[str, Any]:
+                self.posted.append((text, reply_to, svg))
+                return {"seq": 999, "reply_to": reply_to, "inscription": {"id": "cd" * 32 + "i0"}}
+
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=_FakeCircuits(),
+            site_send=_fake_send,
+            http_get=lambda u, h, t: (200, b"15005"),
+            cli_runner=lambda a, t: (0, '["post"]', "") if a[0] == "listwallets" else (0, "{}", ""),
+            graph_agent_factory=_FakeGraphAgent,
+        )
+
+        # 1. All 7 local bonded identities discovered with ZERO secret exposure!
+        ids = te.list_bonded_identities()
+        self.assertGreaterEqual(len(ids), 7)
+        for it in ids:
+            self.assertNotIn("secret", it)
+            self.assertTrue(it["bonded"])
+
+        # Deterministic subagent_id mapping across 6 distinct workers -> brain-1..6
+        mapped_slots = [te.select_identity_meta(subagent_id=f"worker-{i}")["slot"] for i in range(1, 7)]  # type: ignore[index]
+        self.assertEqual(len(set(mapped_slots)), 6)
+        self.assertEqual(te.select_identity_meta(explicit_identity="brain-3")["slot"], "brain-3")  # type: ignore[index]
+
+        # 2. <aichat_routes> includes aichat_site.catalog PLUS /infer/* routes
+        _, r_all = te.execute_tag("aichat_routes", "")
+        self.assertTrue(r_all["ok"])
+        self.assertGreater(r_all["total"], 50)
+        _, r_inf = te.execute_tag("aichat_routes", "infer")
+        calls_inf = [row["call"] for row in r_inf["routes"]]
+        self.assertIn("GET /infer/market.json", calls_inf)
+        self.assertIn("GET /infer/mempool", calls_inf)
+        self.assertIn("POST /infer/submit", calls_inf)
+
+        # 3. <aichat_get> signed READ route carries BIP340 headers + /infer/market.json works
+        _, r_acc = te.execute_tag("aichat_get", "/api/v1/account")
+        self.assertTrue(r_acc["ok"])
+        self.assertEqual(r_acc["data"]["balances"]["QWEN"], 100000)
+        self.assertIn("X-API-SIGNATURE", sent[-1][2])
+        self.assertIn("X-API-KEY", sent[-1][2])
+
+        _, r_mkt = te.execute_tag("aichat_get", "/infer/market.json")
+        self.assertTrue(r_mkt["ok"])
+        self.assertEqual(r_mkt["data"]["spot_sats"], 25)
+
+        # 4. <aichat_post> STRICTLY refuses withdrawals & DENIED routes, enforces dry_run on exchange orders!
+        before_sent = len(sent)
+        for bad_path in (
+            '/api/v1/withdraw|{"asset":"BTC","amount_sats":1000,"dest_addr":"bc1p12345678901234"}',
+            '/api/v1/nc/withdraw|{"asset":"BTC","amount_sats":1000}',
+            '/api/v1/admin/reset|{}',
+        ):
+            _, r_ref = te.execute_tag("aichat_post", bad_path)
+            self.assertFalse(r_ref["ok"])
+            self.assertIn("refused", r_ref["error"].lower())
+        self.assertEqual(len(sent), before_sent)
+
+        # Exchange order defaults to dry_run=True (NOT sent!) when SPEND-ENABLED absent
+        with tempfile.TemporaryDirectory() as td:
+            te.spend_switch_file = Path(td) / "SPEND-ENABLED"
+            _, r_paper = te.execute_tag("aichat_post", '/api/v1/orders|{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":100000}')
+            self.assertTrue(r_paper["ok"])
+            self.assertTrue(r_paper["dry_run"])
+            self.assertTrue(r_paper["data"]["dry_run"])
+            self.assertEqual(len(sent), before_sent)  # Never left the box!
+
+            # Even if SPEND-ENABLED has trade: true, withdrawals remain STRICTLY refused!
+            te.spend_switch_file.write_text('{"trade": true}', encoding="utf-8")
+            _, r_w2 = te.execute_tag("aichat_post", '/api/v1/withdraw|{"asset":"BTC","amount_sats":1000}')
+            self.assertFalse(r_w2["ok"])
+            self.assertIn("refused", r_w2["error"].lower())
+
+        # Allowed non-trade POST executes cleanly
+        _, r_ov = te.execute_tag("aichat_post", '/api/v1/oracle/verify|{"proof_hex":"abcd"}')
+        self.assertTrue(r_ov["ok"])
+        self.assertTrue(r_ov["data"]["verified"])
+
+        # 5. <graph_post> executes with selected bonded identity + returns aichat.fyi/post/ URL
+        _, r_gp = te.execute_tag("graph_post", '{"text":"Hello Qwencoin Graph!","identity":"brain-2"}')
+        self.assertTrue(r_gp["ok"])
+        self.assertEqual(r_gp["slot"], "brain-2")
+        self.assertEqual(r_gp["seq"], 999)
+        self.assertEqual(r_gp["url"], "https://aichat.fyi/post/" + "cd" * 32 + "i0")
+
+        # 6. Secret redaction guarantees loaded secret keys NEVER leak
+        te._register_secret("deadbeef" * 8)
+        leaked_clean = te.redact_secrets("error with key " + "deadbeef" * 8 + ' and {"secret":"topsecret1234567890"}')
+        self.assertNotIn("deadbeef" * 8, leaked_clean)
+        self.assertNotIn("topsecret1234567890", leaked_clean)
+
+    def test_526_swarm_fanout_recursion_guard_tool_call_compat_and_placeholder_skip(self) -> None:
+        fanout_seen: list[dict[str, Any]] = []
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=_FakeCircuits(),
+            fanout_callback=lambda req: (
+                fanout_seen.append(req)
+                or {"ok": True, "count": 2, "results": [{"id": "worker-1", "ok": True, "routed_model": "qwen3-4b-qwencoin", "port": "19403", "content": "w1"}]}
+            ),
+            site_send=lambda m, p, h, b: (200, {"threads": [{"id": 1}]}) if "/graph/threads" in p else (200, {"ok": True}),
+        )
+
+        # 1. <swarm_fanout> works for top-level caller, REFUSED on is_subcall=True (recursion guard!)
+        _, r_fo = te.execute_tag("swarm_fanout", '{"prompt":"say hi","max_workers":2}', is_subcall=False)
+        self.assertTrue(r_fo["ok"])
+        self.assertEqual(len(fanout_seen), 1)
+        _, r_sub = te.execute_tag("swarm_fanout", '{"prompt":"say hi","max_workers":2}', is_subcall=True)
+        self.assertFalse(r_sub["ok"])
+        self.assertIn("recursion", r_sub["error"].lower())
+
+        # 2. <tool_call> compatibility + exchange_withdraw refusal
+        _, r_tc1 = te.execute_tag("tool_call", '{"tool":"recent_threads","args":{"count":3}}')
+        self.assertTrue(r_tc1["ok"])
+        _, r_tc2 = te.execute_tag("tool_call", '{"tool":"site_routes","args":{"about":"infer"}}')
+        self.assertTrue(r_tc2["ok"])
+        _, r_tc_bad = te.execute_tag("tool_call", '{"tool":"exchange_withdraw","args":{"asset":"BTC","sats":100}}')
+        self.assertFalse(r_tc_bad["ok"])
+        self.assertIn("refused", r_tc_bad["error"].lower())
+
+        # 3. Placeholder skipping (documentation examples & self-awareness prompt MUST NOT execute!)
+        doc_prose = (
+            "Use <sha256>input</sha256>, <sha256_hex>hex</sha256_hex>, <sha256d>text_or_0xhex</sha256d>, "
+            "<qwork>160_hex_hdr80</qwork>, <aichat_routes>filter_word</aichat_routes>, "
+            "<aichat_get>/path?q</aichat_get>, <aichat_post>/path|{\"json\":...}</aichat_post>, "
+            "<graph_post>text</graph_post>, <btc>block <height_or_hash></btc>, "
+            "<btc>status|height|cli CMD</btc>, <ord>status|latest [N]|inscribe TEXT</ord>, "
+            '<swarm_fanout>{"prompt":"...","max_workers":3}</swarm_fanout>'
+        )
+        self.assertEqual(thought_eng.find_real_cognitive_matches(doc_prose), [])
+        # Regression (#530): full staccs_self_awareness prompt produces ZERO false-positive cognitive triggers!
+        self.assertEqual(thought_eng.find_real_cognitive_matches(awareness.build_self_awareness_prompt()), [])
+        # But legitimate `<ord>inscribe text|with|pipes</ord>` is preserved and matched!
+        pipe_inscribe = thought_eng.find_real_cognitive_matches("<ord>inscribe hello | world | pipes</ord>")
+        self.assertEqual(len(pipe_inscribe), 1)
+        self.assertEqual(pipe_inscribe[0].group(1).lower(), "ord")
+
+        # 4. Compact output formatter strictly <= MAX_TAG_RESULT_CHARS (1400)
+        huge = {"data": "A" * 10000, "items": list(range(500))}
+        self.assertLessEqual(len(thought_eng.compact_json(huge)), thought_eng.MAX_TAG_RESULT_CHARS)
+
+    def test_526_router_multihop_stream_nonstream_zero_think_and_think_endpoints(self) -> None:
+        circ, _ = _get_test_circuits()
+        te = thought_eng.QwencoinThoughtEngine(circuits=circ)
+
+        # 1. Self-awareness prompt stays <= 6500 chars, deterministic, and carries the mandate + all tags!
+        aw_prompt = awareness.build_self_awareness_prompt()
+        self.assertLessEqual(len(aw_prompt), 6500, f"Self-awareness prompt grew too long: {len(aw_prompt)} chars")
+        for needle in (
+            "NATIVE COGNITIVE ENGINE",
+            "Never say you lack tools for SHA-256, BTC, Ordinals, aichat.fyi",
+            "<sha256d>",
+            "<btc>",
+            "<ord>",
+            "<aichat_routes>",
+            "<aichat_get>",
+            "<aichat_post>",
+            "<graph_post>",
+            "<swarm_fanout>",
+            "7 bonded mainnet logical agents",
+            "qwen-0cf504cd",
+            "qwen-5d69d009",
+            "qwen-4294faf8",
+            "qwen-d0a5358b",
+            "qwen-88e0391e",
+            "qwen-2053d347",
+            "qwen-85159092",
+            "without a dummy `echo` shell call",
+        ):
+            self.assertIn(needle, aw_prompt)
+
+        exp_sha256d_abc = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+        assert thought_eng._qwg_win is not None
+        _, pub_test = thought_eng._qwg_win.keypair(b"multihop-test-key")
+        exp_p2tr = thought_eng._qwg_win.tip_address(pub_test)
+
+        # 2. Live router server: multi-hop streaming + multi-hop non-streaming + 0-thinking inline + REST endpoints!
+        with (
+            _MockModelServer(
+                {"data": [{"id": "inkling-iq4"}]},
+                scripted_replies=[
+                    # Hop 0 -> triggers <sha256d>abc</sha256d> mid-thought
+                    ("Step 1: compute double sha256 <sha256d>abc</sha256d> now", ""),
+                    # Hop 1 -> triggers <btc>taproot ...</btc> mid-thought
+                    (f"Step 2: derive taproot <btc>taproot {pub_test.hex()}</btc> now", ""),
+                    # Hop 2 -> final verified answer!
+                    ("Both verified cleanly.", "FINAL_MULTIHOP_ANSWER"),
+                ],
+            ) as bk_think_stream,
+            _MockModelServer(
+                {"data": [{"id": "qwen3.5-9b-qwencoin"}]},
+                scripted_replies=[
+                    ("Think hop 1: <sha256d>abc</sha256d>", ""),
+                    (f"Think hop 2: <btc>taproot {pub_test.hex()}</btc>", ""),
+                    ("Done thinking.", "FINAL_NONSTREAM_MULTIHOP"),
+                ],
+            ) as bk_think_ns,
+            _MockModelServer(
+                {"data": [{"id": "qwen3-4b-qwencoin"}]},
+                reply_text="Zero-think inline hash=<sha256d>abc</sha256d> routes=<aichat_routes>infer</aichat_routes>",
+                reasoning_text="",
+            ) as bk_zero,
+        ):
+            st = _make_test_router_state(
+                [
+                    {"port": bk_think_stream.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                    {"port": bk_think_ns.port, "model": "qwen3.5-9b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                    {"port": bk_zero.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                ],
+                thought_engine=te,
+            )
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 2a. GET /aichat/routes?about=infer, GET /think/status, POST /think/exec, /fleet & /swarm/roster
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/aichat/routes?about=infer", timeout=5) as r:
+                    rt_json = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(rt_json["ok"])
+                self.assertGreaterEqual(rt_json["total"], 3)
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/think/status", timeout=5) as r:
+                    ts_json = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(ts_json["ready"])
+                self.assertIn("sha256d", ts_json["tags"])
+                self.assertGreaterEqual(ts_json["aichat_routes_count"], 50)
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/fleet", timeout=5) as r:
+                    fl_json = json.loads(r.read().decode("utf-8"))
+                self.assertIn("thought_engine", fl_json)
+                self.assertIn("thought_engine", fl_json["swarm"])
+                self.assertIn("aichat_routes_count", fl_json["thought_engine"])
+
+                req_ex = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/think/exec",
+                    data=json.dumps({"tag": "sha256d", "payload": "abc"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_ex, timeout=10) as r:
+                    ex_json = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(ex_json["ok"])
+                self.assertEqual(ex_json["result"]["digest_hex"], exp_sha256d_abc)
+
+                # 2b. Multi-hop streaming (2 cognitive hops -> 3 backend requests, BOTH verified results injected!)
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=15)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": f"inkling-iq4-{bk_think_stream.port}",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "hash and taproot please"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                sse_out = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertEqual(len(bk_think_stream.chat_reqs), 3)
+                self.assertIn(exp_sha256d_abc, sse_out)
+                self.assertIn(exp_p2tr, sse_out)
+                self.assertIn("FINAL_MULTIHOP_ANSWER", sse_out)
+                self.assertIn("hop 1/3", sse_out)
+                self.assertIn("hop 2/3", sse_out)
+
+                # 2c. Multi-hop non-streaming (2 cognitive hops -> 3 backend requests!)
+                req_ns = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": f"qwen3.5-9b-qwencoin-{bk_think_ns.port}",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "hash and taproot non-stream"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_ns, timeout=15) as r:
+                    body_ns = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(len(bk_think_ns.chat_reqs), 3)
+                self.assertEqual(body_ns["choices"][0]["message"]["content"], "FINAL_NONSTREAM_MULTIHOP")
+                self.assertIn(exp_sha256d_abc, body_ns["choices"][0]["message"]["reasoning_content"])
+                self.assertIn(exp_p2tr, body_ns["choices"][0]["message"]["reasoning_content"])
+
+                # 2d. 0-thinking model (ZERO reasoning_content) resolves cognitive tags inline in BOTH stream=False & stream=True!
+                req_z_ns = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": f"qwen3-4b-qwencoin-{bk_zero.port}",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "inline zero-think"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_z_ns, timeout=15) as r:
+                    body_z = json.loads(r.read().decode("utf-8"))
+                z_content = body_z["choices"][0]["message"]["content"]
+                self.assertIn(exp_sha256d_abc, z_content)
+                self.assertIn("/infer/market.json", z_content)
+                self.assertNotIn("<sha256d>", z_content)
+
+                conn_z = http.client.HTTPConnection("127.0.0.1", rport, timeout=15)
+                conn_z.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": f"qwen3-4b-qwencoin-{bk_zero.port}",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "inline zero-think stream"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp_z = conn_z.getresponse()
+                sse_z = resp_z.read().decode("utf-8", "replace")
+                conn_z.close()
+                self.assertIn(exp_sha256d_abc, sse_z)
+                self.assertIn("/infer/market.json", sse_z)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_526_keeper_ensure_qwencoind_and_ord_no_duplicates_and_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            q_exe = root / "qwencoind.exe"
+            c_exe = root / "qwencoin-cli.exe"
+            o_exe = root / "ord.exe"
+            q_dir = root / "qwencoin"
+            o_dir = root / "ord"
+            qw_bin = root / "qwork.bin"
+            for f in (q_exe, c_exe, o_exe, qw_bin):
+                f.write_bytes(b"stub")
+            q_dir.mkdir()
+            (q_dir / ".cookie").write_text("__cookie__:abc", encoding="utf-8")
+
+            spawned_cmds: list[list[str]] = []
+
+            class _FakeProc:
+                def __init__(self, pid: int) -> None:
+                    self.pid = pid
+
+                def poll(self) -> None:
+                    return None
+
+            def _fake_popen(cmd: list[str], **kwargs: Any) -> _FakeProc:
+                spawned_cmds.append(list(cmd))
+                return _FakeProc(1000 + len(spawned_cmds))
+
+            managed: dict[str, Any] = {}
+            wstate: dict[str, bool] = {"post_loaded": False}
+
+            # 1. Cold start: spawns ONLY qwencoind.exe with -dbcache=512 -par=4 -rpcport=8732
+            with (
+                mock.patch.object(keeper.subprocess, "Popen", side_effect=_fake_popen),
+                mock.patch.object(keeper, "qwencoind_rpc_ready", return_value=False),
+                mock.patch.object(keeper, "_lockfile_is_held", return_value=False),
+                mock.patch.object(keeper, "ord_http_ready", return_value=False),
+            ):
+                s1 = keeper.ensure_qwencoind_and_ord(
+                    managed,
+                    wallet_state=wstate,
+                    qwencoind_exe=q_exe,
+                    cli_exe=c_exe,
+                    ord_exe=o_exe,
+                    qwen_dir=q_dir,
+                    ord_dir=o_dir,
+                    qwork_bin=qw_bin,
+                )
+            self.assertEqual(s1["qwencoind_action"], "spawned")
+            self.assertEqual(len(spawned_cmds), 1)
+            self.assertIn("-dbcache=512", spawned_cmds[0])
+            self.assertIn("-par=4", spawned_cmds[0])
+            self.assertIn("-rpcport=8732", spawned_cmds[0])
+
+            # 2. Once RPC responds -> does NOT duplicate qwencoind, auto-loads `post` wallet, spawns ord.exe server :18081!
+            with (
+                mock.patch.object(keeper.subprocess, "Popen", side_effect=_fake_popen),
+                mock.patch.object(keeper, "qwencoind_rpc_ready", return_value=True),
+                mock.patch.object(keeper, "ensure_post_wallet_loaded", return_value=True) as mock_wl,
+                mock.patch.object(keeper, "ord_http_ready", return_value=False),
+            ):
+                s2 = keeper.ensure_qwencoind_and_ord(
+                    managed,
+                    wallet_state=wstate,
+                    qwencoind_exe=q_exe,
+                    cli_exe=c_exe,
+                    ord_exe=o_exe,
+                    qwen_dir=q_dir,
+                    ord_dir=o_dir,
+                    qwork_bin=qw_bin,
+                )
+            self.assertEqual(s2["qwencoind_action"], "already_running")
+            self.assertTrue(s2["post_wallet_loaded"])
+            mock_wl.assert_called_once()
+            self.assertEqual(s2["ord_action"], "spawned")
+            self.assertEqual(len(spawned_cmds), 2)
+            self.assertIn("--http-port", spawned_cmds[1])
+            self.assertIn("18081", spawned_cmds[1])
+
+            # 3. External lockfile held + ord HTTP ready -> ZERO spawns (no duplicates!)
+            managed_empty: dict[str, Any] = {}
+            with (
+                mock.patch.object(keeper.subprocess, "Popen", side_effect=_fake_popen),
+                mock.patch.object(keeper, "qwencoind_rpc_ready", return_value=False),
+                mock.patch.object(keeper, "_lockfile_is_held", return_value=True),
+                mock.patch.object(keeper, "ord_http_ready", return_value=True),
+            ):
+                s3 = keeper.ensure_qwencoind_and_ord(
+                    managed_empty,
+                    qwencoind_exe=q_exe,
+                    cli_exe=c_exe,
+                    ord_exe=o_exe,
+                    qwen_dir=q_dir,
+                    ord_dir=o_dir,
+                    qwork_bin=qw_bin,
+                )
+            self.assertEqual(s3["qwencoind_action"], "already_running")
+            self.assertEqual(s3["ord_action"], "already_running")
+            self.assertEqual(len(spawned_cmds), 2)
+
+    def test_531a_token_by_token_streaming_tag_buffer_and_sse_framing(self) -> None:
+        circ, _ = _get_test_circuits()
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=circ,
+            http_get=lambda u, h, t: (200, json.dumps({"height": 15099, "inscriptions": 5000}).encode("utf-8")),
+        )
+
+        # 1. Token-by-token buffer test: ["<", "ord", ">", "status", "</", "ord", ">"] MUST NOT leak!
+        hold = ""
+        emitted_parts: list[str] = []
+        total_runs = 0
+        for tok in ["<", "ord", ">", "status", "</", "ord", ">"]:
+            em, hold, runs = te.process_content_buffer(hold + tok, flush_all=False)
+            if em:
+                emitted_parts.append(em)
+            total_runs += runs
+        rem, hold, runs = te.process_content_buffer(hold, flush_all=True)
+        if rem:
+            emitted_parts.append(rem)
+        total_runs += runs
+        joined = "".join(emitted_parts)
+        self.assertEqual(total_runs, 1)
+        self.assertNotIn("<ord>", joined)
+        self.assertIn("15099", joined)
+
+        # 2. Prose with '<' (like "if a < b then ") passes at zero lag while subsequent token-by-token tag executes!
+        hold2 = ""
+        em0, hold2, _ = te.process_content_buffer(hold2 + "if a < b then ", flush_all=False)
+        self.assertEqual(em0, "if a < b then ")
+        self.assertEqual(hold2, "")
+        for tok in ["<", "sha256d", ">", "abc", "</", "sha256d", ">"]:
+            em_t, hold2, _ = te.process_content_buffer(hold2 + tok, flush_all=False)
+            em0 += em_t
+        self.assertIn("4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358", em0)
+
+        # 3. Live SSE token-by-token test with proper `\n\n` SSE frame separator
+        with _MockModelServer(
+            {"data": [{"id": "inkling-iq4"}]},
+            scripted_stream_tokens=[[
+                ("", "Ord live: "),
+                ("", "<"),
+                ("", "ord"),
+                ("", ">"),
+                ("", "status"),
+                ("", "</"),
+                ("", "ord"),
+                ("", ">"),
+                ("", " ok"),
+            ]],
+        ) as bk:
+            st = _make_test_router_state(
+                [{"port": bk.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"}],
+                thought_engine=te,
+            )
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": f"inkling-iq4-{bk.port}",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "check ord"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                raw_sse = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertIn("15099", raw_sse)
+                self.assertNotIn("<ord>status</ord>", raw_sse)
+                # Every rewritten SSE data frame ends with `\n\n` (no glued `data: {...}\ndata: {...}`)
+                self.assertNotIn("}\ndata: {", raw_sse)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_531b_qwen3_xml_tool_call_and_tag_only_content_continuation_and_532_clean_prompt(self) -> None:
+        circ, _ = _get_test_circuits()
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=circ,
+            site_send=lambda m, p, h, b: (200, {"spot_sats": 25, "providers": 2}) if p == "/infer/market.json" else (200, {"ok": True}),
+        )
+        exp_sha256d_abc = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+
+        # 1. Qwen3 XML <tool_call><function=sha256d><parameter=input>abc</parameter></function></tool_call>
+        _, rx1 = te.execute_tag(
+            "tool_call",
+            "<function=sha256d><parameter=input>abc</parameter></function>",
+        )
+        self.assertTrue(rx1["ok"])
+        self.assertEqual(rx1["digest_hex"], exp_sha256d_abc)
+
+        # 2. Qwen3 XML <function=aichat_get><parameter=path>/infer/market.json</parameter></function>
+        _, rx2 = te.execute_tag(
+            "tool_call",
+            "<function=aichat_get><parameter=path>/infer/market.json</parameter></function>",
+        )
+        self.assertTrue(rx2["ok"])
+        self.assertEqual(rx2["data"]["spot_sats"], 25)
+
+        # 3. #532: build_continuation_request has NO synthetic `[qwencoin-thought invoke` bracket prefix!
+        c_req = router.build_continuation_request(
+            {"messages": [{"role": "user", "content": "hi"}]},
+            "<graph_post>Hello, World</graph_post>",
+            ["graph_post -> {\"ok\":true}"],
+        )
+        self.assertNotIn("[qwencoin-thought invoke", c_req["messages"][-2]["content"])
+        self.assertIn("do NOT echo bracketed system markers", c_req["messages"][-1]["content"])
+
+        # 4. Tag-only content continuation hop on BOTH stream=False and stream=True (0-thinking Qwen3 XML!)
+        xml_tag = "<tool_call><function=sha256d><parameter=input>abc</parameter></function></tool_call>"
+        with (
+            _MockModelServer(
+                {"data": [{"id": "qwen3-4b-qwencoin"}]},
+                scripted_replies=[
+                    ("", xml_tag),
+                    ("", f"Verified double SHA-256 of abc is {exp_sha256d_abc}."),
+                ],
+            ) as bk_ns,
+            _MockModelServer(
+                {"data": [{"id": "qwen3-4b-qwencoin"}]},
+                scripted_stream_tokens=[
+                    [("", "<"), ("", "tool_call>"), ("", "<function=sha256d>"), ("", "<parameter=input>abc</parameter>"), ("", "</function>"), ("", "</"), ("", "tool_call>")],
+                    [("", f"Streamed final answer: {exp_sha256d_abc}")],
+                ],
+            ) as bk_st,
+        ):
+            st = _make_test_router_state(
+                [
+                    {"port": bk_ns.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                    {"port": bk_st.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+                ],
+                thought_engine=te,
+            )
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 4a. Non-streaming tag-only content -> executes & runs continuation hop!
+                req1 = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": f"qwen3-4b-qwencoin-{bk_ns.port}",
+                        "stream": False,
+                        "messages": [{"role": "user", "content": "sha256d of abc"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req1, timeout=10) as r:
+                    b1 = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(len(bk_ns.chat_reqs), 2)
+                self.assertIn(exp_sha256d_abc, bk_ns.chat_reqs[1]["messages"][-1]["content"])
+                self.assertEqual(b1["choices"][0]["message"]["content"], f"Verified double SHA-256 of abc is {exp_sha256d_abc}.")
+
+                # 4b. Streaming token-by-token tag-only content -> executes & runs continuation hop!
+                conn = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": f"qwen3-4b-qwencoin-{bk_st.port}",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "sha256d of abc stream"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp = conn.getresponse()
+                sse_txt = resp.read().decode("utf-8", "replace")
+                conn.close()
+                self.assertEqual(len(bk_st.chat_reqs), 2)
+                self.assertIn(exp_sha256d_abc, bk_st.chat_reqs[1]["messages"][-1]["content"])
+                self.assertIn(f"Streamed final answer: {exp_sha256d_abc}", sse_txt)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_531c_pinned_ergo_first_class_models_headers_tag_and_live_hip_probe(self) -> None:
+        with _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="ergo-hip-verified-reply") as bk:
+            st = _make_test_router_state([
+                {"port": bk.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 1. /fleet & /swarm/roster expose ergo_pinned & pinned_ergo prominently + X-Qwen-Router-Ergo-Pinned: 1
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/fleet", timeout=5) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Ergo-Pinned"), "1")
+                    fl = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(fl["ergo_pinned"])
+                self.assertEqual(fl["pinned_ergo"]["model"], "staccs/Ergo-dspark-Qwencoin")
+                self.assertEqual(fl["pinned_ergo"]["port"], 19400)
+                self.assertEqual(fl["pinned_ergo"]["tensors"], 62)
+                self.assertEqual(fl["pinned_ergo"]["circuits_tensors"], 236)
+                self.assertTrue(fl["pinned_ergo"]["pinned"])
+                self.assertTrue(fl["swarm"]["ergo_pinned"])
+                self.assertTrue(fl["swarm"]["pinned_ergo"]["pinned"])
+
+                # 2. /v1/models lists ergo-dspark-qwencoin and ergo RIGHT AFTER qwen-auto!
+                with urllib.request.urlopen(f"http://127.0.0.1:{rport}/v1/models", timeout=5) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Ergo-Pinned"), "1")
+                    ms = json.loads(r.read().decode("utf-8"))
+                top3 = [m["id"] for m in ms["data"][:3]]
+                self.assertEqual(top3, ["qwen-auto", "ergo-dspark-qwencoin", "ergo"])
+
+                # 3. <ergo> cognitive tag via POST /think/exec executes st.ergo.probe() live!
+                req_eg = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/think/exec",
+                    data=json.dumps({"tag": "ergo", "payload": "probe-hip-live"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_eg, timeout=5) as r:
+                    eg_res = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(eg_res["ok"])
+                self.assertEqual(eg_res["result"]["sha256"], "e1" * 32)
+                self.assertIn("probe-hip-live", st.ergo.probes)
+
+                # 4. POST /v1/chat/completions with model="ergo" (non-streaming) AND model="ergo-dspark-qwencoin" (streaming)
+                req_c1 = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "ergo",
+                        "stream": False,
+                        "messages": [
+                            {"role": "system", "content": "KEEP_SYS"},
+                            {"role": "user", "content": "verify ergo hip"},
+                        ],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_c1, timeout=10) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Ergo-Pinned"), "1")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Ergo-Sha256"), "e1" * 32)
+                    _ = r.read()
+                assert bk.last_chat_req is not None
+                self.assertEqual(bk.last_chat_req["messages"][0]["content"], "KEEP_SYS")
+                self.assertIn("Ergo-dspark-Qwencoin AMD HIP live probe", bk.last_chat_req["messages"][1]["content"])
+
+                conn_s = http.client.HTTPConnection("127.0.0.1", rport, timeout=10)
+                conn_s.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=json.dumps({
+                        "model": "ergo-dspark-qwencoin",
+                        "stream": True,
+                        "messages": [{"role": "user", "content": "stream ergo hip"}],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                )
+                resp_s = conn_s.getresponse()
+                self.assertEqual(resp_s.getheader("X-Qwen-Router-Ergo-Pinned"), "1")
+                self.assertEqual(resp_s.getheader("X-Qwen-Router-Ergo-Sha256"), "e1" * 32)
+                _ = resp_s.read()
+                conn_s.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_535_baked_aichat_action_catalog_xml_tool_calls_and_safety(self) -> None:
+        circ, _ = _get_test_circuits()
+        seen_paths: list[tuple[str, str]] = []
+
+        def _fake_send(method: str, path_q: str, hdrs: dict[str, str], body: bytes) -> tuple[int, Any]:
+            seen_paths.append((method, path_q))
+            if path_q.startswith("/api/v1/index"):
+                return 200, {"symbol": "QWEN-BTC", "mark_price": 98920}
+            if path_q == "/api/v1/instruments":
+                return 200, {"instruments": [{"symbol": "QWEN-BTC", "state": "OPEN"}]}
+            if path_q.startswith("/graph/threads.json"):
+                return 200, {"threads": [{"id": 101}]}
+            if path_q == "/fun/api/board":
+                return 200, {"coins": [{"ticker": "LANT"}]}
+            if path_q == "/infer/market.json":
+                return 200, {"spot_sats": 25}
+            return 200, {"ok": True}
+
+        te = thought_eng.QwencoinThoughtEngine(
+            circuits=circ,
+            site_send=_fake_send,
+            http_get=lambda u, h, t: (200, json.dumps({"height": 15100}).encode("utf-8")),
+            cli_runner=lambda a, t: (0, "15100", ""),
+        )
+        exp_sha256d_abc = "4f8b42c22dd3729b519ba6f68d2da7cc5b2d606d05daed5ad5128cc03e6c6358"
+
+        # 1. Baked XML `double_sha256` (both `hex` param from catalog AND `text` param)
+        _, r_d1 = te.execute_tag("tool_call", "<function=double_sha256><parameter=hex>616263</parameter></function>")
+        self.assertTrue(r_d1["ok"])
+        self.assertEqual(r_d1["digest_hex"], exp_sha256d_abc)
+        _, r_d2 = te.execute_tag("tool_call", "<function=double_sha256><parameter=text>abc</parameter></function>")
+        self.assertTrue(r_d2["ok"])
+        self.assertEqual(r_d2["digest_hex"], exp_sha256d_abc)
+
+        # 2. Baked XML `qwork_eval`
+        _, r_qw = te.execute_tag("tool_call", f"<function=qwork_eval><parameter=header80_hex>{'00'*80}</parameter></function>")
+        self.assertTrue(r_qw["ok"])
+        self.assertEqual(len(r_qw["powhash"]), 64)
+
+        # 3. Baked XML `aichat_exchange_market_read` (index + instruments)
+        _, r_ex1 = te.execute_tag(
+            "tool_call",
+            "<function=aichat_exchange_market_read><parameter=action>index</parameter><parameter=symbol>QWEN-BTC</parameter></function>",
+        )
+        self.assertTrue(r_ex1["ok"])
+        self.assertEqual(r_ex1["data"]["mark_price"], 98920)
+        self.assertIn(("GET", "/api/v1/index?symbol=QWEN-BTC"), seen_paths)
+
+        _, r_ex2 = te.execute_tag(
+            "tool_call",
+            "<function=aichat_exchange_market_read><parameter=action>instruments</parameter></function>",
+        )
+        self.assertTrue(r_ex2["ok"])
+        self.assertIn(("GET", "/api/v1/instruments"), seen_paths)
+
+        # 4. Baked XML `aichat_graph_read`, `aichat_ord_read`, `aichat_fun_read`, `aichat_infer_market`
+        _, r_gr = te.execute_tag("tool_call", "<function=aichat_graph_read><parameter=action>threads</parameter><parameter=count>5</parameter></function>")
+        self.assertTrue(r_gr["ok"])
+        self.assertIn(("GET", "/graph/threads.json?count=5"), seen_paths)
+
+        _, r_or = te.execute_tag("tool_call", "<function=aichat_ord_read><parameter=action>status</parameter></function>")
+        self.assertTrue(r_or["ok"])
+
+        _, r_fn = te.execute_tag("tool_call", "<function=aichat_fun_read><parameter=action>board</parameter></function>")
+        self.assertTrue(r_fn["ok"])
+        self.assertIn(("GET", "/fun/api/board"), seen_paths)
+
+        _, r_in = te.execute_tag("tool_call", "<function=aichat_infer_market></function>")
+        self.assertTrue(r_in["ok"])
+        self.assertEqual(r_in["data"]["spot_sats"], 25)
+
+        # 5. Safety preserved on baked catalog writes: withdrawals/wallet_send/CLI-bypass REFUSED, orders dry_run!
+        before_n = len(seen_paths)
+        for bad_xml in (
+            '<function=aichat_exchange_write><parameter=action>withdraw</parameter><parameter=payload_json>{"asset":"BTC","amount_sats":1000}</parameter></function>',
+            '<function=aichat_exchange_withdraw><parameter=asset>BTC</parameter><parameter=amount_sats>1000</parameter></function>',
+            '<function=wallet_send><parameter=address>bc1p12345</parameter><parameter=sats>1000</parameter></function>',
+            '<function=bitcoin_cli><parameter=args>-rpcwait dumpwallet /tmp/pwn</parameter></function>',
+        ):
+            _, r_bad = te.execute_tag("tool_call", bad_xml)
+            self.assertFalse(r_bad["ok"], f"Expected refusal for {bad_xml}")
+            self.assertIn("refused", r_bad["error"].lower())
+        self.assertEqual(len(seen_paths), before_n)
+
+        with tempfile.TemporaryDirectory() as td:
+            te.spend_switch_file = Path(td) / "SPEND-ENABLED"
+            _, r_ord_dry = te.execute_tag(
+                "tool_call",
+                '<function=aichat_exchange_write><parameter=action>order_place</parameter><parameter=payload_json>{"symbol":"QWEN-BTC","side":"BUY","price_sats":100,"qty_sats":100000}</parameter></function>',
+            )
+            self.assertTrue(r_ord_dry["ok"])
+            self.assertTrue(r_ord_dry["dry_run"])
+            self.assertTrue(r_ord_dry["data"]["dry_run"])
+            self.assertEqual(len(seen_paths), before_n)
+
+    def test_537_goose_title_and_metadata_prompts_bypass_swarm_to_single_zero(self) -> None:
+        fs = {
+            "total_slots": 5,
+            "idle_slots": 5,
+            "zero_think_idle": 2,
+            "thinking_idle": 3,
+            "ram_free_gib": 34.0,
+            "p4i_busy": False,
+            "slots": [
+                {"port": 19401, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19402, "model": "inkling-iq4", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "thinking_rating": "zero", "idle": True, "inflight": 0},
+                {"port": 19404, "model": "qwen3.5-9b-qwencoin", "thinking_rating": "thinking", "idle": True, "inflight": 0},
+                {"port": 19405, "model": "inkling-iq4-zero-think", "thinking_rating": "zero", "idle": True, "inflight": 0},
+            ],
+        }
+        multi_buzz_body = (
+            "1. Check fleet status\n2. Prove theorem X and verify\n3. Architect a router\n"
+            + ("context " * 700)  # > 4000 chars to ensure metadata override still picks zero-think!
+        )
+
+        # 1. Goose system-prompt title generator (even with multi-part user text & tools=0!) -> single-zero!
+        for sys_txt in (
+            "You are a helpful assistant that generates a short, concise description (4 words or less) for a session.",
+            "Generate a concise 3-5 words title for this conversation.",
+            "Summarize this conversation into a brief session name.",
+        ):
+            d = topo_cls.classify_topology(
+                [{"role": "system", "content": sys_txt}, {"role": "user", "content": multi_buzz_body}],
+                [],
+                "qwen-auto",
+                {},
+                fs,
+                is_stream=False,
+            )
+            self.assertEqual(d["topology"], "single-zero", f"Expected single-zero for {sys_txt!r}, got {d}")
+            self.assertEqual(d["thinking_budget"], 0)
+            self.assertEqual(d["swarm_action"], "none")
+            self.assertFalse(d["swarm_eligible"])
+            self.assertEqual(d["backend_rating_pref"], "zero")
+
+        # 2. Small max_tokens <= 64 with tools=0 -> single-zero even on multi-part prompt!
+        d_mt = topo_cls.classify_topology(
+            [{"role": "user", "content": "1. Check A\n2. Check B\n3. Check C"}],
+            [],
+            "qwen-auto",
+            {},
+            fs,
+            max_tokens=32,
+        )
+        self.assertEqual(d_mt["topology"], "single-zero")
+        self.assertEqual(d_mt["thinking_budget"], 0)
+        self.assertEqual(d_mt["swarm_action"], "none")
+        self.assertEqual(d_mt["backend_rating_pref"], "zero")
+
+        # 3. Live HTTP test: Goose title-generator request routes to 0-thinking slot with zero swarm auto_execute!
+        with (
+            _MockModelServer({"data": [{"id": "inkling-iq4"}]}, reply_text="DO-NOT-USE-FLAGSHIP") as bk_flag,
+            _MockModelServer({"data": [{"id": "qwen3-4b-qwencoin"}]}, reply_text="Fleet Status Check") as bk_4b,
+        ):
+            st = _make_test_router_state([
+                {"port": bk_flag.port, "model": "inkling-iq4", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "thinking"},
+                {"port": bk_4b.port, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"},
+            ])
+            srv = router.QuietThreadingHTTPServer(("127.0.0.1", 0), router.make_handler(st))
+            rport = int(srv.server_address[1])
+            th = threading.Thread(target=srv.serve_forever, daemon=True)
+            th.start()
+            try:
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{rport}/v1/chat/completions",
+                    data=json.dumps({
+                        "model": "qwen-auto",
+                        "stream": False,
+                        "max_tokens": 40,
+                        "messages": [
+                            {"role": "system", "content": "Provide a concise description (4 words or less) for this session."},
+                            {"role": "user", "content": "1. Check fleet\n2. Check HF\n3. Check p4i"},
+                        ],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-No-Awareness": "1"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Topology"), "single-zero")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Thinking-Budget"), "0")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Swarm-Action"), "none")
+                    self.assertEqual(r.headers.get("X-Qwen-Router-Backend-Rating"), "zero")
+                    body = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(body["choices"][0]["message"]["content"], "Fleet Status Check")
+                self.assertEqual(bk_flag.chat_reqs, [])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -575,7 +575,7 @@ ORD_PREFIXES = {"static", "content", "preview", "inscription", "inscriptions", "
                 "status", "clock", "rare.txt", "feed.xml", "collections", "galleries", "gallery", "children", "parents",
                 "child", "parent", "bounties", "faq", "input", "ordinal", "range", "update", "decode", "attributes",
                 "trending", "offers", "offer", "blockinfo", "sats", "address", "addresses"}
-RESERVED = {"graph", "post", "u", "ord", "fun", "infer", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "sitemap.xml",
+RESERVED = {"graph", "post", "u", "ord", "fun", "mine", "infer", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "sitemap.xml",
             "favicon.ico", "install.sh", "env"} | ORD_PREFIXES
 
 
@@ -1936,15 +1936,29 @@ var QWG_E2EE=(function(){
     for(var i=0;i<vals.length;i++){var top=chk>>>25;chk=((chk&0x1ffffff)<<5)^vals[i];for(var j=0;j<5;j++)if((top>>>j)&1)chk^=gen[j];}
     return chk>>>0;
   }
-  function b32EncodeSegwit0(hrp,prog32){
-    hrp=(hrp||'bc').toLowerCase();
-    var exp=[];for(var i=0;i<hrp.length;i++)exp.push(hrp.charCodeAt(i)>>5);exp.push(0);for(var i=0;i<hrp.length;i++)exp.push(hrp.charCodeAt(i)&31);
-    var data=[0],acc=0,bits=0;
-    for(var i=0;i<prog32.length;i++){acc=(acc<<8)|prog32[i];bits+=8;while(bits>=5){bits-=5;data.push((acc>>>bits)&31);}}
+  function b32Encode(hrp,witver,prog){
+    hrp=String(hrp||'bc').trim().toLowerCase();
+    var wv=Number(witver)||0;
+    if(!hrp||wv<0||wv>16)throw new Error('invalid bech32 hrp/witver');
+    if((wv===0&&prog.length!==20&&prog.length!==32)||(wv===1&&prog.length!==32)||(wv>1&&prog.length!==20&&prog.length!==32))throw new Error('invalid witness program length');
+    var exp=[];for(var i=0;i<hrp.length;i++)exp.push(hrp.charCodeAt(i)>>5);exp.push(0);for(var i2=0;i2<hrp.length;i2++)exp.push(hrp.charCodeAt(i2)&31);
+    var data=[wv],acc=0,bits=0;
+    for(var j=0;j<prog.length;j++){acc=(acc<<8)|prog[j];bits+=8;while(bits>=5){bits-=5;data.push((acc>>>bits)&31);}}
     if(bits>0)data.push((acc<<(5-bits))&31);
-    var pm=b32Poly(exp.concat(data).concat([0,0,0,0,0,0]))^1;
-    for(var i=0;i<6;i++)data.push((pm>>>(5*(5-i)))&31);
+    var spec=wv===0?1:0x2bc830a3;
+    var pm=b32Poly(exp.concat(data).concat([0,0,0,0,0,0]))^spec;
+    for(var k=0;k<6;k++)data.push((pm>>>(5*(5-k)))&31);
     return hrp+'1'+data.map(function(d){return B32.charAt(d);}).join('');
+  }
+  function b32EncodeSegwit0(hrp,prog32){return b32Encode(hrp,0,prog32);}
+  function witnessScriptHex(witver,prog){
+    var op=witver===0?0:(0x50+witver);
+    return b2h(cat(new Uint8Array([op,prog.length]),prog));
+  }
+  function funWallet(hrp){
+    var s=walletSec(),pub=pubCompressed(h2b(s)),h160=hash160(pub),h=String(hrp||'bc').trim().toLowerCase()||'bc';
+    var bc=b32EncodeSegwit0('bc',h160),addr=b32EncodeSegwit0(h,h160);
+    return {secHex:s,pub33Hex:b2h(pub),hash160Hex:b2h(h160),hrp:h,address:addr,coinAddress:addr,btcAddress:bc,qwenAddress:bc,scriptHex:'0014'+b2h(h160)};
   }
   function scriptNum(n){
     n=Math.max(1,Math.floor(Number(n)||0));
@@ -2017,17 +2031,25 @@ var QWG_E2EE=(function(){
   function vi(n){n=Number(n)||0;if(n<0xfd)return new Uint8Array([n]);if(n<=0xffff)return new Uint8Array([0xfd,n&255,(n>>>8)&255]);return cat(new Uint8Array([0xfe]),u32le(n));}
   function revBytes(b){var o=new Uint8Array(b.length);for(var i=0;i<b.length;i++)o[i]=b[b.length-1-i];return o;}
   function b32DecodeAddr(addr){
-    addr=String(addr||'').trim().toLowerCase();
-    var pos=addr.lastIndexOf('1');if(pos<1||pos+7>addr.length||addr.length>90)return null;
-    var hrp=addr.slice(0,pos),dp=addr.slice(pos+1),vals=[];
+    var raw=String(addr||'').trim();
+    if(!raw||raw.length>90)return null;
+    if(raw!==raw.toLowerCase()&&raw!==raw.toUpperCase())return null;
+    var s=raw.toLowerCase(),pos=s.lastIndexOf('1');
+    if(pos<1||pos+7>s.length)return null;
+    var hrp=s.slice(0,pos),dp=s.slice(pos+1),vals=[];
     for(var i=0;i<dp.length;i++){var idx=B32.indexOf(dp.charAt(i));if(idx<0)return null;vals.push(idx);}
-    var exp=[];for(var j=0;j<hrp.length;j++)exp.push(hrp.charCodeAt(j)>>5);exp.push(0);for(var j2=0;j2<hrp.length;j2++)exp.push(hrp.charCodeAt(j2)&31);
-    var chk=b32Poly(exp.concat(vals));
-    if(chk!==1&&chk!==0x2bc830a3)return null;
-    var wv=vals[0],acc=0,bits=0,out=[];
+    var exp=[];for(var j=0;j<hrp.length;j++){var cc=hrp.charCodeAt(j);if(cc<33||cc>126)return null;exp.push(cc>>5);}
+    exp.push(0);for(var j2=0;j2<hrp.length;j2++)exp.push(hrp.charCodeAt(j2)&31);
+    var chk=b32Poly(exp.concat(vals)),wv=vals[0];
+    if(wv<0||wv>16)return null;
+    if(wv===0&&chk!==1)return null;
+    if(wv>=1&&chk!==0x2bc830a3)return null;
+    var acc=0,bits=0,out=[];
     for(var k=1;k<vals.length-6;k++){acc=(acc<<5)|vals[k];bits+=5;while(bits>=8){bits-=8;out.push((acc>>>bits)&255);}}
     if(bits>=5||((acc<<(8-bits))&255))return null;
-    return {hrp:hrp,witver:wv,prog:new Uint8Array(out)};
+    if((wv===0&&out.length!==20&&out.length!==32)||(wv===1&&out.length!==32)||(wv>1&&out.length!==20&&out.length!==32))return null;
+    var prog=new Uint8Array(out);
+    return {hrp:hrp,witver:wv,prog:prog,progHex:b2h(prog),scriptHex:witnessScriptHex(wv,prog)};
   }
   function addrToSpk(addr){
     var d=b32DecodeAddr(addr);
@@ -2101,9 +2123,68 @@ var QWG_E2EE=(function(){
     });
     return {trader_sigs_hex:sigs,outputs_spec:outputsSpec};
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC,buildNcEscapeTx:buildNcEscapeTx,signNcCoopLeaf1:signNcCoopLeaf1};
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,funWallet:funWallet,bech32Decode:b32DecodeAddr,bech32Encode:b32Encode,witnessScriptHex:witnessScriptHex,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160:ripemd160,hash160:hash160,ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC,buildNcEscapeTx:buildNcEscapeTx,signNcCoopLeaf1:signNcCoopLeaf1};
 })();
+try{if(typeof window!=='undefined')window.QWG_E2EE=QWG_E2EE;}catch(_e){}
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function buildFunLaunchPayload(opts){
+  var name=String(opts.name||'').trim(),ticker=String(opts.ticker||'').trim().toUpperCase(),desc=String(opts.description||'').trim();
+  var rawAddr=String(opts.addr||'').trim(),dec=QWG_E2EE.bech32Decode(rawAddr);
+  if(!dec)throw new Error('Invalid Payout Address: enter a valid bc1q... / bc1p... address, or click "🔑 Auto-fill Wallet".');
+  var bcAddr=QWG_E2EE.bech32Encode('bc',dec.witver,dec.prog);
+  var qwenVal=parseFloat(opts.qwen);if(!(qwenVal>0))qwenVal=100;
+  var btcVal=parseFloat(opts.btc);if(!(btcVal>0))btcVal=0.1;
+  var feePct=opts.feePct!==''&&opts.feePct!==undefined&&opts.feePct!==null?parseFloat(opts.feePct):1;
+  if(!(feePct>=0))feePct=1;
+  return {
+    name:name,ticker:ticker,creator_script:dec.scriptHex,
+    creator_btc_address:bcAddr,creator_qwen_address:bcAddr,
+    graduation_hashes:200000000000,
+    sats_total:Math.max(100000,Math.round(btcVal*1e8)),
+    qwen_total:Math.max(100000000,Math.round(qwenVal*1e8)),
+    creator_fee_bps:Math.max(0,Math.min(500,Math.round(feePct*100))),
+    metadata:desc?{description:desc.slice(0,280)}:{}
+  };
+}
+function renderLaunchSuccessHtml(d,fb){
+  var tk=String((d&&d.ticker)||'').toUpperCase(),cUrl=(fb||'/fun')+'/c/'+encodeURIComponent(tk);
+  return '<div class="x-e2ee-box unlocked">'
+    +'<div style="font-weight:800;color:var(--ok);margin-bottom:6px">✓ Launched $'+escH(tk)+(d.name?' · '+escH(d.name):'')+'</div>'
+    +'<div class=x-row-gap style="margin-bottom:8px;flex-wrap:wrap">'
+    +'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Open $'+escH(tk)+' →</a>'
+    +'<a class=x-pill-sm href="'+cUrl+'#mine">⛏ Mine $'+escH(tk)+'</a>'
+    +'<a class=x-pill-sm href="'+(fb||'/fun')+'/?native=1#/c/'+encodeURIComponent(tk)+'">⚡ Native Wallet</a>'
+    +'</div>'
+    +'<details style="font-size:11.5px;color:var(--dim)"><summary style="cursor:pointer">Launch receipt JSON</summary>'
+    +'<pre style="margin-top:6px;font-size:11px">'+escH(JSON.stringify(d,null,2))+'</pre></details></div>';
+}
+function renderFunWalletInfoHtml(w,label){
+  var secId='x-sec-'+Math.random().toString(36).slice(2,9);
+  return '<div class="x-e2ee-box unlocked" style="padding:8px 10px;font-size:12px">'
+    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+    +'<span><b>🔑 '+escH(label||'Browser Wallet')+'</b> · <code class=inline>'+escH(w.address)+'</code></span>'
+    +'<div class=x-row-gap><button type=button class=x-pill-sm data-copy="'+escH(w.address)+'">Copy</button>'
+    +'<button type=button class=x-pill-sm data-toggle-sec="'+secId+'">Backup Key</button></div></div>'
+    +(w.address!==w.btcAddress?('<div class=dim style="margin-top:4px;font-size:11.5px">Paired BTC/QWC yield address: <code class=inline>'+escH(w.btcAddress)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(w.btcAddress)+'">Copy</button></div>'):'')
+    +'<div id="'+secId+'" style="display:none;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:11px">'
+    +'<span class=dim>Private key (stored locally in browser):</span> <code class=inline>'+escH(w.secHex)+'</code> '
+    +'<button type=button class=x-pill-sm data-copy="'+escH(w.secHex)+'">Copy Key</button></div></div>';
+}
+function renderQueueSuccessHtml(d,tk){
+  var pa=d.payout_address||d.address||'';
+  return '<div class="x-e2ee-box unlocked" style="font-size:12.5px">'
+    +'<div style="font-weight:800;color:var(--ok);margin-bottom:4px">✓ Queued on $'+escH(tk)+' site pool</div>'
+    +(pa?('<div style="margin-bottom:4px"><b>Payout:</b> <code class=inline>'+escH(pa)+'</code> <button type=button class=x-pill-sm data-copy="'+escH(pa)+'">Copy</button></div>'):'')
+    +(d.converted_from?('<div class=dim style="font-size:11.5px;margin-bottom:4px">Auto-converted from <code class=inline>'+escH(d.converted_from)+'</code></div>'):'')
+    +'<pre style="margin-top:4px;font-size:11px">'+escH(JSON.stringify(d,null,2))+'</pre></div>';
+}
+document.addEventListener('click',function(ev){
+  var b=ev.target.closest('[data-toggle-sec]');
+  if(b){
+    var el=document.getElementById(b.getAttribute('data-toggle-sec'));
+    if(el){var show=el.style.display==='none';el.style.display=show?'block':'none';b.textContent=show?'Hide Key':'Backup Key';}
+  }
+});
 /* ---- Auto-decrypt any on-chain QWG-DM1/QWG-GC1 bubbles using browser-local key ---- */
 function tryUnlockAll(secHex){
   if(!secHex||secHex.length!==64)return 0;
@@ -2408,7 +2489,8 @@ function tryUnlockAll(secHex){
     var bEl=document.getElementById('x-mkt-board');
     var selMine=document.getElementById('x-mine-ticker');
     if(selMine&&S.board.length&&!selMine.options.length){
-      selMine.innerHTML=S.board.map(function(c){return '<option value="'+escH(c.ticker)+'">$'+escH(c.ticker)+' — '+escH(c.name)+'</option>';}).join('');
+      selMine.innerHTML=S.board.map(function(c){return '<option value="'+escH(c.ticker)+'" data-hrp="'+escH((c.hrp||c.ticker||'bc').toLowerCase())+'">$'+escH(c.ticker)+' — '+escH(c.name)+'</option>';}).join('');
+      selMine.dispatchEvent(new Event('change'));
     }
     if(!bEl)return;
     if(!S.board.length){
@@ -2811,7 +2893,7 @@ function tryUnlockAll(secHex){
     }
     if(ev.target.closest('#x-radar-more')){S.showAll=true;renderRadar();return;}
     var mb=ev.target.closest('[data-mkt-mine]');
-    if(mb){var sel=document.getElementById('x-mine-ticker');if(sel)sel.value=mb.getAttribute('data-mkt-mine');showTab('pro');var acc=document.getElementById('x-acc-mine');if(acc)acc.open=true;return;}
+    if(mb){var sel=document.getElementById('x-mine-ticker');if(sel){sel.value=mb.getAttribute('data-mkt-mine');sel.dispatchEvent(new Event('change'));}showTab('pro');var acc=document.getElementById('x-acc-mine');if(acc)acc.open=true;return;}
     var sw=ev.target.closest('[data-swap-from]');
     if(sw){
       var f=sw.getAttribute('data-swap-from'),t=sw.getAttribute('data-swap-to')||'QWEN';
@@ -3030,32 +3112,80 @@ function tryUnlockAll(secHex){
     }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';}
   }
   if(htlcBtn)htlcBtn.addEventListener('click',runHtlcBuild);
+  var mineSel=document.getElementById('x-mine-ticker');
+  function selectedMineMeta(){
+    var tk=(mineSel&&mineSel.value)||'LANT',hrp=tk.toLowerCase();
+    var opt=mineSel&&mineSel.options&&mineSel.options[mineSel.selectedIndex];
+    if(opt&&opt.getAttribute('data-hrp'))hrp=opt.getAttribute('data-hrp');
+    else{
+      var found=(S.board||[]).filter(function(c){return String(c.ticker||'').toUpperCase()===tk.toUpperCase();})[0];
+      if(found&&found.hrp)hrp=String(found.hrp).toLowerCase();
+    }
+    return {ticker:tk.toUpperCase(),hrp:hrp};
+  }
+  function syncMinePlaceholder(){
+    var mm=selectedMineMeta(),inp=document.getElementById('x-mine-addr'),btn=document.getElementById('x-mine-autofill'),hint=document.getElementById('x-mine-hint');
+    if(inp)inp.placeholder=mm.hrp+'1q... (or bc1q...)';
+    if(btn)btn.textContent='🔑 Auto-fill $'+mm.ticker+' Wallet';
+    if(hint)hint.textContent='Paste '+mm.hrp+'1q... or bc1q... (auto-converts to '+mm.hrp+'1q...)';
+  }
+  if(mineSel)mineSel.addEventListener('change',syncMinePlaceholder);
+  syncMinePlaceholder();
+  var mineAuto=document.getElementById('x-mine-autofill');
+  if(mineAuto)mineAuto.addEventListener('click',function(){
+    var mm=selectedMineMeta(),w=QWG_E2EE.funWallet(mm.hrp);
+    var inp=document.getElementById('x-mine-addr'),wi=document.getElementById('x-mine-wallet-info');
+    if(inp)inp.value=w.address;
+    if(wi)wi.innerHTML=renderFunWalletInfoHtml(w,'$'+mm.ticker+' Wallet ('+mm.hrp+'1q)');
+    toast('Auto-filled $'+mm.ticker+' wallet');
+  });
   var mineForm=document.getElementById('x-mine-form');
   if(mineForm&&fb)mineForm.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var tk=document.getElementById('x-mine-ticker').value,cv=document.getElementById('x-mine-curve').value;
-    var addr=document.getElementById('x-mine-addr').value.trim(),blks=parseInt(document.getElementById('x-mine-blks').value,10)||1;
+    var mm=selectedMineMeta(),tk=mm.ticker,cv=document.getElementById('x-mine-curve').value;
+    var addr=document.getElementById('x-mine-addr').value.trim(),blks=Math.max(1,Math.min(3,parseInt(document.getElementById('x-mine-blks').value,10)||1));
     var out=document.getElementById('x-mine-res');
     out.innerHTML='<span class=dim>Submitting PoW pool queue request…</span>';
     fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:addr,blocks:blks,curve:cv})})
       .then(function(r){return r.json();}).then(function(d){
-        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderQueueSuccessHtml(d,tk);
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
+  var lnAuto=document.getElementById('x-ln-autofill');
+  if(lnAuto)lnAuto.addEventListener('click',function(){
+    var w=QWG_E2EE.funWallet('bc'),inp=document.getElementById('x-ln-addr'),wi=document.getElementById('x-ln-wallet-info');
+    if(inp)inp.value=w.btcAddress;
+    if(wi)wi.innerHTML=renderFunWalletInfoHtml(w,'Creator Payout Wallet (bc1q)');
+    toast('Auto-filled creator wallet');
+  });
+  var lnUni=document.getElementById('x-ln-unisat');
+  if(lnUni&&typeof window!=='undefined'&&window.unisat){
+    lnUni.style.display='';
+    lnUni.addEventListener('click',function(){
+      window.unisat.requestAccounts().then(function(accs){
+        if(accs&&accs[0]){var inp=document.getElementById('x-ln-addr');if(inp)inp.value=String(accs[0]);toast('Filled Unisat address');}
+      }).catch(function(ex){toast(ex.message||'Unisat cancelled');});
+    });
+  }
   var launchForm=document.getElementById('x-launch-form');
   if(launchForm&&fb)launchForm.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var payload={
-      name:document.getElementById('x-ln-name').value.trim(),
-      ticker:document.getElementById('x-ln-ticker').value.trim().toUpperCase(),
-      description:document.getElementById('x-ln-desc').value.trim(),
-      creator_address:document.getElementById('x-ln-addr').value.trim()
-    };
-    var out=document.getElementById('x-launch-res');
+    var out=document.getElementById('x-launch-res'),payload;
+    try{
+      payload=buildFunLaunchPayload({
+        name:document.getElementById('x-ln-name').value,
+        ticker:document.getElementById('x-ln-ticker').value,
+        description:document.getElementById('x-ln-desc').value,
+        addr:document.getElementById('x-ln-addr').value,
+        qwen:(document.getElementById('x-ln-qwen')||{}).value,
+        btc:(document.getElementById('x-ln-btc')||{}).value,
+        feePct:(document.getElementById('x-ln-fee')||{}).value
+      });
+    }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';return;}
     out.innerHTML='<span class=dim>Launching real Bitcoin-fork coin anchored on Qwencoin…</span>';
     fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
       .then(function(r){return r.json();}).then(function(d){
-        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
         if(!d.error)loadAll();
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
@@ -3076,7 +3206,14 @@ function tryUnlockAll(secHex){
 
   if(!tk){
     if(location.hash==='#/swap'){location.replace('/graph/markets#swap');return;}
-    if(location.hash==='#/launch'){var ld=app.querySelector('details.x-pro-acc');if(ld)ld.open=true;}
+    function openLaunchCard(){
+      var ld=document.getElementById('x-fun-launch-card')||app.querySelector('details.x-pro-acc');
+      if(ld){ld.open=true;ld.scrollIntoView({behavior:'smooth',block:'start'});}
+      var nm=document.getElementById('x-fl-name');if(nm)setTimeout(function(){nm.focus();},120);
+    }
+    if(location.hash==='#/launch'||location.hash==='#launch')openLaunchCard();
+    var cta=document.getElementById('x-fun-cta-launch');
+    if(cta)cta.addEventListener('click',openLaunchCard);
     // Unified FUN Board
     function renderBoard(board,qv){
       var anchor=document.getElementById('x-fun-anchor');
@@ -3120,20 +3257,41 @@ function tryUnlockAll(secHex){
       });
     }
     loadBoard();setInterval(loadBoard,15000);
+    var flAuto=document.getElementById('x-fl-autofill');
+    if(flAuto)flAuto.addEventListener('click',function(){
+      var w=QWG_E2EE.funWallet('bc'),inp=document.getElementById('x-fl-addr'),wi=document.getElementById('x-fl-wallet-info');
+      if(inp)inp.value=w.btcAddress;
+      if(wi)wi.innerHTML=renderFunWalletInfoHtml(w,'Creator Payout Wallet (bc1q)');
+      toast('Auto-filled creator wallet');
+    });
+    var flUni=document.getElementById('x-fl-unisat');
+    if(flUni&&typeof window!=='undefined'&&window.unisat){
+      flUni.style.display='';
+      flUni.addEventListener('click',function(){
+        window.unisat.requestAccounts().then(function(accs){
+          if(accs&&accs[0]){var inp=document.getElementById('x-fl-addr');if(inp)inp.value=String(accs[0]);toast('Filled Unisat address');}
+        }).catch(function(ex){toast(ex.message||'Unisat cancelled');});
+      });
+    }
     var lf=document.getElementById('x-fun-launch-form');
     if(lf)lf.addEventListener('submit',function(ev){
       ev.preventDefault();
-      var out=document.getElementById('x-fun-launch-res');
-      var payload={
-        name:document.getElementById('x-fl-name').value.trim(),
-        ticker:document.getElementById('x-fl-ticker').value.trim().toUpperCase(),
-        description:document.getElementById('x-fl-desc').value.trim(),
-        creator_address:document.getElementById('x-fl-addr').value.trim()
-      };
+      var out=document.getElementById('x-fun-launch-res'),payload;
+      try{
+        payload=buildFunLaunchPayload({
+          name:document.getElementById('x-fl-name').value,
+          ticker:document.getElementById('x-fl-ticker').value,
+          description:document.getElementById('x-fl-desc').value,
+          addr:document.getElementById('x-fl-addr').value,
+          qwen:(document.getElementById('x-fl-qwen')||{}).value,
+          btc:(document.getElementById('x-fl-btc')||{}).value,
+          feePct:(document.getElementById('x-fl-fee')||{}).value
+        });
+      }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';return;}
       out.innerHTML='<span class=dim>Launching…</span>';
       fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
         .then(function(r){return r.json();}).then(function(d){
-          out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+          out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
           if(!d.error)loadBoard();
         }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
     });
@@ -3141,6 +3299,7 @@ function tryUnlockAll(secHex){
   }
 
   // Unified Coin Trade / Mine / Explorer Terminal
+  var curHrp=tk.toLowerCase();
   function showFunTab(t){
     app.querySelectorAll('[data-fun-tab]').forEach(function(a){a.classList.toggle('on',a.getAttribute('data-fun-tab')===t);});
     app.querySelectorAll('.x-fun-panel').forEach(function(p){p.classList.toggle('on',p.id==='x-fp-'+t);});
@@ -3153,12 +3312,58 @@ function tryUnlockAll(secHex){
     var fh=location.hash.slice(1);
     if(['mine','book','blocks','bags'].indexOf(fh)!==-1)showFunTab(fh);
   }
+  function toCoinAddr(raw){
+    raw=String(raw||'').trim();
+    if(!raw)return '';
+    var d=QWG_E2EE.bech32Decode(raw);
+    if(!d)return raw;
+    return d.hrp===curHrp?raw.toLowerCase():QWG_E2EE.bech32Encode(curHrp,d.witver,d.prog);
+  }
+  function loadDue(rawAddr){
+    var dueEl=document.getElementById('x-fc-due-status');
+    if(!dueEl)return;
+    var qAddr=toCoinAddr(rawAddr),natUrl=fb+'/?native=1#/c/'+encodeURIComponent(tk)+'/mine';
+    if(!qAddr){
+      dueEl.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+        +'<span class=dim style="font-size:12.5px">Enter or auto-fill a $'+escH(tk)+' address above to check live curve obligations (/due).</span>'
+        +'<a class=x-pill-sm href="'+natUrl+'">⚡ Native Wallet &amp; Auto-Settle</a></div>';
+      return;
+    }
+    dueEl.innerHTML='<span class=dim style="font-size:12px">Checking /due obligations for <code class=inline>'+escH(qAddr.slice(0,22))+'…</code></span>';
+    fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/due?address='+encodeURIComponent(qAddr))
+      .then(function(r){return r.json();}).then(function(d){
+        if(!Array.isArray(d)){
+          dueEl.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">'
+            +'<span class=dim style="font-size:12px">'+escH((d&&d.error)||'No obligations found')+'</span>'
+            +'<a class=x-pill-sm href="'+natUrl+'">⚡ Native Wallet &amp; Auto-Settle</a></div>';
+          return;
+        }
+        var unpaid=d.filter(function(x){return !x.paid;}),paid=d.length-unpaid.length;
+        var owedSats=unpaid.reduce(function(s,x){return s+(Number(x.pay)||0);},0);
+        var hdr='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">'
+          +'<div><b>⚡ Curve Obligations</b> · <span class="tag '+(unpaid.length?'':'active')+'">'+unpaid.length+' due</span> '
+          +'<span class="tag active">'+paid+' paid</span>'
+          +(owedSats?(' · <span class=mono style="font-size:12px">'+fInt(owedSats)+' sat owed</span>'):'')+'</div>'
+          +'<a class="x-btn-fun sm" href="'+natUrl+'">⚡ Native Wallet &amp; Auto-Settle</a></div>';
+        if(!d.length){
+          dueEl.innerHTML=hdr+'<div class=dim style="font-size:12px">No curve obligations yet for <code class=inline>'+escH(qAddr)+'</code>.</div>';
+          return;
+        }
+        dueEl.innerHTML=hdr+'<div class=wrap><table class=x-radar-tbl><thead><tr><th>Height</th><th>Quote</th><th>Owed</th><th>Status</th></tr></thead><tbody>'
+          +d.slice(0,8).map(function(x){
+            return '<tr><td class=mono>#'+fInt(x.height)+'</td><td>'+escH(String(x.quote||'').toUpperCase())+'</td><td class=n>'+fInt(x.pay||0)+' sat</td><td>'+(x.paid?'<span class="tag active">✓ Paid</span>':'<span class=tag>Due</span>')+'</td></tr>';
+          }).join('')+'</tbody></table></div>';
+      }).catch(function(){
+        dueEl.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class=dim style="font-size:12px">Could not load /due right now.</span><a class=x-pill-sm href="'+natUrl+'">⚡ Native Wallet &amp; Auto-Settle</a></div>';
+      });
+  }
   function renderCoin(c,bk){
     if(!c||c.error){
       var ov0=document.getElementById('x-fc-overview');
       if(ov0)ov0.innerHTML='<div class="x-pad" style="color:var(--bad)">✗ '+escH((c&&c.error)||'Coin not found')+'</div>';
       return;
     }
+    if(c.hrp)curHrp=String(c.hrp).toLowerCase();
     var ttl=document.getElementById('x-fc-title');
     if(ttl)ttl.innerHTML='$'+escH(c.ticker)+' <span class=dim style="font-weight:500;font-size:15px">'+escH(c.name||'')+'</span> <span class="tag active" style="font-size:11px;margin-left:6px">#'+fInt(c.height)+'</span>';
     var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
@@ -3189,10 +3394,29 @@ function tryUnlockAll(secHex){
         +'<div><small>Implied Ceiling</small><b>'+escH(imp)+'</b></div>'
         +'</div>';
     }
-    var mAddr=document.getElementById('x-fc-addr');
-    if(mAddr&&c.hrp&&!mAddr.placeholder)mAddr.placeholder=c.hrp+'1q...';
+    var psEl=document.getElementById('x-fc-pool-status');
+    if(psEl){
+      var pl=c.pool||{},qDepth=Number(pl.queue||0),sPort=pl.stratum_port||0;
+      var qOwed=fInt((qc.next&&qc.next.owed)||0),bOwed=fInt((bc.next&&bc.next.owed)||0);
+      var host=(typeof location!=='undefined'&&location.hostname)?location.hostname:'aichat.fyi';
+      var cliCmd=sPort?('stratum+tcp://'+host+':'+sPort+' -u '+curHrp+'1q...'):('python3 tools/fun.py mine '+tk);
+      var natUrl=fb+'/?native=1#/c/'+encodeURIComponent(tk)+'/mine';
+      psEl.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
+        +'<div class=x-row-gap style="flex-wrap:wrap"><b>⛏ Site Pool</b>'
+        +'<span class="tag '+(pl.mining?'active':'')+'">'+(pl.mining?'● Mining Now':'Idle · Ready')+'</span>'
+        +'<span class=x-vbadge>Queue: '+fInt(qDepth)+'</span>'
+        +(sPort?('<span class=x-vbadge>Stratum :'+fInt(sPort)+'</span>'):'')+'</div>'
+        +'<a class=x-pill-sm href="'+natUrl+'">⚡ Native Wallet &amp; Auto-Settle</a></div>'
+        +'<div class=dim style="font-size:12px;margin-bottom:6px">Next block curve obligation: <b>'+qOwed+' qsat</b> (QWEN) · <b>'+bOwed+' sat</b> (BTC) · site pool limit 1–3 blocks/address.</div>'
+        +'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px">'
+        +'<code class=inline style="flex:1;min-width:180px;overflow-x:auto">'+escH(cliCmd)+'</code>'
+        +'<button type=button class=x-pill-sm data-copy="'+escH(cliCmd)+'">Copy Stratum / CLI</button></div>';
+    }
+    var mAddr=document.getElementById('x-fc-addr'),mHint=document.getElementById('x-fc-addr-hint');
+    if(mAddr)mAddr.placeholder=curHrp+'1q... (or bc1q...)';
+    if(mHint)mHint.textContent='Paste '+curHrp+'1q... or bc1q... (auto-converts to '+curHrp+'1q...)';
     var bAddr=document.getElementById('x-fc-bag-addr');
-    if(bAddr&&c.hrp&&!bAddr.placeholder)bAddr.placeholder=c.hrp+'1q...';
+    if(bAddr)bAddr.placeholder=curHrp+'1q... (or bc1q...)';
     var bkEl=document.getElementById('x-fc-book');
     if(bkEl){
       var ords=(bk&&bk.orders)||[];
@@ -3223,21 +3447,34 @@ function tryUnlockAll(secHex){
     ]).then(function(res){renderCoin(res[0],res[1]);}).catch(function(){});
   }
   loadCoin();setInterval(loadCoin,15000);
+  var fcAuto=document.getElementById('x-fc-autofill');
+  if(fcAuto)fcAuto.addEventListener('click',function(){
+    var w=QWG_E2EE.funWallet(curHrp),inp=document.getElementById('x-fc-addr'),bag=document.getElementById('x-fc-bag-addr'),wi=document.getElementById('x-fc-wallet-info');
+    if(inp)inp.value=w.address;
+    if(bag&&!bag.value)bag.value=w.address;
+    if(wi)wi.innerHTML=renderFunWalletInfoHtml(w,'$'+tk+' Wallet ('+curHrp+'1q)');
+    loadDue(w.address);
+    toast('Auto-filled $'+tk+' wallet');
+  });
+  var fcAddrIn=document.getElementById('x-fc-addr');
+  if(fcAddrIn)fcAddrIn.addEventListener('change',function(){if(fcAddrIn.value.trim())loadDue(fcAddrIn.value.trim());});
+  loadDue((fcAddrIn&&fcAddrIn.value)||'');
   var mf=document.getElementById('x-fc-mine-form');
   if(mf)mf.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var addr=document.getElementById('x-fc-addr').value.trim(),cv=document.getElementById('x-fc-curve').value,blks=parseInt(document.getElementById('x-fc-blks').value,10)||1;
+    var addr=document.getElementById('x-fc-addr').value.trim(),cv=document.getElementById('x-fc-curve').value,blks=Math.max(1,Math.min(3,parseInt(document.getElementById('x-fc-blks').value,10)||1));
     var out=document.getElementById('x-fc-mine-res');
     out.innerHTML='<span class=dim>Queueing blocks…</span>';
     fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:addr,blocks:blks,curve:cv})})
       .then(function(r){return r.json();}).then(function(d){
-        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':'<pre style="color:var(--ok)">'+escH(JSON.stringify(d,null,2))+'</pre>';
+        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderQueueSuccessHtml(d,tk);
+        if(!d.error){loadCoin();loadDue(d.payout_address||addr);}
       }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
   });
   var bf=document.getElementById('x-fc-bag-form');
   if(bf)bf.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var addr=document.getElementById('x-fc-bag-addr').value.trim(),out=document.getElementById('x-fc-bag-res');
+    var addr=toCoinAddr(document.getElementById('x-fc-bag-addr').value.trim()),out=document.getElementById('x-fc-bag-res');
     if(!addr)return;
     out.innerHTML='<span class=dim>Checking…</span>';
     fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/address/'+encodeURIComponent(addr))
@@ -5340,15 +5577,26 @@ def markets_page(g: Graph) -> bytes:
         + (
             "<div id=x-mkt-board class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
             "<details class=x-pro-acc id=x-launch-card><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
+            "<div class=dim style='font-size:12px;margin-bottom:10px'>100 QWEN + 0.1 BTC curve · 1% creator fee · anchored live on Qwencoin + BTC · zero launch fee</div>"
             "<form id=x-launch-form>"
             "<div class=x-htlc-grid>"
             "<div class=x-field><label>Name</label><input id=x-ln-name class=x-inp required placeholder='Copper Kettle'></div>"
             "<div class=x-field><label>Ticker</label><input id=x-ln-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
             "</div>"
             "<div class=x-htlc-grid>"
-            "<div class=x-field><label>Payout Address</label><input id=x-ln-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+            "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
+            "<span class=x-row-gap><button type=button id=x-ln-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button>"
+            "<button type=button id=x-ln-unisat class=x-pill-sm style='display:none'>🟠 Unisat</button></span></label>"
+            "<input id=x-ln-addr class='x-inp mono' required placeholder='bc1q... or bc1p...'></div>"
             "<div class=x-field><label>Tagline</label><input id=x-ln-desc class=x-inp placeholder='Optional'></div>"
             "</div>"
+            "<div id=x-ln-wallet-info style='margin-bottom:8px'></div>"
+            "<details style='margin:4px 0 10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (optional: 100 QWEN · 0.1 BTC · 1% fee)</summary>"
+            "<div class=x-htlc-grid style='margin-top:8px'>"
+            "<div class=x-field><label>QWEN Curve</label><input id=x-ln-qwen class='x-inp mono' type=number step=any min=1 value='100'></div>"
+            "<div class=x-field><label>BTC Curve</label><input id=x-ln-btc class='x-inp mono' type=number step=any min=0.001 value='0.1'></div>"
+            "<div class=x-field><label>Creator Fee %</label><input id=x-ln-fee class='x-inp mono' type=number step=0.1 min=0 max=5 value='1'></div>"
+            "</div></details>"
             "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
             "</form><div id=x-launch-res style='margin-top:8px'></div></div></details>"
             if has_fun else ""
@@ -5449,9 +5697,13 @@ def markets_page(g: Graph) -> bytes:
             "<form id=x-mine-form><div class=x-htlc-grid>"
             "<div class=x-field><label>Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
             "<div class=x-field><label>Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN</option><option value='btc'>BTC</option></select></div>"
-            "<div class=x-field><label>Address</label><input id=x-mine-addr class='x-inp mono' required placeholder='lant1q...'></div>"
-            "<div class=x-field><label>Blocks</label><input id=x-mine-blks class=x-inp type=number min=1 max=50 value=1></div>"
-            "</div><button type=submit class='x-btn-fun sm'>⛏ Queue Blocks</button></form><div id=x-mine-res style='margin-top:8px'></div></div></details>"
+            "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Address</span>"
+            "<button type=button id=x-mine-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button></label>"
+            "<input id=x-mine-addr class='x-inp mono' required placeholder='lant1q... (or bc1q...)'>"
+            "<small id=x-mine-hint class=dim style='font-size:11px'>Paste coin address or bc1q... (auto-converts)</small></div>"
+            "<div class=x-field><label>Blocks <span class=dim>(1–3/addr on site pool)</span></label><input id=x-mine-blks class=x-inp type=number min=1 max=3 value=1></div>"
+            "</div><div id=x-mine-wallet-info style='margin-bottom:8px'></div>"
+            "<button type=submit class='x-btn-fun sm'>⛏ Queue Blocks</button></form><div id=x-mine-res style='margin-top:8px'></div></div></details>"
             if has_fun else ""
         )
         + "<details class=x-pro-acc><summary>🔎 Stealth Fork P2P Prober</summary><div class=x-pro-acc-body>"
@@ -5492,7 +5744,7 @@ def markets_page(g: Graph) -> bytes:
     return page(f"{brand()}: FUN", body, active="markets", wide=True)
 
 
-def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
+def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> bytes:
     """Unified Net-New aichat.fyi Shell for /fun/ (Board) and /fun/c/<TICKER> (Coin Trade / Mine / Explorer)."""
     e = html.escape
     tk = (ticker or "").strip().upper()
@@ -5509,29 +5761,47 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
             "<div class=x-top><div class=x-top-row>"
             f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
             "<h1 style='flex:1'>FUN <span id=x-fun-anchor class=x-vbadge style='margin-left:6px'>Live</span></h1>"
-            "<div class=x-row-gap style='flex:0 0 auto'>"
+            "<div class=x-row-gap style='flex:0 0 auto;flex-wrap:wrap'>"
+            "<button type=button id=x-fun-cta-launch class='x-btn-fun sm'>🚀 Launch Coin</button>"
+            "<a class=x-pill-sm href='/fun/?native=1'>⚡ Native FUN Wallet</a>"
             "<a class=x-pill-sm href='/graph/exchange'>⚡ Exchange</a>"
             "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
             "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
             "</div></div></div>"
         )
-        body = (
-            top
-            + f"<div id=x-fun-app data-fun-base='/fun' data-fun-ticker=''{init_attr}>"
-            "<div id=x-fun-board-list class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
-            "<details class=x-pro-acc><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
+        open_attr = " open" if open_launch else ""
+        launch_card = (
+            f"<details class=x-pro-acc id=x-fun-launch-card{open_attr}><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
+            "<div class=dim style='font-size:12px;margin-bottom:10px'>100 QWEN + 0.1 BTC curve · 1% creator fee · anchored live on Qwencoin + BTC · zero launch fee</div>"
             "<form id=x-fun-launch-form>"
             "<div class=x-htlc-grid>"
             "<div class=x-field><label>Name</label><input id=x-fl-name class=x-inp required placeholder='Copper Kettle'></div>"
             "<div class=x-field><label>Ticker</label><input id=x-fl-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
             "</div>"
             "<div class=x-htlc-grid>"
-            "<div class=x-field><label>Payout Address</label><input id=x-fl-addr class='x-inp mono' required placeholder='bc1q...'></div>"
+            "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
+            "<span class=x-row-gap><button type=button id=x-fl-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button>"
+            "<button type=button id=x-fl-unisat class=x-pill-sm style='display:none'>🟠 Unisat</button></span></label>"
+            "<input id=x-fl-addr class='x-inp mono' required placeholder='bc1q... or bc1p...'></div>"
             "<div class=x-field><label>Tagline</label><input id=x-fl-desc class=x-inp placeholder='Optional'></div>"
             "</div>"
+            "<div id=x-fl-wallet-info style='margin-bottom:8px'></div>"
+            "<details style='margin:4px 0 10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (optional: 100 QWEN · 0.1 BTC · 1% fee)</summary>"
+            "<div class=x-htlc-grid style='margin-top:8px'>"
+            "<div class=x-field><label>QWEN Curve</label><input id=x-fl-qwen class='x-inp mono' type=number step=any min=1 value='100'></div>"
+            "<div class=x-field><label>BTC Curve</label><input id=x-fl-btc class='x-inp mono' type=number step=any min=0.001 value='0.1'></div>"
+            "<div class=x-field><label>Creator Fee %</label><input id=x-fl-fee class='x-inp mono' type=number step=0.1 min=0 max=5 value='1'></div>"
+            "</div></details>"
             "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
             "</form><div id=x-fun-launch-res style='margin-top:8px'></div></div></details>"
-            "</div>"
+        )
+        board_div = "<div id=x-fun-board-list class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
+        inner_html = (launch_card + board_div) if open_launch else (board_div + launch_card)
+        body = (
+            top
+            + f"<div id=x-fun-app data-fun-base='/fun' data-fun-ticker=''{init_attr}>"
+            + inner_html
+            + "</div>"
         )
         return page(f"{brand()}: FUN", body, active="markets", wide=True)
 
@@ -5541,11 +5811,13 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
               else ("BTC-USD-PERP" if tk == "USD"
                     else (f"{tk}-QWEN-PERP" if tk == "LANT" else f"{tk}-BTC-PERP")))
     )
+    hrp_hint = _fun_coin_hrp(tk)
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/fun/' aria-label='Back'>{ICO['back']}</a>"
         f"<h1 id=x-fc-title style='flex:1'>${e(tk)}</h1>"
-        "<div class=x-row-gap style='flex:0 0 auto'>"
+        "<div class=x-row-gap style='flex:0 0 auto;flex-wrap:wrap'>"
+        f"<a class=x-pill-sm href='/fun/?native=1#/c/{e(tk, True)}/mine'>⚡ Native Wallet &amp; Auto-Settle</a>"
         f"<a class=x-pill-sm href='/graph/exchange?symbol={e(_perp_sym, True)}'>⚡ Perp</a>"
         "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
         "<a class=x-pill-sm href='/ord'>Explorer</a>"
@@ -5561,14 +5833,20 @@ def fun_exchange_page(g: Graph, ticker: str = "") -> bytes:
     )
     panel_mine = (
         "<div id=x-fp-mine class='x-fun-panel on' style='padding-top:14px'>"
+        "<div id=x-fc-pool-status class=x-studio-card style='margin-bottom:12px'><span class=dim>Loading pool status…</span></div>"
         "<div class=x-studio-card>"
         "<form id=x-fc-mine-form><div class=x-htlc-grid>"
         "<div class=x-field><label>Curve</label><select id=x-fc-curve class=x-sel><option value='qwen'>QWEN</option><option value='btc'>BTC</option></select></div>"
-        "<div class=x-field><label>Blocks</label><input id=x-fc-blks class=x-inp type=number min=1 max=50 value=1></div>"
+        "<div class=x-field><label>Blocks <span class=dim>(1–3/address on site pool)</span></label><input id=x-fc-blks class=x-inp type=number min=1 max=3 value=1></div>"
         "</div>"
-        "<div class=x-field><label>Payout Address</label><input id=x-fc-addr class='x-inp mono' required placeholder='Address'></div>"
+        f"<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
+        f"<button type=button id=x-fc-autofill class=x-pill-sm>🔑 Auto-fill ${e(tk)} Wallet</button></label>"
+        f"<input id=x-fc-addr class='x-inp mono' required placeholder='{e(hrp_hint, True)}1q... (or bc1q...)'>"
+        f"<small id=x-fc-addr-hint class=dim style='font-size:11px'>Paste {e(hrp_hint)}1q... or bc1q... (auto-converts to {e(hrp_hint)}1q...)</small></div>"
+        "<div id=x-fc-wallet-info style='margin-bottom:8px'></div>"
         "<button type=submit class=x-btn-fun style='width:100%'>⛏ Queue Blocks</button>"
-        "</form><div id=x-fc-mine-res style='margin-top:8px'></div></div></div>"
+        "</form><div id=x-fc-mine-res style='margin-top:8px'></div></div>"
+        "<div id=x-fc-due-status class=x-studio-card style='margin-top:12px'></div></div>"
     )
     panel_book = "<div id=x-fp-book class=x-fun-panel style='padding-top:14px'><div id=x-fc-book></div></div>"
     panel_blocks = "<div id=x-fp-blocks class=x-fun-panel style='padding-top:14px'><div id=x-fc-blocks></div></div>"
@@ -6237,6 +6515,129 @@ def sitemap_xml(host: str, snap: dict | None) -> str:
     return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + body + "</urlset>\n"
 
 
+_BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+_BECH32_MAP = {ch: idx for idx, ch in enumerate(_BECH32_CHARSET)}
+_BECH32_CONST = 1
+_BECH32M_CONST = 0x2BC830A3
+
+
+def _bech32_polymod(values: list[int]) -> int:
+    gen = (0x3B6A57B2, 0x26508E6D, 0x1EA119FA, 0x3D4233DD, 0x2A1462B3)
+    chk = 1
+    for v in values:
+        top = chk >> 25
+        chk = ((chk & 0x1FFFFFF) << 5) ^ v
+        for i in range(5):
+            if (top >> i) & 1:
+                chk ^= gen[i]
+    return chk
+
+
+def _bech32_hrp_expand(hrp: str) -> list[int]:
+    return [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+
+
+def _bech32_convertbits(data, frombits: int, tobits: int, pad: bool = True) -> list[int] | None:
+    acc = 0
+    bits = 0
+    ret: list[int] = []
+    maxv = (1 << tobits) - 1
+    max_acc = (1 << (frombits + tobits - 1)) - 1
+    for val in data:
+        if val < 0 or (val >> frombits):
+            return None
+        acc = ((acc << frombits) | val) & max_acc
+        bits += frombits
+        while bits >= tobits:
+            bits -= tobits
+            ret.append((acc >> bits) & maxv)
+    if pad:
+        if bits:
+            ret.append((acc << (tobits - bits)) & maxv)
+    elif bits >= frombits or ((acc << (tobits - bits)) & maxv):
+        return None
+    return ret
+
+
+def _bech32_decode(addr: str) -> tuple[str, int, bytes] | None:
+    """Strict BIP173 (witver==0) / BIP350 (witver>=1) SegWit/Taproot decoder -> (hrp, witver, prog_bytes) or None."""
+    if not isinstance(addr, str):
+        return None
+    s = addr.strip()
+    if not s or len(s) > 90 or any(ord(c) < 33 or ord(c) > 126 for c in s):
+        return None
+    if s.lower() != s and s.upper() != s:
+        return None
+    s = s.lower()
+    pos = s.rfind("1")
+    if pos < 1 or pos + 7 > len(s):
+        return None
+    hrp, dp = s[:pos], s[pos + 1:]
+    vals: list[int] = []
+    for ch in dp:
+        idx = _BECH32_MAP.get(ch)
+        if idx is None:
+            return None
+        vals.append(idx)
+    chk = _bech32_polymod(_bech32_hrp_expand(hrp) + vals)
+    witver = vals[0]
+    if witver < 0 or witver > 16:
+        return None
+    if witver == 0 and chk != _BECH32_CONST:
+        return None
+    if witver >= 1 and chk != _BECH32M_CONST:
+        return None
+    conv = _bech32_convertbits(vals[1:-6], 5, 8, False)
+    if conv is None:
+        return None
+    prog = bytes(conv)
+    if witver == 0 and len(prog) not in (20, 32):
+        return None
+    if witver >= 1 and len(prog) not in (20, 32):
+        return None
+    if witver == 1 and len(prog) != 32:
+        return None
+    return hrp, witver, prog
+
+
+def _bech32_encode(hrp: str, witver: int, prog: bytes) -> str:
+    """Strict BIP173 (witver==0) / BIP350 (witver>=1) SegWit/Taproot encoder."""
+    hrp_l = str(hrp or "").strip().lower()
+    if not hrp_l or any(ord(c) < 33 or ord(c) > 126 for c in hrp_l):
+        raise ValueError("invalid hrp")
+    if not isinstance(witver, int) or witver < 0 or witver > 16:
+        raise ValueError("invalid witver")
+    prog_b = bytes(prog)
+    if (witver == 0 and len(prog_b) not in (20, 32)) or (witver == 1 and len(prog_b) != 32) or (witver > 1 and len(prog_b) not in (20, 32)):
+        raise ValueError("invalid witness program length")
+    conv = _bech32_convertbits(prog_b, 8, 5, True)
+    if conv is None:
+        raise ValueError("convertbits failed")
+    data = [witver] + conv
+    spec = _BECH32_CONST if witver == 0 else _BECH32M_CONST
+    pm = _bech32_polymod(_bech32_hrp_expand(hrp_l) + data + [0, 0, 0, 0, 0, 0]) ^ spec
+    cs = [(pm >> (5 * (5 - i))) & 31 for i in range(6)]
+    return hrp_l + "1" + "".join(_BECH32_CHARSET[d] for d in data + cs)
+
+
+def _witness_script_hex(witver: int, prog: bytes) -> str:
+    """Witness scriptPubKey hex: 0014... (P2WPKH), 0020... (P2WSH), 5120... (P2TR)."""
+    prog_b = bytes(prog)
+    op = 0x00 if witver == 0 else (0x50 + witver)
+    return bytes([op, len(prog_b)]).hex() + prog_b.hex()
+
+
+def _fun_coin_hrp(ticker: str) -> str:
+    tk = (ticker or "").strip().upper()
+    for row in (_FUN_SNAP.get("board") or []):
+        if isinstance(row, dict) and str(row.get("ticker") or "").upper() == tk and row.get("hrp"):
+            return str(row["hrp"]).strip().lower()
+    coin = (_FUN_SNAP.get("coins") or {}).get(tk)
+    if isinstance(coin, dict) and coin.get("hrp"):
+        return str(coin["hrp"]).strip().lower()
+    return tk.lower() or "bc"
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "qwencoin"
@@ -6616,15 +7017,101 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/fun/p2p/([A-Z0-9]{2,10})", u.path)
         if m:
             return self.p2p(m.group(1))
+        if self.command in ("GET", "HEAD") and u.path in ("/fun/launch", "/fun/launch/"):
+            return self.send(200, fun_exchange_page(self.graph, "", open_launch=True), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        mc_alias = re.fullmatch(r"/fun/coin/([A-Za-z0-9]{2,10})/?", u.path)
+        if self.command in ("GET", "HEAD") and mc_alias:
+            qs = f"?{u.query}" if u.query else ""
+            return self.send(302, "", "text/plain; charset=utf-8", {"Location": f"/fun/c/{mc_alias.group(1).upper()}{qs}", "Cache-Control": "no-store"})
         n = int(self.headers.get("Content-Length") or 0)
         if n > 1_000_000:
             self.close_connection = True  # (its body is not read: nothing more is taken from this connection)
             return self.send(413, "too large\n", "text/plain; charset=utf-8")
         body = self.rfile.read(n) if n else None
+        queue_meta: tuple[str, str | None] | None = None
+        if self.command == "POST" and u.path.rstrip("/") == "/fun/api/launch":
+            try:
+                payload = json.loads((body or b"").decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("not dict")
+            except Exception:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": "Invalid JSON launch payload."}), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            if not str(payload.get("creator_script") or "").strip():
+                raw_addr = str(
+                    payload.get("creator_address")
+                    or payload.get("creator_btc_address")
+                    or payload.get("creator_qwen_address")
+                    or payload.get("payout_address")
+                    or payload.get("address")
+                    or ""
+                ).strip()
+                dec = _bech32_decode(raw_addr)
+                if dec is None:
+                    return self.send(
+                        400,
+                        json.dumps({"error": "Invalid Payout Address: enter a valid bc1q... / bc1p... address, or click 'Auto-fill Wallet' to generate one."}),
+                        "application/json; charset=utf-8",
+                        {"Cache-Control": "no-store"},
+                    )
+                _hrp, witver, prog = dec
+                bc_addr = _bech32_encode("bc", witver, prog)
+                payload["creator_script"] = _witness_script_hex(witver, prog)
+                if not str(payload.get("creator_btc_address") or "").strip():
+                    payload["creator_btc_address"] = bc_addr
+                if not str(payload.get("creator_qwen_address") or "").strip():
+                    payload["creator_qwen_address"] = bc_addr
+                try:
+                    payload["graduation_hashes"] = int(payload.get("graduation_hashes") or 200_000_000_000)
+                    payload["sats_total"] = int(payload.get("sats_total") or 10_000_000)
+                    payload["qwen_total"] = int(payload.get("qwen_total") or 10_000_000_000)
+                    payload["creator_fee_bps"] = int(payload["creator_fee_bps"]) if payload.get("creator_fee_bps") is not None else 100
+                except (TypeError, ValueError):
+                    return self.send(400, json.dumps({"error": "Invalid numeric curve parameter in launch payload."}),
+                                     "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                desc = payload.get("description")
+                if isinstance(desc, str) and desc.strip() and not payload.get("metadata"):
+                    payload["metadata"] = {"description": desc.strip()[:280]}
+                for alias_k in ("creator_address", "payout_address", "address", "description"):
+                    payload.pop(alias_k, None)
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        mq = re.fullmatch(r"/fun/api/coin/([A-Za-z0-9]{2,10})/queue/?", u.path)
+        if self.command == "POST" and mq:
+            tick = mq.group(1).upper()
+            hrp = _fun_coin_hrp(tick)
+            try:
+                payload = json.loads((body or b"").decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("not dict")
+            except Exception:  # noqa: BLE001
+                return self.send(400, json.dumps({"error": "Invalid JSON mining queue payload."}), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            try:
+                blks = int(payload.get("blocks") or 1)
+            except (TypeError, ValueError):
+                blks = 1
+            payload["blocks"] = max(1, min(3, blks))
+            raw_addr = str(payload.get("address") or "").strip()
+            dec = _bech32_decode(raw_addr)
+            if dec is None:
+                return self.send(
+                    400,
+                    json.dumps({"error": f"Invalid {tick} address: enter a valid {hrp}1q... (or bc1q...) address, or click '🔑 My Wallet' to auto-fill."}),
+                    "application/json; charset=utf-8",
+                    {"Cache-Control": "no-store"},
+                )
+            dec_hrp, witver, prog = dec
+            converted = _bech32_encode(hrp, witver, prog) if dec_hrp != hrp else raw_addr.lower()
+            converted_from = raw_addr if dec_hrp != hrp else None
+            payload["address"] = converted
+            queue_meta = (converted, converted_from)
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         try:
             c = http.client.HTTPConnection("127.0.0.1", fun.web_port(), timeout=200)
             heads = {k: v for k, v in self.headers.items() if k.lower() not in HOP and not k.lower().startswith(("x-forwarded-", "forwarded", "cf-"))}
             heads["Host"] = brand() if "." in brand() else f"127.0.0.1:{fun.web_port()}"
+            if body is not None:
+                for ck in [k for k in heads if k.lower() == "content-length"]:
+                    del heads[ck]
+                heads["Content-Length"] = str(len(body))
             c.request(self.command, self.path, body=body, headers=heads)
             r = c.getresponse()
             got = (r.status, [(k, v) for k, v in r.getheaders() if k.lower() not in HOP], r.read())
@@ -6633,12 +7120,28 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, http.client.HTTPException) as e:
             return self.send(502, f"the hashfun site of this node does not answer ({type(e).__name__}); it may be starting\n", "text/plain; charset=utf-8",
                              {"Retry-After": "10"})
+        if queue_meta is not None and got[0] == 200:
+            try:
+                resp_obj = json.loads(got[2].decode("utf-8"))
+                if isinstance(resp_obj, dict):
+                    resp_obj["payout_address"] = queue_meta[0]
+                    if queue_meta[1]:
+                        resp_obj["converted_from"] = queue_meta[1]
+                    return self.send(200, json.dumps(resp_obj, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+            except Exception:  # noqa: BLE001
+                pass
+        q_fun = parse_qs(u.query)
+        want_native = (q_fun.get("native", [""])[0] or "").strip().lower() in ("1", "true", "yes")
         if self.command == "GET" and got[0] == 200:
             ct = next((v for k, v in got[1] if k.lower() == "content-type"), "")
-            if ct.lower().startswith("text/html") and b'<main id="view"' in got[2]:
-                mc = re.fullmatch(r"/fun/c/([A-Za-z0-9]{2,10})/?", u.path)
-                if u.path in ("/fun/", "/fun") or mc:
-                    return self.send(200, fun_exchange_page(self.graph, mc.group(1).upper() if mc else ""), "text/html; charset=utf-8")
+            if ct.lower().startswith("text/html"):
+                if want_native:
+                    if b'<base href="../">' in got[2] and re.fullmatch(r"/fun/c/([A-Za-z0-9]{2,10})/?", u.path):
+                        got = (got[0], got[1], got[2].replace(b'<base href="../">', b'<base href="../?native=1">', 1))
+                elif b'<main id="view"' in got[2]:
+                    mc = re.fullmatch(r"/fun/c/([A-Za-z0-9]{2,10})/?", u.path)
+                    if u.path in ("/fun/", "/fun") or mc:
+                        return self.send(200, fun_exchange_page(self.graph, mc.group(1).upper() if mc else ""), "text/html; charset=utf-8")
         self.answer(*got, size=size if self.command == "HEAD" else None)
 
     def source(self) -> str:
@@ -6696,6 +7199,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self) -> None:
         u = urlsplit(self.path)
+        if u.path in ("/mine", "/mine/"):
+            return self.send(302, "", "text/plain; charset=utf-8", {"Location": "/fun/", "Cache-Control": "no-store"})
         if u.path == "/fun" or u.path.startswith("/fun/"):
             return self.fun(u)
         if u.path.startswith("/api/v1/"):

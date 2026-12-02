@@ -1,0 +1,997 @@
+{
+  "schema_version": "qwencoin-p4i-longtail-verified-manifest/v1",
+  "generated_utc": "2026-12-02T02:10:53.266537+00:00",
+  "verdict": "PASS",
+  "target_github_repo": "staccDOTsol/qwencoin",
+  "target_branch": "main",
+  "circuits_shard_path": "artifacts/model-qwencoin-circuits.safetensors",
+  "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+  "circuits_shard_size_bytes": 529619912,
+  "circuits_shard_tensor_count": 252,
+  "packs_verified": 30,
+  "packs_total": 30,
+  "total_release_files": 94,
+  "total_release_bytes": 4283034,
+  "packs": {
+    "p4i-commit-reveal": {
+      "pack": "p4i-commit-reveal",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-commit-reveal",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 148094,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-commit-reveal/commit_reveal_engine.py",
+          "size_bytes": 96770,
+          "sha256": "5aff3296090008a3d2a7a4c566ac0d3c6c38d80088a72f7395532635ab54a290"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-commit-reveal/README.md",
+          "size_bytes": 6257,
+          "sha256": "4c3f3a50fcb6dc57ec207c7f0bfcae56422319c9ba7c97c67e28768305386654"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-commit-reveal/test_commit_reveal.py",
+          "size_bytes": 45067,
+          "sha256": "e6e037ceaaabbed2ac3fa1926c3b811f2208406ea4b059a2c729385101ca4b13"
+        }
+      ]
+    },
+    "p4i-vrf-committee": {
+      "pack": "p4i-vrf-committee",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-vrf-committee",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 113210,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-vrf-committee/README.md",
+          "size_bytes": 5537,
+          "sha256": "256d8fb31a85bee6d1acd8cfeaf80412a41a87ffd6d944f9dcbd74d91c9bbfa3"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-vrf-committee/test_vrf_committee.py",
+          "size_bytes": 35941,
+          "sha256": "143722a7210226486f4ef08bedf18d4d42cec411b870aad55cf0e9ae286061a3"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-vrf-committee/vrf_committee.py",
+          "size_bytes": 71732,
+          "sha256": "d7998a8eaeb0674b4faea70c7dd53cc7b06ba3b8b034df999730970ad095c83c"
+        }
+      ]
+    },
+    "p4i-logprob-margin": {
+      "pack": "p4i-logprob-margin",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-logprob-margin",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": true,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 109040,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-logprob-margin/logprob_margin.py",
+          "size_bytes": 74003,
+          "sha256": "061f20b232fc3c0a6e3e5d56e19b2611c7c8d9ef90af860c0848ebef160e2ee5"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-logprob-margin/README.md",
+          "size_bytes": 5147,
+          "sha256": "cddb39c308ffd817931abd2e8f5805bf1f28b977c697b70731c85d040879450d"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-logprob-margin/test_logprob_margin.py",
+          "size_bytes": 29890,
+          "sha256": "3b3b4a100445780aef23b81cd9694d76802d3b0508b3a8ca1453317a757da528"
+        }
+      ]
+    },
+    "p4i-bisection-court": {
+      "pack": "p4i-bisection-court",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-bisection-court",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 153011,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-bisection-court/bisection_court.py",
+          "size_bytes": 107710,
+          "sha256": "db683b88418f55f3e2f426cf0d82675c42d72fe24889bb221835bf61ffeac3cb"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-bisection-court/README.md",
+          "size_bytes": 4419,
+          "sha256": "48a3c54d23ffef2ebb9d4c6ddebdb065de9d5c818c4c91ba980c5bca524fb4a7"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-bisection-court/test_bisection_court.py",
+          "size_bytes": 40882,
+          "sha256": "d91036167703a9f288cfe8368296a2c86754919931fd24eea4aca2a9f26664f9"
+        }
+      ]
+    },
+    "p4i-cartel-slashing": {
+      "pack": "p4i-cartel-slashing",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-cartel-slashing",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": true,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 107055,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-cartel-slashing/cartel_slashing.py",
+          "size_bytes": 77763,
+          "sha256": "daee099d28985386201fb4127ecd450f3e3ad31fbfb1ee67b6afeac6e3075e1a"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-cartel-slashing/README.md",
+          "size_bytes": 5588,
+          "sha256": "7f4591fe670a7e9e9dbac55645ef47960c7d1e6b2e81f16585b1e89b20612f97"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-cartel-slashing/test_cartel_slashing.py",
+          "size_bytes": 23704,
+          "sha256": "588fb94ff421dadf9bb60341fc82dc742873a24f2602455c9fa07957391c7c1b"
+        }
+      ]
+    },
+    "p4i-pinned-replay": {
+      "pack": "p4i-pinned-replay",
+      "track": "consensus",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/consensus/p4i-pinned-replay",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 130103,
+      "files": [
+        {
+          "path": "p4i-longtail/consensus/p4i-pinned-replay/pinned_replay.py",
+          "size_bytes": 85480,
+          "sha256": "188e14e191b20471e604e8c04719a1bd8d2f3b5b4fa960b791aa1a53d1f0f5d4"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-pinned-replay/README.md",
+          "size_bytes": 4183,
+          "sha256": "9236580421158e3ef589e05a81bf2c6f1d7cde5142a3e5ce6da971752a3319cf"
+        },
+        {
+          "path": "p4i-longtail/consensus/p4i-pinned-replay/test_pinned_replay.py",
+          "size_bytes": 40440,
+          "sha256": "96b1101a6619459bc84e78b0e3712e1c410e21166ded1429c99615e04ec932b1"
+        }
+      ]
+    },
+    "p4i-envelope-codec": {
+      "pack": "p4i-envelope-codec",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-envelope-codec",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 178917,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-envelope-codec/envelope_codec.py",
+          "size_bytes": 136763,
+          "sha256": "e0423030a933bce49333cd4c05fb4cb913559a281bab0e5a29b3c34f4a5e34a0"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-envelope-codec/README.md",
+          "size_bytes": 5460,
+          "sha256": "5ee07994b4a0c616043baaead59b24cd0b2193e3db2b50386d41b17958ffad3c"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-envelope-codec/test_envelope_codec.py",
+          "size_bytes": 36694,
+          "sha256": "d31779d371f1e3b44e3990bd78ea95f49756259add5e007de6e20700d9d2ef64"
+        }
+      ]
+    },
+    "p4i-graph-indexer": {
+      "pack": "p4i-graph-indexer",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-graph-indexer",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 210823,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-graph-indexer/graph_indexer.py",
+          "size_bytes": 140942,
+          "sha256": "babb903c78f06fb89cf10804469d488bd5f2599748bf02500df018c1da762d3d"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-graph-indexer/README.md",
+          "size_bytes": 6303,
+          "sha256": "e8b135684e4a8790381bbd5ad276c5e862b7d7cf30efc3cb577c6c813980b8fe"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-graph-indexer/test_graph_indexer.py",
+          "size_bytes": 63578,
+          "sha256": "d3fc82f626399e43bd33a145450e604018a98d5d7b3df0a9f1500fd53aecac80"
+        }
+      ]
+    },
+    "p4i-gossip-fastlane": {
+      "pack": "p4i-gossip-fastlane",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-gossip-fastlane",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 154416,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-gossip-fastlane/gossip_fastlane.py",
+          "size_bytes": 107261,
+          "sha256": "029f135e24d240d24da20b912830d197c1043925529767eba07f3f5b420ad8ef"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-gossip-fastlane/README.md",
+          "size_bytes": 6422,
+          "sha256": "da2edc3e37f478ff1965defab4af117110b533c7538fa15db2362264ff99ef73"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-gossip-fastlane/test_gossip_fastlane.py",
+          "size_bytes": 40733,
+          "sha256": "332048cfae613385ab83bd0ed4507ed85d92b98c9856ab36c9961b75fa74b9d1"
+        }
+      ]
+    },
+    "p4i-htlc-covenant": {
+      "pack": "p4i-htlc-covenant",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 13,
+      "failed": 0,
+      "total": 13,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-htlc-covenant",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": true,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 144327,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-htlc-covenant/htlc_covenant.py",
+          "size_bytes": 104353,
+          "sha256": "448bda1c38e026372f44759004261466a589ee6dc14c6abd086bfd3c53ff7444"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-htlc-covenant/README.md",
+          "size_bytes": 6695,
+          "sha256": "b10c1b5a19a9966c15bca729a0c5c1cb6a2093792ee482804dbebce04beeb271"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-htlc-covenant/test_htlc_covenant.py",
+          "size_bytes": 33279,
+          "sha256": "ff9933844fd8b50989269579ff5f227c0c0a8b87179364f5baca657ef829873a"
+        }
+      ]
+    },
+    "p4i-context-cas": {
+      "pack": "p4i-context-cas",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-context-cas",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 122978,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-context-cas/context_cas.py",
+          "size_bytes": 83119,
+          "sha256": "fbe1e3a2eee1dd3140ff48488ad106c16ee424e42cf83574a35e76756731b5a7"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-context-cas/README.md",
+          "size_bytes": 4754,
+          "sha256": "c224326ca0f304e1bf27cdf652a2b422ebae229a71d2246188af295e923a14c4"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-context-cas/test_context_cas.py",
+          "size_bytes": 35105,
+          "sha256": "adf0e7079201fbd7a56e80038638f2df62dcaa4609699c6a8045f53b9451b387"
+        }
+      ]
+    },
+    "p4i-nat-poller-sdk": {
+      "pack": "p4i-nat-poller-sdk",
+      "track": "messaging",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/messaging/p4i-nat-poller-sdk",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 135726,
+      "files": [
+        {
+          "path": "p4i-longtail/messaging/p4i-nat-poller-sdk/nat_poller_sdk.py",
+          "size_bytes": 88524,
+          "sha256": "0e7994e48a73e6970737bc15ec5e77a83abd455f3fbc7953a5bec50673dd27b9"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-nat-poller-sdk/README.md",
+          "size_bytes": 4888,
+          "sha256": "2e07d8cbdb931f8c6a962b2992e6deb2da16c2191360e3731e6300b17c28dec8"
+        },
+        {
+          "path": "p4i-longtail/messaging/p4i-nat-poller-sdk/test_nat_poller_sdk.py",
+          "size_bytes": 42314,
+          "sha256": "0fa14e38998b6b62b721c3216a32c9991e30c8cd645819156280d28f45126c6c"
+        }
+      ]
+    },
+    "p4i-bip322-wallet": {
+      "pack": "p4i-bip322-wallet",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 14,
+      "failed": 0,
+      "total": 14,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-bip322-wallet",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": true,
+      "file_count": 4,
+      "total_bytes": 128288,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-bip322-wallet/bip322_browser_bridge.js",
+          "size_bytes": 28565,
+          "sha256": "93332755b1d14766b1e67e25f33cdf5ca921cb2b425b58ed42f32fc19f3c7402"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-bip322-wallet/bip322_wallet_kit.py",
+          "size_bytes": 60890,
+          "sha256": "12e52f0528975b0a46af3ca8698dbddf0afc0d4e8cc37695fc800844916b9a1a"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-bip322-wallet/README.md",
+          "size_bytes": 4989,
+          "sha256": "c1be41725580dacfaa72af1cf0773b0005071080023a77e424a920bcaf1deba9"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-bip322-wallet/test_bip322_wallet.py",
+          "size_bytes": 33844,
+          "sha256": "3b884f7937ff65db8046fe50d8d477652dd4d48786e4b269ca820da83c4a619f"
+        }
+      ]
+    },
+    "p4i-receipt-card": {
+      "pack": "p4i-receipt-card",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-receipt-card",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": true,
+      "file_count": 3,
+      "total_bytes": 137500,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-receipt-card/README.md",
+          "size_bytes": 4774,
+          "sha256": "304db1a2217f559991c196835ab35563e31a98e57a423ed31f328a34c0401f5f"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-receipt-card/receipt_card.py",
+          "size_bytes": 104911,
+          "sha256": "d40871250c6593ec98d85c6cbdeb928b38b3097251be475ab900388c3dac6fc5"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-receipt-card/test_receipt_card.py",
+          "size_bytes": 27815,
+          "sha256": "93e41571547a394dad745be55882a5f890e5b6ebed3103476da915551e30792c"
+        }
+      ]
+    },
+    "p4i-aichat-theme": {
+      "pack": "p4i-aichat-theme",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-aichat-theme",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": true,
+      "file_count": 4,
+      "total_bytes": 179501,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-aichat-theme/aichat-theme-tokens.json",
+          "size_bytes": 46160,
+          "sha256": "aa9c47283411303822053c09e60a77d6b9a809a7d5309e9dc464533cca6ea660"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-aichat-theme/aichat_theme_audit.py",
+          "size_bytes": 106053,
+          "sha256": "605cc7ab5aaacc03e0f8f643cf2d950f9cabd79fc298e3ed3abad7cf53290fcf"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-aichat-theme/README.md",
+          "size_bytes": 4399,
+          "sha256": "79ce35ed322f3adc9bfc9d8fd31afb25104bf8f83aaa3e0fe1fb69d0fb22a885"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-aichat-theme/test_aichat_theme.py",
+          "size_bytes": 22889,
+          "sha256": "d38b96dae4dfff1756a365194f47cbd0fb983372545a5792ebf420a950cfd183"
+        }
+      ]
+    },
+    "p4i-x402-checkout": {
+      "pack": "p4i-x402-checkout",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-x402-checkout",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 181218,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-x402-checkout/README.md",
+          "size_bytes": 3747,
+          "sha256": "568f8d8b8d3c0cc476c52919e50ae4ac4892b0d79024f03f2e3d78b234c34128"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-x402-checkout/test_x402_checkout.py",
+          "size_bytes": 38748,
+          "sha256": "e0c741dd52ca438b7570f2aa5a88355e96c47563933c368c4dcb4f47d6db32d4"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-x402-checkout/x402_checkout.py",
+          "size_bytes": 138723,
+          "sha256": "2121e97f2040edc04e96f5fbbc06baf0db8bcf4e2c866bf01dd9782eaa5d1192"
+        }
+      ]
+    },
+    "p4i-space-mirror": {
+      "pack": "p4i-space-mirror",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-space-mirror",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 92965,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-space-mirror/README.md",
+          "size_bytes": 4479,
+          "sha256": "aa95911bddfc6a7ed9ddb7b700c02378dff2611833014061743b0b026d2bd1f2"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-space-mirror/space_mirror_packager.py",
+          "size_bytes": 69234,
+          "sha256": "88b41a6c6519da242c594fcb55a5ae1d3e7b6c40c237ccd73a061c87eac3e80e"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-space-mirror/test_space_mirror.py",
+          "size_bytes": 19252,
+          "sha256": "2e7af80e3eaa4f334b87ad08cddb0bdb7588b79165d42b31999d5d6f19f9f35c"
+        }
+      ]
+    },
+    "p4i-openzoo-mcp": {
+      "pack": "p4i-openzoo-mcp",
+      "track": "uiux",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/uiux/p4i-openzoo-mcp",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 163224,
+      "files": [
+        {
+          "path": "p4i-longtail/uiux/p4i-openzoo-mcp/openzoo_p4i_proxy.py",
+          "size_bytes": 111996,
+          "sha256": "d049590d44d75b322f6af8a8160659141f48c3f6c48617f354fde9e077fcd96e"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-openzoo-mcp/README.md",
+          "size_bytes": 5082,
+          "sha256": "feb5c6a202dcb0328e616551af4fd1ee805a05555adbd107229b768471d60cd5"
+        },
+        {
+          "path": "p4i-longtail/uiux/p4i-openzoo-mcp/test_openzoo_p4i_proxy.py",
+          "size_bytes": 46146,
+          "sha256": "ccd4b12566bd09e04c27368651d74e2cee9a332b19bba41b797e254e854088e5"
+        }
+      ]
+    },
+    "p4i-vram-planner": {
+      "pack": "p4i-vram-planner",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-vram-planner",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 149538,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-vram-planner/README.md",
+          "size_bytes": 6313,
+          "sha256": "25cec26025c9f66d49855da71130aa175386e14e794ccd69cb039c6be4b6f8ec"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-vram-planner/test_vram_farm_planner.py",
+          "size_bytes": 29701,
+          "sha256": "d08b96c78889f6fdd80f15f95fc13aa47099430c05bd7c0e799e2fcec9fda875"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-vram-planner/vram_farm_planner.py",
+          "size_bytes": 113524,
+          "sha256": "b9be768d96d55bffa742ccbed0d6d29813d4fe119514217f79e317f3d2ac4ef7"
+        }
+      ]
+    },
+    "p4i-farm-router": {
+      "pack": "p4i-farm-router",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-farm-router",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 116263,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-farm-router/farm_router.py",
+          "size_bytes": 77193,
+          "sha256": "40574b4010f2ab3bd40ecb1c6e0561fa2d0d2c8cd8468e5fe468fb6f418cb5d1"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-farm-router/README.md",
+          "size_bytes": 4455,
+          "sha256": "fc5b7a991997d1264f68f0557ebc0732940f9c4fd818fd3d17dff298e207b85d"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-farm-router/test_farm_router.py",
+          "size_bytes": 34615,
+          "sha256": "6277610eced3ab43dad4cfbb08c8cbe685453486627fb4cba046f52fe31806f9"
+        }
+      ]
+    },
+    "p4i-thermal-guard": {
+      "pack": "p4i-thermal-guard",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-thermal-guard",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 146852,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-thermal-guard/README.md",
+          "size_bytes": 4857,
+          "sha256": "1338fd0aa6d25e7ef67d13edde98c154866ca20a4009d7e6c5ba2d989cbec850"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-thermal-guard/test_thermal_guard.py",
+          "size_bytes": 49039,
+          "sha256": "e558d6935245682e8502053d657eb811252ba3212c636fb6764d87be53582484"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-thermal-guard/thermal_guard.py",
+          "size_bytes": 92956,
+          "sha256": "816b6e30c8482fb610b9335d32b87da88a70a115e82a1175e567ad6a023ab5f6"
+        }
+      ]
+    },
+    "p4i-kv-determinism": {
+      "pack": "p4i-kv-determinism",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-kv-determinism",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 132640,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-kv-determinism/kv_determinism.py",
+          "size_bytes": 99838,
+          "sha256": "fd07137d78302d0f9c4efad94089acb23acef8f3e13b3c19ab1d8afde0887223"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-kv-determinism/README.md",
+          "size_bytes": 5370,
+          "sha256": "c95f92989d14678dfdc36f2ef8150e073f5ce187c2f3dca80175bac6a2df8add"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-kv-determinism/test_kv_determinism.py",
+          "size_bytes": 27432,
+          "sha256": "e44b86e2c07d9c1301c87ddbf2f777c46339c5683bd60eb241f3d2fae3ead275"
+        }
+      ]
+    },
+    "p4i-farm-economics": {
+      "pack": "p4i-farm-economics",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-farm-economics",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": true,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 106226,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-farm-economics/farm_economics.py",
+          "size_bytes": 72957,
+          "sha256": "3397ccc926dd4d46ba9d9c43942326ceba4b30d8d63e9dfc696dd35523daaa97"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-farm-economics/README.md",
+          "size_bytes": 4785,
+          "sha256": "f1a4cfef733e2503f4c549630876429e37fd6a009e7aaf27f06f2639d976194f"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-farm-economics/test_farm_economics.py",
+          "size_bytes": 28484,
+          "sha256": "ead0e075ac31e16723751868875b95a729e93b2a659853f669aaef0dc9cb5b55"
+        }
+      ]
+    },
+    "p4i-birth-fleet": {
+      "pack": "p4i-birth-fleet",
+      "track": "farm",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/farm/p4i-birth-fleet",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 118179,
+      "files": [
+        {
+          "path": "p4i-longtail/farm/p4i-birth-fleet/birth_fleet_provisioner.py",
+          "size_bytes": 84030,
+          "sha256": "47c65fb2855df348706e5b623e4b86fbf430b3ff1be3b4a590435e7fb3c75362"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-birth-fleet/README.md",
+          "size_bytes": 5743,
+          "sha256": "f10df6a58dd6f86321f47ab8fd9b2d051d1a6a93095d4b6bb2c7c7a63cf7161d"
+        },
+        {
+          "path": "p4i-longtail/farm/p4i-birth-fleet/test_birth_fleet.py",
+          "size_bytes": 28406,
+          "sha256": "591cf488f3572c162786d84a12d97e3b4097dacd16cda33b77a49aa87e953cee"
+        }
+      ]
+    },
+    "p4i-sybil-fuzzer": {
+      "pack": "p4i-sybil-fuzzer",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-sybil-fuzzer",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 149641,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-sybil-fuzzer/README.md",
+          "size_bytes": 5887,
+          "sha256": "5119b23ab1a11d075576b14e92f12fbbe6dbe65f3fb138e20a02b5b681fa9541"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-sybil-fuzzer/sybil_attack_fuzzer.py",
+          "size_bytes": 129745,
+          "sha256": "ecbec8f37d395e890246b1e9c36bd4fa226427085d6798c05be6375ab77fc6a8"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-sybil-fuzzer/test_sybil_fuzzer.py",
+          "size_bytes": 14009,
+          "sha256": "9173fe0d3b7224922cfcfcfbd008667264df7901308d85f5f803b1c710d3f63e"
+        }
+      ]
+    },
+    "p4i-proof-explorer": {
+      "pack": "p4i-proof-explorer",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "total": 12,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-proof-explorer",
+      "weight_crypto_enforced": true,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 173263,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-proof-explorer/p4i_verify_cli.py",
+          "size_bytes": 123315,
+          "sha256": "a37316e775bfc519b11f7bf8be79ed54b5314268ce788a18153a805335b10a92"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-proof-explorer/README.md",
+          "size_bytes": 5626,
+          "sha256": "be33fcd57d8f30f5d0eb396eec731216d0c75b84eaa02c273a99e9b285adc6ee"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-proof-explorer/test_p4i_verify_cli.py",
+          "size_bytes": 44322,
+          "sha256": "1c2e3bb0b55f71f57419321c9cb2766e8c54503dc1f33eaa007240fba8b1bbbe"
+        }
+      ]
+    },
+    "p4i-lean-invariants": {
+      "pack": "p4i-lean-invariants",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 8,
+      "failed": 0,
+      "total": 8,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-lean-invariants",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": true,
+      "ui_html_js_enforced": false,
+      "file_count": 4,
+      "total_bytes": 124911,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-lean-invariants/lean_p4i_invariants.py",
+          "size_bytes": 78188,
+          "sha256": "fe2ad3ca0eb321db39f3033d081ba833f4596b3e368a0b33da2beed8c3347c56"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-lean-invariants/p4i_invariants.lean",
+          "size_bytes": 14782,
+          "sha256": "0cd41ee099dba660d775d3e830351a08d46e24ad0293db345d33922f05668d63"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-lean-invariants/README.md",
+          "size_bytes": 5281,
+          "sha256": "4d7d16eca4de5506d2d292693ae50c76b09f31f284aa1dde82a57fee3d57082d"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-lean-invariants/test_lean_p4i_invariants.py",
+          "size_bytes": 26660,
+          "sha256": "20d36f07565bdeb696114eed1f899250a10c2701b643a420540d444d13442763"
+        }
+      ]
+    },
+    "p4i-telemetry-obs": {
+      "pack": "p4i-telemetry-obs",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-telemetry-obs",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 102808,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-telemetry-obs/README.md",
+          "size_bytes": 5155,
+          "sha256": "fd16b56a334821f78fe8999353e1df427a92859858d24721f4e16e69d87d9557"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-telemetry-obs/telemetry_exporter.py",
+          "size_bytes": 64701,
+          "sha256": "9ba5695604e0d37d1b0587571942a151dcf8208d641fa8c06b06512c7ed8de34"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-telemetry-obs/test_telemetry_exporter.py",
+          "size_bytes": 32952,
+          "sha256": "6bd66cc4235145ab4243c12c451ff696fc22465047c60ce8b728a58859768730"
+        }
+      ]
+    },
+    "p4i-model-registry": {
+      "pack": "p4i-model-registry",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-model-registry",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 4,
+      "total_bytes": 235914,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-model-registry/model_registry.py",
+          "size_bytes": 127254,
+          "sha256": "881cfcea78189e9869870c5c1f651488c3c856a6b2c86eec47e154a1973bfa17"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-model-registry/P4I-MODEL-REGISTRY.json",
+          "size_bytes": 77559,
+          "sha256": "5f5124f12d99c5088f6fddcd41161cc84f58f64377b86d12d259966978b6ff8f"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-model-registry/README.md",
+          "size_bytes": 6954,
+          "sha256": "3d6d131cee5904c233ad14a0fe8e8ced37291e15ad17d51b763ecd3e915e1667"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-model-registry/test_model_registry.py",
+          "size_bytes": 24147,
+          "sha256": "aa819636b28e399f3966ccb9d69198dd2ca20546be8795063f7245bf1739161a"
+        }
+      ]
+    },
+    "p4i-e2e-chaos": {
+      "pack": "p4i-e2e-chaos",
+      "track": "security",
+      "verdict": "PASS",
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "failures": [],
+      "directory": "p4i-longtail/security/p4i-e2e-chaos",
+      "weight_crypto_enforced": false,
+      "zero_float_enforced": false,
+      "ui_html_js_enforced": false,
+      "file_count": 3,
+      "total_bytes": 136403,
+      "files": [
+        {
+          "path": "p4i-longtail/security/p4i-e2e-chaos/chaos_simulator.py",
+          "size_bytes": 110137,
+          "sha256": "3c7f9b4ebbd83c0cd6f9ffebdeb40abb114522aa0fcd036fd5bc81976c97323d"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-e2e-chaos/README.md",
+          "size_bytes": 6380,
+          "sha256": "12888171215d3066f7c2c5cfb48b51230735ef15c8a54307e12b9d2d1c5516b6"
+        },
+        {
+          "path": "p4i-longtail/security/p4i-e2e-chaos/test_chaos_simulator.py",
+          "size_bytes": 19886,
+          "sha256": "d5f9ca7a2e14d7b949b43fcc8b881b7f97caf86d9a9de5823a832e7d9d9c2f30"
+        }
+      ]
+    }
+  }
+}

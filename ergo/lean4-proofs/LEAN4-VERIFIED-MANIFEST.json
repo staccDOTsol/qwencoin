@@ -1,0 +1,1049 @@
+{
+  "schema_version": "qwencoin-track-f-lean4-verified-manifest/v1",
+  "generated_utc": "2026-12-02T01:55:37.798138+00:00",
+  "verdict": "PASS",
+  "toolchain": {
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lake_version": "Lake version 5.0.0-src+611c117 (Lean version 4.36.0)",
+    "wsl_distro": "Ubuntu-24.04"
+  },
+  "allowed_kernel_axioms": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "distinct_kernel_axioms_used_across_all_modules": [
+    "Classical.choice",
+    "Quot.sound",
+    "propext"
+  ],
+  "modules_verified": 6,
+  "modules_total": 6,
+  "total_theorems_and_lemmas": 146,
+  "total_headline_theorems": 34,
+  "total_verified_files": 12,
+  "total_verified_bytes": 188438,
+  "global_candor_hygiene_gate": {
+    "ok": true,
+    "returncode": 0,
+    "summary": {
+      "verdict": "PASS",
+      "files_scanned": 12,
+      "virtual_cards_scanned": 0,
+      "total_blockers": 0,
+      "total_warnings": 0,
+      "total_infos": 0,
+      "summary_by_category": {}
+    },
+    "stderr": ""
+  },
+  "modules": {
+    "qwork-fp32": {
+      "worker": "lean-fp32-qwork",
+      "title": "IEEE-754 FP32 Bit-Exactness for QWork/1 int16 MLP vs BF16/FP16 Impossibility",
+      "directory": "lean4-proofs/qwork-fp32",
+      "lean_file": "lean4-proofs/qwork-fp32/QWorkFP32Exact.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 1.495,
+      "total_theorems_and_lemmas": 32,
+      "required_headline_count": 5,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "headline_axioms": {
+        "qwork_fp32_exact_bound": {
+          "qualified_name": "qwork_fp32_exact_bound",
+          "axioms": [],
+          "kernel_clean": true
+        },
+        "int_sum_within_fp32_exact": {
+          "qualified_name": "int_sum_within_fp32_exact",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "fp32_preserves_qwork_sign": {
+          "qualified_name": "fp32_preserves_qwork_sign",
+          "axioms": [],
+          "kernel_clean": true
+        },
+        "bf16_fp16_insufficient": {
+          "qualified_name": "bf16_fp16_insufficient",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "two_layer_exact_chain": {
+          "qualified_name": "two_layer_exact_chain",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "qwork_fp32_exact_bound": [],
+        "qwork_int32_exact_bound": [],
+        "dot_natAbs_le_l1Norm": [
+          "propext",
+          "Quot.sound"
+        ],
+        "int_sum_within_fp32_exact": [
+          "propext",
+          "Quot.sound"
+        ],
+        "partial_sums_within_fp32_exact": [
+          "propext",
+          "Quot.sound"
+        ],
+        "dotFP32_eq_dot": [
+          "propext",
+          "Quot.sound"
+        ],
+        "ReduceTree.evalFP32_eq_evalExact": [
+          "propext",
+          "Quot.sound"
+        ],
+        "fp32_preserves_qwork_sign": [],
+        "unit_rounding_error_flips_zero_sign": [],
+        "fp32_acc_preserves_qwork_sign": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bf16_fp16_insufficient": [
+          "propext",
+          "Quot.sound"
+        ],
+        "low_precision_formats_insufficient": [
+          "propext",
+          "Quot.sound"
+        ],
+        "qwork_int16_row_witness_fails_bf16_fp16": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "multi_layer_exact_chain": [
+          "propext",
+          "Quot.sound"
+        ],
+        "two_layer_exact_chain": [
+          "propext",
+          "Quot.sound"
+        ],
+        "qwork_24_layer_exact_chain": [
+          "propext",
+          "Quot.sound"
+        ],
+        "qwork_24block_gated_mlp_exact_chain": [
+          "propext",
+          "Quot.sound"
+        ],
+        "natAbs_lt_pow_isBinFloatExact": [
+          "propext"
+        ],
+        "odd_ge_pow_not_binfloat_exact": [
+          "propext",
+          "Quot.sound"
+        ],
+        "natAbs_mul_binary": [
+          "propext"
+        ],
+        "l1Norm_take_le": [
+          "propext",
+          "Quot.sound"
+        ],
+        "dotFP32Acc_eq_add_dot": [
+          "propext",
+          "Quot.sound"
+        ],
+        "ReduceTree.natAbs_evalExact_le_l1Sum": [
+          "propext",
+          "Quot.sound"
+        ],
+        "qworkSign_is_binary": [],
+        "dot_replicate": [
+          "propext"
+        ],
+        "dot_append": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "l1Norm_replicate": [
+          "propext",
+          "Quot.sound"
+        ],
+        "l1Norm_append": [
+          "propext",
+          "Quot.sound"
+        ],
+        "evalLayerExact_is_binary": [
+          "propext",
+          "Quot.sound"
+        ],
+        "evalLayerFP32_eq_exact": [
+          "propext",
+          "Quot.sound"
+        ],
+        "hadamardFP32_eq_exact_and_binary": [
+          "propext",
+          "Quot.sound"
+        ],
+        "evalBlockFP32_eq_exact": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 40319,
+      "files": [
+        {
+          "path": "lean4-proofs/qwork-fp32/QWorkFP32Exact.lean",
+          "size_bytes": 35013,
+          "sha256": "f6af9c95d6c624c6870d2a8a533dad8705092690551ff512a05d4b0a890d430d"
+        },
+        {
+          "path": "lean4-proofs/qwork-fp32/README.md",
+          "size_bytes": 5306,
+          "sha256": "d4ccdeb17461b0b4cb1693a2c8a080df65716f027e1b960f603aacebc587d418"
+        }
+      ]
+    },
+    "p4i-escrow": {
+      "worker": "lean-p4i-escrow",
+      "title": "Closed-System Zero-Sum Conservation & Bond Solvency for p4i/v2",
+      "directory": "lean4-proofs/p4i-escrow",
+      "lean_file": "lean4-proofs/p4i-escrow/P4IEscrowConservation.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 2.103,
+      "total_theorems_and_lemmas": 19,
+      "required_headline_count": 7,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "Quot.sound",
+        "propext"
+      ],
+      "headline_axioms": {
+        "fund_escrow_conserves": {
+          "qualified_name": "P4IEscrow.fund_escrow_conserves",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "coop_settle_conserves": {
+          "qualified_name": "P4IEscrow.coop_settle_conserves",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "timeout_refund_conserves": {
+          "qualified_name": "P4IEscrow.timeout_refund_conserves",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "single_slash_conserves_and_refunds": {
+          "qualified_name": "P4IEscrow.single_slash_conserves_and_refunds",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "cartel_double_slash_conserves": {
+          "qualified_name": "P4IEscrow.cartel_double_slash_conserves",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "reveal_grief_forfeit_conserves": {
+          "qualified_name": "P4IEscrow.reveal_grief_forfeit_conserves",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "trace_inductive_conservation": {
+          "qualified_name": "P4IEscrow.trace_inductive_conservation",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "P4IEscrow.fund_escrow_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.coop_settle_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.timeout_refund_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.single_slash_conserves_and_refunds": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.cartel_double_slash_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.reveal_grief_forfeit_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.trace_inductive_conservation": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.trace_zero_supply_drift": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.single_slash_bond_solvency": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.cartel_double_slash_bond_solvency": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.bps_bounty_solvent": [
+          "propext"
+        ],
+        "P4IEscrow.unbond_blocked_while_escrow_locked": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.trace_burned_monotone": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.trace_active_supply_bounded": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.sample_lifecycle_conserves": [],
+        "P4IEscrow.totalSupply_eq_active_add_burned": [],
+        "P4IEscrow.supplyDrift_eq_zero_of_eq": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.applyTx_conserves": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4IEscrow.applyTx_burned_monotone": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 33099,
+      "files": [
+        {
+          "path": "lean4-proofs/p4i-escrow/P4IEscrowConservation.lean",
+          "size_bytes": 27165,
+          "sha256": "e9c51f676c0eceb8d3db44b40237265d9276b8d27d8f1fcba3b9326751c2bc50"
+        },
+        {
+          "path": "lean4-proofs/p4i-escrow/README.md",
+          "size_bytes": 5934,
+          "sha256": "b22f04d11ffef9bd73555a3a9adbc2cf4d7a9ff11dec6b0301eaea1a2b6ce803"
+        }
+      ]
+    },
+    "cartel-game": {
+      "worker": "lean-cartel-game",
+      "title": "p4i/v2 Collusion Deterrence & Whistleblower Dominance",
+      "directory": "lean4-proofs/cartel-game",
+      "lean_file": "lean4-proofs/cartel-game/CartelDeterrence.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 1.13,
+      "total_theorems_and_lemmas": 18,
+      "required_headline_count": 5,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "Quot.sound",
+        "propext"
+      ],
+      "headline_axioms": {
+        "single_cheater_negative_ev": {
+          "qualified_name": "P4I.CartelGame.single_cheater_negative_ev",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "min_bond_sufficiency": {
+          "qualified_name": "P4I.CartelGame.min_bond_sufficiency",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "cartel_joint_ev_negative": {
+          "qualified_name": "P4I.CartelGame.cartel_joint_ev_negative",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "whistleblower_defection_dominates": {
+          "qualified_name": "P4I.CartelGame.whistleblower_defection_dominates",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "copycat_fails_commit_binding": {
+          "qualified_name": "P4I.CartelGame.copycat_fails_commit_binding",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "P4I.CartelGame.single_cheater_negative_ev": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.min_bond_sufficiency": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.cartel_joint_ev_negative": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.whistleblower_defection_dominates": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.copycat_fails_commit_binding": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.min_bond_exact_tightness": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.cartel_internal_bribe_cancels": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.cartel_joint_ev_negative_with_coord_cost": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.whistleblower_dominates_for_bribe": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.no_collusion_nash_equilibrium": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.whistleblower_50pct_full_escrow_bribe": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.whistleblower_50pct_strict_bribe": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.copycat_strictly_negative_ev": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.copycat_non_reveal_also_loses": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.p4i_v2_concrete_protocol_deterrence": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.cheatGainScaled_eq": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.mul_bond_gt_of_gt_div": [
+          "propext",
+          "Quot.sound"
+        ],
+        "P4I.CartelGame.cartelJointGainScaled_eq": [
+          "propext",
+          "Quot.sound"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 28864,
+      "files": [
+        {
+          "path": "lean4-proofs/cartel-game/CartelDeterrence.lean",
+          "size_bytes": 23823,
+          "sha256": "9dd1ff7b13ee670911977503dbcc919970d50426efe2994fdf1f7e3017136d49"
+        },
+        {
+          "path": "lean4-proofs/cartel-game/README.md",
+          "size_bytes": 5041,
+          "sha256": "8afbef96ca5b0de3135e574f9d04f7e1f565da92deba4a8cd066f9b3a36379c9"
+        }
+      ]
+    },
+    "bisection": {
+      "worker": "lean-bisection",
+      "title": "Interactive Log-N Token Bisection & Logprob Margin Soundness",
+      "directory": "lean4-proofs/bisection",
+      "lean_file": "lean4-proofs/bisection/BisectionCompleteness.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 1.678,
+      "total_theorems_and_lemmas": 26,
+      "required_headline_count": 5,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "Quot.sound",
+        "propext"
+      ],
+      "headline_axioms": {
+        "first_divergent_index_exists_unique": {
+          "qualified_name": "first_divergent_index_exists_unique",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "bisection_step_preserves_invariant": {
+          "qualified_name": "bisection_step_preserves_invariant",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "bisection_terminates_exact_first_divergence": {
+          "qualified_name": "bisection_terminates_exact_first_divergence",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "bisection_round_bound_4096": {
+          "qualified_name": "bisection_round_bound_4096",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "logprob_margin_soundness": {
+          "qualified_name": "logprob_margin_soundness",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "first_divergent_index_exists_unique": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisection_step_preserves_invariant": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisection_dichotomy_of_lt": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisection_terminates_exact_first_divergence": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisection_round_bound_general": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisectionRounds_4096_eq_12": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisection_round_bound_4096": [
+          "propext",
+          "Quot.sound"
+        ],
+        "logprob_margin_soundness": [
+          "propext"
+        ],
+        "near_tie_top2_zero_false_slash": [
+          "propext"
+        ],
+        "bisection_end_to_end_soundness": [
+          "propext",
+          "Quot.sound"
+        ],
+        "agree_zero": [
+          "propext",
+          "Quot.sound"
+        ],
+        "agree_mono": [],
+        "agree_succ_iff": [
+          "propext",
+          "Quot.sound"
+        ],
+        "agreeBool_eq_true_iff": [
+          "propext",
+          "Quot.sound"
+        ],
+        "agreeBool_eq_false_iff": [
+          "propext",
+          "Quot.sound"
+        ],
+        "not_agree_of_ne": [],
+        "exists_ne_of_not_agree": [
+          "propext",
+          "Quot.sound"
+        ],
+        "first_divergent_index_unique": [],
+        "bisectStep_preserves_invariant": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisect_terminates_unit_bracket": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisectionRounds_mono": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisectRounds_le_bisectionRounds": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisectionRounds_le_of_le_pow2": [
+          "propext",
+          "Quot.sound"
+        ],
+        "bisectionRounds_pow2": [
+          "propext",
+          "Quot.sound"
+        ],
+        "isWithinMargin_eq_true_iff": [
+          "propext"
+        ],
+        "isWithinMargin_eq_false_iff": [
+          "propext"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 29457,
+      "files": [
+        {
+          "path": "lean4-proofs/bisection/BisectionCompleteness.lean",
+          "size_bytes": 24915,
+          "sha256": "e252c28ac23fdaeed1076b7e7e5e8d96e4b206318c6c5161b5b499468a4e28fd"
+        },
+        {
+          "path": "lean4-proofs/bisection/README.md",
+          "size_bytes": 4542,
+          "sha256": "166c416faa83d03027032fabe47558907273b0d573e956ff23df3d86942038bb"
+        }
+      ]
+    },
+    "slot-fee": {
+      "worker": "lean-slot-fee",
+      "title": "SlotReferenceFee Quadratic Spam Shield & token-wrap #694 Monotonic Share Floor",
+      "directory": "lean4-proofs/slot-fee",
+      "lean_file": "lean4-proofs/slot-fee/SlotReferenceFee.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 1.167,
+      "total_theorems_and_lemmas": 19,
+      "required_headline_count": 7,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "propext"
+      ],
+      "headline_axioms": {
+        "casual_human_zero_surcharge": {
+          "qualified_name": "casual_human_zero_surcharge",
+          "axioms": [],
+          "kernel_clean": true
+        },
+        "burst_strictly_increasing": {
+          "qualified_name": "burst_strictly_increasing",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        },
+        "discrete_second_difference_constant_convex": {
+          "qualified_name": "discrete_second_difference_constant_convex",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        },
+        "cumulative_burst_cubic_lower_bound": {
+          "qualified_name": "cumulative_burst_cubic_lower_bound",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        },
+        "token_wrap_burn_monotonic_floor": {
+          "qualified_name": "token_wrap_burn_monotonic_floor",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        },
+        "token_wrap_fee_inflow_monotonic": {
+          "qualified_name": "token_wrap_fee_inflow_monotonic",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        },
+        "token_wrap_combined_burn_and_fee": {
+          "qualified_name": "token_wrap_combined_burn_and_fee",
+          "axioms": [
+            "propext"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "casual_human_zero_surcharge": [],
+        "burst_strictly_increasing": [
+          "propext"
+        ],
+        "discrete_second_difference_constant_convex": [
+          "propext"
+        ],
+        "cumulative_burst_cubic_lower_bound": [
+          "propext"
+        ],
+        "token_wrap_burn_monotonic_floor": [
+          "propext"
+        ],
+        "token_wrap_fee_inflow_monotonic": [
+          "propext"
+        ],
+        "token_wrap_combined_burn_and_fee": [
+          "propext"
+        ],
+        "discrete_second_difference_strictly_positive": [
+          "propext"
+        ],
+        "cumulative_burst_cubic_inequality": [
+          "propext"
+        ],
+        "surcharge_monotone_in_k": [],
+        "capped_surcharge_human_zero": [
+          "propext"
+        ],
+        "token_wrap_floor_redeem_preserves_floor": [
+          "propext"
+        ],
+        "token_wrap_pro_rata_redeem_preserves_floor": [
+          "propext"
+        ],
+        "token_wrap_strict_fee_step": [
+          "propext"
+        ],
+        "surcharge_eq_sq": [],
+        "surcharge_succ": [
+          "propext"
+        ],
+        "surcharge_first_difference": [
+          "propext"
+        ],
+        "sumSurcharge_closed_form_succ": [
+          "propext"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 25079,
+      "files": [
+        {
+          "path": "lean4-proofs/slot-fee/README.md",
+          "size_bytes": 4458,
+          "sha256": "d51c6357673720d980ef994272ebd7715b7d67dd2ee542793dbc2f6bd0e9a176"
+        },
+        {
+          "path": "lean4-proofs/slot-fee/SlotReferenceFee.lean",
+          "size_bytes": 20621,
+          "sha256": "5f5d1ee76db422e0460ba12a330405582ad4d437d6c4a0c99b55eeb1efa2b1ef"
+        }
+      ]
+    },
+    "bft-quorum": {
+      "worker": "lean-bft-quorum",
+      "title": "Multi-Lab >= 2/3 Quorum Intersection & Anti-Self-Verification Safety",
+      "directory": "lean4-proofs/bft-quorum",
+      "lean_file": "lean4-proofs/bft-quorum/BFTQuorumSafety.lean",
+      "verdict": "PASS",
+      "checks_passed": 7,
+      "checks_total": 7,
+      "compile_elapsed_sec": 2.321,
+      "total_theorems_and_lemmas": 32,
+      "required_headline_count": 5,
+      "zero_sorry_verified": true,
+      "zero_custom_axioms_verified": true,
+      "candor_hygiene_pass": true,
+      "opsec_zero_tolerance": true,
+      "distinct_kernel_axioms_used": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "headline_axioms": {
+        "quorum_intersection_pigeonhole": {
+          "qualified_name": "BFTQuorumSafety.quorum_intersection_pigeonhole",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "quorum_intersection_has_honest_peer": {
+          "qualified_name": "BFTQuorumSafety.quorum_intersection_has_honest_peer",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "no_conflicting_finalization": {
+          "qualified_name": "BFTQuorumSafety.no_conflicting_finalization",
+          "axioms": [
+            "propext",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "three_peer_tiebreaker_safety": {
+          "qualified_name": "BFTQuorumSafety.three_peer_tiebreaker_safety",
+          "axioms": [
+            "propext",
+            "Classical.choice",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        },
+        "anti_self_verification_safety": {
+          "qualified_name": "BFTQuorumSafety.anti_self_verification_safety",
+          "axioms": [
+            "propext",
+            "Classical.choice",
+            "Quot.sound"
+          ],
+          "kernel_clean": true
+        }
+      },
+      "all_probed_axioms": {
+        "BFTQuorumSafety.quorum_intersection_pigeonhole": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.quorum_intersection_has_honest_peer": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.no_conflicting_finalization": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.three_peer_tiebreaker_safety": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.bft_n4_f1_quorum_overlap": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.anti_self_verification_safety": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.anti_self_verification_by_peer_id": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.multi_lab_verification_safety": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.mem_listInter": [
+          "propext"
+        ],
+        "BFTQuorumSafety.mem_listDiff": [
+          "propext"
+        ],
+        "BFTQuorumSafety.listInter_subset_left": [
+          "propext"
+        ],
+        "BFTQuorumSafety.listInter_subset_right": [
+          "propext"
+        ],
+        "BFTQuorumSafety.listDiff_subset_left": [
+          "propext"
+        ],
+        "BFTQuorumSafety.nodup_filter": [
+          "propext"
+        ],
+        "BFTQuorumSafety.nodup_listInter": [
+          "propext"
+        ],
+        "BFTQuorumSafety.nodup_listDiff": [
+          "propext"
+        ],
+        "BFTQuorumSafety.nodup_append_of_disjoint": [
+          "propext"
+        ],
+        "BFTQuorumSafety.length_filter_add_length_filter_not": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.length_inter_add_diff": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.length_removeOne_of_mem": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.mem_removeOne_of_ne": [
+          "propext"
+        ],
+        "BFTQuorumSafety.nodup_length_le_of_subset": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.nodup_inter_length_comm": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.nodup_inter_length_ge": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.exists_mem_not_mem_of_lt_length": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.no_conflicting_verdicts": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.threshold_n3_iff": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.threshold_n4_iff": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.voteContribution_eq_zero_of_not_mem": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.voteContribution_le_one_of_nodup": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.filter_ne_eq_self_of_not_mem": [
+          "propext",
+          "Quot.sound"
+        ],
+        "BFTQuorumSafety.peerIdVoteContribution_eq_zero_of_all_ne": [
+          "propext",
+          "Classical.choice",
+          "Quot.sound"
+        ]
+      },
+      "file_count": 2,
+      "total_bytes": 31620,
+      "files": [
+        {
+          "path": "lean4-proofs/bft-quorum/BFTQuorumSafety.lean",
+          "size_bytes": 26620,
+          "sha256": "0d51dfab92a008ac8faa7a88a493532934fe3b6ba321e41143b7fe7d3d6797cf"
+        },
+        {
+          "path": "lean4-proofs/bft-quorum/README.md",
+          "size_bytes": 5000,
+          "sha256": "ee461a97032a9794613425eebb7e013cb95e13c9a35abfa0858466ba01ce37a9"
+        }
+      ]
+    }
+  }
+}

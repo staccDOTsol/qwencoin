@@ -260,9 +260,6 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             "Non-Claims",
             "Ask.",
             'href="/">aichat.fyi</a>',
-            'data-preset="chain"',
-            'data-preset="hash"',
-            'data-preset="pcr"',
             'id="more-backdrop" class="backdrop right" aria-hidden="true"',
             'id="wallet-backdrop" class="backdrop center" aria-hidden="true"',
             'data-dtab="node"',
@@ -286,7 +283,6 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             "model-select",
             "composer-hint",
             "btn-send",
-            "quick-chips",
             "more-backdrop",
             "dpanel-node",
             "dpanel-farm",
@@ -375,7 +371,19 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             "require_same_model_reexec",
             "farm:inkling-iq4",
             "max_feasible",
+            "/infer/market.json",
+            "/infer/submit",
+            "/infer/job/",
+            "/graph/onion-inbox?kind=raw",
+            "p4i_ticket",
+            "p4i-nonce",
+            "p4i/v2/ticket",
+            "prompt_sha256",
+            "output_sha256",
+            "bit_exact",
+            "75/15/6/4",
         )
+        self.assertNotIn("Queued p4i/v2 job", self.script_text)
         for api in required_apis:
             self.assertIn(api, self.script_text, f"Missing required API / protocol binding in dashboard script: {api}")
 

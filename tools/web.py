@@ -6546,6 +6546,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self._exchange_api("POST", u)
             if u.path == "/fun" or u.path.startswith("/fun/"):
                 return self.fun(u)
+            if u.path.startswith("/infer/"):  # native p4i consensus: /infer/submit, /infer/ask, /infer/settle (<= 32 KB bodies)
+                n = int(self.headers.get("Content-Length") or 0)
+                if n <= 0 or n > 32768:
+                    self.close_connection = True  # (an oversized body is not read)
+                    return self.send(413 if n > 32768 else 400, json.dumps({"ok": False, "error": "invalid body size", "max_bytes": 32768}),
+                                     "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+                try:
+                    import p4i_web_index  # noqa: PLC0415
+                    res = p4i_web_index.dispatch_infer_post(u.path, self.rfile.read(n), self.graph, mempool_dir=net.RUN / "p4i")
+                    if res is not None:
+                        return self.send(*res)
+                except Exception as exc:  # noqa: BLE001
+                    return self.send(503, json.dumps({"ok": False, "error": f"infer unavailable: {type(exc).__name__}"}),
+                                     "application/json; charset=utf-8", {"Cache-Control": "no-store"})
             if u.path == "/graph/onion-inbox":
                 if blob_transport is None:
                     return self.send(503, json.dumps({"error": "transport module unavailable"}), "application/json; charset=utf-8")
@@ -6766,7 +6780,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/infer" or path.startswith("/infer/"):
             try:
                 import p4i_web_index  # noqa: PLC0415
-                res = p4i_web_index.dispatch_infer(path, q, g, tools_dir=Path(__file__).resolve().parent)
+                res = p4i_web_index.dispatch_infer(path, q, g, tools_dir=Path(__file__).resolve().parent, mempool_dir=net.RUN / "p4i")
                 if res is not None:
                     return self.send(*res)
             except Exception as exc:  # noqa: BLE001

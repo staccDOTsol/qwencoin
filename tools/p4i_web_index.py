@@ -34,6 +34,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 SCHEMA_STATUS = "p4i-aichat-infer/2"
 SCHEMA_JOBS = "p4i-aichat-infer-jobs/2"
@@ -957,7 +958,18 @@ def _chain_meta(snap: dict[str, Any] | None, chain: dict[str, Any]) -> tuple[int
 # Public JSON View Builders
 # ---------------------------------------------------------------------------
 
-def build_status(source: Any) -> dict[str, Any]:
+def _status_market(source: Any, mempool_dir: Path | str | None) -> dict[str, Any]:
+    """`spot_sats` + `market` summary for `/infer/status.json` (nulls when graph.p4i is absent)."""
+    if _p4i is None:
+        return {"spot_sats": None, "market": None}
+    try:
+        m = build_market(source, mempool_dir)
+    except Exception:  # noqa: BLE001
+        return {"spot_sats": None, "market": None}
+    return {"spot_sats": m["spot_sats"], "market": _market_summary(m)}
+
+
+def build_status(source: Any, mempool_dir: Path | str | None = None) -> dict[str, Any]:
     """Build `/infer/status.json` payload (read-only, never raises)."""
     idx, snap, chain, reading = _get_indexed(source)
     height, tip, peers, updated = _chain_meta(snap, chain)
@@ -991,6 +1003,7 @@ def build_status(source: Any) -> dict[str, Any]:
         "consensus_rules": dict(CONSENSUS_RULES),
         "endpoints": dict(ENDPOINTS_MAP),
         "verification_scope_notice": VERIFICATION_SCOPE_NOTICE,
+        **_status_market(source, mempool_dir),
     }
 
 
@@ -1222,14 +1235,514 @@ def load_dashboard(tools_dir: Path | None = None, source: Any = None) -> tuple[b
     return fallback, compute_dashboard_csp(fallback), False
 
 
+# ---------------------------------------------------------------------------
+# Native p4i/v2 market + mempool (backed by `graph/p4i.py`)
+# ---------------------------------------------------------------------------
+# GET  /infer/market.json   live consensus spot price + utilisation + 75/15/6/4 split
+# GET  /infer/mempool       open p4i_job tickets (with prompt text) for bonded nodes to run
+# GET  /infer/job/<id>      job state, answer, dual attestations, settlement
+# POST /infer/submit        signed p4i_ticket (+ prompt) -> 201 {ok, job_id, spot_sats, assigned_verifier}
+# POST /infer/ask           signed p4i_ask (utilisation + reverse-auction quote) -> 200
+# POST /infer/settle        dual-signed reveal + reexec -> 200 (75/15/6/4, or a 100% refund `p4i_slash`)
+# The node keeps no keys here: it verifies signatures, hashes and integer arithmetic. It does not prove
+# which GPU ran a job, that two keys are different people, or that deposit_txid exists on chain.
+
+try:  # graph.p4i is stdlib-only; without it the native routes answer 503 and everything else is untouched
+    from graph import p4i as _p4i  # type: ignore[import-not-found]
+except ImportError:
+    try:
+        import sys as _sys
+
+        _sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        from graph import p4i as _p4i  # type: ignore[import-not-found,no-redef]
+    except Exception:  # noqa: BLE001
+        _p4i = None  # type: ignore[assignment]
+except Exception:  # noqa: BLE001
+    _p4i = None  # type: ignore[assignment]
+
+SCHEMA_MARKET = "p4i-aichat-infer-market/2"
+SCHEMA_MEMPOOL = "p4i-aichat-infer-mempool/2"
+SCHEMA_JOB = "p4i-aichat-infer-job/2"
+MAX_POST_BYTES = 32 * 1024
+DEFAULT_TOTAL_SLOTS = 4
+MAX_OPEN_JOBS = 256
+MAX_SLOTS = 1024
+SPLIT_PCT: dict[str, int] = {"worker_pct": 75, "verifier_pct": 15, "pol_pct": 6, "miner_pct": 4}
+VERIFY_MODES = ("prefill_1pass", "full_reexec")
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,128}$")
+_NO_STORE = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
+
+
+def attestation_digest(op: str, env: dict[str, Any]) -> bytes:
+    """Digest a worker (`reveal`) or verifier (`reexec`) signs: sha256(b"p4i/v2/" + op + canonical(env without sig))."""
+    body = {k: v for k, v in env.items() if k != "sig"}
+    return hashlib.sha256(b"p4i/v2/" + op.encode("ascii") + _p4i.canonical(body)).digest()
+
+
+class _Reject(Exception):
+    def __init__(self, code: int, reason: str, **extra: Any) -> None:
+        super().__init__(reason)
+        self.code, self.reason, self.extra = code, reason, extra
+
+
+def _slots(val: Any) -> int:
+    return val if type(val) is int and 0 <= val <= MAX_SLOTS else 0
+
+
+def _is_hex(val: Any, n: int) -> bool:
+    return isinstance(val, str) and len(val) == n and all(c in "0123456789abcdef" for c in val)
+
+
+class _P4IStore:
+    """One mempool directory: `mempool.jsonl` (graph.p4i.P4IMempool) plus `web-state.jsonl` (prompt text,
+    settle results and known provider keys, which the mempool does not store). One shared instance per
+    directory, so concurrent requests of the threaded server see one state."""
+
+    def __init__(self, mempool_dir: Path | None) -> None:
+        self.dir = Path(mempool_dir) if mempool_dir is not None else None
+        self.lock = threading.RLock()
+        self.mp = _p4i.P4IMempool(self.dir / "mempool.jsonl" if self.dir else None, total_slots=DEFAULT_TOTAL_SLOTS)
+        self.side = self.dir / "web-state.jsonl" if self.dir else None
+        self.meta: dict[str, dict[str, Any]] = {}
+        self.results: dict[str, dict[str, Any]] = {}
+        self.providers: set[str] = set()  # keys that sent a signed ask
+        self.verifiers: set[str] = set()  # keys declared as an ask's verifier_pubkey
+        self.asks: dict[str, dict[str, Any]] = {}  # newest ask per provider, telemetry included (memory only: 60 s TTL)
+        self.buyers: dict[str, tuple[int, int]] = {}  # buyer -> (highest ticket nonce, sats settled so far): the tab across jobs
+        self.persisted_sig: dict[str, tuple[int, int, int, int]] = {}
+        self.persisted_ts: dict[str, int] = {}
+        if self.side is not None and self.side.is_file():
+            for line in self.side.read_text(encoding="utf-8").splitlines():
+                try:
+                    ev = json.loads(line)
+                    k = ev["k"]
+                    if k == "meta":
+                        self.meta[ev["job_id"]] = ev["meta"]
+                        self._tab(ev["meta"]["buyer_pubkey"], nonce=ev["meta"]["nonce"])
+                    elif k == "result":
+                        self.results[ev["job_id"]] = ev["result"]
+                        m = self.meta[ev["job_id"]]
+                        if ev["result"]["state"] == "settled":
+                            self._tab(m["buyer_pubkey"], settled=m["spot_sats"])
+                    elif k == "provider":
+                        self.providers.add(ev["provider_pubkey"])
+                        if ev.get("verifier_pubkey"):
+                            self.verifiers.add(ev["verifier_pubkey"])
+                except (ValueError, KeyError, TypeError):
+                    continue  # a torn or foreign line never blocks start-up
+
+    def _tab(self, buyer: str, nonce: int = -1, settled: int = 0) -> None:
+        n0, s0 = self.buyers.get(buyer, (-1, 0))
+        self.buyers[buyer] = (max(n0, nonce), s0 + settled)
+
+    def log(self, ev: dict[str, Any]) -> None:
+        if self.side is not None:
+            self.side.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.side, "a", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(ev, separators=(",", ":"), sort_keys=True, ensure_ascii=False) + "\n")
+
+
+_STORES: dict[str, _P4IStore] = {}
+_STORES_LOCK = threading.Lock()
+
+
+def _store(mempool_dir: Path | str | None) -> _P4IStore:
+    key = str(Path(mempool_dir).resolve()) if mempool_dir is not None else ""
+    with _STORES_LOCK:
+        st = _STORES.get(key)
+        if st is None:
+            st = _STORES[key] = _P4IStore(Path(mempool_dir) if mempool_dir is not None else None)
+        return st
+
+
+def _chain_tip(source: Any) -> tuple[int, str]:
+    snap, chain, _ = _extract_snapshot_and_chain(source)
+    height, tip, _peers, _upd = _chain_meta(snap, chain)
+    return height, tip
+
+
+def _market(st: _P4IStore, source: Any, now: int | None = None) -> dict[str, Any]:
+    """Live consensus quote: the graph.p4i utilisation curve over the providers' fresh signed asks and the mempool."""
+    now = int(time.time()) if now is None else now
+    height, tip = _chain_tip(source)
+    with st.lock:
+        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
+        snap0 = st.mp.get_market_snapshot(total_slots=DEFAULT_TOTAL_SLOTS, now_ts=now)
+    busy = sum(_slots(a.get("busy_slots")) for a in fresh)
+    idle = sum(_slots(a.get("idle_slots")) for a in fresh)
+    total = max(sum(_slots(a.get("total_slots")) for a in fresh), busy + idle) or DEFAULT_TOTAL_SLOTS
+    active = max(busy, snap0["active_jobs"])
+    queue = max(snap0["open_jobs"], sum(_slots(a.get("queue_depth")) for a in fresh))
+    clr = _p4i.compute_clearing_price_sats(active, queue, total, fresh, now)
+    return {
+        "schema": SCHEMA_MARKET,
+        "protocol": _p4i.VERSION,
+        "spot_sats": clr["clearing_sats"],
+        "idle_floor_sats": _p4i.IDLE_FLOOR_SATS,
+        "busy_slots": active,
+        "idle_slots": max(0, total - active),
+        "queue_depth": queue,
+        "total_slots": total,
+        "active_asks": len(fresh),
+        "stale_asks": max(0, len(st.asks) - len(fresh)),
+        "mode": clr["mode"],
+        "curve_sats": clr["curve_sats"],
+        "lowest_ask_sats": clr["lowest_ask_sats"],
+        "utilization_bps": clr["utilization_bps"],
+        "open_jobs": snap0["open_jobs"],
+        "settled_jobs": snap0["settled_jobs"],
+        "slashed_jobs": snap0["slashed_jobs"],
+        "split": dict(SPLIT_PCT),
+        "chain_height": height,
+        "chain_tip": tip,
+        "providers": [
+            {
+                "provider_pubkey": a.get("provider_pubkey"),
+                "worker_name": _safe_str(a.get("worker_name"), 128),
+                "model": _safe_str(a.get("model"), 128),
+                "ask_sats": a.get("ask_sats"),
+                "idle_slots": _slots(a.get("idle_slots")),
+                "busy_slots": _slots(a.get("busy_slots")),
+                "ts": a.get("ts"),
+            }
+            for a in fresh
+        ],
+        "ts": now,
+    }
+
+
+def build_market(source: Any, mempool_dir: Path | str | None = None) -> dict[str, Any]:
+    """`/infer/market.json` payload."""
+    return _market(_store(mempool_dir), source)
+
+
+def _market_summary(m: dict[str, Any]) -> dict[str, Any]:
+    keys = ("spot_sats", "idle_floor_sats", "busy_slots", "queue_depth", "total_slots", "active_asks", "mode", "split")
+    return {k: m[k] for k in keys}
+
+
+def build_mempool(source: Any, query: dict[str, Any] | None = None, mempool_dir: Path | str | None = None) -> dict[str, Any]:
+    """`/infer/mempool` payload: open (unclaimed) p4i_job tickets, oldest first, each with its prompt text."""
+    st = _store(mempool_dir)
+    spot = _market(st, source)["spot_sats"]
+    jobs = []
+    with st.lock:
+        for j in st.mp.list_open_jobs(limit=_clamp_count(query, 50, 200)):
+            meta = st.meta.get(j["job_id"], {})
+            jobs.append({
+                "kind": "p4i_job", "job_id": j["job_id"], "state": "open", "ticket": j["ticket"],
+                "prompt": meta.get("prompt"), "messages": meta.get("messages"),
+                "prompt_sha256": j["prompt_sha256"], "decoding_spec": j["ticket"].get("decoding_spec"),
+                "buyer_pubkey": j["buyer_pubkey"], "nonce": j["nonce"], "cap_sats": j["cap_sats"],
+                "spot_sats": meta.get("spot_sats", spot), "assigned_verifier": meta.get("assigned_verifier"),
+                "submitted_ts": j["submitted_ts"],
+            })
+    return {"schema": SCHEMA_MEMPOOL, "protocol": _p4i.VERSION, "spot_sats": spot, "count": len(jobs), "jobs": jobs}
+
+
+def build_job(job_id: str, mempool_dir: Path | str | None = None) -> dict[str, Any] | None:
+    """`/infer/job/<id>` payload; None for an unknown job."""
+    st = _store(mempool_dir)
+    with st.lock:
+        j = st.mp.get_job(job_id)
+        meta = dict(st.meta.get(job_id, {}))
+        res = dict(st.results.get(job_id, {}))
+    if j is None:
+        return None
+    state = j["status"] if j["status"] in ("settled", "slashed") else "open"
+    out: dict[str, Any] = {
+        "schema": SCHEMA_JOB, "protocol": _p4i.VERSION, "job_id": job_id, "state": state, "status": state,
+        "claimed": j["status"] == "active", "buyer_pubkey": j["buyer_pubkey"], "prompt_sha256": j["prompt_sha256"],
+        "spot_sats": meta.get("spot_sats"), "assigned_verifier": meta.get("assigned_verifier"),
+        "submitted_ts": j["submitted_ts"], "answer": None, "bit_exact": None, "verify_mode": None,
+        "worker": None, "verifier": None, "output_sha256": None, "latency_ms": None, "settlement": None,
+    }
+    if state != "open" and res:
+        for k in ("answer", "bit_exact", "verify_mode", "worker", "verifier", "output_sha256", "latency_ms",
+                  "settlement", "settled_ts", "slash_proof"):
+            if k in res:
+                out[k] = res[k]
+    return out
+
+
+def _parse_obj(body: bytes) -> dict[str, Any]:
+    try:
+        obj = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise _Reject(400, "bad_json") from None
+    if not isinstance(obj, dict):
+        raise _Reject(400, "bad_json")
+    return obj
+
+
+def _prompt_hash_ok(prompt: Any, messages: Any, want: str) -> bool:
+    cands: list[str] = []
+    if isinstance(prompt, str):
+        cands.append(prompt)
+    if isinstance(messages, list):
+        cands += [_p4i.canonical(messages).decode("ascii"), json.dumps(messages), json.dumps(messages, ensure_ascii=False)]
+        users = [m.get("content") for m in messages if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), str)]
+        cands += users[-1:]
+    return any(_p4i.sha256_hex(c) == want for c in cands)
+
+
+def _handle_ask(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    ask = dict(obj.get("ask")) if isinstance(obj.get("ask"), dict) else dict(obj)
+    if "provider_pubkey" not in ask and "pubkey" in ask:
+        ask["provider_pubkey"] = ask.pop("pubkey")
+    if ask.get("v") != _p4i.VERSION or ask.get("op") != _p4i.OP_ASK:
+        raise _Reject(400, "bad_op")
+    if not ask.get("sig"):
+        raise _Reject(400, "unsigned_ask")
+    for k in ("idle_slots", "busy_slots", "queue_depth", "total_slots"):
+        if k in ask and not (type(ask[k]) is int and 0 <= ask[k] <= MAX_SLOTS):
+            raise _Reject(400, "bad_field:" + k)
+    if ask.get("verifier_pubkey") is not None and not _is_hex(ask["verifier_pubkey"], 64):
+        raise _Reject(400, "bad_field:verifier_pubkey")
+    for k in ("model", "worker_name", "verifier_name"):
+        if k in ask:
+            ask[k] = _safe_str(ask[k], 128)
+    ok, why = _p4i.verify_ask(ask)
+    if not ok:
+        raise _Reject(400, why)
+    now = int(time.time())
+    if not -5 <= now - ask["ts"] <= _p4i.ASK_TTL_S:
+        raise _Reject(400, "stale_ask", server_ts=now)
+    pk = ask["provider_pubkey"]
+    with st.lock:
+        cur = st.asks.get(pk)
+        if cur is not None and ask["ts"] < cur["ts"]:
+            raise _Reject(409, "stale_ask", server_ts=now)
+        st.asks[pk] = ask
+        new_key = pk not in st.providers or (ask.get("verifier_pubkey") or pk) not in (st.verifiers | st.providers)
+        st.providers.add(pk)
+        if ask.get("verifier_pubkey"):
+            st.verifiers.add(ask["verifier_pubkey"])
+        if new_key:
+            st.log({"k": "provider", "provider_pubkey": pk, "verifier_pubkey": ask.get("verifier_pubkey")})
+        sig = (ask["ask_sats"], _slots(ask.get("busy_slots")), _slots(ask.get("idle_slots")), _slots(ask.get("queue_depth")))
+        if st.persisted_sig.get(pk) != sig or now - st.persisted_ts.get(pk, 0) >= _p4i.ASK_TTL_S:
+            st.mp.record_ask(ask)  # durable log, throttled: only on change or once a TTL
+            st.persisted_sig[pk], st.persisted_ts[pk] = sig, now
+    m = _market(st, source, now)
+    return 200, {"ok": True, "provider_pubkey": pk, "ask_sats": ask["ask_sats"], "spot_sats": m["spot_sats"],
+                 "active_asks": m["active_asks"], "market": _market_summary(m)}
+
+
+def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    ticket = obj.get("ticket") if "ticket" in obj else (obj if obj.get("op") == _p4i.OP_TICKET else None)
+    if isinstance(ticket, str):
+        try:
+            ticket = json.loads(ticket)
+        except ValueError:
+            ticket = None
+    if not isinstance(ticket, dict):
+        raise _Reject(400, "missing_ticket")
+    prompt, messages = obj.get("prompt"), obj.get("messages")
+    if messages is not None and not (isinstance(messages, list) and 0 < len(messages) <= 64 and all(isinstance(m, dict) for m in messages)):
+        raise _Reject(400, "bad_messages")
+    if not isinstance(prompt, str) and messages is None:
+        raise _Reject(400, "prompt_required")
+    job_id = ticket.get("job_id")
+    if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id):
+        raise _Reject(400, "bad_job_id")
+    buyer = ticket.get("buyer_pubkey") if isinstance(ticket.get("buyer_pubkey"), str) else ""
+    with st.lock:
+        if st.mp.get_job(job_id) is not None:
+            raise _Reject(409, "job_exists")
+        prev = st.buyers.get(buyer, (-1, 0))
+    # shape, BIP340, nonce above the buyer's last, step <= max_sats, spent <= cap (against the buyer's settled tab)
+    ok, why = _p4i.verify_spend_cap_ticket(ticket, prev[0], prev[1])
+    if not ok:
+        raise _Reject(400, why)
+    if not _prompt_hash_ok(prompt, messages, ticket["prompt_sha256"]):
+        raise _Reject(400, "prompt_hash_mismatch")
+    now = int(time.time())
+    with st.lock:
+        if st.mp.get_job(job_id) is not None:
+            raise _Reject(409, "job_exists")
+        cur = st.buyers.get(buyer, (-1, 0))
+        if cur != prev:  # the tab moved while the signature was being checked
+            ok, why = _p4i.verify_spend_cap_ticket(ticket, cur[0], cur[1])
+            if not ok:
+                raise _Reject(400, why)
+            prev = cur
+        m = _market(st, source, now)
+        if m["open_jobs"] >= MAX_OPEN_JOBS:
+            raise _Reject(429, "mempool_full")
+        spot = m["spot_sats"]
+        if ticket["spent_sats"] - prev[1] < spot:  # the signed tab must grow by at least this job's clearing price
+            raise _Reject(402, "ticket_below_spot", spot_sats=spot)
+        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
+        bonded = [a.get("verifier_pubkey") or a["provider_pubkey"] for a in fresh]
+        _h, tip = _chain_tip(source)
+        assigned = _p4i.elect_verifier(tip, job_id, bonded, "")
+        try:
+            try:
+                st.mp.submit_job(ticket, now_ts=now, prev_nonce=prev[0], prev_spent=prev[1])
+            except TypeError:  # an older graph.p4i that checks every job from scratch
+                if prev != (-1, 0):
+                    raise _Reject(503, "mempool_api_outdated") from None
+                st.mp.submit_job(ticket, now_ts=now)
+        except ValueError as exc:
+            raise _Reject(400, str(exc)) from None
+        meta = {"prompt": prompt if isinstance(prompt, str) else None, "messages": messages, "spot_sats": spot,
+                "assigned_verifier": assigned, "submitted_ts": now, "buyer_pubkey": buyer, "nonce": ticket["nonce"]}
+        st.meta[job_id] = meta
+        st._tab(buyer, nonce=ticket["nonce"])
+        st.log({"k": "meta", "job_id": job_id, "meta": meta})
+    return 201, {"ok": True, "job_id": job_id, "spot_sats": spot, "assigned_verifier": assigned}
+
+
+def _handle_settle(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    job_id = obj.get("job_id")
+    reveal, reexec = obj.get("reveal"), obj.get("reexec")
+    if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id):
+        raise _Reject(400, "bad_job_id")
+    if not isinstance(reveal, dict):
+        raise _Reject(400, "missing_reveal")
+    if not isinstance(reexec, dict):
+        raise _Reject(400, "missing_reexec")
+    for op, env in (("reveal", reveal), ("reexec", reexec)):
+        if env.get("v") != _p4i.VERSION or env.get("op") != op or env.get("job_id") != job_id:
+            raise _Reject(400, "bad_" + op)
+    worker, verifier = reveal.get("worker_pubkey"), reexec.get("verifier_pubkey")
+    if not _is_hex(worker, 64) or not _is_hex(verifier, 64):
+        raise _Reject(400, "bad_party_pubkey")
+    if worker == verifier:
+        raise _Reject(400, "verifier_is_worker")
+    for k, want in (("worker_pubkey", worker), ("verifier_pubkey", verifier)):
+        if obj.get(k) is not None and obj[k] != want:
+            raise _Reject(400, k + "_mismatch")
+    answer = reveal.get("answer")
+    commit = reveal.get("output_sha256")
+    if not isinstance(answer, str) or not _is_hex(commit, 64):
+        raise _Reject(400, "bad_reveal")
+    if obj.get("answer") is not None and obj["answer"] != answer:
+        raise _Reject(400, "answer_mismatch")
+    mode = reexec.get("verify_mode")
+    ref = reexec.get("output_sha256")
+    if isinstance(reexec.get("answer"), str):
+        ref = _p4i.sha256_hex(reexec["answer"])
+    if mode not in VERIFY_MODES or not _is_hex(ref, 64):
+        raise _Reject(400, "bad_reexec")
+    with st.lock:
+        job = st.mp.get_job(job_id)
+        meta = dict(st.meta.get(job_id, {}))
+        known_w, known_v = worker in st.providers, verifier in (st.verifiers | st.providers)
+    if job is None:
+        raise _Reject(404, "unknown_job")
+    if job["status"] in ("settled", "slashed"):
+        raise _Reject(409, "already_settled")
+    if not known_w:
+        raise _Reject(403, "unknown_worker")  # only a provider that signed a p4i_ask can deliver
+    if not known_v:
+        raise _Reject(403, "unknown_verifier")
+    for op, env, pub, why in (("reveal", reveal, worker, "bad_worker_signature"), ("reexec", reexec, verifier, "bad_verifier_signature")):
+        sig = env.get("sig")
+        if not _is_hex(sig, 128) or not _p4i.schnorr_verify(bytes.fromhex(pub), bytes.fromhex(sig), attestation_digest(op, env)):
+            raise _Reject(400, why)
+
+    spot = meta.get("spot_sats", job["spent_sats"])
+    if obj.get("spot_sats") is not None and obj["spot_sats"] != spot:
+        raise _Reject(400, "spot_mismatch", spot_sats=spot)
+    delivered = _p4i.sha256_hex(answer)
+    bit_exact = commit == delivered and ref == delivered
+    tokens, top1 = reveal.get("tokens"), reexec.get("top1_tokens")
+    if mode == "prefill_1pass" and isinstance(tokens, list) and isinstance(top1, list):
+        bit_exact = bit_exact and _p4i.verify_prefill_argmax(tokens, top1)["bit_exact"]
+    if reexec.get("bit_exact") is False and bit_exact:
+        raise _Reject(400, "reexec_inconsistent")  # the verifier signed "not exact" yet its hash matches
+    expect = _p4i.compute_settlement_split(spot, slashed=not bit_exact)  # the node decides from the hashes, never from a claim
+
+    now = int(time.time())
+    latency = obj.get("latency_ms")
+    latency = latency if type(latency) is int and 0 <= latency <= 86_400_000 else max(0, (now - int(job["submitted_ts"])) * 1000)
+    names = {"worker": _safe_str(obj.get("worker_name"), 128), "verifier": _safe_str(obj.get("verifier_name"), 128)}
+    proof = None
+    if not bit_exact:
+        try:
+            proof = _p4i.build_slash_proof(
+                dict(job, spot_sats=spot),
+                {"job_id": job_id, "worker_pubkey": worker, "output_sha256": commit},
+                {"job_id": job_id, "answer": answer, "tokens": tokens if isinstance(tokens, list) else []},
+                {"job_id": job_id, "verifier_pubkey": verifier, "output_sha256": ref,
+                 "top1_tokens": top1 if isinstance(top1, list) else None},
+            )
+            if not _p4i.verify_slash_proof(proof)[0]:
+                raise ValueError("slash proof does not verify")
+        except ValueError as exc:
+            raise _Reject(400, "slash_unprovable", detail=str(exc)[:120]) from None
+    result = {
+        "state": "settled" if bit_exact else "slashed", "bit_exact": bit_exact, "verify_mode": mode,
+        "answer": answer if bit_exact else None, "output_sha256": delivered, "latency_ms": latency,
+        "worker": {"pubkey": worker, "name": names["worker"], "attestation": reveal},
+        "verifier": {"pubkey": verifier, "name": names["verifier"], "attestation": reexec},
+        "settlement": expect, "settled_ts": now,
+    }
+    if proof is not None:
+        result["slash_proof"] = proof
+    with st.lock:
+        if bit_exact and st.buyers.get(job["buyer_pubkey"], (-1, 0))[1] + spot > job["cap_sats"]:
+            raise _Reject(409, "cap_exhausted")  # settled jobs may never overdraw the buyer's deposit cap
+        try:
+            st.mp.settle_job(job_id, worker, verifier, delivered, spot, slashed=not bit_exact, now_ts=now)
+        except ValueError as exc:
+            raise _Reject(409 if str(exc) == "already_settled" else 400, str(exc)) from None
+        st.results[job_id] = result
+        if bit_exact:
+            st._tab(job["buyer_pubkey"], settled=spot)
+        st.log({"k": "result", "job_id": job_id, "result": result})
+    return 200, {"ok": True, "job_id": job_id, "state": result["state"], "bit_exact": bit_exact, "verify_mode": mode,
+                 "spot_sats": spot, "output_sha256": delivered, "latency_ms": latency, "settlement": expect,
+                 "slash_proof_id": proof["proof_id"] if proof else None}
+
+
+_POST_ROUTES = {"/infer/submit": _handle_submit, "/infer/ask": _handle_ask, "/infer/settle": _handle_settle}
+
+
+def _json_reply(code: int, payload: dict[str, Any], extra: dict[str, str] | None = None) -> tuple[int, bytes, str, dict[str, str]]:
+    return (code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8",
+            {**_NO_STORE, **(extra or {})})
+
+
+def dispatch_infer_post(
+    path: str,
+    body: bytes,
+    source: Any,
+    *,
+    mempool_dir: Path | str | None = None,
+) -> tuple[int, bytes, str, dict[str, str]] | None:
+    """Route `POST /infer/*` for `tools/web.py`: `(http_code, body_bytes, content_type, extra_headers)`,
+    or `None` if `path` is not under `/infer/`. Never raises."""
+    norm_path = path.rstrip("/") or "/"
+    if not norm_path.startswith("/infer/"):
+        return None
+    try:
+        if _p4i is None:
+            return _json_reply(503, {"ok": False, "error": "p4i consensus module unavailable"})
+        fn = _POST_ROUTES.get(norm_path)
+        if fn is None:
+            return _json_reply(404, {"ok": False, "error": "not found", "post_routes": sorted(_POST_ROUTES)})
+        if len(body) > MAX_POST_BYTES:
+            return _json_reply(413, {"ok": False, "error": "body too large", "max_bytes": MAX_POST_BYTES})
+        code, payload = fn(_store(mempool_dir), source, _parse_obj(body))
+        return _json_reply(code, payload)
+    except _Reject as rj:
+        return _json_reply(rj.code, {"ok": False, "error": rj.reason, **rj.extra})
+    except Exception as exc:  # noqa: BLE001
+        return _json_reply(500, {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:160]}"})
+
+
 def dispatch_infer(
     path: str,
     query: dict[str, Any] | None,
     source: Any,
     *,
     tools_dir: Path | None = None,
+    mempool_dir: Path | str | None = None,
 ) -> tuple[int, bytes, str, dict[str, str]] | None:
-    """Route `/infer` and `/infer/*.json` requests for `tools/web.py`.
+    """Route `/infer` and `/infer/*` GET requests for `tools/web.py` (`mempool_dir` = the live p4i mempool).
 
     Returns `(http_code, body_bytes, content_type, extra_headers)` or `None`
     if `path` is not under `/infer`. Never raises uncaught exceptions.
@@ -1251,8 +1764,19 @@ def dispatch_infer(
                 },
             )
 
+        if norm_path in ("/infer/market.json", "/infer/mempool", "/infer/mempool.json") or norm_path.startswith("/infer/job/"):
+            if _p4i is None:
+                return _json_reply(503, {"error": "p4i consensus module unavailable"})
+            if norm_path == "/infer/market.json":
+                return _json_reply(200, build_market(source, mempool_dir))
+            if norm_path.startswith("/infer/job/"):
+                jid = unquote(norm_path[len("/infer/job/"):])
+                job = build_job(jid, mempool_dir) if _JOB_ID_RE.match(jid) else None
+                return _json_reply(200, job) if job is not None else _json_reply(404, {"error": "unknown_job", "job_id": jid[:128]})
+            return _json_reply(200, build_mempool(source, query, mempool_dir))
+
         json_handlers = {
-            "/infer/status.json": lambda: build_status(source),
+            "/infer/status.json": lambda: build_status(source, mempool_dir),
             "/infer/jobs.json": lambda: build_jobs(source, query),
             "/infer/providers.json": lambda: build_providers(source, query),
             "/infer/feed.json": lambda: build_feed(source, query),
@@ -1260,7 +1784,7 @@ def dispatch_infer(
         fn = json_handlers.get(norm_path)
         if fn is not None:
             payload = fn()
-            cache_ctrl = "public, max-age=10" if payload.get("graph_ready") else "no-store"
+            cache_ctrl = "public, max-age=10" if payload.get("graph_ready") and norm_path != "/infer/status.json" else "no-store"
             body = json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
             return (
                 200,

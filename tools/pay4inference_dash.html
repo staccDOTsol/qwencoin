@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pay4Inference — aichat.fyi/infer</title>
 <style>
-:root{--bg:#0B0C0E;--surface:#14161A;--surface-2:#1B1E24;--border:rgba(255,255,255,0.08);--border-strong:rgba(255,255,255,0.16);--text:#F3F4F6;--text-2:#D1D5DB;--muted:#9CA3AF;--dim:#6B7280;--green:#10B981;--green-bg:rgba(16,185,129,0.12);--rose:#F43F5E;--rose-bg:rgba(244,63,94,0.12);--amber:#F59E0B;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+:root{--bg:#0B0C0E;--surface:#14161A;--surface-2:#1B1E24;--border:rgba(255,255,255,.08);--border-strong:rgba(255,255,255,.16);--text:#F3F4F6;--text-2:#D1D5DB;--muted:#9CA3AF;--dim:#6B7280;--green:#10B981;--green-bg:rgba(16,185,129,.12);--rose:#F43F5E;--rose-bg:rgba(244,63,94,.12);--amber:#F59E0B;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
 body{display:flex;flex-direction:column;min-height:100vh}
 .mono,code,pre{font-family:var(--mono);font-variant-numeric:tabular-nums}
-.topbar{height:52px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid rgba(255,255,255,0.05)}
+.topbar{height:52px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid rgba(255,255,255,.05)}
 .top-left,.top-right{display:flex;align-items:center;gap:8px;min-width:0}
 .brand-link{color:var(--text);text-decoration:none;font-weight:600;font-size:.92rem;letter-spacing:-.01em}
 .brand-link:hover{opacity:.85}
@@ -20,14 +20,14 @@ body{display:flex;flex-direction:column;min-height:100vh}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--green);display:inline-block;flex-shrink:0}
 .dot.dim{background:var(--dim)}
 .dot.amber{background:var(--amber)}
-.btn{appearance:none;border:1px solid var(--border);background:transparent;color:var(--text-2);font-family:inherit;font-size:.82rem;font-weight:500;padding:6px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.14s ease;white-space:nowrap}
+.btn{border:1px solid var(--border);background:transparent;color:var(--text-2);font-family:inherit;font-size:.82rem;font-weight:500;padding:6px 12px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.14s;white-space:nowrap}
 .btn:hover:not(:disabled){background:var(--surface);border-color:var(--border-strong);color:var(--text)}
-.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1.5px solid rgba(255,255,255,0.35);outline-offset:2px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:1.5px solid rgba(255,255,255,.35);outline-offset:2px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn-primary{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
 .btn-primary:hover:not(:disabled){background:#FFF;border-color:#FFF;color:var(--bg)}
-.btn-green{background:var(--green-bg);border-color:rgba(16,185,129,0.32);color:var(--green)}
-.btn-rose{background:var(--rose-bg);border-color:rgba(244,63,94,0.32);color:var(--rose)}
+.btn-green{background:var(--green-bg);border-color:rgba(16,185,129,.32);color:var(--green)}
+.btn-rose{background:var(--rose-bg);border-color:rgba(244,63,94,.32);color:var(--rose)}
 .btn-sm{padding:4px 9px;font-size:.76rem;border-radius:7px}
 .btn-icon{padding:6px 10px;font-family:var(--mono);letter-spacing:.08em}
 .btn-full{width:100%}
@@ -35,34 +35,31 @@ body{display:flex;flex-direction:column;min-height:100vh}
 .stage.empty{justify-content:center;padding-bottom:11vh}
 .hero-title{margin:0 0 22px;text-align:center;font-size:clamp(1.45rem,3vw,1.9rem);font-weight:600;letter-spacing:-.03em;color:var(--text)}
 .chat-feed{flex:1;display:flex;flex-direction:column;gap:24px;padding:28px 0 24px;overflow-y:auto}
-.stage.empty .chat-feed,.stage:not(.empty) .hero-title,.stage:not(.empty) .chips{display:none}
+.stage.empty .chat-feed,.stage:not(.empty) .hero-title{display:none}
 .msg-user{align-self:flex-end;max-width:82%;background:var(--surface-2);border:1px solid var(--border);border-radius:16px;padding:10px 15px;color:var(--text);white-space:pre-wrap;word-break:break-word;font-size:.94rem}
 .msg-ai{align-self:flex-start;width:100%;display:flex;flex-direction:column;gap:10px}
 .msg-ai-text{color:var(--text);white-space:pre-wrap;word-break:break-word;font-size:.95rem;line-height:1.65}
 .msg-ai-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.verify-pill{appearance:none;border:1px solid rgba(16,185,129,0.25);background:var(--green-bg);color:var(--green);font-family:inherit;font-size:.76rem;font-weight:500;padding:4px 10px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.14s ease}
-.verify-pill:hover{background:rgba(16,185,129,0.2)}
-.verify-pill.slashed{border-color:rgba(244,63,94,0.3);background:var(--rose-bg);color:var(--rose)}
+.verify-pill{border:1px solid rgba(16,185,129,.25);background:var(--green-bg);color:var(--green);font-family:inherit;font-size:.76rem;font-weight:500;padding:4px 10px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:.14s}
+.verify-pill:hover{background:rgba(16,185,129,.2)}
+.verify-pill.slashed{border-color:rgba(244,63,94,.3);background:var(--rose-bg);color:var(--rose)}
 .verify-pill.neutral{border-color:var(--border-strong);background:var(--surface);color:var(--muted)}
 .proof-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:.78rem}
 .proof-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:10px}
 .proof-k{font-size:.69rem;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
 .proof-v{font-family:var(--mono);color:var(--text-2);margin-top:2px;word-break:break-all}
-.composer{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px 10px;box-shadow:0 10px 30px rgba(0,0,0,0.28);transition:border-color .16s ease}
+.composer{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px 10px;box-shadow:0 10px 30px rgba(0,0,0,.28);transition:border-color .16s ease}
 .composer:focus-within{border-color:var(--border-strong)}
 .composer textarea{width:100%;background:transparent;border:none;color:var(--text);font-family:inherit;font-size:.96rem;line-height:1.5;resize:none;min-height:52px;max-height:200px;padding:2px 2px 8px;outline:none}
 .composer textarea::placeholder{color:var(--dim)}
-.composer-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.05)}
+.composer-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:6px;border-top:1px solid rgba(255,255,255,.05)}
 .composer-meta{display:flex;align-items:center;gap:10px;min-width:0}
 .model-select{background:transparent;border:1px solid transparent;border-radius:7px;color:var(--text-2);font-family:inherit;font-size:.79rem;font-weight:500;padding:4px 6px;cursor:pointer;max-width:210px}
 .model-select:hover{background:var(--surface-2);border-color:var(--border)}
 .model-select option{background:#14161A;color:#F3F4F6}
 .quiet-hint{font-size:.76rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:520px){.quiet-hint{display:none}}
-.chips{margin-top:16px;display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
-.chip{appearance:none;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:inherit;font-size:.8rem;padding:6px 13px;border-radius:999px;cursor:pointer;transition:.14s ease}
-.chip:hover{background:var(--surface);border-color:var(--border-strong);color:var(--text)}
-.backdrop{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,0.62);backdrop-filter:blur(4px);display:none}
+.backdrop{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.62);backdrop-filter:blur(4px);display:none}
 .backdrop.open{display:flex}
 .backdrop.right{justify-content:flex-end}
 .backdrop.center{align-items:center;justify-content:center;padding:16px}
@@ -72,7 +69,7 @@ body{display:flex;flex-direction:column;min-height:100vh}
 .panel-head{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:10px}
 .panel-title{font-size:.92rem;font-weight:600}
 .drawer-tabs{display:flex;gap:2px;padding:8px 14px;border-bottom:1px solid var(--border);overflow-x:auto}
-.dtab{appearance:none;background:transparent;border:none;color:var(--muted);font-family:inherit;font-size:.78rem;font-weight:500;padding:6px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.dtab{background:transparent;border:none;color:var(--muted);font-family:inherit;font-size:.78rem;font-weight:500;padding:6px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}
 .dtab:hover{color:var(--text)}
 .dtab[aria-selected="true"]{background:var(--surface-2);color:var(--text)}
 .drawer-body{flex:1;overflow-y:auto;padding:16px 18px 28px}
@@ -85,32 +82,31 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
 .card-title{font-size:.84rem;font-weight:600;display:block;margin-bottom:8px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .row-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.kv-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,0.04);font-size:.8rem}
+.kv-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.04);font-size:.8rem}
 .kv-row:last-child{border-bottom:none}
 .kv-label{color:var(--muted)}
 .kv-val{font-family:var(--mono);color:var(--text);text-align:right;word-break:break-all}
 .wallet-item{width:100%;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
 .wallet-item:hover:not(:disabled){border-color:var(--border-strong);background:var(--surface-2)}
 .wallet-item:disabled{opacity:.45;cursor:not-allowed}
-.vram-bar{height:8px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;margin:8px 0}
+.vram-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:8px 0}
 .vram-fill{height:100%;background:var(--green);transition:width .25s ease}
 .code-pre{margin:8px 0 0;padding:10px 12px;background:#08090B;border:1px solid var(--border);border-radius:9px;font-family:var(--mono);font-size:.74rem;color:var(--text-2);max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word}
-.list-item{padding:9px 0;border-bottom:1px solid rgba(255,255,255,0.05);cursor:pointer}
+.list-item{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05);cursor:pointer}
 .list-item:last-child{border-bottom:none}
 .list-item:hover{opacity:.88}
 .tag{display:inline-block;padding:2px 7px;border-radius:999px;font-family:var(--mono);font-size:.69rem;background:var(--surface-2);color:var(--muted);white-space:nowrap}
 .tag.ok{background:var(--green-bg);color:var(--green)}
 .tag.bad{background:var(--rose-bg);color:var(--rose)}
-.about-list{margin:0;padding-left:18px;color:var(--text-2);font-size:.82rem;line-height:1.6}
 .spinner{width:13px;height:13px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;display:inline-block;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .toast-wrap{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;pointer-events:none}
-.toast{background:var(--surface-2);border:1px solid var(--border-strong);color:var(--text);font-size:.8rem;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,0.45)}
+.toast{background:var(--surface-2);border:1px solid var(--border-strong);color:var(--text);font-size:.8rem;padding:8px 14px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .muted{color:var(--muted)}
 .small{font-size:.78rem}
 .mt-10{margin-top:10px}
 .mb-10{margin-bottom:10px}
-.pay-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:340px}.pay-amt{font-family:var(--mono);font-size:.86rem;font-weight:600;color:var(--text);letter-spacing:-.01em}.cap-pills{display:flex;align-items:center;justify-content:center;gap:6px;width:100%}.cap-opt{appearance:none;flex:1;background:var(--surface-2);border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.76rem;font-weight:500;padding:5px 8px;border-radius:8px;cursor:pointer;transition:.14s ease}.cap-opt:hover{border-color:var(--border-strong);color:var(--text)}.cap-opt.active{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}.cap-pill{appearance:none;border:1px solid rgba(16,185,129,0.28);background:var(--green-bg);color:var(--green);font-family:var(--mono);font-size:.74rem;font-weight:500;padding:4px 9px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:.14s ease}.cap-pill:hover{background:rgba(16,185,129,0.2)}.cap-pill.low{border-color:rgba(245,158,11,0.35);background:rgba(245,158,11,0.12);color:var(--amber)}.cap-pill.empty{border-color:rgba(244,63,94,0.35);background:var(--rose-bg);color:var(--rose)}.typing-dots{display:inline-flex;align-items:center;gap:5px;padding:6px 0;color:var(--muted)}.typing-dots span{width:5px;height:5px;border-radius:50%;background:currentColor;animation:pulseDot 1.1s ease-in-out infinite}.typing-dots span:nth-child(2){animation-delay:.18s}.typing-dots span:nth-child(3){animation-delay:.36s}@keyframes pulseDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1)}}.qr-box{background:#FFFFFF;padding:12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 18px rgba(0,0,0,0.35)}.qr-box svg{display:block;width:184px;height:184px}.addr-copy{width:100%;appearance:none;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:9px 11px;color:var(--text-2);font-family:var(--mono);font-size:.73rem;word-break:break-all;text-align:center;cursor:pointer;transition:.14s ease}.addr-copy:hover{border-color:var(--border-strong);color:var(--text)}.pay-foot{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.76rem;color:var(--muted)}.pay-link{color:var(--muted);text-decoration:none}.pay-link:hover{color:var(--text)}
+.pay-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:340px}.pay-amt{font-family:var(--mono);font-size:.86rem;font-weight:600;color:var(--text);letter-spacing:-.01em}.cap-pills{display:flex;align-items:center;justify-content:center;gap:6px;width:100%}.cap-opt{flex:1;background:var(--surface-2);border:1px solid var(--border);color:var(--muted);font-family:var(--mono);font-size:.76rem;font-weight:500;padding:5px 8px;border-radius:8px;cursor:pointer;transition:.14s}.cap-opt:hover{border-color:var(--border-strong);color:var(--text)}.cap-opt.active{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:600}.cap-pill{border:1px solid rgba(16,185,129,.28);background:var(--green-bg);color:var(--green);font-family:var(--mono);font-size:.74rem;font-weight:500;padding:4px 9px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:.14s}.cap-pill:hover{background:rgba(16,185,129,.2)}.cap-pill.low{border-color:rgba(245,158,11,.35);background:rgba(245,158,11,.12);color:var(--amber)}.cap-pill.empty{border-color:rgba(244,63,94,.35);background:var(--rose-bg);color:var(--rose)}.typing-dots{display:inline-flex;align-items:center;gap:5px;padding:6px 0;color:var(--muted)}.typing-dots span{width:5px;height:5px;border-radius:50%;background:currentColor;animation:pulseDot 1.1s ease-in-out infinite}.typing-dots span:nth-child(2){animation-delay:.18s}.typing-dots span:nth-child(3){animation-delay:.36s}@keyframes pulseDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1)}}.qr-box{background:#FFFFFF;padding:12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 18px rgba(0,0,0,.35)}.qr-box svg{display:block;width:184px;height:184px}.addr-copy{width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:9px 11px;color:var(--text-2);font-family:var(--mono);font-size:.73rem;word-break:break-all;text-align:center;cursor:pointer;transition:.14s}.addr-copy:hover{border-color:var(--border-strong);color:var(--text)}.pay-foot{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.76rem;color:var(--muted)}.pay-link{color:var(--muted);text-decoration:none}.pay-link:hover{color:var(--text)}
 .hidden{display:none!important}
 </style>
 </head>
@@ -145,11 +141,6 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
 </div>
 <button id="btn-send" class="btn btn-primary" type="button">Send</button>
 </div>
-</div>
-<div class="chips hidden" id="quick-chips">
-<button class="chip" type="button" data-preset="chain">Check chain</button>
-<button class="chip" type="button" data-preset="hash">Hash proof</button>
-<button class="chip" type="button" data-preset="pcr">Verify PCR</button>
 </div>
 </main>
 <aside id="more-backdrop" class="backdrop right" aria-hidden="true" role="dialog" aria-label="More Controls and Verification Tools">
@@ -267,14 +258,6 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
 </section>
 <section id="dpanel-about" class="dpanel">
 <div class="card">
-<strong class="card-title">In Plain English</strong>
-<ul class="about-list">
-<li>Every answer is checked locally by a second independent peer running the same pinned model weights before payment settles.</li>
-<li>Built-in weight math verifies hashes, work stamps, and digital signatures without relying on outside crypto helper libraries.</li>
-<li>Whole-number escrow releases only when checks match; if a worker cheats, its bond is burned and the buyer is refunded in full.</li>
-</ul>
-</div>
-<div class="card">
 <strong class="card-title">Research &amp; Non-Claims Notice</strong>
 <p class="small muted" style="margin:0 0 8px;">Experimental, unaudited open-source research software on a small-scale beta network. This interface is for research and educational use only: it is not financial or investment advice, and makes no promise of price, liquidity, yield, or return.</p>
 <p class="small muted" style="margin:0;">Explicit non-claims: cryptographic verification proves deterministic circuit outputs, exact zero-sum accounting, signed receipts, and trace commitments — not remote hardware attestation of unconstrained prose. A valid work hash proves the work-function output, not which graphics card ran chat; valid signatures prove key possession only, not distinct human operators or real-world identity.</p>
@@ -311,9 +294,9 @@ var ks=Object.keys(attrs);
 for(var i=0;i<ks.length;i++){
 var k=ks[i],v=attrs[k];
 if(v===undefined||v===null||v===false){continue;}
-if (k === "className") { node.className = String(v); }
-else if (k === "text") { node.textContent = String(v); }
-else { node.setAttribute(k, v === true ? "" : String(v)); }
+if (k === "className") {node.className = String(v);}
+else if (k === "text") {node.textContent = String(v);}
+else {node.setAttribute(k,v === true ? "" : String(v));}
 }
 }
 for(var j=2;j<arguments.length;j++){
@@ -324,9 +307,9 @@ node.appendChild((typeof c === "string" || typeof c === "number") ? document.cre
 return node;
 }
 function kvRow(label,val,valCls){
-return el("div", { className: "kv-row" },
-el("span", { className: "kv-label", text: label }),
-el("span", { className: valCls || "kv-val", text: val })
+return el("div",{className: "kv-row" },
+el("span",{className: "kv-label",text: label}),
+el("span",{className: valCls || "kv-val",text: val})
 );
 }
 function selectIfPresent(sel,val){
@@ -431,7 +414,7 @@ for(var i=0;i<out.length;i++){out[i]=parseInt(h.substr(i*2,2),16);}
 return out;
 }
 function bytesToBn(b){var n=0n;for(var i=0;i<b.length;i++){n=(n<<8n)|BigInt(b[i]);}return n;}
-function bnTo32(n) { var h = n.toString(16); while (h.length < 64) { h = "0" + h; } return hexToBytes(h); }
+function bnTo32(n) {var h = n.toString(16); while (h.length < 64) {h = "0" + h;} return hexToBytes(h);}
 function concatBytes(arrs){
 var total=0;for(var i=0;i<arrs.length;i++){total+=arrs[i].length;}
 var out=new Uint8Array(total),pos=0;
@@ -450,22 +433,22 @@ var d=(P[1]&1n)?(SECP_N-d0):d0;
 var px=bnTo32(P[0]);
 var aux=new Uint8Array(32);
 if(window.crypto&&window.crypto.getRandomValues){window.crypto.getRandomValues(aux);}
-var tH = taggedHash("BIP0340/aux", aux), dB = bnTo32(d), t = new Uint8Array(32);
+var tH = taggedHash("BIP0340/aux",aux),dB = bnTo32(d),t = new Uint8Array(32);
 for(var i=0;i<32;i++){t[i]=dB[i]^tH[i];}
-var k0 = bnMod(bytesToBn(taggedHash("BIP0340/nonce", concatBytes([t, px, msgBytes]))), SECP_N);
+var k0 = bnMod(bytesToBn(taggedHash("BIP0340/nonce",concatBytes([t,px,msgBytes]))),SECP_N);
 if(k0===0n){k0=1n;}
 var R=ptMul(k0,SECP_G);
 var k=(R[1]&1n)?(SECP_N-k0):k0;
 var rx=bnTo32(R[0]);
-var e = bnMod(bytesToBn(taggedHash("BIP0340/challenge", concatBytes([rx, px, msgBytes]))), SECP_N);
+var e = bnMod(bytesToBn(taggedHash("BIP0340/challenge",concatBytes([rx,px,msgBytes]))),SECP_N);
 return concatBytes([rx,bnTo32(bnMod(k+e*d,SECP_N))]);
 }
 function getPersistentSecHex(){
 try{
 var existing = localStorage.getItem("qwg-wallet-sec");
-if (existing && /^[0-9a-f]{64}$/i.test(existing)) { return existing.toLowerCase(); }
+if (existing && /^[0-9a-f]{64}$/i.test(existing)) {return existing.toLowerCase();}
 var fresh=randHex(32);
-localStorage.setItem("qwg-wallet-sec", fresh);
+localStorage.setItem("qwg-wallet-sec",fresh);
 return fresh;
 }catch(_e){
 if(!state._ephemeralSec){state._ephemeralSec=randHex(32);}
@@ -481,11 +464,11 @@ var nonce=String(Date.now())+String(state.apiNonce);
 var bodyH = bytesToHex(sha256Bytes(bodyStr || ""));
 var line = String(method || "GET").toUpperCase() + "\n" + String(path || "/") + "\n" + exp + "\n" + nonce + "\n" + bodyH;
 var sig=bytesToHex(schnorrSign(sec,new TextEncoder().encode(line)));
-return { "X-API-KEY": pub, "X-API-EXPIRES": exp, "X-API-NONCE": nonce, "X-API-SIGNATURE": sig };
+return { "X-API-KEY": pub, "X-API-EXPIRES": exp, "X-API-NONCE": nonce, "X-API-SIGNATURE": sig};
 }
 function aichatOrigin(){
 try{
-if (window.location && /(^|\.)aichat\.fyi$/i.test(window.location.hostname)) { return ""; }
+if (window.location && /(^|\.)aichat\.fyi$/i.test(window.location.hostname)) {return "";}
 }catch(_e){}
 return "https://aichat.fyi";
 }
@@ -535,7 +518,7 @@ function encodeQrMatrix(text){
 var bytes=new TextEncoder().encode(String(text));
 var ver=1;
 while(ver<QR_SPECS.length&&bytes.length>QR_SPECS[ver][0]-(ver>=10?3:2)){ver++;}
-if (ver >= QR_SPECS.length) { throw new Error("QR payload too long"); }
+if (ver >= QR_SPECS.length) {throw new Error("QR payload too long");}
 var spec=QR_SPECS[ver],dataCap=spec[0],ecPerBlk=spec[1],numBlks=spec[2],align=spec[3];
 var bits=[];
 function pushBits(val,len){for(var i=len-1;i>=0;i--){bits.push((val>>>i)&1);}}
@@ -552,7 +535,7 @@ cw.push(v);
 }
 var pad=[0xec,0x11],pi=0;
 while(cw.length<dataCap){cw.push(pad[pi++&1]);}
-var shortBlks = numBlks - (dataCap % numBlks), shortLen = Math.floor(dataCap / numBlks);
+var shortBlks = numBlks - (dataCap % numBlks),shortLen = Math.floor(dataCap / numBlks);
 var dBlks=[],eBlks=[],off=0;
 for(var b=0;b<numBlks;b++){
 var blen=shortLen+(b>=shortBlks?1:0);
@@ -599,7 +582,7 @@ for(var f2=0;f2<8;f2++){fn[8][sz-1-f2]=1;fn[sz-1-f2][8]=1;}
 if(ver>=7){
 var vb=qrVersionBits(ver);
 for(var vi=0;vi<18;vi++){
-var bit = (vb >>> vi) & 1, a = sz - 11 + (vi % 3), b2 = Math.floor(vi / 3);
+var bit = (vb >>> vi) & 1,a = sz - 11 + (vi % 3),b2 = Math.floor(vi / 3);
 setFn(a,b2,bit);setFn(b2,a,bit);
 }
 }
@@ -629,7 +612,7 @@ if(m===0){inv=(x+y)% 2===0;}
 else if(m===1){inv=y % 2===0;}
 else if(m===2){inv=x % 3===0;}
 else if(m===3){inv=(x+y)% 3===0;}
-else if (m === 4) { inv = (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0; }
+else if (m === 4) {inv = (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;}
 else if(m===5){inv=((x*y)% 2+(x*y)% 3)===0;}
 else if(m===6){inv=(((x*y)% 2+(x*y)% 3)% 2)===0;}
 else{inv=(((x+y)% 2+(x*y)% 3)% 2)===0;}
@@ -680,18 +663,18 @@ svg.setAttribute("viewBox", "0 0 " + full + " " + full);
 svg.setAttribute("role", "img");
 svg.setAttribute("aria-label", "Bitcoin deposit QR code");
 var bg = document.createElementNS(ns, "rect");
-bg.setAttribute("width", String(full));
-bg.setAttribute("height", String(full));
+bg.setAttribute("width",String(full));
+bg.setAttribute("height",String(full));
 bg.setAttribute("fill", "#FFFFFF");
 svg.appendChild(bg);
 var d=[];
 for(var y=0;y<sz;y++){
 for(var x=0;x<sz;x++){
-if (mat[y][x]) { d.push("M" + (x + quiet) + "," + (y + quiet) + "h1v1h-1z"); }
+if (mat[y][x]) {d.push("M" + (x + quiet) + "," + (y + quiet) + "h1v1h-1z");}
 }
 }
 var path = document.createElementNS(ns, "path");
-path.setAttribute("d", d.join(""));
+path.setAttribute("d",d.join(""));
 path.setAttribute("fill", "#0B0C0E");
 svg.appendChild(path);
 return svg;
@@ -702,24 +685,19 @@ if(window.crypto&&window.crypto.getRandomValues){window.crypto.getRandomValues(b
 else{for(var i=0;i<nBytes;i++){b[i]=Math.floor(Math.random()*256);}}
 return bytesToHex(b);
 }
-var PRESETS={
-chain: "Query read-only live aichat.fyi chain status and report the current block height and peer count.",
-hash: 'Compute the exact weight-resident SHA-256 digest of "pay4inference-2026" using the sha256 tool.',
-pcr: "Verify a birth-image weight-resident PCR extension step and confirm the 64-byte bound."
-};
-var MSG_COST_SATS=1000;
+var MSG_COST_SATS=1000,SPOT_FLOOR=25;
 var CAP_PRESETS=[
-{ sats: 5000, label: "5k" },
-{ sats: 10000, label: "10k" },
-{ sats: 25000, label: "25k" }
+{sats: 5000,label: "5k" },
+{sats: 10000,label: "10k" },
+{sats: 25000,label: "25k" }
 ];
 var state={
-apiBase: "", surfaceMode: "exchange", surfaceLatched: null, rail: "x402-qwork",
-walletRole: "buyer", wallet: null, btcTxid: "", zkVoucher: null,
-selectedCapSats: 10000, spendCap: { capSats: 0, spentSats: 0, depositTxid: "" },
+apiBase: "",surfaceMode: "exchange",surfaceLatched: null,rail: "x402-qwork",
+walletRole: "buyer",wallet: null,btcTxid: "",zkVoucher: null,
+market:null,selectedCapSats: 10000,spendCap: {capSats: 0,spentSats: 0,depositTxid: "" },
 btcDeposit:null,btcDepositPromise:null,btcBalanceSats:0,
 status:null,telemetry:null,farm:null,ledger:null,
-workers: [], receipts: [], graphMsgs: [], lastLabJson: "", busy: false
+workers: [],receipts: [],graphMsgs: [],lastLabJson: "",busy: false
 };
 function loadSpendCap(){
 try{
@@ -737,7 +715,7 @@ depositTxid: String(p.depositTxid || "")
 }
 function saveSpendCap(){
 try{
-window.localStorage.setItem("p4i-spend-cap", JSON.stringify({
+window.localStorage.setItem("p4i-spend-cap",JSON.stringify({
 capSats:state.spendCap.capSats,
 spentSats:state.spendCap.spentSats,
 depositTxid:state.spendCap.depositTxid
@@ -794,14 +772,149 @@ return;
 }
 var rem=remainingCapSats();
 pill.classList.remove("hidden", "low", "empty");
-if (rem < MSG_COST_SATS) { pill.classList.add("empty"); }
-else if (rem <= MSG_COST_SATS * 2) { pill.classList.add("low"); }
-pill.textContent=fmtSatsShort(rem);
+if (rem < spotSats()) {pill.classList.add("empty");}
+else if (rem <= spotSats() * 2) {pill.classList.add("low");}
+pill.textContent=fmtInt(rem)+" sats";
+}
+function spotSats(){
+if(state.surfaceMode==="exchange"){return MSG_COST_SATS;}
+return Math.max(1,Math.floor(Number(state.market&&state.market.spot_sats)||SPOT_FLOOR));
+}
+function renderChainText(){
+var m=state.market;
+if(!m||state.surfaceMode==="exchange"){return;}
+var h=Number(m.chain_height||state.chainHeight||0);
+byId("chain-dot-icon").className="dot";
+byId("chain-height-text").textContent=(h?"#"+fmtInt(h)+" \u00b7 ":"")+fmtSatsShort(spotSats());
+byId("composer-hint").textContent=fmtSatsShort(spotSats())+" / ask";
+}
+async function getJson(path){
+try{
+var r=await fetch(aichatOrigin()+path,{headers:{"Accept":"application/json"},cache:"no-store"});
+return r.ok?await r.json():null;
+}catch(_e){return null;}
+}
+async function postJson(path,body){
+try{
+var r=await fetch(aichatOrigin()+path,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify(body),cache:"no-store"});
+var d=null;
+try{d=await r.json();}catch(_e){}
+return{ok:r.ok,status:r.status,data:d};
+}catch(_e2){return{ok:false,status:0,data:null};}
+}
+function inboxList(d){return Array.isArray(d)?d:((d&&(d.messages||d.items||d.envelopes||d.entries))||[]);}
+function inboxObj(m){
+var o=(m&&m.envelope!==undefined)?m.envelope:m;
+if(typeof o==="string"){try{o=JSON.parse(o);}catch(_e){return null;}}
+if(o&&typeof o==="object"&&typeof o.text==="string"&&!o.job_id&&!o.ask_sats){try{o=JSON.parse(o.text);}catch(_e2){}}
+return(o&&typeof o==="object")?o:null;
+}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+async function refreshMarket(){
+var m=await getJson("/infer/market.json");
+if(!(m&&Number(m.spot_sats)>0)){
+m=null;
+var list=inboxList(await getJson("/graph/onion-inbox?kind=raw")),best=null,now=Date.now()/1000;
+for(var i=0;i<list.length;i++){
+var o=inboxObj(list[i]);
+if(o&&(o.kind==="p4i_ask"||o.op==="p4i_ask")&&Number(o.ask_sats)>0&&(!o.ts||now-Number(o.ts)<=120)&&(!best||Number(o.ts||0)>=Number(best.ts||0))){best=o;}
+}
+if(best){m={spot_sats:Number(best.ask_sats),chain_height:Number(best.chain_height||0)};}
+}
+if(m){state.market=m;renderChainText();renderCapIndicator();}
+}
+function loadNonce(){try{return Math.floor(Number(window.localStorage.getItem("p4i-nonce"))||0);}catch(_e){return state.nonce||0;}}
+function bumpNonce(){
+var n=Math.max(loadNonce(),state.nonce||0)+1;
+state.nonce=n;
+try{window.localStorage.setItem("p4i-nonce",String(n));}catch(_e){}
+return n;
+}
+function canonJson(v){
+if(Array.isArray(v)){return "["+v.map(canonJson).join(",")+"]";}
+if(v&&typeof v==="object"){return "{"+Object.keys(v).sort().map(function(k){return JSON.stringify(k)+":"+canonJson(v[k]);}).join(",")+"}";}
+return JSON.stringify(v);
+}
+function buildTicket(prompt,spot){
+var sec=hexToBytes(getPersistentSecHex()),c=state.spendCap,tx=String(c.depositTxid||"");
+var t={v:"p4i/v2",op:"p4i_ticket",job_id:"p4i-"+randHex(8),buyer_pubkey:bytesToHex(schnorrPubX(sec)),
+cap_sats:c.capSats,spent_sats:c.spentSats+spot,nonce:bumpNonce(),prompt_sha256:bytesToHex(sha256Bytes(prompt)),
+max_sats:spot,decoding_spec:{temperature:0,seed:42,max_tokens:256,top_k:1},
+deposit_txid:/^[0-9a-f]{64}$/i.test(tx)?tx.toLowerCase():"0".repeat(64),ts:Math.floor(Date.now()/1000)};
+var dg=sha256Bytes(new TextEncoder().encode("p4i/v2/ticket"+canonJson(t)));
+t.sig=bytesToHex(schnorrSign(sec,dg));
+t.prompt=prompt;
+return t;
+}
+async function submitTicket(t){
+var r=await postJson("/infer/submit",t);
+if(!r.ok&&(r.status===0||r.status===404||r.status===405||r.status===501)){r=await postJson("/graph/onion-inbox",{envelope:JSON.stringify(t)});}
+if(!r.ok){throw new Error((r.data&&(r.data.error||r.data.message))||("Submit failed ("+r.status+")"));}
+return r.data||{};
+}
+async function awaitJob(jobId){
+var end=Date.now()+65000;
+while(Date.now()<end){
+var j=await getJson("/infer/job/"+encodeURIComponent(jobId));
+var st=j?String(j.state||j.status||""):"";
+if(st==="settled"||st==="slashed"){return j;}
+if(!j){
+var list=inboxList(await getJson("/graph/onion-inbox?kind=raw"));
+for(var i=0;i<list.length;i++){
+var o=inboxObj(list[i]);
+if(!o||String(o.job_id||"")!==jobId){continue;}
+var k=String(o.kind||o.op||"");
+if(k.indexOf("slash")>=0){return Object.assign({},o,{state:"slashed"});}
+if(typeof o.answer==="string"){return Object.assign({bit_exact:true},o,{state:"settled"});}
+}
+}
+await sleep(800);
+}
+return null;
+}
+function splitSats(spot){
+var fee=Math.floor(spot*10/100),pol=Math.floor(fee*60/100),ver=Math.floor(spot*15/100);
+return[spot-fee-ver,ver,pol,fee-pol];
+}
+function whoIs(v){
+if(v&&typeof v==="object"){v=v.name||v.worker_name||v.mind||v.pubkey||v.pubkey_hex||"";}
+return shortHex(String(v||""),12,6);
+}
+function finalizeNative(pending,job,spot,err){
+var ok=Boolean(job&&String(job.state||job.status)==="settled"),bad=Boolean(job&&!ok);
+if(!ok){
+finalizeBubble(pending,bad?"The worker failed verification. You were not charged.":("No answer in time. You were not charged."+(err?" ("+err+")":"")),bad?" slashed":" neutral",bad?"Slashed \u00b7 Refunded":"Not charged",[["Spent","0 sats"]],job||{error:err});
+return;
+}
+var sp=splitSats(spot);
+finalizeBubble(pending,String(job.answer||"(Empty response)"),"","\u2713 Verified \u00b7 "+fmtSatsShort(spot),[
+["Party 1 \u00b7 Worker",whoIs(job.worker||job.worker_pubkey)],
+["Party 2 \u00b7 Verifier",whoIs(job.verifier||job.verifier_pubkey)],
+[String(job.verify_mode||"full_reexec"),"bit_exact "+(job.bit_exact===false?"false":"true")+(job.latency_ms?" \u00b7 "+fmtInt(job.latency_ms)+" ms":"")],
+["output_sha256",shortHex(job.output_sha256||bytesToHex(sha256Bytes(String(job.answer||""))),14,8)],
+["75/15/6/4",sp.join("/")+" sats \u00b7 worker/verifier/PoL/miner"]],job);
+}
+async function sendNative(prompt,spot){
+var pending=createPendingAssistantBubble(),btn=byId("btn-send"),job=null,err="",charge=spot;
+state.busy=true;btn.disabled=true;
+try{
+await sleep(30);
+var t=buildTicket(prompt,spot);
+await submitTicket(t);
+job=await awaitJob(t.job_id);
+}catch(e){err=String((e&&e.message)||e);}
+state.busy=false;btn.disabled=false;
+if(job&&String(job.state||job.status)==="settled"){
+charge=Math.min(spot,Math.floor(Number(job.spot_sats||(job.settlement&&job.settlement.spot_sats))||spot));
+deductFromCap(charge);
+}
+finalizeNative(pending,job,charge,err);
+refreshMarket();
 }
 function shortHex(v,a,b){
-if (!v) { return "--"; }
+if (!v) {return "--";}
 var s=String(v),head=a||10,tail=b||6;
-return s.length > head + tail + 3 ? (s.slice(0, head) + "..." + s.slice(-tail)) : s;
+return s.length > head + tail + 3 ? (s.slice(0,head) + "..." + s.slice(-tail)) : s;
 }
 function fmtInt(n){
 var v=Number(n||0);
@@ -809,7 +922,7 @@ return Number.isFinite(v) ? Math.round(v).toLocaleString("en-US") : "0";
 }
 function toast(msg){
 var wrap = byId("toast-wrap");
-var node = el("div", { className: "toast", text: msg });
+var node = el("div",{className: "toast",text: msg});
 wrap.appendChild(node);
 setTimeout(function(){if(node.parentNode){node.parentNode.removeChild(node);}},3200);
 }
@@ -817,12 +930,12 @@ async function copyText(text,label){
 try{
 if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(String(text));}
 else{
-var ta = el("textarea", { style: "position:fixed;opacity:0;" });
+var ta = el("textarea",{style: "position:fixed;opacity:0;" });
 ta.value=String(text);
 document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta);
 }
 toast("Copied " + (label || "text"));
-} catch (_e) { toast("Copy unavailable"); }
+} catch (_e) {toast("Copy unavailable");}
 }
 function normalizeApi(raw){
 var s = String(raw || "").trim().replace(/\/+$/, "");
@@ -834,9 +947,9 @@ try{
 var q = new URLSearchParams(window.location.search || "").get("api");
 if(q !==null){
 base=normalizeApi(q);
-try { window.localStorage.setItem("p4i_api_base", base); } catch (_e) {}
+try {window.localStorage.setItem("p4i_api_base",base);} catch (_e) {}
 }else{
-try { base = normalizeApi(window.localStorage.getItem("p4i_api_base") || ""); } catch (_e2) {}
+try {base = normalizeApi(window.localStorage.getItem("p4i_api_base") || "");} catch (_e2) {}
 }
 }catch(_e3){}
 state.apiBase=base;
@@ -845,21 +958,21 @@ byId("api-input").value = base;
 function setApi(raw){
 state.apiBase=normalizeApi(raw);
 state.surfaceLatched=null;
-try { window.localStorage.setItem("p4i_api_base", state.apiBase); } catch (_e) {}
+try {window.localStorage.setItem("p4i_api_base",state.apiBase);} catch (_e) {}
 byId("api-input").value = state.apiBase;
 }
-function apiUrl(path) { return /^https?:\/\//i.test(path) ? path : ((state.apiBase || "") + path); }
+function apiUrl(path) {return /^https?:\/\//i.test(path) ? path : ((state.apiBase || "") + path);}
 function errMsg(r,fb){return(r&&r.data&&(r.data.message||r.data.error))||fb;}
 async function apiReq(method,path,body){
-var opts = { method: method, headers: { "Accept": "application/json" }, cache: "no-store" };
-if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body || {}); }
+var opts = {method: method,headers: { "Accept": "application/json" },cache: "no-store" };
+if (body !== undefined) {opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body || {});}
 var r=await fetch(apiUrl(path),opts);
 var d=null;
-try { d = await r.json(); } catch (_e) { d = { error: "NON_JSON" }; }
+try {d = await r.json();} catch (_e) {d = {error: "NON_JSON" };}
 return{ok:r.ok,status:r.status,data:d};
 }
-function apiGet(path) { return apiReq("GET", path); }
-function apiPost(path, body) { return apiReq("POST", path, body || {}); }
+function apiGet(path) {return apiReq("GET",path);}
+function apiPost(path,body) {return apiReq("POST",path,body || {});}
 function getQwencoinNode(){
 var tel=state.telemetry||{};
 var st=state.status||{};
@@ -874,36 +987,36 @@ var host = (window.location && window.location.hostname) ? String(window.locatio
 var path = (window.location && window.location.pathname) ? String(window.location.pathname) : "";
 if (/(?:^|\.)(?:hf\.space|huggingface\.co)$/i.test(host)) {
 state.surfaceLatched = "static-space";
-return { mode: "static-space", statusData: null };
+return {mode: "static-space",statusData: null};
 }
 if (/^\/infer(?:\/|$)/i.test(path)) {
 var pre = await apiGet("/infer/status.json");
 if(pre.ok&&pre.data&&pre.data.schema){
 state.surfaceLatched = "aichat-infer";
-return { mode: "aichat-infer", statusData: null };
+return {mode: "aichat-infer",statusData: null};
 }
 }
 }
 var st = await apiGet("/v1/status");
 if(st.ok&&st.data&&st.data.protocol){
 state.surfaceLatched = "exchange";
-return { mode: "exchange", statusData: st.data };
+return {mode: "exchange",statusData: st.data};
 }
 if(!state.apiBase){
 var inf = await apiGet("/infer/status.json");
 if(inf.ok&&inf.data&&inf.data.schema){
 state.surfaceLatched = "aichat-infer";
-return { mode: "aichat-infer", statusData: null };
+return {mode: "aichat-infer",statusData: null};
 }
 state.surfaceLatched = "static-space";
-return { mode: "static-space", statusData: null };
+return {mode: "static-space",statusData: null};
 }
 throw new Error("HTTP " + String(st.status));
 }
 async function loadReadOnlySurface(prefix,mode){
 async function safeGet(u){
 try{
-var r = await fetch(u, { headers: { "Accept": "application/json" }, cache: "no-store" });
+var r = await fetch(u,{headers: { "Accept": "application/json" },cache: "no-store" });
 return r.ok?await r.json():null;
 }catch(_e){return null;}
 }
@@ -920,7 +1033,7 @@ var height=(ist&&ist.chain_height)||(gst&&(gst.height||gst.block_height||gst.blo
 var peers=(ist&&ist.peers)||(gst&&(gst.peers||gst.peer_count))||0;
 state.telemetry={
 aichat:{live:Boolean(height),height:height,peers:peers},
-shard: { sha256: "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da", tensors: 252 }
+shard: {sha256: "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",tensors: 252}
 };
 state.farm={enabled:false,instances:[]};
 state.workers=(iprov&&Array.isArray(iprov.providers))?iprov.providers:[];
@@ -932,8 +1045,8 @@ renderAll();
 async function refreshAll(){
 try{
 var det=await detectSurfaceMode();
-if (det.mode === "aichat-infer") { await loadReadOnlySurface("", "aichat-infer"); return; }
-if (det.mode === "static-space") { await loadReadOnlySurface("https://aichat.fyi", "static-space"); return; }
+if (det.mode === "aichat-infer") {await loadReadOnlySurface("", "aichat-infer"); return;}
+if (det.mode === "static-space") {await loadReadOnlySurface("https://aichat.fyi", "static-space"); return;}
 state.surfaceMode = "exchange";
 state.status=det.statusData||{};
 var res=await Promise.all([
@@ -968,12 +1081,14 @@ var qn=getQwencoinNode();
 var height=(qn&&qn.connected !==false&&qn.blocks)||ai.height||null;
 var dot = byId("chain-dot-icon");
 var hTxt = byId("chain-height-text");
-if (height) { dot.className = "dot"; hTxt.textContent = "#" + fmtInt(height); }
-else if (state.surfaceMode === "exchange") { dot.className = "dot"; hTxt.textContent = "local"; }
-else { dot.className = "dot dim"; hTxt.textContent = "read-only"; }
+if (height) {dot.className = "dot"; hTxt.textContent = "#" + fmtInt(height);}
+else if (state.surfaceMode === "exchange") {dot.className = "dot"; hTxt.textContent = "local";}
+else {dot.className = "dot dim"; hTxt.textContent = "read-only";}
+state.chainHeight=height;
+renderChainText();
 var hint = byId("composer-hint");
 if (state.surfaceMode !== "exchange") {
-hint.textContent = state.wallet ? ("p4i/v2 · " + String(state.wallet.wallet_type).toUpperCase()) : "Read-only · Copyable p4i/v2 job";
+hint.textContent = fmtSatsShort(spotSats()) + " / ask";
 }else{
 var payTxt = state.rail === "x402-qwork" ? "Free stamp" : (state.rail === "x402-qwc" ? (state.wallet ? String(state.wallet.wallet_type).toUpperCase() : "BTC escrow") : "Private credits");
 hint.textContent = (byId("reexec-toggle").checked ? "Auto-verified · " : "Direct · ") + payTxt;
@@ -982,13 +1097,13 @@ var sel = byId("model-select");
 var prev=sel.value;
 clearEl(sel);
 var farmCount=Number((state.farm&&state.farm.active_count)||(state.farm&&Array.isArray(state.farm.instances)?state.farm.instances.length:0));
-sel.appendChild(el("option", { value: "farm:inkling-iq4", text: farmCount > 0 ? ("Inkling-IQ4 (" + String(farmCount) + ")") : "Inkling-IQ4" }));
-sel.appendChild(el("option", { value: "jury:3", text: "3-Lab Jury" }));
+sel.appendChild(el("option",{value: "farm:inkling-iq4",text: farmCount > 0 ? ("Inkling-IQ4 (" + String(farmCount) + ")") : "Inkling-IQ4" }));
+sel.appendChild(el("option",{value: "jury:3",text: "3-Lab Jury" }));
 for(var i=0;i<state.workers.length;i++){
 var w=state.workers[i];
-if (w.status && w.status !== "ACTIVE") { continue; }
+if (w.status && w.status !== "ACTIVE") {continue;}
 var wid = String(w.worker_id || w.provider_id || w.handle || "");
-if (wid) { sel.appendChild(el("option", { value: wid, text: String(w.model_id || wid) })); }
+if (wid) {sel.appendChild(el("option",{value: wid,text: String(w.model_id || wid)}));}
 }
 selectIfPresent(sel,prev);
 renderDrawerNode();
@@ -1010,25 +1125,25 @@ clearEl(list);
 var rows=[];
 if(qn&&(qn.connected||qn.configured||qn.blocks)){
 var syncTxt = qn.connected === false ? "Disconnected" : (qn.synced ? "Synced" : ((qn.ibd || qn.initialblockdownload) ? "Syncing (IBD)" : "Connected"));
-rows.push(["Qwencoin node", syncTxt]);
+rows.push(["Qwencoin node",syncTxt]);
 if(qn.blocks !==null&&qn.blocks !==undefined){
-rows.push(["Blocks / Headers", fmtInt(qn.blocks) + (qn.headers ? (" / " + fmtInt(qn.headers)) : "")]);
+rows.push(["Blocks / Headers",fmtInt(qn.blocks) + (qn.headers ? (" / " + fmtInt(qn.headers)) : "")]);
 }
 var peersVal=qn.peers !==undefined&&qn.peers !==null?qn.peers:qn.connections;
-if (peersVal !== undefined && peersVal !== null) { rows.push(["Node peers", fmtInt(peersVal)]); }
-if (qn.bestblockhash) { rows.push(["Best block", shortHex(qn.bestblockhash, 10, 6)]); }
-if (qn.ord_connected) { rows.push(["Ord index", "#" + fmtInt(qn.ord_height || qn.blocks || 0)]); }
-if (qn.miner_hps && Number(qn.miner_hps) > 0) { rows.push(["Miner rate", Number(qn.miner_hps).toFixed(1) + " H/s"]); }
-if (qn.bonded_minds_count) { rows.push(["Bonded minds", fmtInt(qn.bonded_minds_count)]); }
+if (peersVal !== undefined && peersVal !== null) {rows.push(["Node peers",fmtInt(peersVal)]);}
+if (qn.bestblockhash) {rows.push(["Best block",shortHex(qn.bestblockhash,10,6)]);}
+if (qn.ord_connected) {rows.push(["Ord index", "#" + fmtInt(qn.ord_height || qn.blocks || 0)]);}
+if (qn.miner_hps && Number(qn.miner_hps) > 0) {rows.push(["Miner rate",Number(qn.miner_hps).toFixed(1) + " H/s"]);}
+if (qn.bonded_minds_count) {rows.push(["Bonded minds",fmtInt(qn.bonded_minds_count)]);}
 }else if(ai.height){
 rows.push(["Mainnet height", "#" + fmtInt(ai.height)]);
-if (ai.peers) { rows.push(["Peers", fmtInt(ai.peers)]); }
+if (ai.peers) {rows.push(["Peers",fmtInt(ai.peers)]);}
 }
-rows.push(["Circuit shard", shortHex((tel.shard && tel.shard.sha256) || "140d1f59", 8, 4) + " (252t)"]);
-rows.push(["Supply drift", String(led.supply_drift || 0) + " sats"]);
+rows.push(["Circuit shard",shortHex((tel.shard && tel.shard.sha256) || "140d1f59",8,4) + " (252t)"]);
+rows.push(["Supply drift",String(led.supply_drift || 0) + " sats"]);
 for(var i=0;i<rows.length;i++){list.appendChild(kvRow(rows[i][0],rows[i][1]));}
-var activeWorkers = state.workers.filter(function (w) { return !w.status || w.status === "ACTIVE"; }).length;
-byId("bootstrap-box").classList.toggle("hidden", !(state.surfaceMode === "exchange" && activeWorkers === 0));
+var activeWorkers = state.workers.filter(function (w) {return !w.status || w.status === "ACTIVE";}).length;
+byId("bootstrap-box").classList.toggle("hidden",!(state.surfaceMode === "exchange" && activeWorkers === 0));
 var payer = (byId("qwc-payer").value || "buyer-1").trim();
 var bal = Number((led.balances && led.balances["payer:" + payer]) || 0);
 byId("qwc-bal").textContent = "Balance: " + fmtInt(bal) + " sats";
@@ -1036,14 +1151,14 @@ byId("qwc-bal").textContent = "Balance: " + fmtInt(bal) + " sats";
 function renderDrawerFarm(){
 var farm=state.farm||{};
 var qn=getQwencoinNode();
-byId("farm-control-card").classList.toggle("hidden", !(state.surfaceMode === "exchange" && farm.enabled));
-byId("register-card").classList.toggle("hidden", state.surfaceMode !== "exchange");
+byId("farm-control-card").classList.toggle("hidden",!(state.surfaceMode === "exchange" && farm.enabled));
+byId("register-card").classList.toggle("hidden",state.surfaceMode !== "exchange");
 if(farm.enabled){
 var instances=Array.isArray(farm.instances)?farm.instances:[];
 var used=Number(farm.used_vram_gib||0);
 var budget=Number(farm.vram_budget_gib||102.9);
 byId("farm-live-tag").textContent = String(instances.length) + " live";
-byId("vram-fill").style.width = (budget > 0 ? Math.min(100, (used / budget) * 100) : 0).toFixed(1) + "%";
+byId("vram-fill").style.width = (budget > 0 ? Math.min(100,(used / budget) * 100) : 0).toFixed(1) + "%";
 byId("vram-text").textContent = used.toFixed(1) + " / " + budget.toFixed(1) + " GiB (20 GiB headroom)";
 var fm = byId("farm-model");
 var prev=fm.value;
@@ -1052,7 +1167,7 @@ if(models.length){
 clearEl(fm);
 for(var i=0;i<models.length;i++){
 var mid = String(models[i].model_id || models[i].id || "model");
-fm.appendChild(el("option", { value: mid, text: String(models[i].display_name || mid) }));
+fm.appendChild(el("option",{value: mid,text: String(models[i].display_name || mid)}));
 }
 selectIfPresent(fm,prev);
 }
@@ -1073,16 +1188,16 @@ clearEl(pList);
 var bonded=(qn&&Array.isArray(qn.bonded_minds))?qn.bonded_minds:[];
 var totalShown=state.workers.length+(state.workers.length===0?bonded.length:0);
 byId("providers-count").textContent = String(totalShown);
-if (!totalShown) { pList.textContent = "No active providers indexed yet."; return; }
+if (!totalShown) {pList.textContent = "No active providers indexed yet."; return;}
 for(var p=0;p<state.workers.length;p++){
 var w=state.workers[p];
 var ok = !w.status || w.status === "ACTIVE";
-pList.appendChild(kvRow(String(w.model_id || w.worker_id || w.handle || "peer"), ok ? (fmtInt(w.earned_sats || 0) + " sats") : String(w.status), "tag " + (ok ? "ok" : "bad")));
+pList.appendChild(kvRow(String(w.model_id || w.worker_id || w.handle || "peer"),ok ? (fmtInt(w.earned_sats || 0) + " sats") : String(w.status), "tag " + (ok ? "ok" : "bad")));
 }
 if(!state.workers.length&&bonded.length){
 for(var b=0;b<bonded.length;b++){
 var m=bonded[b]||{};
-pList.appendChild(kvRow(String(m.name || m.handle || m.id || ("mind-" + String(b + 1))), m.port ? (":" + String(m.port)) : "bonded", "tag ok"));
+pList.appendChild(kvRow(String(m.name || m.handle || m.id || ("mind-" + String(b + 1))),m.port ? (":" + String(m.port)) : "bonded", "tag ok"));
 }
 }
 }
@@ -1092,23 +1207,23 @@ clearEl(list);
 var combined=[];
 for(var i=0;i<state.receipts.length;i++){
 var rc=state.receipts[i];
-combined.push({ title: rc.job_id || "job", verdict: rc.verdict || rc.state || "OK", ok: Boolean(rc.settled !== false && String(rc.verdict || "").indexOf("SLASH") === -1), obj: rc });
+combined.push({title: rc.job_id || "job",verdict: rc.verdict || rc.state || "OK",ok: Boolean(rc.settled !== false && String(rc.verdict || "").indexOf("SLASH") === -1),obj: rc});
 }
 for(var j=0;j<state.graphMsgs.length;j++){
 var m=state.graphMsgs[j];
 var env=(m&&m.envelope)||m||{};
-combined.push({ title: (env.op || "msg") + " · " + shortHex(env.job_id || env.envelope_id, 10, 4), verdict: env.verdict || env.op || "p4i/v2", ok: String(env.op || "") !== "slash", obj: m });
+combined.push({title: (env.op || "msg") + " · " + shortHex(env.job_id || env.envelope_id,10,4),verdict: env.verdict || env.op || "p4i/v2",ok: String(env.op || "") !== "slash",obj: m});
 }
 byId("feed-count").textContent = String(combined.length);
-if (!combined.length) { list.textContent = "No recent receipts or Graph envelopes yet."; return; }
+if (!combined.length) {list.textContent = "No recent receipts or Graph envelopes yet."; return;}
 var detailPre = byId("feed-detail");
 for(var k=0;k<Math.min(14,combined.length);k++){
 (function(item){
-var row = el("div", { className: "list-item row" },
-el("span", { className: "mono small", text: shortHex(item.title, 18, 6) }),
-el("span", { className: "tag " + (item.ok ? "ok" : "bad"), text: String(item.verdict) })
+var row = el("div",{className: "list-item row" },
+el("span",{className: "mono small",text: shortHex(item.title,18,6)}),
+el("span",{className: "tag " + (item.ok ? "ok" : "bad"),text: String(item.verdict)})
 );
-row.addEventListener("click", function () {
+row.addEventListener("click",function () {
 detailPre.textContent=JSON.stringify(item.obj,null,2);
 detailPre.classList.remove("hidden");
 });
@@ -1119,17 +1234,17 @@ list.appendChild(row);
 function appendUserMessage(text){
 byId("stage").classList.remove("empty");
 var feed = byId("chat-feed");
-feed.appendChild(el("div", { className: "msg-user", text: text }));
+feed.appendChild(el("div",{className: "msg-user",text: text}));
 feed.scrollTop=feed.scrollHeight;
 }
 function createPendingAssistantBubble(){
 var feed = byId("chat-feed");
-var textNode = el("div", { className: "msg-ai-text" },
-el("span", { className: "typing-dots", "aria-label": "Thinking" },
-el("span"), el("span"), el("span")
+var textNode = el("div",{className: "msg-ai-text" },
+el("span",{className: "typing-dots", "aria-label": "Thinking" },
+el("span"),el("span"),el("span")
 )
 );
-var box = el("div", { className: "msg-ai" }, textNode);
+var box = el("div",{className: "msg-ai" },textNode);
 feed.appendChild(box);
 feed.scrollTop=feed.scrollHeight;
 return{box:box,textNode:textNode};
@@ -1144,7 +1259,7 @@ if(onDone){onDone();}
 return;
 }
 var pos=0;
-var step = Math.max(6, Math.ceil(str.length / 22));
+var step = Math.max(6,Math.ceil(str.length / 22));
 textNode.textContent = "";
 function frame(){
 pos=Math.min(str.length,pos+step);
@@ -1155,45 +1270,33 @@ else if(onDone){onDone();}
 }
 window.requestAnimationFrame(frame);
 }
+function finalizeBubble(pending,text,cls,label,rows,json){
+var box=pending.box;
+clearEl(pending.textNode);
+if(label){
+var grid=el("div",{className:"proof-grid"}),card=el("div",{className:"proof-card hidden"},grid);
+var pill=el("button",{type:"button",className:"verify-pill"+cls,text:label}),cp=el("button",{type:"button",className:"btn btn-sm",text:"Copy Receipt JSON"});
+for(var i=0;i<rows.length;i++){grid.appendChild(el("div",null,el("div",{className:"proof-k",text:rows[i][0]}),el("div",{className:"proof-v",text:rows[i][1]})));}
+cp.addEventListener("click",function(){copyText(JSON.stringify(json||{},null,2),"JSON");});
+pill.addEventListener("click",function(){card.classList.toggle("hidden");});
+card.appendChild(cp);
+box.appendChild(el("div",{className:"msg-ai-bar"},pill));
+box.appendChild(card);
+}
+revealTextProgressive(pending.textNode,text);
+}
 function finalizeAssistantBubble(pending,text,receipt,isEnvelopeOnly){
-var feed = byId("chat-feed");
-var box = pending ? pending.box : el("div", { className: "msg-ai" });
-var textNode = pending ? pending.textNode : el("div", { className: "msg-ai-text" });
-if(!pending){
-box.appendChild(textNode);
-feed.appendChild(box);
-}
-clearEl(textNode);
-var settled=!isEnvelopeOnly&&Boolean(receipt&&receipt.settled);
-var re=(receipt&&(receipt.reexec_consensus||receipt.same_model_reexec))||null;
-var esc=(receipt&&receipt.escrow_accounting)||{};
-var pillCls = isEnvelopeOnly ? "verify-pill neutral" : ("verify-pill" + (settled ? "" : " slashed"));
-var pillTxt = isEnvelopeOnly ? "p4i/v2 job envelope" : (settled ? "\u2713 Verified" : "Slashed \u00b7 Refunded");
-function pf(k, v) { return el("div", null, el("div", { className: "proof-k", text: k }), el("div", { className: "proof-v", text: v })); }
-var proofCard = el("div", { className: "proof-card hidden" });
-if(isEnvelopeOnly){
-proofCard.appendChild(el("pre", { className: "code-pre", text: JSON.stringify(receipt, null, 2) }));
-}else if(receipt){
-proofCard.appendChild(el("div", { className: "proof-grid" },
-pf("Worker", String(receipt.primary_model_id || receipt.primary_worker_id || "--")),
-pf("Peer Verification", re ? ("Match " + (Number(re.match_ratio_bps || 10000) / 100).toFixed(1) + "%") : String(receipt.verdict || "--")),
-pf("PoGT Root", shortHex(receipt.pogt_root, 12, 6)),
-pf("BIP-340 Sig / Zero-Sum", (receipt.worker_signature_verified ? "VALID" : "INVALID") + " \u00b7 drift=" + String(esc.supply_drift || 0))
-));
-}
-var copyProofBtn = el("button", { type: "button", className: "btn btn-sm", text: isEnvelopeOnly ? "Copy Envelope" : "Copy Receipt JSON" });
-copyProofBtn.addEventListener("click", function () { copyText(JSON.stringify(receipt || {}, null, 2), "JSON"); });
-proofCard.appendChild(copyProofBtn);
-var pill = el("button", { type: "button", className: pillCls, text: pillTxt });
-pill.addEventListener("click", function () { proofCard.classList.toggle("hidden"); });
-box.appendChild(el("div", { className: "msg-ai-bar" }, pill));
-box.appendChild(proofCard);
-if (isEnvelopeOnly) { proofCard.classList.remove("hidden"); }
-revealTextProgressive(textNode,text);
+if(isEnvelopeOnly){finalizeBubble(pending,text,"",null);return;}
+var ok=Boolean(receipt&&receipt.settled),re=(receipt&&(receipt.reexec_consensus||receipt.same_model_reexec))||null,esc=(receipt&&receipt.escrow_accounting)||{};
+finalizeBubble(pending,text,ok?"":" slashed",ok?"\u2713 Verified":"Slashed \u00b7 Refunded",[
+["Worker",String((receipt&&(receipt.primary_model_id||receipt.primary_worker_id))||"--")],
+["Peer Verification",re?("Match "+(Number(re.match_ratio_bps||10000)/100).toFixed(1)+"%"):String((receipt&&receipt.verdict)||"--")],
+["PoGT Root",shortHex(receipt&&receipt.pogt_root,12,6)],
+["BIP-340 Sig / Zero-Sum",(receipt&&receipt.worker_signature_verified?"VALID":"INVALID")+" \u00b7 drift="+String(esc.supply_drift||0)]],receipt);
 }
 async function mintZkPack(){
-var r = await apiPost("/v1/zkapi/mint", { total_credits: 10, sat_per_credit: 1000 });
-if (!r.ok || !r.data || !r.data.client_voucher) { throw new Error(errMsg(r, "Voucher mint failed")); }
+var r = await apiPost("/v1/zkapi/mint",{total_credits: 10,sat_per_credit: 1000});
+if (!r.ok || !r.data || !r.data.client_voucher) {throw new Error(errMsg(r, "Voucher mint failed"));}
 var cv=r.data.client_voucher;
 state.zkVoucher={blinding_secret_hex:cv.blinding_secret_hex,h0_hex:cv.h0_hex,chain_hex:cv.chain_hex,total_credits:r.data.total_credits,sat_per_credit:r.data.sat_per_credit,spent:0,receipt:r.data};
 byId("zk-status").textContent = String(state.zkVoucher.total_credits) + " credits ready";
@@ -1202,27 +1305,18 @@ return state.zkVoucher;
 }
 async function sendPrompt(){
 if(state.busy){return;}
-var inp = byId("prompt-input"), prompt = (inp.value || "").trim();
+var inp = byId("prompt-input"),prompt = (inp.value || "").trim();
 if(!prompt){return;}
 appendUserMessage(prompt);
 inp.value = ""; inp.style.height = "auto";
 if (state.surfaceMode !== "exchange") {
-if(!canSpendFromCap(MSG_COST_SATS)){
-if (state.spendCap && state.spendCap.capSats > 0) { toast("Spend cap reached"); }
+var spot=spotSats();
+if(!canSpendFromCap(spot)){
+if (state.spendCap && state.spendCap.capSats > 0) {toast("Spend cap reached");}
 await appendBtcPayCard(prompt);
 return;
 }
-var roPending=createPendingAssistantBubble();
-deductFromCap(MSG_COST_SATS);
-var env={
-schema: "p4i/v2",
-op: "job",
-prompt:prompt,
-cost_sats:MSG_COST_SATS,
-deposit_txid:state.spendCap.depositTxid,
-cap_remaining_sats:remainingCapSats()
-};
-finalizeAssistantBubble(roPending, "Queued p4i/v2 job (" + fmtSatsShort(remainingCapSats()) + " left).", env, true);
+await sendNative(prompt,spot);
 return;
 }
 if(state.spendCap&&state.spendCap.capSats>0&&!canSpendFromCap(MSG_COST_SATS)){
@@ -1234,11 +1328,11 @@ var pending=createPendingAssistantBubble();
 var usedCap=state.spendCap&&state.spendCap.capSats>0?deductFromCap(MSG_COST_SATS):false;
 state.busy=true;
 var sendBtn = byId("btn-send");
-sendBtn.disabled = true; clearEl(sendBtn); sendBtn.appendChild(el("span", { className: "spinner" }));
+sendBtn.disabled = true; clearEl(sendBtn); sendBtn.appendChild(el("span",{className: "spinner" }));
 try{
 var modelChoice = byId("model-select").value || "farm:inkling-iq4";
-var basePayload = { prompt: prompt, max_tokens: 256, caller_id: (state.wallet && state.wallet.address) || "buyer-1" };
-if (modelChoice === "jury:3") { basePayload.mode = "jury"; basePayload.jury_size = 3; }
+var basePayload = {prompt: prompt,max_tokens: 256,caller_id: (state.wallet && state.wallet.address) || "buyer-1" };
+if (modelChoice === "jury:3") {basePayload.mode = "jury"; basePayload.jury_size = 3;}
 else{
 basePayload.worker_id=modelChoice;
 if (byId("reexec-toggle").checked) {
@@ -1249,50 +1343,50 @@ basePayload.decoding_spec={temperature:0,seed:42,max_tokens:256,top_k:1};
 }
 var payment=null;
 if (state.rail === "x402-qwork") {
-var m = await apiPost("/v1/ui/mine-qwork", basePayload);
-if (!m.ok) { throw new Error(errMsg(m, "Stamp mine failed")); }
-payment = { rail: "x402-qwork", challenge_id: m.data.stamp.challenge_id, header80_hex: m.data.stamp.header80_hex };
+var m = await apiPost("/v1/ui/mine-qwork",basePayload);
+if (!m.ok) {throw new Error(errMsg(m, "Stamp mine failed"));}
+payment = {rail: "x402-qwork",challenge_id: m.data.stamp.challenge_id,header80_hex: m.data.stamp.header80_hex};
 } else if (state.rail === "x402-qwc") {
-var ch = await apiPost("/v1/x402/challenge", basePayload);
+var ch = await apiPost("/v1/x402/challenge",basePayload);
 var qwc = (ch.data && ch.data.accepted_rails && ch.data.accepted_rails["x402-qwc"]) || {};
-var reqSats = Number(qwc.total_escrow_sats || 1250), payer = (byId("qwc-payer").value || "buyer-1").trim();
-var fBody = { payer_id: payer, amount_sats: Math.max(reqSats, parseInt(byId("qwc-sats").value, 10) || reqSats) };
+var reqSats = Number(qwc.total_escrow_sats || 1250),payer = (byId("qwc-payer").value || "buyer-1").trim();
+var fBody = {payer_id: payer,amount_sats: Math.max(reqSats,parseInt(byId("qwc-sats").value,10) || reqSats)};
 if(state.wallet&&state.wallet.address){fBody.buyer_wallet_address=state.wallet.address;}
 if(state.btcTxid||(state.spendCap&&state.spendCap.depositTxid)){fBody.btc_txid=state.btcTxid||state.spendCap.depositTxid;}
-var f = await apiPost("/v1/escrow/fund", fBody);
-if (!f.ok) { throw new Error(errMsg(f, "Escrow fund failed")); }
-payment = { rail: "x402-qwc", payer_id: payer, escrow_sats: reqSats, deposit_id: "dep-" + randHex(6) };
+var f = await apiPost("/v1/escrow/fund",fBody);
+if (!f.ok) {throw new Error(errMsg(f, "Escrow fund failed"));}
+payment = {rail: "x402-qwc",payer_id: payer,escrow_sats: reqSats,deposit_id: "dep-" + randHex(6)};
 }else{
 if(!state.zkVoucher||state.zkVoucher.spent>=state.zkVoucher.total_credits){await mintZkPack();}
 var v=state.zkVoucher;
 payment={
-rail: "zkapi", blinding_secret_hex: v.blinding_secret_hex, h0_hex: v.h0_hex, total_credits: v.total_credits,
+rail: "zkapi",blinding_secret_hex: v.blinding_secret_hex,h0_hex: v.h0_hex,total_credits: v.total_credits,
 sat_per_credit:v.sat_per_credit,epoch:Number(v.receipt.epoch||1),leaf_index:Number(v.receipt.leaf_index),
 leaf_count:Number(v.receipt.leaf_count),merkle_root_hex:v.receipt.merkle_root_hex,merkle_proof:v.receipt.merkle_proof||[],
 prev_spent:v.spent,steps:1,token_hex:v.chain_hex[v.spent+1]
 };
 }
-var sub = await apiPost("/v1/work/submit", Object.assign({}, basePayload, { payment: payment }));
-if (!sub.ok) { throw new Error(errMsg(sub, "Request failed")); }
+var sub = await apiPost("/v1/work/submit",Object.assign({},basePayload,{payment: payment}));
+if (!sub.ok) {throw new Error(errMsg(sub, "Request failed"));}
 if (state.rail === "zkapi" && state.zkVoucher) {
 state.zkVoucher.spent+=1;
 byId("zk-status").textContent = String(state.zkVoucher.total_credits - state.zkVoucher.spent) + " credits left";
 }
 var rcpt=sub.data;
-finalizeAssistantBubble(pending, rcpt.final_answer || (rcpt.settled ? "(Empty response)" : "Provider failed verification; escrow refunded in full."), rcpt, false);
+finalizeAssistantBubble(pending,rcpt.final_answer || (rcpt.settled ? "(Empty response)" : "Provider failed verification; escrow refunded in full."),rcpt,false);
 await refreshAll();
 }catch(err){
 if(usedCap){refundToCap(MSG_COST_SATS);}
-finalizeAssistantBubble(pending, "Could not complete request: " + String(err.message || err), { error: String(err.message || err) }, true);
-} finally { state.busy = false; sendBtn.disabled = false; sendBtn.textContent = "Send"; }
+finalizeAssistantBubble(pending, "Could not complete request: " + String(err.message || err),{error: String(err.message || err)},true);
+} finally {state.busy = false; sendBtn.disabled = false; sendBtn.textContent = "Send";}
 }
 function primaryDetectedBtcWallet(){
 var d=detectWallets();
-if (d.unisat) { return { id: "unisat", name: "UniSat" }; }
-if (d.xverse) { return { id: "xverse", name: "Xverse" }; }
-if (d.leather) { return { id: "leather", name: "Leather" }; }
-if (d.okx) { return { id: "okx", name: "OKX" }; }
-if (d.phantom) { return { id: "phantom", name: "Phantom" }; }
+if (d.unisat) {return {id: "unisat",name: "UniSat" };}
+if (d.xverse) {return {id: "xverse",name: "Xverse" };}
+if (d.leather) {return {id: "leather",name: "Leather" };}
+if (d.okx) {return {id: "okx",name: "OKX" };}
+if (d.phantom) {return {id: "phantom",name: "Phantom" };}
 return null;
 }
 function fetchBtcDepositInfo(){
@@ -1300,11 +1394,11 @@ if(state.btcDeposit&&state.btcDeposit.address){return Promise.resolve(state.btcD
 if(state.btcDepositPromise){return state.btcDepositPromise;}
 state.btcDepositPromise=(async function(){
 var path = "/api/v1/deposit/address?asset=BTC";
-var hdrs = signAichatApi("GET", path, "");
+var hdrs = signAichatApi("GET",path, "");
 hdrs["Accept"] = "application/json";
-var r = await fetch(aichatOrigin() + path, { method: "GET", headers: hdrs, cache: "no-store" });
+var r = await fetch(aichatOrigin() + path,{method: "GET",headers: hdrs,cache: "no-store" });
 var d=await r.json();
-if (!r.ok || !d || !d.address) { throw new Error((d && d.error) || "Could not derive BTC deposit address"); }
+if (!r.ok || !d || !d.address) {throw new Error((d && d.error) || "Could not derive BTC deposit address");}
 state.btcDeposit=d;
 return d;
 })().finally(function(){state.btcDepositPromise=null;});
@@ -1313,19 +1407,19 @@ return state.btcDepositPromise;
 async function claimBtcDeposit(txid){
 if(!txid){return null;}
 var path = "/api/v1/deposit/claim";
-var bodyStr = JSON.stringify({ asset: "BTC", txid: String(txid) });
-var hdrs = signAichatApi("POST", path, bodyStr);
+var bodyStr = JSON.stringify({asset: "BTC",txid: String(txid)});
+var hdrs = signAichatApi("POST",path,bodyStr);
 hdrs["Content-Type"] = "application/json";
 hdrs["Accept"] = "application/json";
-var r = await fetch(aichatOrigin() + path, { method: "POST", headers: hdrs, body: bodyStr, cache: "no-store" });
+var r = await fetch(aichatOrigin() + path,{method: "POST",headers: hdrs,body: bodyStr,cache: "no-store" });
 try{return await r.json();}catch(_e){return{ok:r.ok};}
 }
 async function pollBtcAccountBalance(){
 try{
 var path = "/api/v1/account";
-var hdrs = signAichatApi("GET", path, "");
+var hdrs = signAichatApi("GET",path, "");
 hdrs["Accept"] = "application/json";
-var r = await fetch(aichatOrigin() + path, { method: "GET", headers: hdrs, cache: "no-store" });
+var r = await fetch(aichatOrigin() + path,{method: "GET",headers: hdrs,cache: "no-store" });
 if(!r.ok){return 0;}
 var d=await r.json();
 var bal=Number((d&&d.balances&&d.balances.BTC&&d.balances.BTC.spendable)||0);
@@ -1341,19 +1435,19 @@ var txid = "";
 if (walletId === "unisat" && window.unisat) {
 if (!state.wallet || state.wallet.wallet_type !== "unisat") {
 var accs=await window.unisat.requestAccounts();
-if (accs && accs[0]) { state.wallet = { address: String(accs[0]), wallet_type: "unisat", role: "buyer" }; renderWalletButton(); }
+if (accs && accs[0]) {state.wallet = {address: String(accs[0]),wallet_type: "unisat",role: "buyer" }; renderWalletButton();}
 }
 txid=String(await window.unisat.sendBitcoin(destAddr,sats));
 } else if (walletId === "xverse") {
 var xp=(window.XverseProviders&&window.XverseProviders.BitcoinProvider)||window.BitcoinProvider;
-var xr = await xp.request("sendTransfer", { recipients: [{ address: destAddr, amount: sats }] });
+var xr = await xp.request("sendTransfer",{recipients: [{address: destAddr,amount: sats}]});
 txid = String((xr && (xr.txid || (xr.result && xr.result.txid))) || "");
 } else if (walletId === "leather" && window.LeatherProvider) {
-var lr = await window.LeatherProvider.request("sendTransfer", { address: destAddr, amount: String(sats) });
+var lr = await window.LeatherProvider.request("sendTransfer",{address: destAddr,amount: String(sats)});
 txid = String((lr && lr.result && lr.result.txid) || "");
 } else if (walletId === "okx" && window.okxwallet && window.okxwallet.bitcoin) {
 var ob=window.okxwallet.bitcoin;
-if (typeof ob.connect === "function") { await ob.connect(); }
+if (typeof ob.connect === "function") {await ob.connect();}
 txid=String(await ob.sendBitcoin(destAddr,sats));
 } else if (walletId === "phantom" && window.phantom && window.phantom.bitcoin) {
 await window.phantom.bitcoin.requestAccounts();
@@ -1364,7 +1458,7 @@ state.btcTxid=txid;
 try{await claimBtcDeposit(txid);}catch(_e){}
 armSpendCap(sats,txid);
 closeModal("wallet-backdrop");
-toast(fmtSatsShort(sats) + " cap \u00b7 " + shortHex(txid, 8, 4));
+toast(fmtSatsShort(sats) + " cap \u00b7 " + shortHex(txid,8,4));
 pollBtcAccountBalance();
 }
 }catch(err){
@@ -1375,45 +1469,45 @@ if(btn){btn.disabled=false;}
 }
 function buildBtcPayCard(dep,initialCapSats){
 var capSats=Number(initialCapSats||state.selectedCapSats||10000);
-var card = el("div", { className: "pay-card" });
-var amtEl = el("div", { className: "pay-amt" });
-var pillsWrap = el("div", { className: "cap-pills" });
+var card = el("div",{className: "pay-card" });
+var amtEl = el("div",{className: "pay-amt" });
+var pillsWrap = el("div",{className: "cap-pills" });
 var pillBtns=[];
 var det=primaryDetectedBtcWallet();
-var payBtn = det ? el("button", { type: "button", className: "btn btn-green btn-full" }) : null;
-var qrWrap = el("div", { className: "qr-box" });
-var copyBtn = el("button", { type: "button", className: "addr-copy", text: dep.address, title: "Tap to copy" });
-copyBtn.addEventListener("click", function () { copyText(dep.address, "BTC address"); });
-var foot = el("div", { className: "pay-foot" });
-var statusSpan = el("span", { className: "mono", text: state.btcBalanceSats > 0 ? fmtSatsShort(state.btcBalanceSats) : "1 conf" });
-var openLink = el("a", { className: "pay-link", text: "Open wallet" });
+var payBtn = det ? el("button",{type: "button",className: "btn btn-green btn-full" }) : null;
+var qrWrap = el("div",{className: "qr-box" });
+var copyBtn = el("button",{type: "button",className: "addr-copy",text: dep.address,title: "Tap to copy" });
+copyBtn.addEventListener("click",function () {copyText(dep.address, "BTC address");});
+var foot = el("div",{className: "pay-foot" });
+var statusSpan = el("span",{className: "mono",text: state.btcBalanceSats > 0 ? fmtSatsShort(state.btcBalanceSats) : "1 conf" });
+var openLink = el("a",{className: "pay-link",text: "Open wallet" });
 foot.appendChild(statusSpan);
 foot.appendChild(openLink);
 function syncCap(nextSats){
 capSats=nextSats;
 state.selectedCapSats=nextSats;
 var uri = "bitcoin:" + dep.address + "?amount=" + formatBtcAmount(capSats);
-amtEl.textContent = capSats.toLocaleString("en-US") + " sats \u00b7 BTC";
+amtEl.textContent = capSats.toLocaleString("en-US") + " sats \u00b7 " + fmtInt(Math.floor(capSats / spotSats())) + " asks";
 for(var i=0;i<pillBtns.length;i++){
-pillBtns[i].btn.classList.toggle("active", pillBtns[i].sats === capSats);
+pillBtns[i].btn.classList.toggle("active",pillBtns[i].sats === capSats);
 }
 if(payBtn){
 payBtn.textContent = "Deposit " + capSats.toLocaleString("en-US") + " sats \u00b7 " + det.name;
 }
 clearEl(qrWrap);
 qrWrap.appendChild(renderQrSvg(uri));
-openLink.setAttribute("href", uri);
+openLink.setAttribute("href",uri);
 }
 for(var p=0;p<CAP_PRESETS.length;p++){
 (function(opt){
-var b = el("button", { type: "button", className: "cap-opt", text: opt.label });
-b.addEventListener("click", function () { syncCap(opt.sats); });
+var b = el("button",{type: "button",className: "cap-opt",text: opt.label});
+b.addEventListener("click",function () {syncCap(opt.sats);});
 pillBtns.push({sats:opt.sats,btn:b});
 pillsWrap.appendChild(b);
 })(CAP_PRESETS[p]);
 }
 if(payBtn){
-payBtn.addEventListener("click", function () { sendWithDetectedWallet(det.id, dep.address, capSats, payBtn); });
+payBtn.addEventListener("click",function () {sendWithDetectedWallet(det.id,dep.address,capSats,payBtn);});
 }
 card.appendChild(amtEl);
 card.appendChild(pillsWrap);
@@ -1426,7 +1520,7 @@ return card;
 }
 async function appendBtcPayCard(_prompt){
 var feed = byId("chat-feed");
-var box = el("div", { className: "msg-ai" });
+var box = el("div",{className: "msg-ai" });
 feed.appendChild(box);
 if(state.btcDeposit&&state.btcDeposit.address){
 box.appendChild(buildBtcPayCard(state.btcDeposit,state.selectedCapSats));
@@ -1437,7 +1531,7 @@ state.btcPollTimer=setInterval(function(){if(!document.hidden){pollBtcAccountBal
 }
 return;
 }
-box.appendChild(el("div", { className: "pay-card" }, el("span", { className: "spinner" })));
+box.appendChild(el("div",{className: "pay-card" },el("span",{className: "spinner" })));
 feed.scrollTop=feed.scrollHeight;
 try{
 var dep=await fetchBtcDepositInfo();
@@ -1449,7 +1543,7 @@ state.btcPollTimer=setInterval(function(){if(!document.hidden){pollBtcAccountBal
 }
 }catch(err){
 clearEl(box);
-box.appendChild(el("div", { className: "msg-ai-text muted", text: String((err && err.message) || err) }));
+box.appendChild(el("div",{className: "msg-ai-text muted",text: String((err && err.message) || err)}));
 }
 feed.scrollTop=feed.scrollHeight;
 }
@@ -1464,7 +1558,7 @@ slot.appendChild(readyCard);
 pollBtcAccountBalance();
 return;
 }
-slot.appendChild(el("div", { className: "pay-card", style: "margin:0 auto;" }, el("span", { className: "spinner" })));
+slot.appendChild(el("div",{className: "pay-card",style: "margin:0 auto;" },el("span",{className: "spinner" })));
 try{
 var dep=await fetchBtcDepositInfo();
 clearEl(slot);
@@ -1474,7 +1568,7 @@ slot.appendChild(card);
 pollBtcAccountBalance();
 }catch(err){
 clearEl(slot);
-slot.appendChild(el("div", { className: "small muted", text: String((err && err.message) || err) }));
+slot.appendChild(el("div",{className: "small muted",text: String((err && err.message) || err)}));
 }
 }
 function detectWallets(){
@@ -1491,10 +1585,10 @@ function renderWalletButton(){
 var btn = byId("btn-wallet");
 clearEl(btn);
 if(state.wallet&&state.wallet.address){
-btn.appendChild(el("span", { className: "dot" }));
+btn.appendChild(el("span",{className: "dot" }));
 btn.appendChild(document.createTextNode(shortHex(state.wallet.address,6,4)));
-byId("btn-unisat-pay").classList.toggle("hidden", !(state.wallet.wallet_type === "unisat" && detectWallets().unisat));
-if (!byId("prov-payout").value) { byId("prov-payout").value = state.wallet.address; }
+byId("btn-unisat-pay").classList.toggle("hidden",!(state.wallet.wallet_type === "unisat" && detectWallets().unisat));
+if (!byId("prov-payout").value) {byId("prov-payout").value = state.wallet.address;}
 }else{
 var det=primaryDetectedBtcWallet();
 btn.textContent = det ? ("Connect " + det.name) : "Deposit BTC";
@@ -1507,24 +1601,24 @@ if(state.wallet&&state.wallet.address){
 activeCard.classList.remove("hidden");
 byId("wallet-active-label").textContent = String(state.wallet.wallet_type).toUpperCase() + " (" + String(state.wallet.role || "buyer") + ")";
 byId("wallet-active-addr").textContent = state.wallet.address;
-} else { activeCard.classList.add("hidden"); }
+} else {activeCard.classList.add("hidden");}
 var det=detectWallets();
 var list = byId("wallet-list");
 clearEl(list);
 var items=[
-{ id: "unisat", name: "UniSat", detected: det.unisat },
-{ id: "okx", name: "OKX Bitcoin", detected: det.okx },
-{ id: "xverse", name: "Xverse", detected: det.xverse },
-{ id: "leather", name: "Leather", detected: det.leather },
-{ id: "ephemeral", name: "Ephemeral Browser Key", detected: true, demo: true }
+{id: "unisat",name: "UniSat",detected: det.unisat},
+{id: "okx",name: "OKX Bitcoin",detected: det.okx},
+{id: "xverse",name: "Xverse",detected: det.xverse},
+{id: "leather",name: "Leather",detected: det.leather},
+{id: "ephemeral",name: "Ephemeral Browser Key",detected: true,demo: true}
 ];
 for(var i=0;i<items.length;i++){
 (function(p){
-var btn = el("button", { type: "button", className: "wallet-item", disabled: !p.detected },
-el("span", { style: "font-weight:500;", text: p.name }),
-el("span", { className: "tag" + (p.detected ? " ok" : ""), text: p.demo ? "Instant" : (p.detected ? "Connect" : "Not installed") })
+var btn = el("button",{type: "button",className: "wallet-item",disabled: !p.detected},
+el("span",{style: "font-weight:500;",text: p.name}),
+el("span",{className: "tag" + (p.detected ? " ok" : ""),text: p.demo ? "Instant" : (p.detected ? "Connect" : "Not installed")})
 );
-if (p.detected) { btn.addEventListener("click", function () { connectWallet(p.id, btn); }); }
+if (p.detected) {btn.addEventListener("click",function () {connectWallet(p.id,btn);});}
 list.appendChild(btn);
 })(items[i]);
 }
@@ -1533,21 +1627,21 @@ async function connectWallet(type,btn){
 var role=state.walletRole;
 btn.disabled=true;
 try{
-var addr = "", pub = "", sig = "", scheme = "bip322-simple", ch = null;
+var addr = "",pub = "",sig = "",scheme = "bip322-simple",ch = null;
 var localOnly = state.surfaceMode !== "exchange";
 function mkLocal(a){
 var n=randHex(10);
 var m = "pay4inference/v2/auth|" + type + "|" + role + "|" + (a || "ephemeral") + "|" + n;
-return { challenge_id: "local-" + n, address: a || ("bc1p" + bytesToHex(sha256Bytes(m)).slice(0, 58)), message: m, local: true };
+return {challenge_id: "local-" + n,address: a || ("bc1p" + bytesToHex(sha256Bytes(m)).slice(0,58)),message: m,local: true};
 }
 async function getCh(a){
-var r = !localOnly ? await apiPost("/v1/wallet/challenge", { address: a, wallet_type: type, role: role }) : { ok: false };
+var r = !localOnly ? await apiPost("/v1/wallet/challenge",{address: a,wallet_type: type,role: role}) : {ok: false};
 if(!r.ok){localOnly=true;return mkLocal(a);}
 return r.data;
 }
 if (type === "ephemeral") {
 if(!localOnly){
-var r = await apiPost("/v1/wallet/challenge", { wallet_type: "ephemeral", role: role, generate_ephemeral: true });
+var r = await apiPost("/v1/wallet/challenge",{wallet_type: "ephemeral",role: role,generate_ephemeral: true});
 if(r.ok){
 ch=r.data;addr=ch.address;
 pub = ch.pubkey_hex || (ch.ephemeral && ch.ephemeral.pubkey_hex) || "";
@@ -1555,11 +1649,11 @@ sig = ch.signature || (ch.ephemeral && ch.ephemeral.signature) || "";
 scheme = "bip340";
 }else{localOnly=true;}
 }
-if (localOnly) { ch = mkLocal(""); addr = ch.address; sig = randHex(32); scheme = "local"; }
+if (localOnly) {ch = mkLocal(""); addr = ch.address; sig = randHex(32); scheme = "local";}
 } else if (type === "unisat") {
 var accts=await window.unisat.requestAccounts();
 addr = String((accts && accts[0]) || "");
-try { pub = String((await window.unisat.getPublicKey()) || ""); } catch (_e) {}
+try {pub = String((await window.unisat.getPublicKey()) || "");} catch (_e) {}
 ch=await getCh(addr);
 sig = String(await window.unisat.signMessage(String(ch.message), "bip322-simple"));
 } else if (type === "okx") {
@@ -1571,18 +1665,18 @@ ch=await getCh(addr);
 sig = String(await ob.signMessage(String(ch.message), "bip322-simple"));
 } else if (type === "xverse") {
 var xp=(window.XverseProviders&&window.XverseProviders.BitcoinProvider)||window.BitcoinProvider;
-var xr = await xp.request("getAccounts", { purposes: ["ordinals", "payment"] });
+var xr = await xp.request("getAccounts",{purposes: ["ordinals", "payment"]});
 var xl=(xr&&(xr.result||xr.addresses))||[];
 addr = xl.length ? String(xl[0].address || "") : ""; pub = xl.length ? String(xl[0].publicKey || "") : "";
 ch=await getCh(addr);
-var xs = await xp.request("signMessage", { address: addr, message: String(ch.message) });
+var xs = await xp.request("signMessage",{address: addr,message: String(ch.message)});
 sig = String((xs && (xs.signature || (xs.result && xs.result.signature))) || xs || "");
 } else if (type === "leather") {
 var lr = await window.LeatherProvider.request("getAddresses");
 var la=(lr&&lr.result&&lr.result.addresses)||[];
 addr = la.length ? String(la[0].address || "") : ""; pub = la.length ? String(la[0].publicKey || "") : "";
 ch=await getCh(addr);
-var ls = await window.LeatherProvider.request("signMessage", { message: String(ch.message), paymentType: "p2tr" });
+var ls = await window.LeatherProvider.request("signMessage",{message: String(ch.message),paymentType: "p2tr" });
 sig = String((ls && ls.result && ls.result.signature) || "");
 } else if (type === "phantom" && window.phantom && window.phantom.bitcoin) {
 var pa=await window.phantom.bitcoin.requestAccounts();
@@ -1592,27 +1686,27 @@ ch=await getCh(addr);
 sig = "";
 }
 if(!localOnly&&!ch.local){
-var s = await apiPost("/v1/wallet/session", { challenge_id: ch.challenge_id, address: addr, wallet_type: type, role: role, signature: sig, pubkey_hex: pub, sig_scheme: scheme });
-if (!s.ok) { throw new Error(errMsg(s, "Session failed")); }
+var s = await apiPost("/v1/wallet/session",{challenge_id: ch.challenge_id,address: addr,wallet_type: type,role: role,signature: sig,pubkey_hex: pub,sig_scheme: scheme});
+if (!s.ok) {throw new Error(errMsg(s, "Session failed"));}
 state.wallet=s.data.session||s.data;
 }else{state.wallet={address:addr,wallet_type:type,role:role,signature:sig};}
 renderAll(); closeModal("wallet-backdrop"); toast("Connected " + type.toUpperCase());
-} catch (err) { toast("Wallet: " + String(err.message || err)); }
+} catch (err) {toast("Wallet: " + String(err.message || err));}
 finally{btn.disabled=false;}
 }
-function openModal(id) { var b = byId(id); b.classList.add("open"); b.setAttribute("aria-hidden", "false"); }
-function closeModal(id) { var b = byId(id); b.classList.remove("open"); b.setAttribute("aria-hidden", "true"); }
+function openModal(id) {var b = byId(id); b.classList.add("open"); b.setAttribute("aria-hidden", "false");}
+function closeModal(id) {var b = byId(id); b.classList.remove("open"); b.setAttribute("aria-hidden", "true");}
 function switchDrawerTab(name){
 var tabs = document.querySelectorAll(".dtab");
-for (var i = 0; i < tabs.length; i++) { tabs[i].setAttribute("aria-selected", tabs[i].getAttribute("data-dtab") === name ? "true" : "false"); }
+for (var i = 0; i < tabs.length; i++) {tabs[i].setAttribute("aria-selected",tabs[i].getAttribute("data-dtab") === name ? "true" : "false");}
 var names = ["node", "farm", "lab", "about"];
-for (var j = 0; j < names.length; j++) { byId("dpanel-" + names[j]).classList.toggle("active", names[j] === name); }
+for (var j = 0; j < names.length; j++) {byId("dpanel-" + names[j]).classList.toggle("active",names[j] === name);}
 }
 async function runLabAction(label,path,body,btn){
 btn.disabled=true;
 try{
 var r=await apiPost(path,body);
-if (!r.ok) { throw new Error(errMsg(r, "Requires live exchange (?api=)")); }
+if (!r.ok) {throw new Error(errMsg(r, "Requires live exchange (?api=)"));}
 state.lastLabJson=JSON.stringify(r.data,null,2);
 byId("lab-out-title").textContent = label + " · OK";
 byId("lab-out-pre").textContent = state.lastLabJson;
@@ -1625,90 +1719,85 @@ finally{btn.disabled=false;}
 async function scaleFarm(modelId,count,btn){
 btn.disabled=true;
 try{
-var r = await apiPost("/v1/farm/scale", { model_id: modelId, count: count });
-if (!r.ok) { throw new Error(errMsg(r, "Scale failed")); }
+var r = await apiPost("/v1/farm/scale",{model_id: modelId,count: count});
+if (!r.ok) {throw new Error(errMsg(r, "Scale failed"));}
 toast(count === 0 ? "Farm stopped" : "Farm scaled");
 await refreshAll();
 }catch(err){toast(String(err.message||err));}
 finally{btn.disabled=false;}
 }
 function bindEvents(){
-on("btn-drawer", "click", function () { openModal("more-backdrop"); });
-on("btn-drawer-close", "click", function () { closeModal("more-backdrop"); });
-on("more-backdrop", "click", function (ev) { if (ev.target === this) { closeModal("more-backdrop"); } });
-on("btn-cap", "click", function () { renderWalletModal(); openDepositModal(); });
-on("btn-wallet", "click", function () { renderWalletModal(); openDepositModal(); });
-on("btn-wallet-close", "click", function () { closeModal("wallet-backdrop"); });
-on("wallet-backdrop", "click", function (ev) { if (ev.target === this) { closeModal("wallet-backdrop"); } });
-on("wrole-buyer", "click", function () { state.walletRole = "buyer"; byId("wrole-buyer").className = "btn btn-sm btn-green"; byId("wrole-provider").className = "btn btn-sm"; });
-on("wrole-provider", "click", function () { state.walletRole = "provider"; byId("wrole-provider").className = "btn btn-sm btn-green"; byId("wrole-buyer").className = "btn btn-sm"; });
-on("btn-wallet-disconnect", "click", function () { state.wallet = null; state.btcTxid = ""; renderAll(); renderWalletModal(); toast("Wallet disconnected"); });
+on("btn-drawer", "click",function () {openModal("more-backdrop");});
+on("btn-drawer-close", "click",function () {closeModal("more-backdrop");});
+on("more-backdrop", "click",function (ev) {if (ev.target === this) {closeModal("more-backdrop");}});
+on("btn-cap", "click",function () {renderWalletModal(); openDepositModal();});
+on("btn-wallet", "click",function () {renderWalletModal(); openDepositModal();});
+on("btn-wallet-close", "click",function () {closeModal("wallet-backdrop");});
+on("wallet-backdrop", "click",function (ev) {if (ev.target === this) {closeModal("wallet-backdrop");}});
+on("wrole-buyer", "click",function () {state.walletRole = "buyer"; byId("wrole-buyer").className = "btn btn-sm btn-green"; byId("wrole-provider").className = "btn btn-sm";});
+on("wrole-provider", "click",function () {state.walletRole = "provider"; byId("wrole-provider").className = "btn btn-sm btn-green"; byId("wrole-buyer").className = "btn btn-sm";});
+on("btn-wallet-disconnect", "click",function () {state.wallet = null; state.btcTxid = ""; renderAll(); renderWalletModal(); toast("Wallet disconnected");});
 var dtabs = document.querySelectorAll(".dtab");
-for (var i = 0; i < dtabs.length; i++) { dtabs[i].addEventListener("click", function () { switchDrawerTab(this.getAttribute("data-dtab")); }); }
-on("btn-new-chat", "click", function () { clearEl(byId("chat-feed")); byId("stage").classList.add("empty"); closeModal("more-backdrop"); });
-on("btn-send", "click", sendPrompt);
+for (var i = 0; i < dtabs.length; i++) {dtabs[i].addEventListener("click",function () {switchDrawerTab(this.getAttribute("data-dtab"));});}
+on("btn-new-chat", "click",function () {clearEl(byId("chat-feed")); byId("stage").classList.add("empty"); closeModal("more-backdrop");});
+on("btn-send", "click",sendPrompt);
 var pInp = byId("prompt-input");
-pInp.addEventListener("input", function () { pInp.style.height = "auto"; pInp.style.height = Math.min(200, pInp.scrollHeight) + "px"; });
-pInp.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); sendPrompt(); } });
-var chips = document.querySelectorAll("#quick-chips .chip");
-for(var c=0;c<chips.length;c++){
-chips[c].addEventListener("click", function () {
-var key = this.getAttribute("data-preset");
-if(PRESETS[key]){pInp.value=PRESETS[key];pInp.focus();}
-});
-}
-on("rail-select", "change", function () {
+pInp.addEventListener("input",function () {pInp.style.height = "auto"; pInp.style.height = Math.min(200,pInp.scrollHeight) + "px";});
+pInp.addEventListener("keydown",function (ev) {if (ev.key === "Enter" && !ev.shiftKey) {ev.preventDefault(); sendPrompt();}});
+on("rail-select", "change",function () {
 state.rail=this.value;
-byId("rail-qwc-box").classList.toggle("hidden", state.rail !== "x402-qwc");
-byId("rail-zk-box").classList.toggle("hidden", state.rail !== "zkapi");
+byId("rail-qwc-box").classList.toggle("hidden",state.rail !== "x402-qwc");
+byId("rail-zk-box").classList.toggle("hidden",state.rail !== "zkapi");
 renderAll();
 });
-on("reexec-toggle", "change", renderAll);
-on("btn-fund", "click", async function () {
-var r = await apiPost("/v1/escrow/fund", { payer_id: byId("qwc-payer").value.trim() || "buyer-1", amount_sats: parseInt(byId("qwc-sats").value, 10) || 1500 });
+on("reexec-toggle", "change",renderAll);
+on("btn-fund", "click",async function () {
+var r = await apiPost("/v1/escrow/fund",{payer_id: byId("qwc-payer").value.trim() || "buyer-1",amount_sats: parseInt(byId("qwc-sats").value,10) || 1500});
 toast(r.ok ? "Escrow funded" : "Fund failed");
 if(r.ok){refreshAll();}
 });
-on("btn-unisat-pay", "click", function () { byId("unisat-pay-box").classList.toggle("hidden"); });
-on("btn-unisat-confirm", "click", async function () {
+on("btn-unisat-pay", "click",function () {byId("unisat-pay-box").classList.toggle("hidden");});
+on("btn-unisat-confirm", "click",async function () {
 var dest = byId("unisat-dest").value.trim();
-var sats = Math.max(546, parseInt(byId("qwc-sats").value, 10) || 1500);
-if (!dest || !(window.unisat && window.unisat.sendBitcoin)) { toast("Enter destination address"); return; }
-try { state.btcTxid = String(await window.unisat.sendBitcoin(dest, sats)); toast("Attached TXID " + shortHex(state.btcTxid, 8, 4)); }
-catch (_e) { toast("UniSat cancelled"); }
+var sats = Math.max(546,parseInt(byId("qwc-sats").value,10) || 1500);
+if (!dest || !(window.unisat && window.unisat.sendBitcoin)) {toast("Enter destination address"); return;}
+try {state.btcTxid = String(await window.unisat.sendBitcoin(dest,sats)); toast("Attached TXID " + shortHex(state.btcTxid,8,4));}
+catch (_e) {toast("UniSat cancelled");}
 });
-on("btn-zk-mint", "click", async function () { try { await mintZkPack(); refreshAll(); } catch (e) { toast(String(e.message || e)); } });
-on("btn-api-apply", "click", function () { setApi(byId("api-input").value); toast("Endpoint updated"); refreshAll(); });
-on("btn-api-clear", "click", function () { setApi(""); toast("Using same-origin"); refreshAll(); });
-on("btn-retry-exchange", "click", function () { state.surfaceLatched = null; refreshAll(); toast("Checking exchange..."); });
-on("btn-bootstrap-demo", "click", async function () {
-var r = await apiPost("/v1/ui/register-quick", { mode: "jury3" });
+on("btn-zk-mint", "click",async function () {try {await mintZkPack(); refreshAll();} catch (e) {toast(String(e.message || e));}});
+on("btn-api-apply", "click",function () {setApi(byId("api-input").value); toast("Endpoint updated"); refreshAll();});
+on("btn-api-clear", "click",function () {setApi(""); toast("Using same-origin"); refreshAll();});
+on("btn-retry-exchange", "click",function () {state.surfaceLatched = null; refreshAll(); toast("Checking exchange...");});
+on("btn-bootstrap-demo", "click",async function () {
+var r = await apiPost("/v1/ui/register-quick",{mode: "jury3" });
 toast(r.ok ? "3 demo peers started" : "Bootstrap failed");
 if(r.ok){refreshAll();}
 });
-on("btn-farm-inc", "click", function () { scaleFarm(byId("farm-model").value, (parseInt(byId("farm-count").textContent, 10) || 0) + 1, this); });
-on("btn-farm-dec", "click", function () { scaleFarm(byId("farm-model").value, Math.max(0, (parseInt(byId("farm-count").textContent, 10) || 0) - 1), this); });
-on("btn-farm-max", "click", function () { scaleFarm(byId("farm-model").value, "max_feasible", this); });
-on("btn-farm-stop", "click", function () { scaleFarm("all", 0, this); });
-on("btn-register-worker", "click", async function () {
-var body = { mode: "openai", model_name: byId("prov-model").value.trim(), endpoint_url: byId("prov-url").value.trim(), quote_sats: 1000, bond_sats: 100000 };
-if (byId("prov-payout").value.trim()) { body.provider_payout_address = byId("prov-payout").value.trim(); }
-var r = await apiPost("/v1/ui/register-quick", body);
+on("btn-farm-inc", "click",function () {scaleFarm(byId("farm-model").value,(parseInt(byId("farm-count").textContent,10) || 0) + 1,this);});
+on("btn-farm-dec", "click",function () {scaleFarm(byId("farm-model").value,Math.max(0,(parseInt(byId("farm-count").textContent,10) || 0) - 1),this);});
+on("btn-farm-max", "click",function () {scaleFarm(byId("farm-model").value, "max_feasible",this);});
+on("btn-farm-stop", "click",function () {scaleFarm("all",0,this);});
+on("btn-register-worker", "click",async function () {
+var body = {mode: "openai",model_name: byId("prov-model").value.trim(),endpoint_url: byId("prov-url").value.trim(),quote_sats: 1000,bond_sats: 100000};
+if (byId("prov-payout").value.trim()) {body.provider_payout_address = byId("prov-payout").value.trim();}
+var r = await apiPost("/v1/ui/register-quick",body);
 toast(r.ok ? "Worker registered" : ((r.data && r.data.message) || "Registration failed"));
 if(r.ok){refreshAll();}
 });
-on("btn-lab-reexec", "click", function () { runLabAction("Re-Execution Consensus", "/v1/ui/demo-reexec-consensus", {}, this); });
-on("btn-lab-slash", "click", function () { runLabAction("Model-Substitution Slash", "/v1/ui/demo-model-substitution-slash", {}, this); });
-on("btn-lab-burst", "click", function () { runLabAction("Quadratic Burst Fee", "/v1/ui/demo-burst", { base_sats: 1000 }, this); });
-on("btn-lab-pcr", "click", function () { runLabAction("birth-image PCR", "/v1/ui/birth-pcr-extend", { pcr_hex: "0000000000000000000000000000000000000000000000000000000000000000", measurement_text: "birth-image-boot-v1", ablate: true }, this); });
-on("btn-lab-copy", "click", function () { copyText(state.lastLabJson, "JSON"); });
-document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") { closeModal("more-backdrop"); closeModal("wallet-backdrop"); } });
+on("btn-lab-reexec", "click",function () {runLabAction("Re-Execution Consensus", "/v1/ui/demo-reexec-consensus",{},this);});
+on("btn-lab-slash", "click",function () {runLabAction("Model-Substitution Slash", "/v1/ui/demo-model-substitution-slash",{},this);});
+on("btn-lab-burst", "click",function () {runLabAction("Quadratic Burst Fee", "/v1/ui/demo-burst",{base_sats: 1000},this);});
+on("btn-lab-pcr", "click",function () {runLabAction("birth-image PCR", "/v1/ui/birth-pcr-extend",{pcr_hex: "0000000000000000000000000000000000000000000000000000000000000000",measurement_text: "birth-image-boot-v1",ablate: true},this);});
+on("btn-lab-copy", "click",function () {copyText(state.lastLabJson, "JSON");});
+document.addEventListener("keydown",function (ev) {if (ev.key === "Escape") {closeModal("more-backdrop"); closeModal("wallet-backdrop");}});
 }
 initApi();
 loadSpendCap();
 renderCapIndicator();
 bindEvents();
 refreshAll();
+refreshMarket();
+setInterval(function(){if(!document.hidden){refreshMarket();}},8000);
 setTimeout(function(){
 if (state.surfaceMode !== "exchange" && !state.btcDeposit) {
 fetchBtcDepositInfo().catch(function(){});

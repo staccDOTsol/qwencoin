@@ -29,7 +29,11 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 DASH_PATH = HERE / "pay4inference_dash.html"
 TEST_PATH = Path(__file__).resolve()
-CANDOR_GATE = REPO_ROOT / "ethos-merge" / "candor-hygiene-gate" / "candor_hygiene_gate.py"
+CANDOR_GATE = (
+    REPO_ROOT / "ethos" / "candor-hygiene-gate" / "candor_hygiene_gate.py"
+    if (REPO_ROOT / "ethos" / "candor-hygiene-gate" / "candor_hygiene_gate.py").is_file()
+    else REPO_ROOT / "ethos-merge" / "candor-hygiene-gate" / "candor_hygiene_gate.py"
+)
 
 VOID_HTML_TAGS = frozenset(
     {
@@ -679,6 +683,7 @@ const localStorage = {
 
 // Mock server state driven per scenario
 let mockMarketSpot = 25;
+let mockBtcBalance = 0;
 let marketCalls = 0;
 let submitLog = [];
 let submitPlan = [];
@@ -694,7 +699,7 @@ async function mockFetch(url, opts) {
   if (u.includes("/infer/feed.json")) return reply(200, { envelopes: [] });
   if (u.includes("/graph/status.json")) return reply(200, { height: 14500, peers: 4 });
   if (u.includes("/api/v1/deposit/address")) return reply(200, { address: "bc1pqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq29274" });
-  if (u.includes("/api/v1/account")) return reply(200, { balances: { BTC: { spendable: 0 } } });
+  if (u.includes("/api/v1/account")) return reply(200, { balances: { BTC: { spendable: mockBtcBalance } } });
   if (u.includes("/infer/market.json")) {
     marketCalls += 1;
     return reply(200, { spot_sats: mockMarketSpot, chain_height: 14500, active_asks: 1, open_jobs: 0 });
@@ -823,7 +828,39 @@ async function clickSend(prompt) {
   if (feedTextC.includes("ticket_below_spot")) throw new Error("Raw ticket_below_spot leaked on insufficient cap!");
   if (!hasClass(byIdC["chat-feed"], "pay-card")) throw new Error("Expected calm .pay-card top-up state when remainingCap < spot_sats!");
 
-  console.log(JSON.stringify({ ok: true, scenarioA_spent: capA.spentSats, scenarioB_spent: capB.spentSats, scenarioC_payCard: true }));
+  // Scenario D: QR-code BTC deposit confirms on /api/v1/account -> auto-arms spendCap from 0 without double-counting
+  localStorage.removeItem("p4i-spend-cap");
+  const byIdD = {};
+  for (const id of allIds) { byIdD[id] = mkNode("div", id); }
+  const docD = Object.assign({}, document, { getElementById(id) { return byIdD[id] || (byIdD[id] = mkNode("div", id)); } });
+  const winD = Object.assign({}, win, { document: docD });
+  winD.window = winD;
+  mockMarketSpot = 25;
+  mockBtcBalance = 5000;
+  submitLog = [];
+  submitPlan = [
+    (t, reply) => {
+      jobsById[t.job_id] = { state: "settled", answer: "answer-qr-5000", spot_sats: 25, bit_exact: true, worker_pubkey: "1".repeat(64), verifier_pubkey: "2".repeat(64) };
+      return reply(201, { ok: true, job_id: t.job_id, spot_sats: 25 });
+    }
+  ];
+  vm.runInNewContext(scriptSrc, winD);
+  await flush(40);
+  // First click shows pay-card AND polls /api/v1/account -> sees 5000 sats and auto-arms spendCap
+  byIdD["prompt-input"].value = "hello qr deposit";
+  for (const fn of (byIdD["btn-send"].listeners.click || [])) { await fn(); }
+  await flush(40);
+  const capD1 = JSON.parse(localStorage.getItem("p4i-spend-cap") || "{}");
+  if (capD1.capSats !== 5000) throw new Error("QR deposit did not auto-arm capSats=5000, got " + capD1.capSats);
+  // Now sending actually submits and settles cleanly!
+  byIdD["prompt-input"].value = "hello qr chat";
+  for (const fn of (byIdD["btn-send"].listeners.click || [])) { await fn(); }
+  await flush(40);
+  if (submitLog.length !== 1) throw new Error("Expected 1 submit after QR credit, got " + submitLog.length);
+  const capD2 = JSON.parse(localStorage.getItem("p4i-spend-cap") || "{}");
+  if (capD2.capSats !== 5000 || capD2.spentSats !== 25) throw new Error("Bad cap after QR chat: " + JSON.stringify(capD2));
+
+  console.log(JSON.stringify({ ok: true, scenarioA_spent: capA.spentSats, scenarioB_spent: capB.spentSats, scenarioC_payCard: true, scenarioD_qrCap: capD2.capSats, scenarioD_qrSpent: capD2.spentSats }));
 })().catch(e => { console.error(e); process.exit(1); });
 '''
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -846,6 +883,8 @@ async function clickSend(prompt) {
             self.assertEqual(res["scenarioA_spent"], 50)
             self.assertEqual(res["scenarioB_spent"], 550)
             self.assertTrue(res["scenarioC_payCard"])
+            self.assertEqual(res["scenarioD_qrCap"], 5000)
+            self.assertEqual(res["scenarioD_qrSpent"], 25)
 
 
 if __name__ == "__main__":

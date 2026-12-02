@@ -88,6 +88,12 @@ ENDPOINTS_MAP: dict[str, str] = {
     "jobs": "/infer/jobs.json",
     "providers": "/infer/providers.json",
     "feed": "/infer/feed.json",
+    "market": "/infer/market.json",
+    "mempool": "/infer/mempool",
+    "job": "/infer/job/<job_id>",
+    "submit": "/infer/submit",
+    "ask": "/infer/ask",
+    "settle": "/infer/settle",
     "graph_status": "/graph/status.json",
     "graph_feed": "/graph/feed.json",
     "graph_identities": "/graph/identities.json",
@@ -1007,7 +1013,7 @@ def build_status(source: Any, mempool_dir: Path | str | None = None) -> dict[str
     }
 
 
-def build_jobs(source: Any, query: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_jobs(source: Any, query: dict[str, Any] | None = None, mempool_dir: Path | str | None = None) -> dict[str, Any]:
     """Build `/infer/jobs.json` payload with optional `?count`, `?state`, `?job_id`, `?model` filters."""
     idx, snap, chain, _ = _get_indexed(source)
     height, _, _, updated = _chain_meta(snap, chain)
@@ -1016,7 +1022,14 @@ def build_jobs(source: Any, query: dict[str, Any] | None = None) -> dict[str, An
     job_id_f = _query_first(query, "job_id", "").strip()
     model_f = _query_first(query, "model", "").strip().lower()
 
-    jobs = idx["jobs"]
+    jobs = list(idx["jobs"])
+    if mempool_dir is not None and _p4i is not None:
+        try:
+            seen_ids = {j["job_id"] for j in jobs}
+            native = [j for j in _native_jobs_list(_store(mempool_dir)) if j["job_id"] not in seen_ids]
+            jobs = native + jobs
+        except Exception:  # noqa: BLE001
+            pass
     if job_id_f:
         jobs = [j for j in jobs if j["job_id"] == job_id_f]
     if state_f:
@@ -1048,8 +1061,8 @@ def build_jobs(source: Any, query: dict[str, Any] | None = None) -> dict[str, An
     }
 
 
-def build_providers(source: Any, query: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Build `/infer/providers.json` payload from bonded Graph identities + announced capabilities."""
+def build_providers(source: Any, query: dict[str, Any] | None = None, mempool_dir: Path | str | None = None) -> dict[str, Any]:
+    """Build `/infer/providers.json` payload from bonded Graph identities + live p4i_ask providers."""
     idx, snap, chain, _ = _get_indexed(source)
     height, _, _, updated = _chain_meta(snap, chain)
     count = _clamp_count(query, default=100, maximum=500)
@@ -1057,14 +1070,21 @@ def build_providers(source: Any, query: dict[str, Any] | None = None) -> dict[st
     model_f = _query_first(query, "model", "").strip().lower()
     weights_f = _query_first(query, "weights", "").strip().lower()
 
-    provs = idx["providers"]
+    provs = [dict(p, models=list(p.get("models") or [])) for p in idx["providers"]]
+    announced_count = idx["announced_providers_count"]
+    if mempool_dir is not None and _p4i is not None:
+        try:
+            provs, announced_count = _merge_native_providers(provs, _store(mempool_dir))
+        except Exception:  # noqa: BLE001
+            pass
     if bonded_only:
         provs = [p for p in provs if p["bonded"]]
     if model_f:
         provs = [
             p
             for p in provs
-            if any(model_f in m["model_id"].lower() for m in p["models"])
+            if model_f in str(p.get("model_id") or "").lower()
+            or any(model_f in m["model_id"].lower() for m in p["models"])
         ]
     if weights_f:
         provs = [
@@ -1082,7 +1102,7 @@ def build_providers(source: Any, query: dict[str, Any] | None = None) -> dict[st
         "updated": updated,
         "total": len(provs),
         "bonded_count": idx["bonded_providers_count"],
-        "announced_count": idx["announced_providers_count"],
+        "announced_count": announced_count,
         "returned": len(sliced),
         "filters": {
             "count": count,
@@ -1421,8 +1441,201 @@ def build_market(source: Any, mempool_dir: Path | str | None = None) -> dict[str
 
 
 def _market_summary(m: dict[str, Any]) -> dict[str, Any]:
-    keys = ("spot_sats", "idle_floor_sats", "busy_slots", "queue_depth", "total_slots", "active_asks", "mode", "split")
+    keys = (
+        "spot_sats",
+        "idle_floor_sats",
+        "busy_slots",
+        "queue_depth",
+        "total_slots",
+        "active_asks",
+        "open_jobs",
+        "settled_jobs",
+        "slashed_jobs",
+        "mode",
+        "split",
+    )
     return {k: m[k] for k in keys}
+
+
+def _native_jobs_list(st: _P4IStore) -> list[dict[str, Any]]:
+    """Read-only view of native p4i/v2 mempool jobs (settled, slashed, and live open) formatted for `/infer/jobs.json`."""
+    now = int(time.time())
+    rows: list[dict[str, Any]] = []
+    with st.lock:
+        raw_jobs = [dict(j) for j in st.mp._jobs.values()]
+        meta_snap = {k: dict(v) for k, v in st.meta.items()}
+        res_snap = {k: dict(v) for k, v in st.results.items()}
+        asks_by_pk = {k: dict(v) for k, v in st.asks.items()}
+    for j in raw_jobs:
+        jid = str(j.get("job_id") or "")
+        if not jid:
+            continue
+        status = str(j.get("status") or "open")
+        sub_ts = _safe_int(j.get("submitted_ts"), 0)
+        if status == "open" and sub_ts > 0 and now - sub_ts > OPEN_JOB_TTL_S:
+            continue
+        meta = meta_snap.get(jid, {})
+        res = res_snap.get(jid, {})
+        worker_obj = res.get("worker") if isinstance(res.get("worker"), dict) else {}
+        verifier_obj = res.get("verifier") if isinstance(res.get("verifier"), dict) else {}
+        worker_pk = str(worker_obj.get("pubkey") or j.get("worker_pubkey") or "")
+        verifier_pk = str(verifier_obj.get("pubkey") or j.get("verifier_pubkey") or meta.get("assigned_verifier") or "")
+        ask_info = asks_by_pk.get(worker_pk, {})
+        if status == "settled":
+            state = "CONSENSUS_VERIFIED_SETTLED"
+        elif status == "slashed":
+            state = "MODEL_SUBSTITUTION_SLASHED"
+        else:
+            state = "OPEN"
+        ts = _safe_int(res.get("settled_ts") or j.get("settled_ts") or sub_ts, 0)
+        rows.append(
+            {
+                "job_id": jid,
+                "protocol": _p4i.VERSION,
+                "state": state,
+                "verdict": state,
+                "settled": status == "settled",
+                "rail": "p4i/v2-native",
+                "buyer_pubkey": str(j.get("buyer_pubkey") or ""),
+                "worker_pubkey": worker_pk,
+                "worker_id": _safe_str(worker_obj.get("name") or ask_info.get("worker_name") or worker_pk[:12], 128),
+                "verifier_pubkey": verifier_pk,
+                "advertised_model_id": _safe_str(ask_info.get("model"), 128),
+                "model_weights_sha256": "",
+                "chat_template_sha256": "",
+                "context_sha256": str(j.get("prompt_sha256") or ""),
+                "output_sha256": str(res.get("output_sha256") or ""),
+                "pogt_root": "",
+                "spot_sats": _safe_int(meta.get("spot_sats"), 0),
+                "bounty_sats": _safe_int(meta.get("spot_sats"), 0),
+                "verify_mode": _safe_str(res.get("verify_mode"), 32),
+                "bit_exact": res.get("bit_exact"),
+                "latency_ms": _safe_opt_int(res.get("latency_ms")),
+                "settlement": res.get("settlement"),
+                "created_time": _iso_utc(sub_ts) if sub_ts else "",
+                "updated_time": _iso_utc(ts) if ts else "",
+                "timestamp": ts,
+            }
+        )
+    rows.sort(key=lambda r: (-r["timestamp"], r["job_id"]))
+    return rows
+
+
+def _merge_native_providers(provs: list[dict[str, Any]], st: _P4IStore) -> tuple[list[dict[str, Any]], int]:
+    """Merge live `p4i_ask` workers and native settlement tallies into `/infer/providers.json`."""
+    now = int(time.time())
+    with st.lock:
+        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
+        res_vals = [dict(v) for v in st.results.values()]
+    stats: dict[str, dict[str, int]] = {}
+    for res in res_vals:
+        w = (res.get("worker") or {}).get("pubkey") if isinstance(res.get("worker"), dict) else None
+        v = (res.get("verifier") or {}).get("pubkey") if isinstance(res.get("verifier"), dict) else None
+        settle = res.get("settlement") if isinstance(res.get("settlement"), dict) else {}
+        is_slashed = res.get("state") == "slashed"
+        if isinstance(w, str) and w:
+            s = stats.setdefault(w.lower(), {"completed": 0, "slashed": 0, "earned": 0})
+            if is_slashed:
+                s["slashed"] += 1
+            else:
+                s["completed"] += 1
+                s["earned"] += _safe_int(settle.get("worker_sats"), 0)
+        if isinstance(v, str) and v and not is_slashed:
+            sv = stats.setdefault(v.lower(), {"completed": 0, "slashed": 0, "earned": 0})
+            sv["completed"] += 1
+            sv["earned"] += _safe_int(settle.get("verifier_sats"), 0)
+
+    by_key = {str(p.get("provider_key") or "").lower(): p for p in provs}
+    for pk, st_counts in stats.items():
+        if pk in by_key:
+            p = by_key[pk]
+            p["jobs_completed"] = _safe_int(p.get("jobs_completed"), 0) + st_counts["completed"]
+            p["jobs_slashed"] = _safe_int(p.get("jobs_slashed"), 0) + st_counts["slashed"]
+            p["earned_sats"] = _safe_int(p.get("earned_sats"), 0) + st_counts["earned"]
+
+    for ask in fresh:
+        pk = str(ask.get("provider_pubkey") or "").lower()
+        if not pk:
+            continue
+        model_name = _safe_str(ask.get("model"), 128)
+        worker_name = _safe_str(ask.get("worker_name"), 128) or pk[:12]
+        ask_sats = _safe_int(ask.get("ask_sats"), 0)
+        idle_s = _slots(ask.get("idle_slots"))
+        busy_s = _slots(ask.get("busy_slots"))
+        st_counts = stats.get(pk, {"completed": 0, "slashed": 0, "earned": 0})
+        model_entry = {
+            "model_id": model_name,
+            "model_weights_sha256": "",
+            "chat_template_sha256": "",
+            "price_per_1k_sats": ask_sats,
+            "supports_p4i_v2": True,
+            "source": "live_p4i_ask",
+        }
+        if pk in by_key:
+            p = by_key[pk]
+            p["announced_p4i"] = True
+            p["live_ask"] = True
+            p["ask_sats"] = ask_sats
+            p["idle_slots"] = idle_s
+            p["busy_slots"] = busy_s
+            p["last_announced_time"] = _iso_utc(_safe_int(ask.get("ts"), now))
+            if model_name and not p.get("model_id"):
+                p["model_id"] = model_name
+            if model_name and not any(m.get("model_id") == model_name for m in p["models"]):
+                p["models"].insert(0, model_entry)
+        else:
+            rec = {
+                "provider_key": pk,
+                "name": worker_name,
+                "standing": "active_ask",
+                "bonded": False,
+                "at_stake_sats": 0,
+                "own_bond_sats": 0,
+                "vouched_on_it_sats": 0,
+                "lost_to_slashes_sats": 0,
+                "active_bonds_count": 0,
+                "graph_posts": 0,
+                "attestations_checked": 0,
+                "attestations_valid": 0,
+                "attestations_false": 0,
+                "announced_p4i": True,
+                "live_ask": True,
+                "ask_sats": ask_sats,
+                "idle_slots": idle_s,
+                "busy_slots": busy_s,
+                "models": [model_entry] if model_name else [],
+                "p4i_activity": {"commits": 0, "reveals": st_counts["completed"], "reexecs": 0, "disputes": 0, "slashes": st_counts["slashed"]},
+                "last_announced_height": None,
+                "last_announced_time": _iso_utc(_safe_int(ask.get("ts"), now)),
+                "profile_url": f"/graph/id/{pk}",
+                "provider_id": worker_name,
+                "handle": worker_name,
+                "model_id": model_name,
+                "model_weights_sha256": "",
+                "chat_template_sha256": "",
+                "bond_sats": 0,
+                "stake_sats": 0,
+                "bond_address": pk,
+                "jobs_completed": st_counts["completed"],
+                "jobs_slashed": st_counts["slashed"],
+                "earned_sats": st_counts["earned"],
+                "status": "ACTIVE",
+            }
+            provs.append(rec)
+            by_key[pk] = rec
+
+    provs.sort(
+        key=lambda p: (
+            not bool(p.get("live_ask")),
+            not bool(p.get("announced_p4i")),
+            not bool(p.get("bonded")),
+            -_safe_int(p.get("at_stake_sats"), 0),
+            -_safe_int(p.get("jobs_completed"), 0),
+            str(p.get("provider_key") or ""),
+        )
+    )
+    announced_count = sum(1 for p in provs if p.get("announced_p4i"))
+    return provs, announced_count
 
 
 def build_mempool(source: Any, query: dict[str, Any] | None = None, mempool_dir: Path | str | None = None) -> dict[str, Any]:
@@ -1801,14 +2014,15 @@ def dispatch_infer(
 
         json_handlers = {
             "/infer/status.json": lambda: build_status(source, mempool_dir),
-            "/infer/jobs.json": lambda: build_jobs(source, query),
-            "/infer/providers.json": lambda: build_providers(source, query),
+            "/infer/jobs.json": lambda: build_jobs(source, query, mempool_dir),
+            "/infer/providers.json": lambda: build_providers(source, query, mempool_dir),
             "/infer/feed.json": lambda: build_feed(source, query),
         }
         fn = json_handlers.get(norm_path)
         if fn is not None:
             payload = fn()
-            cache_ctrl = "public, max-age=10" if payload.get("graph_ready") and norm_path != "/infer/status.json" else "no-store"
+            has_live_mp = mempool_dir is not None and norm_path in ("/infer/status.json", "/infer/jobs.json", "/infer/providers.json")
+            cache_ctrl = "public, max-age=10" if payload.get("graph_ready") and not has_live_mp and norm_path != "/infer/status.json" else "no-store"
             body = json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
             return (
                 200,

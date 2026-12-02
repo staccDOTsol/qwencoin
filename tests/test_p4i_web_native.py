@@ -335,8 +335,19 @@ class Http(unittest.TestCase):
         # size cap is enforced before the body is read
         self.assertEqual(self.call("POST", "/infer/submit", raw=b"x" * (32 * 1024 + 1))[0], 413)
         self.assertEqual(self.call("POST", "/infer/submit", raw=b"")[0], 400)
-        # existing routes untouched
-        self.assertEqual(self.call("GET", "/infer/jobs.json")[0], 200)
+        # existing routes untouched & now expose live native mempool jobs + active p4i_ask providers
+        code_j, _, body_j = self.call("GET", "/infer/jobs.json")
+        self.assertEqual(code_j, 200)
+        jobs_j = json.loads(body_j)
+        self.assertTrue(any(j["job_id"] == "job-http" and j["state"] == "CONSENSUS_VERIFIED_SETTLED" for j in jobs_j["jobs"]))
+        code_p, _, body_p = self.call("GET", "/infer/providers.json")
+        self.assertEqual(code_p, 200)
+        provs_p = json.loads(body_p)
+        self.assertGreaterEqual(provs_p["announced_count"], 1)
+        self.assertTrue(any(p.get("live_ask") and p.get("ask_sats") == 25 and p.get("jobs_completed", 0) >= 1 for p in provs_p["providers"]))
+        st_j = json.loads(self.call("GET", "/infer/status.json")[2])
+        self.assertEqual(st_j["market"]["settled_jobs"], 1)
+        self.assertIn("market", st_j["endpoints"])
         self.assertEqual(self.call("GET", "/robots.txt")[0], 200)
 
 

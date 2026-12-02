@@ -110,6 +110,7 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
 .small{font-size:.78rem}
 .mt-10{margin-top:10px}
 .mb-10{margin-bottom:10px}
+.pay-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:340px}.pay-amt{font-family:var(--mono);font-size:.86rem;font-weight:600;color:var(--text);letter-spacing:-.01em}.qr-box{background:#FFFFFF;padding:12px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 18px rgba(0,0,0,0.35)}.qr-box svg{display:block;width:184px;height:184px}.addr-copy{width:100%;appearance:none;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:9px 11px;color:var(--text-2);font-family:var(--mono);font-size:.73rem;word-break:break-all;text-align:center;cursor:pointer;transition:.14s ease}.addr-copy:hover{border-color:var(--border-strong);color:var(--text)}.pay-foot{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.76rem;color:var(--muted)}.pay-link{color:var(--muted);text-decoration:none}.pay-link:hover{color:var(--text)}
 .hidden{display:none!important}
 </style>
 </head>
@@ -126,13 +127,13 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
     </span>
   </div>
   <div class="top-right">
-    <button id="btn-wallet" class="btn" type="button">Wallet</button>
+    <button id="btn-wallet" class="btn" type="button">Deposit BTC</button>
     <button id="btn-drawer" class="btn btn-icon" type="button" aria-label="More options and verification tools" title="Node, Farm, Proofs &amp; About">&middot;&middot;&middot;</button>
   </div>
 </header>
 
 <main id="stage" class="stage empty">
-  <h1 class="hero-title">Ask. Verified by a second peer.</h1>
+  <h1 class="hero-title">Ask.</h1>
 
   <div id="chat-feed" class="chat-feed" aria-live="polite"></div>
 
@@ -140,16 +141,16 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
     <textarea id="prompt-input" rows="2" placeholder="Ask anything..."></textarea>
     <div class="composer-foot">
       <div class="composer-meta">
-        <select id="model-select" class="model-select" aria-label="Model">
+        <select id="model-select" class="model-select hidden" aria-label="Model">
           <option value="farm:inkling-iq4">Inkling-IQ4</option>
         </select>
-        <span id="composer-hint" class="quiet-hint">Auto-verified &middot; Free stamp</span>
+        <span id="composer-hint" class="quiet-hint"></span>
       </div>
       <button id="btn-send" class="btn btn-primary" type="button">Send</button>
     </div>
   </div>
 
-  <div class="chips" id="quick-chips">
+  <div class="chips hidden" id="quick-chips">
     <button class="chip" type="button" data-preset="chain">Check chain</button>
     <button class="chip" type="button" data-preset="hash">Hash proof</button>
     <button class="chip" type="button" data-preset="pcr">Verify PCR</button>
@@ -288,23 +289,17 @@ input[type="text"],input[type="number"],input[type="url"],.input-sel{width:100%;
 </div>
 </aside>
 
-<div id="wallet-backdrop" class="backdrop center" aria-hidden="true" role="dialog" aria-label="Connect Bitcoin Wallet">
+<div id="wallet-backdrop" class="backdrop center" aria-hidden="true" role="dialog" aria-label="Deposit BTC">
 <div class="modal">
-<div class="panel-head"><span class="panel-title">Bitcoin Wallet</span><button id="btn-wallet-close" class="btn btn-sm" type="button">Close</button></div>
+<div class="panel-head"><span id="wallet-modal-title" class="panel-title">Deposit BTC</span><button id="btn-wallet-close" class="btn btn-sm" type="button">Close</button></div>
 <div class="drawer-body">
-<div class="row mb-10">
-<span class="small muted">Role</span>
-<div class="row-wrap">
-<button id="wrole-buyer" class="btn btn-sm btn-green" type="button">Buyer</button>
-<button id="wrole-provider" class="btn btn-sm" type="button">Provider</button>
-</div>
-</div>
 <div id="wallet-active-card" class="card hidden">
 <div class="row"><strong id="wallet-active-label" class="small">Connected</strong><button id="btn-wallet-disconnect" class="btn btn-sm btn-rose" type="button">Disconnect</button></div>
 <div id="wallet-active-addr" class="small mono muted mt-10" style="word-break:break-all;"></div>
 </div>
-<div id="wallet-list"></div>
-<p class="small muted mt-10" style="margin-bottom:0;">No wallet needed — free local compute stamps work automatically.</p>
+<div id="btc-deposit-slot"></div>
+<div id="wallet-list" class="hidden"></div>
+<div class="hidden"><button id="wrole-buyer" type="button">Buyer</button><button id="wrole-provider" type="button">Provider</button></div>
 </div>
 </div>
 </div>
@@ -420,6 +415,311 @@ function bytesToHex(arr) {
   }
   return s;
 }
+
+/* Pure-JS BIP-340 Schnorr Signer (matches aichat.fyi QWG_E2EE.signApiRequest bit-for-bit) */
+var SECP_P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+var SECP_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+var SECP_G = [
+  0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n,
+  0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n
+];
+function bnMod(a, m) { var r = a % m; return r >= 0n ? r : r + m; }
+function bnPow(b, e, m) { var r = 1n; b = bnMod(b, m); while (e > 0n) { if (e & 1n) { r = (r * b) % m; } b = (b * b) % m; e >>= 1n; } return r; }
+function bnInv(a, m) { return bnPow(a, m - 2n, m); }
+function ptAdd(p1, p2) {
+  if (!p1) { return p2; }
+  if (!p2) { return p1; }
+  var x1 = p1[0], y1 = p1[1], x2 = p2[0], y2 = p2[1], lam;
+  if (x1 === x2) {
+    if (bnMod(y1 + y2, SECP_P) === 0n) { return null; }
+    lam = bnMod(3n * x1 * x1 * bnInv(2n * y1, SECP_P), SECP_P);
+  } else {
+    lam = bnMod((y2 - y1) * bnInv(bnMod(x2 - x1, SECP_P), SECP_P), SECP_P);
+  }
+  var x3 = bnMod(lam * lam - x1 - x2, SECP_P);
+  return [x3, bnMod(lam * (x1 - x3) - y1, SECP_P)];
+}
+function ptMul(k, pt) {
+  k = bnMod(k, SECP_N);
+  var r = null, a = pt || SECP_G;
+  while (k > 0n) { if (k & 1n) { r = ptAdd(r, a); } a = ptAdd(a, a); k >>= 1n; }
+  return r;
+}
+function hexToBytes(h) {
+  var out = new Uint8Array(h.length >> 1);
+  for (var i = 0; i < out.length; i++) { out[i] = parseInt(h.substr(i * 2, 2), 16); }
+  return out;
+}
+function bytesToBn(b) { var n = 0n; for (var i = 0; i < b.length; i++) { n = (n << 8n) | BigInt(b[i]); } return n; }
+function bnTo32(n) { var h = n.toString(16); while (h.length < 64) { h = "0" + h; } return hexToBytes(h); }
+function concatBytes(arrs) {
+  var total = 0; for (var i = 0; i < arrs.length; i++) { total += arrs[i].length; }
+  var out = new Uint8Array(total), pos = 0;
+  for (var j = 0; j < arrs.length; j++) { out.set(arrs[j], pos); pos += arrs[j].length; }
+  return out;
+}
+function taggedHash(tag, msgBytes) {
+  var th = sha256Bytes(tag);
+  return sha256Bytes(concatBytes([th, th, msgBytes]));
+}
+function schnorrPubX(secBytes) { return bnTo32(ptMul(bytesToBn(secBytes), SECP_G)[0]); }
+function schnorrSign(secBytes, msgBytes) {
+  var d0 = bytesToBn(secBytes);
+  var P = ptMul(d0, SECP_G);
+  var d = (P[1] & 1n) ? (SECP_N - d0) : d0;
+  var px = bnTo32(P[0]);
+  var aux = new Uint8Array(32);
+  if (window.crypto && window.crypto.getRandomValues) { window.crypto.getRandomValues(aux); }
+  var tH = taggedHash("BIP0340/aux", aux), dB = bnTo32(d), t = new Uint8Array(32);
+  for (var i = 0; i < 32; i++) { t[i] = dB[i] ^ tH[i]; }
+  var k0 = bnMod(bytesToBn(taggedHash("BIP0340/nonce", concatBytes([t, px, msgBytes]))), SECP_N);
+  if (k0 === 0n) { k0 = 1n; }
+  var R = ptMul(k0, SECP_G);
+  var k = (R[1] & 1n) ? (SECP_N - k0) : k0;
+  var rx = bnTo32(R[0]);
+  var e = bnMod(bytesToBn(taggedHash("BIP0340/challenge", concatBytes([rx, px, msgBytes]))), SECP_N);
+  return concatBytes([rx, bnTo32(bnMod(k + e * d, SECP_N))]);
+}
+function getPersistentSecHex() {
+  try {
+    var existing = localStorage.getItem("qwg-wallet-sec");
+    if (existing && /^[0-9a-f]{64}$/i.test(existing)) { return existing.toLowerCase(); }
+    var fresh = randHex(32);
+    localStorage.setItem("qwg-wallet-sec", fresh);
+    return fresh;
+  } catch (_e) {
+    if (!state._ephemeralSec) { state._ephemeralSec = randHex(32); }
+    return state._ephemeralSec;
+  }
+}
+function signAichatApi(method, path, bodyStr) {
+  var sec = hexToBytes(getPersistentSecHex());
+  var pub = bytesToHex(schnorrPubX(sec));
+  var exp = String(Math.floor(Date.now() / 1000) + 60);
+  state.apiNonce = (state.apiNonce || 0) + 1;
+  var nonce = String(Date.now()) + String(state.apiNonce);
+  var bodyH = bytesToHex(sha256Bytes(bodyStr || ""));
+  var line = String(method || "GET").toUpperCase() + "\n" + String(path || "/") + "\n" + exp + "\n" + nonce + "\n" + bodyH;
+  var sig = bytesToHex(schnorrSign(sec, new TextEncoder().encode(line)));
+  return { "X-API-KEY": pub, "X-API-EXPIRES": exp, "X-API-NONCE": nonce, "X-API-SIGNATURE": sig };
+}
+function aichatOrigin() {
+  try {
+    if (window.location && /(^|\.)aichat\.fyi$/i.test(window.location.hostname)) { return ""; }
+  } catch (_e) {}
+  return "https://aichat.fyi";
+}
+
+/* Pure-JS ISO/IEC 18004 QR Code Encoder (Byte Mode, ECC Level L, Versions 1..10, pure SVG DOM) */
+var QR_SPECS = [
+  null,
+  [19, 7, 1, []], [34, 10, 1, [6, 18]], [55, 15, 1, [6, 22]], [80, 20, 1, [6, 26]],
+  [108, 26, 1, [6, 30]], [136, 18, 2, [6, 34]], [156, 20, 2, [6, 22, 38]],
+  [194, 24, 2, [6, 24, 42]], [232, 30, 2, [6, 26, 46]], [274, 18, 4, [6, 28, 50]]
+];
+var QR_EXP = new Uint8Array(512), QR_LOG = new Uint8Array(256);
+(function initQrGf() {
+  var x = 1;
+  for (var i = 0; i < 255; i++) { QR_EXP[i] = x; QR_LOG[x] = i; x <<= 1; if (x & 256) { x ^= 0x11d; } }
+  for (var j = 255; j < 512; j++) { QR_EXP[j] = QR_EXP[j - 255]; }
+})();
+function qrGfMul(a, b) { return (a === 0 || b === 0) ? 0 : QR_EXP[QR_LOG[a] + QR_LOG[b]]; }
+function qrRsGen(deg) {
+  var g = [1];
+  for (var i = 0; i < deg; i++) {
+    var nxt = new Array(g.length + 1).fill(0);
+    for (var j = 0; j < g.length; j++) { nxt[j] ^= g[j]; nxt[j + 1] ^= qrGfMul(g[j], QR_EXP[i]); }
+    g = nxt;
+  }
+  return g;
+}
+function qrRsRem(data, ecLen) {
+  var gen = qrRsGen(ecLen), rem = new Uint8Array(ecLen);
+  for (var i = 0; i < data.length; i++) {
+    var factor = data[i] ^ rem[0];
+    for (var j = 0; j < ecLen - 1; j++) { rem[j] = rem[j + 1] ^ qrGfMul(gen[j + 1], factor); }
+    rem[ecLen - 1] = qrGfMul(gen[ecLen], factor);
+  }
+  return rem;
+}
+function qrFormatBits(mask) {
+  var data = (1 << 3) | mask;
+  var rem = data;
+  for (var i = 0; i < 10; i++) { rem = (rem << 1) ^ ((rem >>> 9) * 0x537); }
+  return ((data << 10) | rem) ^ 0x5412;
+}
+function qrVersionBits(ver) {
+  var rem = ver;
+  for (var i = 0; i < 12; i++) { rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25); }
+  return (ver << 12) | rem;
+}
+function encodeQrMatrix(text) {
+  var bytes = new TextEncoder().encode(String(text));
+  var ver = 1;
+  while (ver < QR_SPECS.length && bytes.length > QR_SPECS[ver][0] - (ver >= 10 ? 3 : 2)) { ver++; }
+  if (ver >= QR_SPECS.length) { throw new Error("QR payload too long"); }
+  var spec = QR_SPECS[ver], dataCap = spec[0], ecPerBlk = spec[1], numBlks = spec[2], align = spec[3];
+  var bits = [];
+  function pushBits(val, len) { for (var i = len - 1; i >= 0; i--) { bits.push((val >>> i) & 1); } }
+  pushBits(0x4, 4);
+  pushBits(bytes.length, ver >= 10 ? 16 : 8);
+  for (var bi = 0; bi < bytes.length; bi++) { pushBits(bytes[bi], 8); }
+  var maxBits = dataCap * 8;
+  for (var ti = 0; ti < 4 && bits.length < maxBits; ti++) { bits.push(0); }
+  while (bits.length % 8 !== 0) { bits.push(0); }
+  var cw = [];
+  for (var ci = 0; ci < bits.length; ci += 8) {
+    var v = 0; for (var k = 0; k < 8; k++) { v = (v << 1) | bits[ci + k]; }
+    cw.push(v);
+  }
+  var pad = [0xec, 0x11], pi = 0;
+  while (cw.length < dataCap) { cw.push(pad[pi++ & 1]); }
+  var shortBlks = numBlks - (dataCap % numBlks), shortLen = Math.floor(dataCap / numBlks);
+  var dBlks = [], eBlks = [], off = 0;
+  for (var b = 0; b < numBlks; b++) {
+    var blen = shortLen + (b >= shortBlks ? 1 : 0);
+    var blk = cw.slice(off, off + blen);
+    off += blen;
+    dBlks.push(blk);
+    eBlks.push(qrRsRem(blk, ecPerBlk));
+  }
+  var stream = [];
+  var maxD = shortLen + (dataCap % numBlks ? 1 : 0);
+  for (var di = 0; di < maxD; di++) { for (var db = 0; db < numBlks; db++) { if (di < dBlks[db].length) { stream.push(dBlks[db][di]); } } }
+  for (var ei = 0; ei < ecPerBlk; ei++) { for (var eb = 0; eb < numBlks; eb++) { stream.push(eBlks[eb][ei]); } }
+
+  var sz = ver * 4 + 17;
+  var mat = [], fn = [];
+  for (var r = 0; r < sz; r++) { mat.push(new Uint8Array(sz)); fn.push(new Uint8Array(sz)); }
+  function setFn(x, y, dark) { if (x >= 0 && y >= 0 && x < sz && y < sz) { mat[y][x] = dark ? 1 : 0; fn[y][x] = 1; } }
+  function drawFinder(cx, cy) {
+    for (var dy = -4; dy <= 4; dy++) {
+      for (var dx = -4; dx <= 4; dx++) {
+        var dist = Math.max(Math.abs(dx), Math.abs(dy));
+        setFn(cx + dx, cy + dy, dist !== 2 && dist !== 4);
+      }
+    }
+  }
+  drawFinder(3, 3); drawFinder(sz - 4, 3); drawFinder(3, sz - 4);
+  for (var t = 0; t < sz; t++) {
+    if (!fn[6][t]) { setFn(t, 6, (t & 1) === 0); }
+    if (!fn[t][6]) { setFn(6, t, (t & 1) === 0); }
+  }
+  for (var ai = 0; ai < align.length; ai++) {
+    for (var aj = 0; aj < align.length; aj++) {
+      var ax = align[ai], ay = align[aj];
+      if (fn[ay][ax]) { continue; }
+      for (var dy2 = -2; dy2 <= 2; dy2++) {
+        for (var dx2 = -2; dx2 <= 2; dx2++) {
+          setFn(ax + dx2, ay + dy2, Math.max(Math.abs(dx2), Math.abs(dy2)) !== 1);
+        }
+      }
+    }
+  }
+  setFn(8, sz - 8, 1);
+  for (var f = 0; f < 9; f++) { if (!fn[8][f]) { fn[8][f] = 1; } if (!fn[f][8]) { fn[f][8] = 1; } }
+  for (var f2 = 0; f2 < 8; f2++) { fn[8][sz - 1 - f2] = 1; fn[sz - 1 - f2][8] = 1; }
+  if (ver >= 7) {
+    var vb = qrVersionBits(ver);
+    for (var vi = 0; vi < 18; vi++) {
+      var bit = (vb >>> vi) & 1, a = sz - 11 + (vi % 3), b2 = Math.floor(vi / 3);
+      setFn(a, b2, bit); setFn(b2, a, bit);
+    }
+  }
+  var bitIdx = 0, totalBits = stream.length * 8;
+  for (var right = sz - 1; right >= 1; right -= 2) {
+    if (right === 6) { right = 5; }
+    for (var vert = 0; vert < sz; vert++) {
+      var upward = (((right + 1) & 2) === 0);
+      var y = upward ? (sz - 1 - vert) : vert;
+      for (var j = 0; j < 2; j++) {
+        var x = right - j;
+        if (!fn[y][x]) {
+          var dark = false;
+          if (bitIdx < totalBits) { dark = ((stream[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1) === 1; bitIdx++; }
+          mat[y][x] = dark ? 1 : 0;
+        }
+      }
+    }
+  }
+  function applyMask(m) {
+    var g = mat.map(function (row) { return row.slice(); });
+    for (var y = 0; y < sz; y++) {
+      for (var x = 0; x < sz; x++) {
+        if (fn[y][x]) { continue; }
+        var inv = false;
+        if (m === 0) { inv = (x + y) % 2 === 0; }
+        else if (m === 1) { inv = y % 2 === 0; }
+        else if (m === 2) { inv = x % 3 === 0; }
+        else if (m === 3) { inv = (x + y) % 3 === 0; }
+        else if (m === 4) { inv = (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0; }
+        else if (m === 5) { inv = ((x * y) % 2 + (x * y) % 3) === 0; }
+        else if (m === 6) { inv = (((x * y) % 2 + (x * y) % 3) % 2) === 0; }
+        else { inv = (((x + y) % 2 + (x * y) % 3) % 2) === 0; }
+        if (inv) { g[y][x] ^= 1; }
+      }
+    }
+    var fb = qrFormatBits(m);
+    for (var i = 0; i <= 5; i++) { g[8][i] = (fb >>> (14 - i)) & 1; }
+    g[8][7] = (fb >>> 8) & 1; g[8][8] = (fb >>> 7) & 1; g[7][8] = (fb >>> 6) & 1;
+    for (var i2 = 9; i2 < 15; i2++) { g[14 - i2][8] = (fb >>> (14 - i2)) & 1; }
+    for (var i3 = 0; i3 < 8; i3++) { g[8][sz - 1 - i3] = (fb >>> i3) & 1; }
+    for (var i4 = 8; i4 < 15; i4++) { g[sz - 15 + i4][8] = (fb >>> i4) & 1; }
+    return g;
+  }
+  function penalty(g) {
+    var score = 0, darks = 0;
+    for (var y = 0; y < sz; y++) {
+      var runR = 1, runC = 1;
+      for (var x = 0; x < sz; x++) {
+        darks += g[y][x];
+        if (x > 0) {
+          if (g[y][x] === g[y][x - 1]) { runR++; if (runR === 5) { score += 3; } else if (runR > 5) { score += 1; } }
+          else { runR = 1; }
+          if (g[x][y] === g[x - 1][y]) { runC++; if (runC === 5) { score += 3; } else if (runC > 5) { score += 1; } }
+          else { runC = 1; }
+        }
+        if (x < sz - 1 && y < sz - 1) {
+          var s = g[y][x] + g[y][x + 1] + g[y + 1][x] + g[y + 1][x + 1];
+          if (s === 0 || s === 4) { score += 3; }
+        }
+      }
+    }
+    score += Math.floor(Math.abs(darks * 20 - sz * sz * 10) / (sz * sz)) * 10;
+    return score;
+  }
+  var best = null, bestScore = 1e9;
+  for (var m = 0; m < 8; m++) {
+    var cand = applyMask(m), sc = penalty(cand);
+    if (sc < bestScore) { bestScore = sc; best = cand; }
+  }
+  return best;
+}
+function renderQrSvg(text) {
+  var ns = "http://www.w3.org/2000/svg";
+  var mat = encodeQrMatrix(text), sz = mat.length, quiet = 4, full = sz + quiet * 2;
+  var svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 " + full + " " + full);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Bitcoin deposit QR code");
+  var bg = document.createElementNS(ns, "rect");
+  bg.setAttribute("width", String(full));
+  bg.setAttribute("height", String(full));
+  bg.setAttribute("fill", "#FFFFFF");
+  svg.appendChild(bg);
+  var d = [];
+  for (var y = 0; y < sz; y++) {
+    for (var x = 0; x < sz; x++) {
+      if (mat[y][x]) { d.push("M" + (x + quiet) + "," + (y + quiet) + "h1v1h-1z"); }
+    }
+  }
+  var path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d.join(""));
+  path.setAttribute("fill", "#0B0C0E");
+  svg.appendChild(path);
+  return svg;
+}
+
 
 function randHex(nBytes) {
   var b = new Uint8Array(nBytes);
@@ -852,16 +1152,7 @@ async function sendPrompt() {
   inp.value = ""; inp.style.height = "auto";
 
   if (state.surfaceMode !== "exchange") {
-    var msgs = [{ role: "user", content: prompt }];
-    var env = {
-      v: "p4i/v2", op: "job", job_id: "p4i-job-" + randHex(6),
-      buyer_address: (state.wallet && state.wallet.address) || "walletless-x402-qwork",
-      advertised_model_id: "staccs/Inkling-2-Mini-QWork-IQ4",
-      context_messages: msgs, context_sha256: bytesToHex(sha256Bytes(JSON.stringify(msgs))),
-      decoding_spec: { temperature: 0, seed: 42, max_tokens: 256, top_k: 1 },
-      require_same_model_reexec: byId("reexec-toggle").checked, timestamp: Math.floor(Date.now() / 1000)
-    };
-    appendAssistantMessage("Read-only mode: copy this p4i/v2 job envelope to broadcast on Qwencoin Graph, or set a live exchange in the menu.", env, true);
+    await appendBtcPayCard(prompt);
     return;
   }
 
@@ -922,12 +1213,158 @@ async function sendPrompt() {
 }
 
 /* Browser Bitcoin Wallets: UniSat / OKX / Xverse / Leather / Ephemeral */
+
+function primaryDetectedBtcWallet() {
+  var d = detectWallets();
+  if (d.unisat) { return { id: "unisat", name: "UniSat" }; }
+  if (d.xverse) { return { id: "xverse", name: "Xverse" }; }
+  if (d.leather) { return { id: "leather", name: "Leather" }; }
+  if (d.okx) { return { id: "okx", name: "OKX" }; }
+  if (d.phantom) { return { id: "phantom", name: "Phantom" }; }
+  return null;
+}
+
+async function fetchBtcDepositInfo() {
+  if (state.btcDeposit && state.btcDeposit.address) { return state.btcDeposit; }
+  var path = "/api/v1/deposit/address?asset=BTC";
+  var hdrs = signAichatApi("GET", path, "");
+  hdrs["Accept"] = "application/json";
+  var r = await fetch(aichatOrigin() + path, { method: "GET", headers: hdrs, cache: "no-store" });
+  var d = await r.json();
+  if (!r.ok || !d || !d.address) { throw new Error((d && d.error) || "Could not derive BTC deposit address"); }
+  state.btcDeposit = d;
+  return d;
+}
+
+async function pollBtcAccountBalance() {
+  try {
+    var path = "/api/v1/account";
+    var hdrs = signAichatApi("GET", path, "");
+    hdrs["Accept"] = "application/json";
+    var r = await fetch(aichatOrigin() + path, { method: "GET", headers: hdrs, cache: "no-store" });
+    if (!r.ok) { return 0; }
+    var d = await r.json();
+    var bal = Number((d && d.balances && d.balances.BTC && d.balances.BTC.spendable) || 0);
+    state.btcBalanceSats = bal;
+    renderTopbarAndComposer();
+    return bal;
+  } catch (_e) { return state.btcBalanceSats || 0; }
+}
+
+async function sendWithDetectedWallet(walletId, destAddr, sats, btn) {
+  if (btn) { btn.disabled = true; }
+  try {
+    var txid = "";
+    if (walletId === "unisat" && window.unisat) {
+      if (!state.wallet || state.wallet.wallet_type !== "unisat") {
+        var accs = await window.unisat.requestAccounts();
+        if (accs && accs[0]) { state.wallet = { address: String(accs[0]), wallet_type: "unisat", role: "buyer" }; renderWalletButton(); }
+      }
+      txid = String(await window.unisat.sendBitcoin(destAddr, sats));
+    } else if (walletId === "xverse") {
+      var xp = (window.XverseProviders && window.XverseProviders.BitcoinProvider) || window.BitcoinProvider;
+      var xr = await xp.request("sendTransfer", { recipients: [{ address: destAddr, amount: sats }] });
+      txid = String((xr && (xr.txid || (xr.result && xr.result.txid))) || "");
+    } else if (walletId === "leather" && window.LeatherProvider) {
+      var lr = await window.LeatherProvider.request("sendTransfer", { address: destAddr, amount: String(sats) });
+      txid = String((lr && lr.result && lr.result.txid) || "");
+    } else if (walletId === "okx" && window.okxwallet && window.okxwallet.bitcoin) {
+      var ob = window.okxwallet.bitcoin;
+      if (typeof ob.connect === "function") { await ob.connect(); }
+      txid = String(await ob.sendBitcoin(destAddr, sats));
+    } else if (walletId === "phantom" && window.phantom && window.phantom.bitcoin) {
+      await window.phantom.bitcoin.requestAccounts();
+      window.location.href = "bitcoin:" + destAddr + "?amount=" + (sats / 1e8).toFixed(8);
+    }
+    if (txid) {
+      state.btcTxid = txid;
+      toast("Sent · " + shortHex(txid, 8, 4));
+      pollBtcAccountBalance();
+    }
+  } catch (err) {
+    toast(String((err && err.message) || err || "Cancelled"));
+  } finally {
+    if (btn) { btn.disabled = false; }
+  }
+}
+
+function buildBtcPayCard(dep, sats) {
+  var amtBtc = (sats / 1e8).toFixed(5);
+  var uri = "bitcoin:" + dep.address + "?amount=" + amtBtc;
+  var card = el("div", { className: "pay-card" });
+  card.appendChild(el("div", { className: "pay-amt", text: sats.toLocaleString() + " sats · BTC" }));
+
+  var det = primaryDetectedBtcWallet();
+  if (det) {
+    var payBtn = el("button", { type: "button", className: "btn btn-green btn-full", text: "Pay with " + det.name });
+    payBtn.addEventListener("click", function () { sendWithDetectedWallet(det.id, dep.address, sats, payBtn); });
+    card.appendChild(payBtn);
+  }
+
+  var qrWrap = el("div", { className: "qr-box" });
+  qrWrap.appendChild(renderQrSvg(uri));
+  card.appendChild(qrWrap);
+
+  var copyBtn = el("button", { type: "button", className: "addr-copy", text: dep.address, title: "Tap to copy" });
+  copyBtn.addEventListener("click", function () { copyText(dep.address, "BTC address"); });
+  card.appendChild(copyBtn);
+
+  var foot = el("div", { className: "pay-foot" });
+  var statusSpan = el("span", { className: "mono", text: state.btcBalanceSats > 0 ? (String(state.btcBalanceSats) + " sats") : "1 conf" });
+  var openLink = el("a", { className: "pay-link", href: uri, text: "Open wallet" });
+  foot.appendChild(statusSpan);
+  foot.appendChild(openLink);
+  card.appendChild(foot);
+  return card;
+}
+
+async function appendBtcPayCard(_prompt) {
+  var feed = byId("chat-feed");
+  var box = el("div", { className: "msg-ai" });
+  var loading = el("div", { className: "pay-card" }, el("span", { className: "spinner" }));
+  box.appendChild(loading);
+  feed.appendChild(box);
+  feed.scrollTop = feed.scrollHeight;
+  try {
+    var dep = await fetchBtcDepositInfo();
+    await pollBtcAccountBalance();
+    clearEl(box);
+    box.appendChild(buildBtcPayCard(dep, 1000));
+    if (!state.btcPollTimer) {
+      state.btcPollTimer = setInterval(function () { if (!document.hidden) { pollBtcAccountBalance(); } }, 8000);
+    }
+  } catch (err) {
+    clearEl(box);
+    box.appendChild(el("div", { className: "msg-ai-text muted", text: String((err && err.message) || err) }));
+  }
+  feed.scrollTop = feed.scrollHeight;
+}
+
+async function openDepositModal() {
+  openModal("wallet-backdrop");
+  var slot = byId("btc-deposit-slot");
+  clearEl(slot);
+  slot.appendChild(el("div", { className: "pay-card", style: "margin:0 auto;" }, el("span", { className: "spinner" })));
+  try {
+    var dep = await fetchBtcDepositInfo();
+    await pollBtcAccountBalance();
+    clearEl(slot);
+    var card = buildBtcPayCard(dep, 1000);
+    card.style.margin = "0 auto";
+    slot.appendChild(card);
+  } catch (err) {
+    clearEl(slot);
+    slot.appendChild(el("div", { className: "small muted", text: String((err && err.message) || err) }));
+  }
+}
+
 function detectWallets() {
   return {
     unisat: Boolean(window.unisat && typeof window.unisat.requestAccounts === "function"),
     okx: Boolean(window.okxwallet && window.okxwallet.bitcoin),
     xverse: Boolean((window.XverseProviders && window.XverseProviders.BitcoinProvider) || window.BitcoinProvider),
     leather: Boolean(window.LeatherProvider && typeof window.LeatherProvider.request === "function"),
+    phantom: Boolean(window.phantom && window.phantom.bitcoin),
     ephemeral: true
   };
 }
@@ -941,7 +1378,8 @@ function renderWalletButton() {
     byId("btn-unisat-pay").classList.toggle("hidden", !(state.wallet.wallet_type === "unisat" && detectWallets().unisat));
     if (!byId("prov-payout").value) { byId("prov-payout").value = state.wallet.address; }
   } else {
-    btn.textContent = "Wallet";
+    var det = primaryDetectedBtcWallet();
+    btn.textContent = det ? ("Connect " + det.name) : "Deposit BTC";
     byId("btn-unisat-pay").classList.add("hidden");
   }
 }
@@ -1032,6 +1470,12 @@ async function connectWallet(type, btn) {
       ch = await getCh(addr);
       var ls = await window.LeatherProvider.request("signMessage", { message: String(ch.message), paymentType: "p2tr" });
       sig = String((ls && ls.result && ls.result.signature) || "");
+    } else if (type === "phantom" && window.phantom && window.phantom.bitcoin) {
+      var pa = await window.phantom.bitcoin.requestAccounts();
+      addr = (pa && pa[0] && pa[0].address) ? String(pa[0].address) : "";
+      pub = (pa && pa[0] && pa[0].publicKey) ? String(pa[0].publicKey) : "";
+      ch = await getCh(addr);
+      sig = "";
     }
 
     if (!localOnly && !ch.local) {
@@ -1084,7 +1528,11 @@ function bindEvents() {
   on("btn-drawer-close", "click", function () { closeModal("more-backdrop"); });
   on("more-backdrop", "click", function (ev) { if (ev.target === this) { closeModal("more-backdrop"); } });
 
-  on("btn-wallet", "click", function () { renderWalletModal(); openModal("wallet-backdrop"); });
+  on("btn-wallet", "click", function () {
+    var det = primaryDetectedBtcWallet();
+    if (det && !(state.wallet && state.wallet.address)) { connectWallet(det.id, byId("btn-wallet")); return; }
+    renderWalletModal(); openDepositModal();
+  });
   on("btn-wallet-close", "click", function () { closeModal("wallet-backdrop"); });
   on("wallet-backdrop", "click", function (ev) { if (ev.target === this) { closeModal("wallet-backdrop"); } });
 

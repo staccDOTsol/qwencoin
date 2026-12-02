@@ -896,10 +896,12 @@ finalizeBubble(pending,String(job.answer||"(Empty response)"),"","\u2713 Verifie
 }
 async function sendNative(prompt,spot){
 var pending=createPendingAssistantBubble(),btn=byId("btn-send"),job=null,err="",charge=spot;
+var hist=(state.chatHistory||[]).slice(-10).concat([{role:"user",content:prompt}]);
 state.busy=true;btn.disabled=true;
 try{
 await sleep(30);
 var t=buildTicket(prompt,spot);
+t.messages=hist;
 await submitTicket(t);
 job=await awaitJob(t.job_id);
 }catch(e){err=String((e&&e.message)||e);}
@@ -907,6 +909,7 @@ state.busy=false;btn.disabled=false;
 if(job&&String(job.state||job.status)==="settled"){
 charge=Math.min(spot,Math.floor(Number(job.spot_sats||(job.settlement&&job.settlement.spot_sats))||spot));
 deductFromCap(charge);
+state.chatHistory=hist.concat([{role:"assistant",content:String(job.answer||"")}]).slice(-12);
 }
 finalizeNative(pending,job,charge,err);
 refreshMarket();
@@ -1739,7 +1742,7 @@ on("wrole-provider", "click",function () {state.walletRole = "provider"; byId("w
 on("btn-wallet-disconnect", "click",function () {state.wallet = null; state.btcTxid = ""; renderAll(); renderWalletModal(); toast("Wallet disconnected");});
 var dtabs = document.querySelectorAll(".dtab");
 for (var i = 0; i < dtabs.length; i++) {dtabs[i].addEventListener("click",function () {switchDrawerTab(this.getAttribute("data-dtab"));});}
-on("btn-new-chat", "click",function () {clearEl(byId("chat-feed")); byId("stage").classList.add("empty"); closeModal("more-backdrop");});
+on("btn-new-chat", "click",function () {state.chatHistory=[]; clearEl(byId("chat-feed")); byId("stage").classList.add("empty"); closeModal("more-backdrop");});
 on("btn-send", "click",sendPrompt);
 var pInp = byId("prompt-input");
 pInp.addEventListener("input",function () {pInp.style.height = "auto"; pInp.style.height = Math.min(200,pInp.scrollHeight) + "px";});

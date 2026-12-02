@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import idle_rocm_miner as idle_miner  # noqa: E402
 import keep_staccs_fleet_alive as keeper  # noqa: E402
 import p4i_fleet_worker as p4i  # noqa: E402
 import qwen_goose_router as router  # noqa: E402
@@ -3045,6 +3046,374 @@ class TestQwencoinThoughtEngine526(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+
+class _FakeMinerPipe:
+    """In-memory stdin/stdout pipe stub for testing idle_rocm_miner without invoking the GPU binary."""
+
+    def __init__(self, responses: list[str]) -> None:
+        self._responses = list(responses)
+        self.written: list[str] = []
+        self.pid = 424242
+        self._rc: int | None = None
+        self.stdin = self
+        self.stdout = self
+        self.stderr = self
+
+    def write(self, data: str) -> int:
+        self.written.append(data)
+        if data.strip() == "QUIT":
+            self._rc = 0
+        return len(data)
+
+    def flush(self) -> None:
+        return None
+
+    def readline(self) -> str:
+        if self._responses:
+            return self._responses.pop(0)
+        return ""
+
+    def read(self, _n: int = -1) -> str:
+        return ""
+
+    def poll(self) -> int | None:
+        return self._rc
+
+    def wait(self, timeout: float | None = None) -> int:
+        self._rc = 0
+        return 0
+
+    def terminate(self) -> None:
+        self._rc = 0
+
+    def kill(self) -> None:
+        self._rc = -9
+
+
+class TestIdleRocmMiner543(unittest.TestCase):
+    """Unit tests for #543/#544 polite idle-GPU Qwencoin ROCm miner (never invokes real GPU binary)."""
+
+    def test_543_should_yield_all_politeness_conditions(self) -> None:
+        idle_roster = {
+            "total_slots": 2,
+            "idle_slots": 2,
+            "inflight_requests": [],
+            "slots": [
+                {"port": 19401, "model": "inkling-iq4", "inflight": 0, "idle": True},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "inflight": 0, "idle": True},
+            ],
+        }
+        idle_p4i = {"active": True, "job_active": False, "busy_slots": 0, "active_job_id": "", "last_status": "ready"}
+
+        # Completely idle -> OK to mine
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 34.0), (False, ""))
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 16.0), (False, ""))
+        self.assertEqual(idle_miner.should_yield(None, None, 24.0), (False, ""))
+
+        # Router inflight via inflight_requests list
+        r1 = dict(idle_roster, inflight_requests=[{"req_id": 7, "port": 19401}])
+        self.assertEqual(idle_miner.should_yield(r1, idle_p4i, 34.0), (True, "router_inflight"))
+
+        # Router inflight via slot inflight counter
+        r2 = dict(
+            idle_roster,
+            slots=[
+                {"port": 19401, "model": "inkling-iq4", "inflight": 1, "idle": False},
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "inflight": 0, "idle": True},
+            ],
+        )
+        self.assertEqual(idle_miner.should_yield(r2, idle_p4i, 34.0), (True, "router_inflight"))
+
+        # Router inflight via idle_slots < total_slots
+        r3 = dict(idle_roster, idle_slots=1)
+        self.assertEqual(idle_miner.should_yield(r3, idle_p4i, 34.0), (True, "router_inflight"))
+
+        # p4i active job signals
+        self.assertEqual(
+            idle_miner.should_yield(idle_roster, dict(idle_p4i, job_active=True), 34.0),
+            (True, "p4i_job_active"),
+        )
+        self.assertEqual(
+            idle_miner.should_yield(idle_roster, dict(idle_p4i, busy_slots=2), 34.0),
+            (True, "p4i_job_active"),
+        )
+        self.assertEqual(
+            idle_miner.should_yield(idle_roster, dict(idle_p4i, active_job_id="job-99"), 34.0),
+            (True, "p4i_job_active"),
+        )
+        self.assertEqual(
+            idle_miner.should_yield(idle_roster, dict(idle_p4i, last_status="running:job-99"), 34.0),
+            (True, "p4i_job_active"),
+        )
+
+        # Free RAM below 16.0 GiB floor
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 15.99), (True, "low_ram"))
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 8.0), (True, "low_ram"))
+
+        # Control files & external miner collision guard
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 34.0, stop_requested=True), (True, "stop_file"))
+        self.assertEqual(idle_miner.should_yield(idle_roster, idle_p4i, 34.0, no_miner=True), (True, "no_miner"))
+        self.assertEqual(
+            idle_miner.should_yield(idle_roster, idle_p4i, 34.0, external_miner_active=True),
+            (True, "external_miner"),
+        )
+
+    def test_543_parse_miner_response_hit_scan_done_ready_and_errors(self) -> None:
+        sd = idle_miner.parse_miner_response("SCAN_DONE nonces=32768 elapsed_s=1.7200 throughput_hps=19051.16\n")
+        self.assertEqual(sd["kind"], "scan_done")
+        self.assertEqual(sd["nonces"], 32768)
+        self.assertAlmostEqual(sd["elapsed_s"], 1.72, places=3)
+        self.assertAlmostEqual(sd["throughput_hps"], 19051.16, places=2)
+
+        ph = "00" * 31 + "ab"
+        pd = "ab" + "00" * 31
+        hit = idle_miner.parse_miner_response(f"HIT nonce=987654 powhash={ph.upper()} powhash_display={pd.upper()}\n")
+        self.assertEqual(hit["kind"], "hit")
+        self.assertEqual(hit["nonce"], 987654)
+        self.assertEqual(hit["powhash"], ph)
+        self.assertEqual(hit["powhash_display"], pd)
+
+        self.assertEqual(idle_miner.parse_miner_response("READY\n")["kind"], "ready")
+
+        err1 = idle_miner.parse_miner_response("ERROR bad_job\n")
+        self.assertEqual(err1["kind"], "error")
+        self.assertEqual(err1["error"], "bad_job")
+
+        err2 = idle_miner.parse_miner_response("")
+        self.assertEqual(err2["kind"], "error")
+        self.assertEqual(err2["error"], "eof")
+
+        err3 = idle_miner.parse_miner_response("GARBAGE_OUTPUT")
+        self.assertEqual(err3["kind"], "error")
+
+    def test_543_544_validateaddress_coinbase_cmd_and_safety_invariants(self) -> None:
+        calls: list[tuple[str, ...]] = []
+        sample_spk = "512050d9b8c5c2919c725692507f38c3e30253fee410dc7d10cd7ec1fe2f33b1353f"
+        sample_addr = "bc1p2rvm33wzjxw8y45j2pln3slrqfflaeqsm373pnt7c8lz7va3x5lsr4v5fp"
+
+        def fake_cli(*args: str, timeout: float = 15.0) -> Any:
+            calls.append(args)
+            self.assertEqual(args[0], "validateaddress")
+            return {"isvalid": True, "address": args[1], "scriptPubKey": sample_spk}
+
+        spk = idle_miner.resolve_script_pubkey(sample_addr, cli_fn=fake_cli)
+        self.assertEqual(spk, bytes.fromhex(sample_spk))
+        self.assertEqual(calls, [("validateaddress", sample_addr)])
+
+        with self.assertRaises(ValueError):
+            idle_miner.resolve_script_pubkey(
+                "badaddr",
+                cli_fn=lambda *a, **kw: {"isvalid": False},
+            )
+
+        # Verify command flags & constants match #543 spec
+        cmd = idle_miner.build_miner_cmd()
+        self.assertIn("--weights", cmd)
+        self.assertIn("--mode", cmd)
+        self.assertEqual(cmd[cmd.index("--mode") + 1], "int8")
+        self.assertIn("--batch", cmd)
+        self.assertEqual(cmd[cmd.index("--batch") + 1], "16384")
+        self.assertIn("--serve-mine", cmd)
+        self.assertEqual(idle_miner.GPU_BURST, 32768)
+        self.assertEqual(idle_miner.MIN_FREE_RAM_GIB, 16.0)
+
+        # Verify coinbase/block assembly produces exact 76-byte header + SegWit coinbase containing payout spk
+        tmpl = {
+            "version": 0x20000000,
+            "previousblockhash": "11" * 32,
+            "height": 10500,
+            "coinbasevalue": 5_000_000_000,
+            "curtime": 1796000000,
+            "bits": "1d00ffff",
+            "default_witness_commitment": "6a24aa21a9ed" + ("22" * 32),
+            "transactions": [],
+        }
+        h76, tail = idle_miner.build_coinbase_and_block(tmpl, spk, 777, tag=idle_miner.COINBASE_TAG)
+        self.assertEqual(len(h76), 76)
+        self.assertIn(spk, tail)
+
+        # Static safety checks: never calls getaddressinfo and never touches iq4-farm/runtime/STOP or SPEND-ENABLED
+        src = (HERE / "idle_rocm_miner.py").read_text(encoding="utf-8")
+        self.assertNotIn('"getaddressinfo"', src)
+        self.assertNotIn("'getaddressinfo'", src)
+        self.assertNotIn("SPEND-ENABLED", src)
+        self.assertNotIn("iq4-farm/runtime/STOP", src)
+        self.assertNotIn(r"iq4-farm\runtime\STOP", src)
+
+    def test_543_miner_loop_mocked_bursts_yield_hit_and_router_fleet_exposure(self) -> None:
+        sample_spk = "512050d9b8c5c2919c725692507f38c3e30253fee410dc7d10cd7ec1fe2f33b1353f"
+        sample_addr = "bc1p2rvm33wzjxw8y45j2pln3slrqfflaeqsm373pnt7c8lz7va3x5lsr4v5fp"
+        sample_tmpl = {
+            "version": 0x20000000,
+            "previousblockhash": "11" * 32,
+            "height": 10500,
+            "coinbasevalue": 5_000_000_000,
+            "curtime": 1796000000,
+            "bits": "1d00ffff",
+            "default_witness_commitment": "6a24aa21a9ed" + ("22" * 32),
+            "transactions": [],
+        }
+        idle_roster = {
+            "total_slots": 2,
+            "idle_slots": 2,
+            "inflight_requests": [],
+            "slots": [{"port": 19401, "inflight": 0, "idle": True}],
+        }
+
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            fake_miner_exe = tdir / "fake-miner.exe"
+            fake_weights = tdir / "qwork.bin"
+            fake_miner_exe.write_bytes(b"stub")
+            fake_weights.write_bytes(b"stub")
+            payout_path = tdir / "payout.json"
+            payout_path.write_text(json.dumps({"address": sample_addr}), encoding="utf-8")
+            p4i_path = tdir / "p4i-fleet-status.json"
+            p4i_path.write_text(json.dumps({"active": True, "job_active": False, "last_status": "ready"}), encoding="utf-8")
+            status_path = tdir / "miner-status.json"
+            stop_path = tdir / "STOP"
+            no_miner_path = tdir / "NO-MINER"
+
+            # Case A: NO-MINER present -> exits cleanly with status="no_miner" and 0 GPU spawns
+            no_miner_path.write_text("", encoding="utf-8")
+            with mock.patch.object(idle_miner, "_start_gpu_miner_proc") as mock_spawn:
+                rc = idle_miner.run_miner_loop(
+                    miner_exe=fake_miner_exe,
+                    weights_bin=fake_weights,
+                    payout_json=payout_path,
+                    p4i_status_path=p4i_path,
+                    status_path=status_path,
+                    stop_file=stop_path,
+                    no_miner_file=no_miner_path,
+                    max_bursts=1,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_spawn.call_count, 0)
+            st_a = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(st_a["status"], "no_miner")
+            self.assertFalse(st_a["running"])
+            no_miner_path.unlink()
+
+            # Case B: 1 SCAN_DONE burst + 1 HIT burst (mocked Popen, mocked CLI -> 0 real GPU calls)
+            submitted_blocks: list[str] = []
+
+            def fake_cli(*args: str, **_kw: Any) -> Any:
+                cmd = args[0]
+                if cmd == "validateaddress":
+                    return {"isvalid": True, "address": args[1], "scriptPubKey": sample_spk}
+                if cmd == "getblockchaininfo":
+                    return {"blocks": 10499, "headers": 10499}
+                if cmd == "getblocktemplate":
+                    return sample_tmpl
+                if cmd == "submitblock":
+                    submitted_blocks.append(args[1])
+                    return ""
+                raise AssertionError(f"unexpected cli call: {args}")
+
+            ph = "00" * 31 + "01"
+            pd = "01" + "00" * 31
+            fake_proc = _FakeMinerPipe([
+                "SCAN_DONE nonces=32768 elapsed_s=1.7066 throughput_hps=19200.50\n",
+                f"HIT nonce=4242 powhash={ph} powhash_display={pd}\n",
+            ])
+            with (
+                mock.patch.object(idle_miner, "run_qwencoin_cli", side_effect=fake_cli),
+                mock.patch.object(idle_miner, "fetch_swarm_roster", return_value=idle_roster),
+                mock.patch.object(idle_miner, "free_ram_gib", return_value=36.0),
+                mock.patch.object(idle_miner, "has_external_rocm_miner", return_value=False),
+                mock.patch.object(idle_miner, "_start_gpu_miner_proc", return_value=fake_proc) as mock_spawn,
+            ):
+                rc = idle_miner.run_miner_loop(
+                    miner_exe=fake_miner_exe,
+                    weights_bin=fake_weights,
+                    payout_json=payout_path,
+                    p4i_status_path=p4i_path,
+                    status_path=status_path,
+                    stop_file=stop_path,
+                    no_miner_file=no_miner_path,
+                    max_bursts=2,
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_spawn.call_count, 1)
+            self.assertEqual(len(submitted_blocks), 1)
+            self.assertGreaterEqual(len(bytes.fromhex(submitted_blocks[0])), 80)
+            self.assertEqual(fake_proc.written[-1], "QUIT\n")
+            st_b = json.loads(status_path.read_text(encoding="utf-8"))
+            self.assertEqual(st_b["total_nonces"], 32768)
+            self.assertAlmostEqual(st_b["last_hps"], 19200.5, places=1)
+            self.assertEqual(st_b["blocks_found"], 1)
+            self.assertEqual(st_b["blocks_accepted"], 1)
+            self.assertEqual(st_b["last_height"], 10500)
+            self.assertTrue(st_b["updated_utc"].endswith("Z"))
+
+            # Case C: Router inflight causes immediate yielding_llm with 0 GPU spawns
+            busy_roster = dict(idle_roster, inflight_requests=[{"req_id": 1, "port": 19401}])
+            stop_ev = threading.Event()
+            seen_statuses: list[str] = []
+            orig_write = idle_miner.write_miner_status
+
+            def spy_write(st_obj: dict[str, Any], path: Path = status_path) -> None:
+                orig_write(st_obj, path)
+                seen_statuses.append(str(st_obj.get("status")))
+                if st_obj.get("status") == "yielding_llm":
+                    stop_ev.set()
+
+            with (
+                mock.patch.object(idle_miner, "fetch_swarm_roster", return_value=busy_roster),
+                mock.patch.object(idle_miner, "free_ram_gib", return_value=36.0),
+                mock.patch.object(idle_miner, "has_external_rocm_miner", return_value=False),
+                mock.patch.object(idle_miner, "write_miner_status", side_effect=spy_write),
+                mock.patch.object(idle_miner, "_start_gpu_miner_proc") as mock_spawn_y,
+            ):
+                idle_miner.run_miner_loop(
+                    miner_exe=fake_miner_exe,
+                    weights_bin=fake_weights,
+                    payout_json=payout_path,
+                    p4i_status_path=p4i_path,
+                    status_path=status_path,
+                    stop_file=stop_path,
+                    no_miner_file=no_miner_path,
+                    stop_event=stop_ev,
+                )
+            self.assertIn("yielding_llm", seen_statuses)
+            self.assertEqual(mock_spawn_y.call_count, 0)
+
+            # Case D: Router /fleet snapshot exposes miner-status.json under "miner"
+            status_path.write_text(
+                json.dumps({
+                    "running": True,
+                    "status": "mining",
+                    "last_hps": 19123.4,
+                    "blocks_accepted": 2,
+                    "total_nonces": 65536,
+                    "last_height": 10501,
+                    "updated_utc": "2026-12-02T09:35:00Z",
+                }),
+                encoding="utf-8",
+            )
+            st_router = _make_test_router_state([
+                {"port": 19403, "model": "qwen3-4b-qwencoin", "farm": "ergo-iq4-fleet", "auth": "", "thinking_rating": "zero"}
+            ])
+            with mock.patch.object(router, "HERE", tdir):
+                snap = st_router.snapshot()
+            self.assertIn("miner", snap)
+            self.assertTrue(snap["miner"]["running"])
+            self.assertEqual(snap["miner"]["status"], "mining")
+            self.assertEqual(snap["miner"]["blocks_accepted"], 2)
+            self.assertEqual(snap["miner"]["total_nonces"], 65536)
+
+        # Case E: PowerShell fleet supervisor scripts wire service #4 cleanly
+        start_ps1 = (HERE / "start_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        stop_ps1 = (HERE / "stop_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        status_ps1 = (HERE / "status_qwencoin_fleet.ps1").read_text(encoding="utf-8")
+        self.assertIn("idle_rocm_miner.py", start_ps1)
+        self.assertIn("NO-MINER", start_ps1)
+        self.assertIn("qwork-rocm-miner.exe", start_ps1)
+        self.assertIn("idle_rocm_miner.py", stop_ps1)
+        self.assertIn("ParentProcessId", stop_ps1)
+        self.assertIn("idle_rocm_miner.py", status_ps1)
+        self.assertIn("miner-status.json", status_ps1)
 
 
 if __name__ == "__main__":

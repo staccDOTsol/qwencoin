@@ -10,6 +10,7 @@
 #   1. keep_staccs_fleet_alive.py   (:19401..:19406 Vulkan0 Qwencoin-family llama-server fleet, >=16 GiB RAM headroom)
 #   2. qwen_goose_router.py         (:19410 swarm-subagent-autorouter + :19400 Ergo-dspark-Qwencoin HIP + 236-tensor circuits)
 #   3. p4i_fleet_worker.py          (live 2-party bit-exact p4i/v2 worker for https://aichat.fyi/infer)
+#   4. idle_rocm_miner.py           (polite idle-GPU Qwencoin ROCm miner; yields on LLM/p4i/<16 GiB RAM; skips if runtime\NO-MINER)
 param(
     [switch]$Watchdog,
     [switch]$Once,
@@ -18,12 +19,14 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$FleetDir   = $PSScriptRoot
-$RuntimeDir = Join-Path $FleetDir "runtime"
-$LogDir     = Join-Path $FleetDir "logs"
-$StopFile   = Join-Path $RuntimeDir "STOP"
-$TaskName   = "QwencoinFamilyFleet"
-$SupLog     = Join-Path $LogDir "fleet-supervisor.log"
+$FleetDir     = $PSScriptRoot
+$RuntimeDir   = Join-Path $FleetDir "runtime"
+$LogDir       = Join-Path $FleetDir "logs"
+$StopFile     = Join-Path $RuntimeDir "STOP"
+$NoMinerFile  = Join-Path $RuntimeDir "NO-MINER"
+$RocmMinerExe = if ($env:QWENCOIN_ROCM_MINER) { $env:QWENCOIN_ROCM_MINER } else { "C:\Users\User\qwork-gpu-farm\rocm-miner\qwork-rocm-miner.exe" }
+$TaskName     = "QwencoinFamilyFleet"
+$SupLog       = Join-Path $LogDir "fleet-supervisor.log"
 
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
 New-Item -ItemType Directory -Force -Path $LogDir     | Out-Null
@@ -177,6 +180,24 @@ function Ensure-FleetServices {
             -WindowStyle Hidden -PassThru
         Save-PidFile "p4i_fleet_worker" $p.Id
         Write-FleetLog "started p4i_fleet_worker.py (pid $($p.Id))"
+    }
+
+    # 4. Polite idle-GPU Qwencoin ROCm miner (idle_rocm_miner.py)
+    $minerScript = Join-Path $FleetDir "idle_rocm_miner.py"
+    $minerProcs  = @(Find-FleetServiceProcs "idle_rocm_miner.py")
+    if ($minerProcs.Count -gt 0) {
+        $mpid = Pick-PrimaryPid $minerProcs
+        if ($mpid -gt 0) { Save-PidFile "idle_rocm_miner" $mpid }
+    } elseif ((-not (Test-Path $NoMinerFile)) -and (Test-Path $minerScript) -and (Test-Path $RocmMinerExe)) {
+        $logs = Rotate-LogPair "idle-miner"
+        $p = Start-Process -FilePath $PythonExe `
+            -ArgumentList @("-u", "`"$minerScript`"") `
+            -WorkingDirectory $FleetDir `
+            -RedirectStandardOutput $logs[0] `
+            -RedirectStandardError $logs[1] `
+            -WindowStyle Hidden -PassThru
+        Save-PidFile "idle_rocm_miner" $p.Id
+        Write-FleetLog "started idle_rocm_miner.py (pid $($p.Id))"
     }
 }
 

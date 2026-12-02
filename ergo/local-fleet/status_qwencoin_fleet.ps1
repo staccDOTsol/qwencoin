@@ -48,10 +48,11 @@ function Format-SvcStatus([string]$scriptName) {
     return "RUNNING (PID $pids)"
 }
 
-Write-Host ("SERVICES  : keeper={0} | router={1} | p4i={2}" -f `
+Write-Host ("SERVICES  : keeper={0} | router={1} | p4i={2} | miner={3}" -f `
     (Format-SvcStatus "keep_staccs_fleet_alive.py"), `
     (Format-SvcStatus "qwen_goose_router.py"), `
-    (Format-SvcStatus "p4i_fleet_worker.py"))
+    (Format-SvcStatus "p4i_fleet_worker.py"), `
+    (Format-SvcStatus "idle_rocm_miner.py"))
 
 # Local llama-server instances on :19401..:19408
 $llamas = @($allProcs | Where-Object {
@@ -116,4 +117,24 @@ if (Test-Path $p4iFile) {
     } catch {}
 } else {
     Write-Host "P4I/V2    : no p4i-fleet-status.json yet"
+}
+
+# Live idle-GPU ROCm miner telemetry
+$noMinerFile = Join-Path $RuntimeDir "NO-MINER"
+$minerFile   = Join-Path $FleetDir "miner-status.json"
+$noMinerNote = if (Test-Path $noMinerFile) { " | DISABLED (runtime\NO-MINER)" } else { "" }
+if (Test-Path $minerFile) {
+    try {
+        $m = Get-Content $minerFile -Raw | ConvertFrom-Json
+        $yr = if ($m.yield_reason) { " ($($m.yield_reason))" } else { "" }
+        $hpsTxt = "{0:N1} H/s" -f ([double]$m.last_hps)
+        $mColor = if ($m.running) { "Green" } elseif ($m.status -eq "yielding_llm") { "Cyan" } else { "Yellow" }
+        Write-Host ("MINER     : running={0}  status={1}{2}  hps={3}  blocks={4}  nonces={5:N0}  height={6}  updated={7}{8}" -f `
+            $m.running, $m.status, $yr, $hpsTxt, $m.blocks_accepted, ([int64]$m.total_nonces), $m.last_height, $m.updated_utc, $noMinerNote) -ForegroundColor $mColor
+        if ($m.last_error) {
+            Write-Host ("MINER ERR : {0}" -f $m.last_error) -ForegroundColor Yellow
+        }
+    } catch {}
+} else {
+    Write-Host ("MINER     : no miner-status.json yet{0}" -f $noMinerNote)
 }

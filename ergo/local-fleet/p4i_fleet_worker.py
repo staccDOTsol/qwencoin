@@ -315,6 +315,9 @@ def main() -> None:
 
     stats: dict[str, Any] = {
         "active": True,
+        "job_active": False,
+        "busy_slots": 0,
+        "active_job_id": "",
         "worker_name": id1["name"],
         "verifier_name": id2["name"],
         "asks_published": 0,
@@ -440,6 +443,11 @@ def main() -> None:
 
                 print(f"[p4i-fleet] RUN {jid} (spot={spot_sats} sats) on :{bk1['port']} + :{bk2['port']} prompt={str(raw_prompt)[:60]!r}", flush=True)
                 busy = 2
+                stats["job_active"] = True
+                stats["busy_slots"] = 2
+                stats["active_job_id"] = jid
+                stats["last_status"] = f"running:{jid}"
+                save_status()
                 t0 = time.monotonic()
                 try:
                     box: dict[str, Any] = {}
@@ -542,6 +550,12 @@ def main() -> None:
                     print(f"[p4i-fleet] FAILED {jid}: {e}", flush=True)
                 finally:
                     busy = 0
+                    stats["job_active"] = False
+                    stats["busy_slots"] = 0
+                    stats["active_job_id"] = ""
+                    if str(stats.get("last_status") or "").startswith("running:"):
+                        stats["last_status"] = "ready"
+                    save_status()
                     last_ask_at = 0.0  # refresh ask immediately after finishing job
         except Exception as e:
             stats["last_error"] = str(e)[:200]

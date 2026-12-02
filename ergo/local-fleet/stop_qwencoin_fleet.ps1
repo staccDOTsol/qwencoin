@@ -1,8 +1,9 @@
 # Cleanly stops ONLY the local `staccs` QwencoinFamilyFleet (`local-goose-fleet` services +
-# :19401..:19408 `llama-server.exe` instances) and writes `runtime\STOP` so the watchdog holds.
+# `idle_rocm_miner.py`'s own child `qwork-rocm-miner.exe` + :19401..:19408 `llama-server.exe`)
+# and writes `runtime\STOP` so the watchdog holds.
 #
 # NEVER touches `iq4-farm` (`iq4_farm_supervisor.py`, `qwencoind.exe`, `ord.exe`,
-# `qwork-rocm-miner.exe`, or `:19331..:19338` `llama-server.exe`).
+# any `iq4-farm`-owned `qwork-rocm-miner.exe`, or `:19331..:19338` `llama-server.exe`).
 param(
     [switch]$StopWatchdog
 )
@@ -22,11 +23,11 @@ function Get-LocalFleetServiceProcs {
             (
                 ($_.Name -eq "python.exe" -or $_.Name -eq "uv.exe") -and
                 $_.CommandLine -like "*local-goose-fleet*" -and
-                ($_.CommandLine -match "keep_staccs_fleet_alive\.py|qwen_goose_router\.py|p4i_fleet_worker\.py")
+                ($_.CommandLine -match "keep_staccs_fleet_alive\.py|qwen_goose_router\.py|p4i_fleet_worker\.py|idle_rocm_miner\.py")
             ) -or (
                 $_.Name -eq "powershell.exe" -and
                 $_.CommandLine -like "*local-goose-fleet*" -and
-                ($_.CommandLine -match "keep_staccs_fleet_alive\.py|qwen_goose_router\.py|p4i_fleet_worker\.py")
+                ($_.CommandLine -match "keep_staccs_fleet_alive\.py|qwen_goose_router\.py|p4i_fleet_worker\.py|idle_rocm_miner\.py")
             )
         )
     })
@@ -38,17 +39,33 @@ function Get-LocalFleetLlamaProcs {
     })
 }
 
-# Give keep_staccs_fleet_alive.py and p4i_fleet_worker.py up to 12s to notice runtime\STOP and exit cleanly.
+# Give keep_staccs_fleet_alive.py, idle_rocm_miner.py, and p4i_fleet_worker.py up to 12s to notice runtime\STOP and exit cleanly.
 $deadline = (Get-Date).AddSeconds(12)
 while ((Get-Date) -lt $deadline) {
-    $keeperLeft = @(Get-LocalFleetServiceProcs | Where-Object { $_.CommandLine -like "*keep_staccs_fleet_alive.py*" })
-    if ($keeperLeft.Count -eq 0) { break }
+    $gracefulLeft = @(Get-LocalFleetServiceProcs | Where-Object {
+        $_.CommandLine -match "keep_staccs_fleet_alive\.py|idle_rocm_miner\.py"
+    })
+    if ($gracefulLeft.Count -eq 0) { break }
     Start-Sleep -Seconds 1
 }
 
 $stopped = New-Object System.Collections.Generic.List[string]
 
-foreach ($proc in (Get-LocalFleetServiceProcs)) {
+$remainingServices = @(Get-LocalFleetServiceProcs)
+$minerWrapperPids  = @($remainingServices | Where-Object { $_.CommandLine -like "*idle_rocm_miner.py*" } | ForEach-Object { $_.ProcessId })
+if ($minerWrapperPids.Count -gt 0) {
+    $ownedGpuMiners = @(Get-CimInstance Win32_Process -Filter "Name='qwork-rocm-miner.exe'" -ErrorAction SilentlyContinue | Where-Object {
+        $minerWrapperPids -contains $_.ParentProcessId
+    })
+    foreach ($gm in $ownedGpuMiners) {
+        try {
+            Stop-Process -Id $gm.ProcessId -Force -ErrorAction SilentlyContinue
+            $stopped.Add("qwork-rocm-miner:$($gm.ProcessId)")
+        } catch {}
+    }
+}
+
+foreach ($proc in $remainingServices) {
     try {
         Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
         $stopped.Add("$($proc.Name):$($proc.ProcessId)")
@@ -76,7 +93,7 @@ if ($StopWatchdog) {
     }
 }
 
-foreach ($pidName in "keep_staccs_fleet_alive", "qwen_goose_router", "p4i_fleet_worker") {
+foreach ($pidName in "keep_staccs_fleet_alive", "qwen_goose_router", "p4i_fleet_worker", "idle_rocm_miner") {
     Remove-Item (Join-Path $RuntimeDir "$pidName.pid") -Force -ErrorAction SilentlyContinue
 }
 if ($StopWatchdog) {

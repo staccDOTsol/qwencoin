@@ -1110,6 +1110,13 @@ class AutoRouterState:
                 p4i_status = json.loads(p4i_file.read_text(encoding="utf-8"))
             except Exception:
                 pass
+        miner_status: dict[str, Any] = {}
+        miner_file = HERE / "miner-status.json"
+        if miner_file.is_file():
+            try:
+                miner_status = json.loads(miner_file.read_text(encoding="utf-8"))
+            except Exception:
+                pass
         return {
             "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "router_role": ROUTER_ROLE,
@@ -1133,6 +1140,7 @@ class AutoRouterState:
             "circuits": self.circuits_info,
             "thought_engine": self.thought_summary(),
             "p4i": p4i_status,
+            "miner": miner_status,
             "hf_catalog": {
                 "org": "https://huggingface.co/staccs",
                 "fetched_utc": cat.get("fetched_utc", ""),

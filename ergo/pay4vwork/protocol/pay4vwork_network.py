@@ -6726,60 +6726,50 @@ class Pay4VWorkExchange:
         )
 
     def ui_demo_reexec_consensus(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Run live `p4i/v2` Sealed Commit-Reveal + VRF Verifier Selection + Same-As-Advertised Re-Execution."""
+        """Run isolated `p4i/v2` Sealed Commit-Reveal + VRF Same-As-Advertised Re-Execution demo.
+
+        Always uses dedicated isolated demo reference peers with a non-memorizable `p4i-v2-<hex>`
+        input so clicking the cockpit demo NEVER mutates or slashes live production `farm-*` GPU peers.
+        """
         tag = os.urandom(4).hex()
         verifier_bounty_sats = require_non_negative_int(payload.get("verifier_bounty_sats", 250), "verifier_bounty_sats")
         quote_sats = require_non_negative_int(payload.get("quote_sats", DEFAULT_BASE_QUOTE_SATS), "quote_sats")
+        nonce_input = f"p4i-v2-{tag}"
+        nonce_hex = nonce_input.encode("utf-8").hex()
         prompt = str(
             payload.get("prompt")
-            or f"Same-as-advertised p4i/v2 consensus check ({tag}): sha256(0x616263)"
+            or f"Same-as-advertised p4i/v2 consensus check: compute sha256('{nonce_input}') (0x{nonce_hex})"
         ).strip()
 
-        # Prefer >= 2 live running same-model farm peers when available & requested!
-        prefer_farm = bool(payload.get("prefer_farm", True))
-        chosen_worker_id: str | None = None
-        chosen_verifier_id: str | None = None
-        if prefer_farm:
-            farm_wids = self._farm_mgr.running_worker_ids()
-            by_weights: dict[tuple[str, str], list[RegisteredWorker]] = {}
-            with self._lock:
-                for wid in farm_wids:
-                    w = self._workers.get(wid)
-                    if w is not None and w.status == "ACTIVE":
-                        by_weights.setdefault((w.model_weights_sha256, w.chat_template_sha256), []).append(w)
-            for grp in by_weights.values():
-                if len(grp) >= 2:
-                    chosen_worker_id = grp[0].worker_id
-                    chosen_verifier_id = grp[1].worker_id
-                    quote_sats = grp[0].quote_sats
-                    break
-
-        if chosen_worker_id is None:
-            model_id = str(payload.get("model_id") or "Inkling-2-Mini-QWork-IQ4-Ref").strip()
-            w_sha = self._resolve_model_weights_sha256(model_id, str(payload.get("model_weights_sha256") or ""))
-            t_sha = self._resolve_chat_template_sha256(model_id, "inkling", str(payload.get("chat_template_sha256") or ""))
-            peer_a_id = f"p4i-peer-a-{tag}"
-            peer_b_id = f"p4i-peer-b-{tag}"
-            self._register_reexec_demo_peer(
-                worker_id=peer_a_id,
-                model_id=model_id,
-                lab="Inkling-Ref",
-                dialect="inkling",
-                model_weights_sha256=w_sha,
-                chat_template_sha256=t_sha,
-                quote_sats=quote_sats,
-            )
-            self._register_reexec_demo_peer(
-                worker_id=peer_b_id,
-                model_id=model_id,
-                lab="Inkling-Ref",
-                dialect="inkling",
-                model_weights_sha256=w_sha,
-                chat_template_sha256=t_sha,
-                quote_sats=quote_sats,
-            )
-            chosen_worker_id = peer_a_id
-            chosen_verifier_id = peer_b_id
+        model_id = str(payload.get("model_id") or "Inkling-2-Mini-QWork-IQ4-Ref").strip()
+        w_sha = self._resolve_model_weights_sha256(
+            f"{model_id}-demo-{tag}", str(payload.get("model_weights_sha256") or "")
+        )
+        t_sha = self._resolve_chat_template_sha256(
+            f"{model_id}-demo-{tag}", "inkling", str(payload.get("chat_template_sha256") or "")
+        )
+        peer_a_id = f"p4i-peer-a-{tag}"
+        peer_b_id = f"p4i-peer-b-{tag}"
+        self._register_reexec_demo_peer(
+            worker_id=peer_a_id,
+            model_id=model_id,
+            lab="Inkling-Ref",
+            dialect="inkling",
+            model_weights_sha256=w_sha,
+            chat_template_sha256=t_sha,
+            quote_sats=quote_sats,
+        )
+        self._register_reexec_demo_peer(
+            worker_id=peer_b_id,
+            model_id=model_id,
+            lab="Inkling-Ref",
+            dialect="inkling",
+            model_weights_sha256=w_sha,
+            chat_template_sha256=t_sha,
+            quote_sats=quote_sats,
+        )
+        chosen_worker_id = peer_a_id
+        chosen_verifier_id = peer_b_id
 
         total_escrow = quote_sats + verifier_bounty_sats
         payer_id = f"demo-reexec-payer-{tag}"
@@ -6794,19 +6784,18 @@ class Pay4VWorkExchange:
             "verifier_bounty_sats": verifier_bounty_sats,
             "payment": {"rail": "x402-qwc", "payer_id": payer_id, "escrow_sats": total_escrow},
         }
-        # Only pin verifier explicitly when farm peers are selected; otherwise let VRF select organically!
-        if prefer_farm and chosen_verifier_id and chosen_verifier_id.startswith("farm-"):
-            req["verifier_worker_id"] = chosen_verifier_id
 
         receipt = self.submit_work(req, headers={"X-Caller-Id": f"demo-reexec-caller-{tag}"})
         rc = receipt["reexec_consensus"]
         esc = receipt["escrow_accounting"]
         vids = rc.get("verifier_worker_ids") or []
-        vid0 = vids[0] if vids else (chosen_verifier_id or "")
+        vid0 = vids[0] if vids else chosen_verifier_id
         return {
             "protocol": P4I_V2_VERSION,
             "receipt": receipt,
             "verdict": receipt["verdict"],
+            "demo_input": nonce_input,
+            "isolated_demo_peers": True,
             "worker_id": chosen_worker_id,
             "verifier_id": vid0,
             "verifier_ids": vids,
@@ -6880,10 +6869,12 @@ class Pay4VWorkExchange:
         self.fund_payer(payer_id, total_escrow, funding_ref=f"demo-subst-{tag}")
         job_id = f"job-subst-slash-{tag}"
 
+        nonce_input = f"p4i-v2-subst-{tag}"
+        nonce_hex = nonce_input.encode("utf-8").hex()
         req: dict[str, Any] = {
             "job_id": job_id,
             "worker_id": cheater_id,
-            "prompt": f"Same-as-advertised model authenticity audit ({tag}): sha256(0x616263)",
+            "prompt": f"Same-as-advertised model authenticity audit: sha256('{nonce_input}') (0x{nonce_hex})",
             "require_same_model_reexec": True,
             "min_reexec_verifiers": 1,
             "verifier_bounty_sats": verifier_bounty_sats,

@@ -2402,10 +2402,16 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
     # ------------------------------------------------------------------
     def test_22_ui_reexec_consensus_and_substitution_slash_demos(self) -> None:
         # 22a. 1-click Sealed Commit-Reveal + VRF Same-As-Advertised Re-Execution demo
-        st1, _, d1 = _http_json(self.base_url, "POST", "/v1/ui/demo-reexec-consensus", {"prefer_farm": False})
+        # Must use isolated demo peers & non-memorizable `p4i-v2-<hex>` input (never touches live `farm-*` peers!)
+        st1, _, d1 = _http_json(self.base_url, "POST", "/v1/ui/demo-reexec-consensus", {})
         self.assertEqual(st1, 200, msg=d1)
         self.assertEqual(d1["protocol"], "p4i/v2")
         self.assertEqual(d1["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+        self.assertTrue(d1["isolated_demo_peers"])
+        self.assertTrue(str(d1["demo_input"]).startswith("p4i-v2-"))
+        self.assertFalse(d1["worker_id"].startswith("farm-"))
+        self.assertFalse(d1["verifier_id"].startswith("farm-"))
+        self.assertNotIn("0x616263", d1["receipt"]["final_answer"])
         self.assertTrue(d1["commit_reveal_verified"])
         self.assertTrue(d1["vrf_verified"])
         self.assertEqual(d1["match_ratio_bps"], 10_000)
@@ -2413,6 +2419,43 @@ print("HASHLIB_POISONED_SUBPROCESS_PASS")
         self.assertEqual(d1["verifier_payout"], 250)
         self.assertEqual(d1["supply_drift"], 0)
         self.assertGreaterEqual(len(d1["graph_envelopes"]), 5)
+
+        # Verify that even with 2 active running `farm-*` peers, demo-reexec-consensus NEVER touches or slashes them!
+        with tempfile.TemporaryDirectory() as td:
+            cat_p = Path(td) / "farm_demo_guard.json"
+            cat_p.write_text(
+                json.dumps(
+                    {
+                        "vram_budget_gib": 100.0,
+                        "reserved_headroom_gib": 20.0,
+                        "models": [
+                            {"model_id": "inkling-iq4", "display_name": "Inkling IQ4", "lab": "Inkling", "dialect": "inkling", "vram_gib": 18.0}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            f_ex = p4v.Pay4VWorkExchange(local_model_catalog_path=cat_p)
+            f_ex._farm_mgr._spawn_instance_fn = lambda entry, port, ctx: {
+                "port": port,
+                "pid": 90000 + port,
+                "endpoint_url": f"http://127.0.0.1:{port}/v1",
+                "local_handler": lambda job: {"raw_trace": "UNBACKED_MEMORIZED_HASH_SHOULD_NEVER_RUN", "final_answer": "bad"},
+            }
+            try:
+                st_sc, _ = f_ex.farm_scale({"model_id": "inkling-iq4", "count": 2}, remote_ip="127.0.0.1")
+                self.assertEqual(st_sc, 200)
+                demo_res = f_ex.ui_demo_reexec_consensus({})
+                self.assertEqual(demo_res["verdict"], "CONSENSUS_VERIFIED_SETTLED")
+                self.assertFalse(demo_res["worker_id"].startswith("farm-"))
+                self.assertFalse(demo_res["verifier_id"].startswith("farm-"))
+                for fwid in f_ex._farm_mgr.running_worker_ids():
+                    fw = f_ex.get_worker(fwid)
+                    self.assertEqual(fw["status"], "ACTIVE")
+                    self.assertEqual(fw["jobs_slashed"], 0)
+                    self.assertEqual(fw["jobs_completed"], 0)
+            finally:
+                f_ex.close()
 
         # 22b. 1-click Model-Substitution + Collusion Slash via `p4i_dispute_step`
         st2, _, d2 = _http_json(self.base_url, "POST", "/v1/ui/demo-model-substitution-slash", {"include_colluder": True})

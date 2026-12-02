@@ -267,9 +267,16 @@ class TestPay4InferenceDashboard(unittest.TestCase):
             "farm-instances-grid",
             "graph-stream-tbody",
             "surface-mode-banner",
+            "btn-surface-retry-exchange",
             "api-endpoint-input",
         ):
             self.assertIn(req_id, id_set, f"Missing required DOM ID: {req_id}")
+
+        # QA polish regressions: surface-mode latching (zero 404 spam), burst chart top-left label, non-wrapping PCR badge
+        self.assertIn("function detectSurfaceMode()", self.script_text)
+        self.assertIn("state.surfaceLatched", self.script_text)
+        self.assertIn('"text-anchor": "start", text: "k=1 Human = 0 sats"', self.script_text)
+        self.assertIn('id="pcr-out-status" class="badge badge-emerald" style="white-space:nowrap;"', self.html_text)
 
         # Every byId("...") call in script MUST target a real element in HTML DOM
         referenced_ids = set(re.findall(r'byId\(\s*"([^"]+)"\s*\)', self.script_text))

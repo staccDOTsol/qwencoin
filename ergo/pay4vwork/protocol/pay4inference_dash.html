@@ -1128,6 +1128,7 @@
     </div>
     <div class="flex-row">
       <span id="surface-mode-badge" class="badge badge-cyan">p4i/v2 Read-Only</span>
+      <button id="btn-surface-retry-exchange" class="btn btn-sm" type="button">Retry Exchange</button>
       <button id="btn-surface-config-api" class="btn btn-sm btn-cyan" type="button">Connect Exchange (?api=)</button>
     </div>
   </div>
@@ -2022,11 +2023,11 @@
               <button id="btn-pcr-extend" class="btn btn-cyan" type="button">Extend PCR in Weights</button>
             </div>
             <div id="pcr-result-box" class="hidden">
-              <div class="kv-grid">
+              <div class="kv-grid" style="grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));">
                 <div class="kv-item"><div class="kv-k">Measurement Digest</div><div class="kv-v" id="pcr-out-meas">--</div></div>
                 <div class="kv-item"><div class="kv-k">New PCR (Intact)</div><div class="kv-v" style="color:var(--emerald);" id="pcr-out-new">--</div></div>
                 <div class="kv-item"><div class="kv-k">Ablated (--ablate=round)</div><div class="kv-v" style="color:var(--rose);" id="pcr-out-ablated">--</div></div>
-                <div class="kv-item"><div class="kv-k">Causal Proof</div><div class="kv-v" id="pcr-out-status">--</div></div>
+                <div class="kv-item"><div class="kv-k">Causal Proof</div><div class="kv-v" style="word-break:normal; white-space:nowrap; overflow-x:auto;"><span id="pcr-out-status" class="badge badge-emerald" style="white-space:nowrap;">--</span></div></div>
               </div>
               <div class="flex-between section-gap">
                 <span id="pcr-out-ms" class="small mono muted"></span>
@@ -2472,6 +2473,7 @@
     persona: "buyer",
     verifySubtab: "lab",
     surfaceMode: "exchange",
+    surfaceLatched: null,
     apiBase: "",
     autoPoll: true,
     pollTimer: null,
@@ -2591,6 +2593,7 @@
 
   function setApiBase(raw) {
     state.apiBase = normalizeApiBase(raw);
+    state.surfaceLatched = null;
     try { window.localStorage.setItem("p4i_api_base", state.apiBase); } catch (_e) {}
     updateApiEndpointUI();
   }
@@ -4171,13 +4174,13 @@
       if (Number(list[i].surcharge_sats || 0) > maxSur) { maxSur = Number(list[i].surcharge_sats); }
       if (Number(list[i].work_factor || 0) > maxWork) { maxWork = Number(list[i].work_factor); }
     }
-    var w = 520, h = 186, padL = 44, padR = 44, padT = 26, padB = 32, plotW = w - padL - padR, plotH = h - padT - padB;
+    var w = 520, h = 204, padL = 44, padR = 44, padT = 44, padB = 32, plotW = w - padL - padR, plotH = h - padT - padB;
     var svg = svgEl("svg", { viewBox: "0 0 " + String(w) + " " + String(h), role: "img", "aria-label": "Quadratic Spam Curve" });
-    svg.appendChild(svgEl("rect", { x: padL, y: 6, width: 10, height: 10, rx: 2, fill: "#F59E0B" }));
-    svg.appendChild(svgEl("text", { x: padL + 15, y: 15, fill: "#F59E0B", "font-size": "11", "font-family": "ui-monospace, monospace", text: "Surcharge (sats)" }));
-    svg.appendChild(svgEl("circle", { cx: padL + 150, cy: 11, r: 4, fill: "#22D3EE" }));
-    svg.appendChild(svgEl("text", { x: padL + 160, y: 15, fill: "#22D3EE", "font-size": "11", "font-family": "ui-monospace, monospace", text: "QWork Factor" }));
-    svg.appendChild(svgEl("text", { x: w - padR, y: 15, fill: "#10B981", "font-size": "10", "font-family": "ui-monospace, monospace", "text-anchor": "end", text: "k=1 Human = 0 sats" }));
+    svg.appendChild(svgEl("rect", { x: padL, y: 5, width: 10, height: 10, rx: 2, fill: "#F59E0B" }));
+    svg.appendChild(svgEl("text", { x: padL + 15, y: 14, fill: "#F59E0B", "font-size": "11", "font-family": "ui-monospace, monospace", text: "Surcharge (sats)" }));
+    svg.appendChild(svgEl("circle", { cx: padL + 154, cy: 10, r: 4, fill: "#22D3EE" }));
+    svg.appendChild(svgEl("text", { x: padL + 164, y: 14, fill: "#22D3EE", "font-size": "11", "font-family": "ui-monospace, monospace", text: "QWork Factor" }));
+    svg.appendChild(svgEl("text", { x: padL, y: 29, fill: "#10B981", "font-size": "10", "font-family": "ui-monospace, monospace", "text-anchor": "start", text: "k=1 Human = 0 sats" }));
     for (var g = 0; g <= 3; g++) {
       var gy = padT + Math.round((plotH / 3) * g);
       svg.appendChild(svgEl("line", { x1: padL, y1: gy, x2: w - padR, y2: gy, stroke: "rgba(148,163,184,0.12)", "stroke-width": "1" }));
@@ -4426,28 +4429,63 @@
     return Boolean(ist || gst);
   }
 
+  async function detectSurfaceMode() {
+    if (state.surfaceLatched === "aichat-infer") {
+      return { mode: "aichat-infer", statusData: null };
+    }
+    if (state.surfaceLatched === "static-space") {
+      return { mode: "static-space", statusData: null };
+    }
+    // Zero-404 fast-path detection on static HF Spaces and aichat.fyi/infer when no ?api= override is set
+    if (!state.apiBase && state.surfaceLatched === null) {
+      var host = (window.location && window.location.hostname) ? String(window.location.hostname) : "";
+      var path = (window.location && window.location.pathname) ? String(window.location.pathname) : "";
+      if (/(?:^|\.)(?:hf\.space|huggingface\.co)$/i.test(host)) {
+        state.surfaceLatched = "static-space";
+        return { mode: "static-space", statusData: null };
+      }
+      if (/^\/infer(?:\/|$)/i.test(path)) {
+        var preInfer = await apiGet("/infer/status.json");
+        if (preInfer.ok && preInfer.data && preInfer.data.schema) {
+          state.surfaceLatched = "aichat-infer";
+          return { mode: "aichat-infer", statusData: null };
+        }
+      }
+    }
+    var stRes = await apiGet("/v1/status");
+    if (stRes.ok && stRes.data && stRes.data.protocol) {
+      state.surfaceLatched = "exchange";
+      return { mode: "exchange", statusData: stRes.data };
+    }
+    if (!state.apiBase) {
+      var inferCheck = await apiGet("/infer/status.json");
+      if (inferCheck.ok && inferCheck.data && inferCheck.data.schema) {
+        state.surfaceLatched = "aichat-infer";
+        return { mode: "aichat-infer", statusData: null };
+      }
+      state.surfaceLatched = "static-space";
+      return { mode: "static-space", statusData: null };
+    }
+    throw new Error("Status HTTP " + String(stRes.status));
+  }
+
   async function refreshAll() {
     var livePill = byId("pill-live");
     var liveText = byId("pill-live-text");
     var syncMeta = byId("sync-meta");
     try {
-      var stRes = await apiGet("/v1/status");
-      if (!stRes.ok || !stRes.data || !stRes.data.protocol) {
-        // Fallback 1: Same-origin aichat.fyi/infer read-only JSON endpoints
-        if (!state.apiBase) {
-          var inferCheck = await apiGet("/infer/status.json");
-          if (inferCheck.ok && inferCheck.data && inferCheck.data.schema) {
-            await loadReadOnlyInferSurface("", "aichat-infer");
-            return;
-          }
-          // Fallback 2: HF Static Space / offline HTML -> try read-only https://aichat.fyi
-          await loadReadOnlyInferSurface("https://aichat.fyi", "static-space");
-          return;
-        }
-        throw new Error("Status HTTP " + String(stRes.status));
+      var detected = await detectSurfaceMode();
+      if (detected.mode === "aichat-infer") {
+        await loadReadOnlyInferSurface("", "aichat-infer");
+        return;
+      }
+      if (detected.mode === "static-space") {
+        await loadReadOnlyInferSurface("https://aichat.fyi", "static-space");
+        return;
       }
 
       state.surfaceMode = "exchange";
+      var stData = detected.statusData;
       var results = await Promise.all([
         apiGet("/v1/workers"),
         apiGet("/v1/receipts"),
@@ -4459,7 +4497,7 @@
         apiGet("/v1/graph-rail/messages")
       ]);
 
-      state.status = stRes.data || {};
+      state.status = stData || {};
       state.workers = (results[0].ok && results[0].data && Array.isArray(results[0].data.workers)) ? results[0].data.workers : [];
       state.receipts = (results[1].ok && results[1].data && Array.isArray(results[1].data.receipts)) ? results[1].data.receipts : [];
       state.slashes = (results[2].ok && results[2].data && Array.isArray(results[2].data.slashes)) ? results[2].data.slashes : [];
@@ -4494,7 +4532,8 @@
       renderLedger();
       renderConnectSnippets();
     } catch (err) {
-      if (!state.apiBase) {
+      if (!state.apiBase && state.surfaceLatched !== "exchange") {
+        state.surfaceLatched = "static-space";
         await loadReadOnlyInferSurface("https://aichat.fyi", "static-space");
         return;
       }
@@ -4540,6 +4579,11 @@
     byId("btn-prov-view-stream").addEventListener("click", function () { switchPersona("verify", true); switchVerifySubtab("lab"); });
     byId("pill-api-endpoint").addEventListener("click", function () { switchPersona("verify", true); switchVerifySubtab("connect"); });
     byId("btn-surface-config-api").addEventListener("click", function () { switchPersona("verify", true); switchVerifySubtab("connect"); });
+    byId("btn-surface-retry-exchange").addEventListener("click", function () {
+      state.surfaceLatched = null;
+      toast("Probing Exchange /v1/status...", "ok");
+      refreshAll();
+    });
 
     // API Endpoint & Static Host Switcher
     byId("btn-api-save").addEventListener("click", function () {
@@ -4555,6 +4599,7 @@
     });
     byId("btn-api-feed-ro").addEventListener("click", function () {
       setApiBase("");
+      state.surfaceLatched = "static-space";
       loadReadOnlyInferSurface("https://aichat.fyi", "static-space").then(function () {
         toast("Loaded read-only aichat.fyi p4i/v2 Graph feed.", "ok");
       });
@@ -4924,7 +4969,9 @@
         byId("pcr-out-meas").textContent = String(d.measurement_sha256 || "--");
         byId("pcr-out-new").textContent = String(d.pcr_new || "--");
         byId("pcr-out-ablated").textContent = d.pcr_ablated ? String(d.pcr_ablated) : "(ablation disabled)";
-        byId("pcr-out-status").textContent = doAblate ? (d.ablation_diverges ? "DIVERGES (Weight-Causal PASS)" : "MATCHED") : "Computed in weights";
+        var pcrStEl = byId("pcr-out-status");
+        pcrStEl.textContent = doAblate ? (d.ablation_diverges ? "DIVERGES (Weight-Causal PASS)" : "MATCHED") : "Computed in weights";
+        pcrStEl.className = "badge " + ((!doAblate || d.ablation_diverges) ? "badge-emerald" : "badge-rose");
         byId("pcr-out-ms").textContent = "in_weights=" + String(Boolean(d.in_weights)) + " · " + String(d.elapsed_ms || 0) + " ms · 64B <= 120B";
         toast("PCR extended strictly in local hash weights.", "ok");
       } catch (err) { toast(String(err.message || err), "err"); }

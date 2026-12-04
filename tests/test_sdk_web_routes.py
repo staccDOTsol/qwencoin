@@ -36,3 +36,17 @@ class SDKWebRoutes(unittest.TestCase):
         status, body, _ = h.send.call_args.args
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)["header"], "ff" * 80)
+
+    def test_chain_header_busy_node_is_503_missing_block_is_404(self):
+        cases = [
+            ("/chain/header/" + "ab" * 32, RuntimeError("n1 ('getblockheader',): error: timeout on transient error: "
+                                                        "Could not connect to the server 12"), 503),
+            ("/chain/header/" + "ab" * 32, RuntimeError("n1 ('getblockheader',): error code: -5 Block not found"), 404),
+            ("/chain/header/99999999", RuntimeError("n1 ('getblockhash', 99999999): Block height out of range"), 404),
+        ]
+        for path, err, want in cases:
+            with self.subTest(path=path, want=want):
+                h = self.handler(path)
+                with patch.object(web.net, "cli", side_effect=err):
+                    h.do_GET()
+                self.assertEqual(h.send.call_args.args[0], want)

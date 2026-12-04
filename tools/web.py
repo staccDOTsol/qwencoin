@@ -7177,7 +7177,12 @@ class Handler(BaseHTTPRequestHandler):
             first = height - height % 2016
             start = net.cli(node, "getblockheader", net.cli(node, "getblockhash", first, timeout=20), timeout=20)["time"]
         except (RuntimeError, ValueError, KeyError, TypeError) as e:
-            return self.send(404, json.dumps({"error": f"no such block on this node: {str(e)[:160]}"}), "application/json; charset=utf-8")
+            said = str(e)
+            if any(k in said for k in ("not found", "out of range", "Block height", "invalid literal")):
+                return self.send(404, json.dumps({"error": f"no such block on this node: {said[:160]}"}), "application/json; charset=utf-8")
+            # the node is there but did not answer in time (it is busy): ask again, not elsewhere
+            return self.send(503, json.dumps({"error": f"the node did not answer: {said[:160]}"}), "application/json; charset=utf-8",
+                             {"Retry-After": "5"})
         return self.data({"height": height, "hash": info["hash"], "header": hdr, "time": info["time"],
                           "period_start": first, "period_start_time": start, "confirmations": info.get("confirmations")})
 

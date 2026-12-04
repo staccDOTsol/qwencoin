@@ -145,6 +145,23 @@ class QwenHeaders(unittest.TestCase):
             with self.assertRaises(chains.ChainError):
                 chains.QwenPublic("https://x").getblockheader(self.hash, False)
 
+    def test_a_busy_node_is_reported_not_routed_around(self):
+        import urllib.error
+        busy = urllib.error.HTTPError("u", 503, "busy", {}, None)
+        asked = []
+        def get(url, timeout=30.0, tries=3):
+            asked.append(url)
+            if "/chain/header/" in url:
+                raise busy
+            return json.dumps(self.info).encode()
+        with patch.object(chains, "_get", get):
+            with self.assertRaisesRegex(chains.ChainError, "did not answer"):
+                chains.QwenPublic("https://x").getblockheader(self.hash, False)
+        self.assertFalse(any("/r/blockinfo/" in u for u in asked))
+        gone = urllib.error.HTTPError("u", 404, "no route", {}, None)
+        with self.serve({f"/chain/header/{self.hash}": gone, f"/r/blockinfo/{self.hash}": self.info}):
+            self.assertEqual(chains.QwenPublic("https://x").getblockheader(self.hash, False), self.header.hex())
+
 
 def _hashfun_here():
     try:

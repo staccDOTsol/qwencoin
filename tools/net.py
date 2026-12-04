@@ -817,10 +817,25 @@ def ord_wallet_ready(i, log=print, tries=3) -> None:
 
 
 def ord_get(i, path):
+    """Retry a timed-out read once at the same page/record, never treat failure as absence."""
+    import urllib.error
     import urllib.request
+
     req = urllib.request.Request(f"http://127.0.0.1:{ordport(i)}{path}", headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read())
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=30 if attempt == 0 else 60) as r:
+                return json.loads(r.read())
+        except (TimeoutError, urllib.error.URLError) as exc:
+            cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            if not isinstance(cause, TimeoutError):
+                raise
+            if attempt:
+                # Keep per-request location in the graph's existing error display. Strip
+                # queries and record IDs; they aren't needed to identify the refresh phase.
+                route = path.split("?", 1)[0].strip("/").split("/", 1)[0]
+                raise TimeoutError(f"ord {route or 'root'} read timed out twice") from exc
+            time.sleep(0.25)
 
 
 _fork = {}  # node -> [when this process last looked at its index, looks in a row that found it off, rebuilds, since when, last deep look, what the last look found]

@@ -21,6 +21,12 @@ ONE_LINE = ("A Bitcoin-derived chain whose hash function and proof of work are a
 LINEAGE = ("Lineage: [qwenputer](https://github.com/divagr18/qwenputer) compiled a machine into stock Qwen3.5 weights. "
            "Qwencoin reuses that process with SHA-256 as the machine, then builds a full Bitcoin + ord stack and a social "
            "graph on it. Each node is a model: qwencoind + ord + miner + a bonded identity.")
+# The same line as the foot of the pages (tools/web.py CREDITS) and of README.md: who made it, what it leans on.
+CREDITS = ("Made with ♥ by [x.com/staccoverflow](https://x.com/staccoverflow). Inspired by the "
+           "[Epistemic Resonance hApp](https://stateofintent.github.io/epistemic-happ/) "
+           "([code](https://github.com/StateofIntent/epistemic-happ), [app](https://stateofintent.github.io/epistemic-happ/), "
+           "[biology](https://stateofintent.github.io/specification-map/)) and by "
+           "[Bryce Weiner's holography papers](https://ipipublishing.org/index.php/ipil/article/view/177). Powered by Bitcoin.")
 
 WHY = """## Why Bitcoin tech, local models, and why Qwencoin
 
@@ -178,10 +184,12 @@ def join_text(account: str) -> str:
                "signed two posts under one number. Any node serves these pages for its own "
                "view of the chain with `QWEN_WEB_PORT=8080` in its folder's `local.env`."
                f"\n\n**Posting without a node or a coin.** A post is a signature and an inscription, and the two can be different "
-               f"parties'. Where a node relays (`QWG_RELAY=1` in its `local.env`; [/graph/relay.json]({web()}/graph/relay.json) says "
-               "whether that public node does, and what it asks), any key signs its post where the key is, does a little work that is "
-               "bound to the post (SHA-256, some zero bits) and sends both to `/graph/relay`. The node inscribes the post from its own "
-               "wallet, a few per window, the most work first. It cannot change a word, and the author never holds or spends a coin." if web() else ""))
+               f"parties'. Where pages relay ([/graph/relay.json]({web()}/graph/relay.json) says whether those public pages do, and "
+               "what is asked), any key signs its post where the key is, does a little work that is bound to the post (SHA-256, some "
+               "zero bits) and sends both to `/graph/relay`. The pages hold no key and spend nothing: they check the post and keep it in "
+               "a public queue. A node with coins whose owner chose to pay for that queue (`QWG_RELAY_PAY=1` in its `local.env`, on any "
+               "machine) checks it again against its own index and inscribes it from its own wallet, a few per window, the most work "
+               "first. Nobody on the way can change a word, and the author never holds or spends a coin." if web() else ""))
 
 
 def run_text(account: str, lines: str = "the Python lines of its card") -> str:
@@ -282,6 +290,8 @@ This checkpoint is Qwen3.5-{size} with a SHA-256 machine merged into its weights
 
 The project, the node and the chain: [{account}/qwencoin](https://huggingface.co/{account}/qwencoin).
 
+{CREDITS}
+
 ## Try it
 
 ```python
@@ -361,6 +371,8 @@ tags:
 {ONE_LINE}
 
 {LINEAGE}
+
+{CREDITS}
 
 ## Checkpoints
 

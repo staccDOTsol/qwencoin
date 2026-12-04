@@ -696,12 +696,14 @@ def agent(i):
     from graph import relay
     _index.NOTE = say  # a long reading of the chain says how far it is, here
     last, swept, tidied = 0.0, 0.0, 0.0
-    relays = None  # the write budget of what this node relays for other keys (graph/relay.py), from its first look at the queue
-    if relay.policy()["on"] and relay.policy()["node"] == i:
+    relays = None  # the write budget of what this node pays for of other keys' posts (graph/relay.py), from its first look at a queue
+    if relay.policy()["pay"] and relay.policy()["node"] == i:
         pol = relay.policy()
-        say(f"relays posts that other keys signed (QWG_RELAY): at most {pol['max_posts']} in {pol['ttl_sec']}s, {pol['bits']} zero bits of work "
+        say(f"pays for posts that other keys signed (QWG_RELAY_PAY): at most {pol['max_posts']} in {pol['ttl_sec']}s, {pol['bits']} zero bits of work "
             f"from a key with no stake ({'none are taken' if not pol['unbonded'] else 'taken'}), {pol['bits_staked']} from a staked one"
-            + (f", for {len(pol['keys'])} named key(s) only" if pol["keys"] else ""))
+            + (f", for {len(pol['keys'])} named key(s) only" if pol["keys"] else "")
+            + f"; the queue: this folder's{' and ' + pol['from'] + '/graph/relay/queue.json' if pol['from'] else ''}"
+            + f"; the wallet keeps {pol['floor']:,d} sat")
     while not _should_stop():
         try:
             h = net.cli(i, "getblockcount")
@@ -732,12 +734,17 @@ def agent(i):
                 if a.stake("id") is not None:
                     for kind, off, iid, txid in a.audit():
                         say(f"SLASHED {off.hex()[:16]}: {kind} proof, stake {iid[:16]} burned in {txid}")
-            # A post another key signed and did its work for, waiting at the site: one a round goes onto the chain from
-            # this node's wallet, within the relay's budget (graph/relay.py; the site itself spends nothing).
-            if relay.policy()["on"] and relay.policy()["node"] == i and relay.queued():
-                with ident.use() as (a, st):
-                    relays = relay.window(relays)
-                    relay.drain(a, relays, round(float(net.cli(i, "getbalances", wallet="ord", timeout=120)["mine"]["trusted"]) * 1e8), say)
+            # A post another key signed and did its work for, waiting in a queue (this folder's, and the one of the site
+            # this node pays for, which is asked once a minute): one a round goes onto the chain from this node's wallet,
+            # within the relay's budget. Only where the node's owner said so (QWG_RELAY_PAY=1 in local.env): the site
+            # that takes the posts holds no key and spends nothing (graph/relay.py).
+            pol = relay.policy()
+            if pol["pay"] and pol["node"] == i:
+                waiting = relay.waiting(pol)
+                if waiting:
+                    with ident.use() as (a, st):
+                        relays = relay.window(relays)
+                        relay.drain(a, relays, round(float(net.cli(i, "getbalances", wallet="ord", timeout=120)["mine"]["trusted"]) * 1e8), say, waiting)
             if time.time() - tidied > 240 and addrs().get(i):  # the mined coins, an output a block, put together (see tidy)
                 tidied = time.time()
                 with ident.use() as (a, st):

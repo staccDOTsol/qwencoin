@@ -7,6 +7,10 @@
     python tools/publish.py cards LOGS             the code, the file SEEDS and every card (the project's and each published
                                                    checkpoint's) as things are now, and the receipts (tools/receipts.py)
                                                    captured now; no weights are sent
+    python tools/publish.py code                   only the code (CODE: what a merge to main changes) -> ACCOUNT/qwencoin,
+                                                   in one commit; added or replaced, never removed. What
+                                                   .github/workflows/publish.yml runs on a merge, with the repository's
+                                                   secret HF_TOKEN (without it, nothing)
 
 The token is read on this machine and goes to huggingface.co only: $HF_TOKEN, or the first of
 ~/.hugginface.key, ~/.huggingface.key, the same two names in a Windows user's home
@@ -320,9 +324,30 @@ def hub(logs, full: bool = True) -> bool:
     return True
 
 
+# what a merge to main changes: the pods follow all of these but sdk/ (tools/runpod.py), every ten minutes
+CODE = ["tools", "graph", "rails", "hashformer", "tests", "sdk"]
+
+
+def code() -> bool:
+    """The project's code as this checkout has it (CODE) to ACCOUNT/qwencoin in one commit: no page, no logs, nothing
+    built (a box's `publish.py hub LOGS` still does those). Files are added or replaced, never removed, so a box's
+    publish and this one never undo each other's files. Without a token nothing is published (exit 0)."""
+    a, who = api()
+    repo = f"{who}/qwencoin"
+    dirs = [d for d in CODE if (ROOT / d).is_dir()]
+    at = os.environ.get("GITHUB_SHA", "")[:12]
+    a.upload_folder(repo_id=repo, repo_type="model", folder_path=str(ROOT), allow_patterns=[f"{d}/**" for d in dirs],
+                    ignore_patterns=["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "sdk/build/**", "sdk/*.egg-info/**"],
+                    commit_message=f"qwencoin: the code{' at ' + at if at else ''} ({', '.join(d + '/' for d in dirs)})")
+    print(f"publish: the code ({', '.join(dirs)}) -> https://huggingface.co/{repo}; the pods take it within ten minutes")
+    return True
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "whoami":
+    if cmd == "code":
+        code()
+    elif cmd == "whoami":
         print("the token on this machine belongs to:", api()[1])
     elif cmd == "hub":
         hub(sys.argv[2])

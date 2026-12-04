@@ -409,6 +409,15 @@ class Index:
             return True  # a burn is final
         if st.at and self._unspent(st.at):
             return True
+        # _read established that this inscription was born alone on its stage-1 bond's
+        # output zero. On startup, if that output is still unspent in the canonical
+        # UTXO set, the inscription cannot have moved. Ask ord only if that proof fails.
+        if not st.at and st.born:
+            origin = st.inscription[:64] + ":0"
+            if self._unspent(origin):
+                st.outpoint = st.at = origin
+                st.stage, st.status = 1, "active"
+                return True
         info = net.ord_get(self.node, f"/inscription/{st.inscription}")
         outpoint = info["satpoint"].rsplit(":", 1)[0]
         if "burned" in info.get("charms", []):

@@ -374,6 +374,7 @@ class Graph:
 
     def __init__(self, node: int) -> None:
         self.node, self.snap, self.error, self.progress = node, None, None, "starting"
+        self.relay_snap = None  # only a complete live pass, never a cached or partial graph
         self.meta = {}  # inscription id -> (number, height, timestamp), for one the graph index has not read: fixed once it is in a block
         self.times = {}  # height -> the time in that block's header (asked of the node once)
         self.files = {}  # inscription id -> what it is (carried)
@@ -469,18 +470,28 @@ class Graph:
                 ix.refresh()
                 if self.snap is None or self.old:
                     self.progress = f"{len(ix.seen)} inscriptions read and verified ({time.time() - t0:.0f}s); making the pages"
-                self.snap, self.old = self.build(ix), False
-                # reads ord did not answer were skipped for this pass (graph.index Index._ask) and are asked again
-                self.error = (f"{len(ix.gaps)} ord reads unanswered in the last pass, asked again in the next: "
-                              + "; ".join(ix.gaps[:3])) if ix.gaps else None
-                if time.time() - self.saved > 60:  # for the next start (see __init__)
+                if ix.gaps:
+                    self.relay_snap = None  # a known incomplete pass immediately invalidates relay admission
+                self.publish_snapshot(self.build(ix), ix.gaps)
+                if self.relay_snap is not None and time.time() - self.saved > 60:
                     self.saved = time.time()
                     tmp = self.kept.with_suffix(".tmp")
                     tmp.write_text(json.dumps({k: v for k, v in self.snap.items() if k not in ("post", "numbered")}))
                     tmp.replace(self.kept)
             except Exception as e:  # noqa: BLE001  (the node or its ord is busy or restarting: the last snapshot stands)
+                self.relay_snap = None
                 self.error = f"{type(e).__name__}: {str(e)[:200]}"
             time.sleep(4 if self.chain.get("catching_up") else 10)
+
+    def publish_snapshot(self, snap: dict, gaps: list) -> None:
+        """Show partial results, but only a gap-free pass may validate a relay post."""
+        if gaps:
+            self.relay_snap = None
+        self.snap, self.old = snap, False
+        self.error = (f"{len(gaps)} ord reads unanswered in the last pass, asked again in the next: "
+                      + "; ".join(gaps[:3])) if gaps else None
+        if not gaps:
+            self.relay_snap = snap
 
     def build(self, ix) -> dict:
         names, weight, bad = ix.identities(), ix.weight(), ix.convicted()
@@ -7132,11 +7143,12 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(n)
         if not relay.policy()["on"]:
             return out(503, {"error": "these pages take no posts for a relay", "see": "/graph/agents.txt"})
-        if self.graph.snap is None or self.graph.old:
+        snap = self.graph.relay_snap
+        if snap is None:
             return out(503, {"error": "the graph is being read from the chain: a post is checked against it", "progress": self.graph.progress,
                              "last_try": self.graph.error}, {"Retry-After": "30"})  # why it has not finished, if a pass failed
         try:
-            code, obj = relay.submit(body, relay.SnapView(self.graph.snap, lambda iid: self.graph.carried(iid).get("number") is not None), self.source())
+            code, obj = relay.submit(body, relay.SnapView(snap, lambda iid: self.graph.carried(iid).get("number") is not None), self.source())
         except Exception as ex:  # noqa: BLE001
             code, obj = 500, {"error": f"{type(ex).__name__}: {str(ex)[:160]}"}
         return out(code, obj, {"Retry-After": str(obj["retry_after"])} if isinstance(obj, dict) and obj.get("retry_after") else None)
@@ -7441,7 +7453,8 @@ class Handler(BaseHTTPRequestHandler):
             from graph import relay
             fresh, js = {"Cache-Control": "no-store"}, "application/json; charset=utf-8"
             # the graph as these pages have it: the chain's word on what became of a queued post (None while it is read)
-            view = None if self.graph.snap is None or self.graph.old else relay.SnapView(self.graph.snap)
+            relay_snap = self.graph.relay_snap
+            view = relay.SnapView(relay_snap) if relay_snap is not None else None
             if path == "/graph/relay/queue.json":  # what waits here, for the node that pays for it
                 if not relay.policy()["on"]:
                     return self.send(404, json.dumps({"error": "these pages take no posts: nothing waits here", "see": "/graph/relay.json"}), js, fresh)
@@ -7589,7 +7602,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"height": snap["status"]["height"], "stakes": snap["stakes"], "tips": snap["tips"], "proofs": snap["proofs"],
                               **{k: snap["status"][k] for k in ("at_stake_sats", "live_vouch_sats", "burned_stakes", "burned_sats")}})
         if path == "/graph/status.json":
-            return self.data({"name": brand(), **snap["status"], "reading": ("again: " + g.progress + (f" (the last try: {g.error})" if g.error else "")) if g.old else (g.error or "ok"), "node": g.chain})
+            return self.data({"name": brand(), **snap["status"], "reading": ("again: " + g.progress + (f" (the last try: {g.error})" if g.error else "")) if g.old else (g.error or "ok"), "relay_graph_ready": g.relay_snap is not None, "node": g.chain})
         if path.startswith("/graph/id/"):
             who, as_json = unquote(path[len("/graph/id/"):]), False
             if who.endswith(".json"):

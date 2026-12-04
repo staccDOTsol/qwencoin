@@ -457,7 +457,9 @@ class Graph:
                 if self.snap is None or self.old:
                     self.progress = f"{len(ix.seen)} inscriptions read and verified ({time.time() - t0:.0f}s); making the pages"
                 self.snap, self.old = self.build(ix), False
-                self.error = None
+                # reads ord did not answer were skipped for this pass (graph.index Index._ask) and are asked again
+                self.error = (f"{len(ix.gaps)} ord reads unanswered in the last pass, asked again in the next: "
+                              + "; ".join(ix.gaps[:3])) if ix.gaps else None
                 if time.time() - self.saved > 60:  # for the next start (see __init__)
                     self.saved = time.time()
                     tmp = self.kept.with_suffix(".tmp")

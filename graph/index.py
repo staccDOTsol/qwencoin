@@ -140,6 +140,7 @@ class Index:
     _kept: list = field(default_factory=lambda: [False, 0, 0.0])  # looked for the file; records in it; when it was last written
     _swept: bool = False  # ord's whole list of inscriptions has been read by this process, and no reading of it since was cut short
     _settled: str = ""  # the node's tip at which every stake was last found where the node's coins say it is
+    gaps: list = field(default_factory=list)  # reads ord did not answer in the last pass (each is tried again in the next)
     stakes: dict = field(default_factory=dict)  # inscription id -> Stake
     heads: dict = field(default_factory=dict)  # (pid, epoch) -> {root: sig}
     attests: list = field(default_factory=list)  # (pid, x, y, sig, checked)
@@ -161,12 +162,17 @@ class Index:
         # that, everything older than a page with nothing new on it has been read, and the reading stops there.
         # (A reading that was cut short may have left a gap further down: the next one reads the whole list again.)
         page, whole, self._swept, t0, mark = 0, not self._swept, False, time.time(), time.time()
-        while True:
-            r = net.ord_get(self.node, f"/inscriptions/{page}")
+        self.gaps, cut = [], False
+        while not cut:
+            r = self._ask(net.ord_get, self.node, f"/inscriptions/{page}")
+            if r is None:
+                break
             new = [iid for iid in r["ids"] if iid not in self.seen]
             for iid in new:
                 self._settled = ""  # something new is read: the stakes are looked at again (below)
-                self._ingest(iid)
+                if self._ask(self._ingest, iid, what=f"inscription {iid[:12]}") is False:
+                    cut = True  # read up to here; the next pass reads the whole list again (below)
+                    break
                 if time.time() - mark >= LONG:
                     # A long reading (a node that could take nothing up reads every inscription: half an hour and
                     # more on a busy machine) says how far it is and keeps what it has: the process that is
@@ -176,10 +182,10 @@ class Index:
                     if NOTE:
                         NOTE(f"reading the graph from the chain: {len(self.seen)} inscriptions so far ({time.time() - t0:.0f}s)"
                              + (f"; what was kept beside the node was not taken up: {self.why}" if self.why else ""))
-            if not r.get("more") or not (new or whole):
+            if cut or not r.get("more") or not (new or whole):
                 break
             page += 1
-        self._swept = True
+        self._swept = not self.gaps
         first = {}  # signature -> the earliest inscription born on a bond with it
         for st in self.stakes.values():
             if st.born and (st.sig not in first or st.number < first[st.sig].number):
@@ -196,7 +202,7 @@ class Index:
                 elif first[st.sig] is not st:
                     st.stage, st.status, st.at = None, "replay", ""
                 else:
-                    settled = self._locate(st) and settled
+                    settled = self._ask(self._locate, st, what=f"stake {st.inscription[:12]}") is True and settled
             self._settled = tip if settled else ""
         # A tip counts if it was paid: its note was born, alone, on an output of exactly its sats that only the
         # receiver's own key can spend, and it is the first note with its signature born that way. (The receiver's
@@ -204,7 +210,7 @@ class Index:
         owns, seen = self.owns(), set()
         for t in sorted(self.tips, key=lambda t: t["number"]):
             if t["ok"] is None and t["to"] in owns:
-                self._paid(t, owns[t["to"]])
+                self._ask(self._paid, t, owns[t["to"]], what=f"tip {t['id'][:12]}")  # unanswered: ok stays None, asked next pass
             sig = self.seen[t["id"]]["sig"]
             if t["ok"] and sig in seen:
                 t["ok"] = False  # the same signed note inscribed a second time
@@ -212,6 +218,22 @@ class Index:
                 seen.add(sig)
         self._keep(now=whole)
         return self
+
+    def _ask(self, fn, *a, what: str = ""):
+        """One read that needs ord. ord not answering (a timeout, a refused or dropped connection) is a gap in this
+        pass, not the end of it: the gap is noted and False returned, what was read stands, and the next pass asks
+        again (a stake keeps where it was last found, a tip stays unconfirmed, an unread inscription is read then).
+        After three gaps in a pass ord is not asked again in it: an ord that is down would otherwise hold every
+        stake for a minute and a half. Anything else (a malformed answer, a bug) still ends the pass."""
+        if len(self.gaps) >= 3:
+            self.gaps.append(f"{what or a[-1]}: not asked (ord did not answer three reads in this pass)")
+            return False if what else None
+        try:
+            out = fn(*a)
+            return True if out is None and what else out
+        except OSError as e:  # TimeoutError, URLError, ConnectionResetError, RemoteDisconnected
+            self.gaps.append(f"{what or a[-1]}: {type(e).__name__}: {str(e)[:80]}")
+            return False if what else None
 
     # ------------------------------------------------------------------ what was read, kept between runs
     def _file(self) -> Path:

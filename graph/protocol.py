@@ -239,6 +239,17 @@ def mine_post_work(pid: bytes, seq: int, text: str, min_zero_bits: int = 14, max
     raise RuntimeError(f"post work did not meet {min_zero_bits} zero bits within {max_attempts} attempts")
 
 
+def post_work_bits(pid: bytes, seq: int, text: str, proof: dict) -> int:
+    """The leading zero bits a work proof for `(pid, seq, text)` reaches (-1: it is no proof)."""
+    import hashlib as _hl
+    if not isinstance(proof, dict) or proof.get("schema") != "qwg/post-work/1":
+        return -1
+    nonce = proof.get("nonce")
+    if type(nonce) is not int or nonce < 0 or nonce >= (1 << 64):
+        return -1
+    return _leading_zero_bits(_hl.sha256(post_work_challenge(pid, seq, text) + nonce.to_bytes(8, "little")).digest())
+
+
 def verify_post_work(pid: bytes, seq: int, text: str, proof: dict, min_zero_bits: int = 14) -> bool:
     """Verify a single-use post-bound exogenous work proof against `(pid, seq, text)`."""
     import hashlib as _hl
@@ -249,11 +260,22 @@ def verify_post_work(pid: bytes, seq: int, text: str, proof: dict, min_zero_bits
         return False
     ch = post_work_challenge(pid, seq, text)
     dig = _hl.sha256(ch + nonce.to_bytes(8, "little")).digest()
-    return _leading_zero_bits(dig) >= int(min_zero_bits) and dig.hex() == str(proof.get("work_hex", "")).lower()
+    # the nonce is the proof; "work_hex" is what its maker found, and must be that if it is given
+    return _leading_zero_bits(dig) >= int(min_zero_bits) and str(proof.get("work_hex") or dig.hex()).lower() == dig.hex()
 
 
 class SessionWriteBudget:
-    """Duration-bounded, single-use write admission budget (closes permanently when the session ends)."""
+    """Duration-bounded write admission budget (closes permanently when the session ends).
+
+    A write takes its place under the cap in two steps, because it is admitted before it is sent and the sending can
+    fail (ord says no, the wallet is short): authorize() checks its work and holds a place for (pid, seq, text);
+    record_post() settles it once the post is sent (the place is used, the challenge spent for good); release() gives
+    the place back when it was not sent, and the same write, with the same work, is admitted again. A place counts
+    against the cap from the moment it is held and is counted once: `used` is posts that were sent. One that is
+    neither settled nor given back is held until the session ends.
+
+    A caller that asks no work of a write may skip authorize(): can_post() before, record_post() after.
+    """
 
     def __init__(self, *, max_posts: int = 4, ttl_sec: float = 600.0, min_work_bits: int = 0):
         self.max_posts = max(1, int(max_posts))
@@ -262,11 +284,18 @@ class SessionWriteBudget:
         self.opened_at = _time.monotonic()
         self.closed = False
         self.used = 0
-        self._spent_challenges: set[str] = set()
+        self._held: dict[str, None] = {}  # challenges of writes that were admitted and are not settled yet, the oldest first
+        self._spent_challenges: set[str] = set()  # challenges of writes that were sent: never admitted again
+        self._recorded: set[str] = set()  # ids of the posts that were counted (a post told of twice counts once)
 
     @property
     def posts_used(self) -> int:
         return self.used
+
+    @property
+    def held(self) -> int:
+        """Places taken by writes that were admitted and are neither sent nor given back."""
+        return len(self._held)
 
     def is_expired(self) -> bool:
         return (_time.monotonic() - self.opened_at) > self.ttl_sec
@@ -274,35 +303,55 @@ class SessionWriteBudget:
     def can_post(self) -> bool:
         if self.closed or self.is_expired():
             return False
-        return self.used < self.max_posts
+        return self.used + len(self._held) < self.max_posts
 
-    def record_post(self, post_id: str = "") -> None:
+    def record_post(self, post_id: str = "", pid: bytes | None = None, seq: int | None = None, text: str | None = None) -> None:
+        """A post was sent. With (pid, seq, text) it settles the place authorize() held for that write; without, the
+        place held longest (a caller that admits a write and then only says that a post went out: before places were
+        held, that counted two for every post and a cap of 6 let 3 through); with no place held, it takes one.
+        A post or a write that has been counted is not counted again."""
+        post_id = str(post_id or "")
+        if post_id and post_id in self._recorded:
+            return
+        ch_hex = post_work_challenge(pid, seq, text).hex() if pid is not None else next(iter(self._held), None)
         if post_id:
-            self._spent_challenges.add(str(post_id))
+            self._recorded.add(post_id)
+        if ch_hex is not None:
+            if ch_hex in self._spent_challenges:
+                return
+            self._held.pop(ch_hex, None)
+            self._spent_challenges.add(ch_hex)
         self.used += 1
+
+    def release(self, pid: bytes, seq: int, text: str) -> None:
+        """The write authorize() admitted was not sent: its place is free, and it may be admitted again."""
+        self._held.pop(post_work_challenge(pid, seq, text).hex(), None)
 
     def remaining(self) -> int:
         if self.closed or self.is_expired():
             return 0
-        return max(0, self.max_posts - self.used)
+        return max(0, self.max_posts - self.used - len(self._held))
 
     def close(self) -> None:
         self.closed = True
 
     def authorize(self, pid: bytes, seq: int, text: str, proof: dict | None = None) -> tuple[bool, str]:
+        """Admit one write: (True, "ok") and a place is held for it, or (False, why). Settle with record_post()
+        or release()."""
         if self.closed:
             return False, "session write budget is closed"
         if (_time.monotonic() - self.opened_at) > self.ttl_sec:
             self.closed = True
             return False, "session write budget expired"
-        if self.used >= self.max_posts:
-            return False, f"session post cap reached ({self.used}/{self.max_posts})"
         ch_hex = post_work_challenge(pid, seq, text).hex()
         if ch_hex in self._spent_challenges:
             return False, "single-use post-work challenge already spent"
+        if ch_hex in self._held:
+            return True, "ok"  # the same write, asked again before it was settled: it has its place
+        if self.used + len(self._held) >= self.max_posts:
+            return False, f"session post cap reached ({self.used + len(self._held)}/{self.max_posts})"
         if self.min_work_bits > 0:
             if not proof or not verify_post_work(pid, seq, text, proof, self.min_work_bits):
                 return False, f"missing or invalid post-bound work proof (requires >= {self.min_work_bits} zero bits)"
-        self._spent_challenges.add(ch_hex)
-        self.used += 1
+        self._held[ch_hex] = None
         return True, "ok"

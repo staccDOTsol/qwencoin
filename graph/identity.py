@@ -37,13 +37,27 @@ def read(i: int) -> dict | None:
     return json.loads(f.read_text()) if f.exists() else None
 
 
+def write(i: int, st: dict) -> None:
+    """The record, whole or not at all, and on the disk when this returns (the number of a post is written here
+    before the post is sent: it must not be the write that a stopped machine loses). Mode 0600 from its first byte."""
+    tmp = _path(i).with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), 0o600)  # (a file an earlier process left there keeps the mode it had)
+        f.write(json.dumps(st))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, _path(i))
+
+
 class Identity:
     def __init__(self, node: int) -> None:
         self.node, self.agent = node, None
 
     @contextmanager
     def use(self):
-        """(agent, state) under the node's lock; the state is written back on leaving."""
+        """(agent, state) under the node's lock; the state is written back on leaving, and whenever the agent asks
+        (agent.keep: before it sends a post, so that the number it signed under is on disk first)."""
         from .agent import Agent
 
         with node_lock(self.node):
@@ -53,11 +67,14 @@ class Identity:
             a = self.agent
             a.name = st.setdefault("name", "qwen-" + a.pid.hex()[:8])  # the keys come from the secret alone
             a.log, a.seq = st["log"], st["seq"]
+
+            def keep() -> None:
+                st.update(log=a.log, seq=a.seq)
+                write(self.node, st)
+
+            a.keep = keep
             try:
                 yield a, st
             finally:
-                st.update(log=a.log, seq=a.seq)
-                tmp = _path(self.node).with_suffix(".tmp")
-                tmp.write_text(json.dumps(st))
-                os.chmod(tmp, 0o600)
-                os.replace(tmp, _path(self.node))
+                a.keep = None
+                keep()

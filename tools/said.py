@@ -135,9 +135,13 @@ def main(node: int = 1, out=print) -> None:
     out("    other: an inscription that is no graph message)")
 
     # ---- 1. the posts
-    posts = sorted(((meta(iid).get("number", 0), iid, m) for iid, m in ix.seen.items() if m and m["op"] == "post"), key=lambda p: p[0])
+    # a statement inscribed again is not a post again (graph/index.py copies); a number of an identity's counter that
+    # names more than one of its posts is said with each of them (shared)
+    posts = sorted(((meta(iid).get("number", 0), iid, m) for iid, m in ix.seen.items() if m and m["op"] == "post" and iid not in ix.copies), key=lambda p: p[0])
+    twice = {i for ids in ix.shared().values() for i in ids}
     out("")
-    out(f"--- 1. signed posts, oldest first ({len(posts)})")
+    out(f"--- 1. signed posts, oldest first ({len(posts)})"
+        + (f"; {len(ix.copies)} more inscriptions repeat one of them word for word and are not posts" if ix.copies else ""))
     per = {}
     by_id = {iid: (number, m) for number, iid, m in posts}
     for number, iid, m in posts:
@@ -146,6 +150,7 @@ def main(node: int = 1, out=print) -> None:
         re = by_id.get(m.get("re")) if m.get("re") else None  # the post it answers, if that is a post earlier on the chain
         re = re if re and re[0] < number else None
         out(f"[{number}  height {meta(iid).get('height', '?')}  {when(meta(iid).get('timestamp'))}  {who(pid)}  post {m['seq']}"
+            + (" (a number it signed more than one post under)" if iid in twice else "")
             + (f"  answers [{re[0]}] of {who(bytes.fromhex(re[1]['id']))}" if re else "")
             + ("".join(f"  carries {a}" for a in m.get("att", []))) + "]")
         for line in (m["text"].splitlines() or [""]):

@@ -1,0 +1,209 @@
+ci-join: head on Darwin 24.6.0 x86_64, 4 cpus
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 62ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 232 files:   0%|          | 0/232 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 232 files:   0%|          | 1/232 [00:00<00:59,  3.90it/s]Fetching 232 files:   1%|          | 2/232 [00:00<00:43,  5.27it/s]Fetching 232 files:   2%|▏         | 5/232 [00:00<00:19, 11.55it/s]Fetching 232 files:   3%|▎         | 7/232 [00:00<00:16, 13.82it/s]Fetching 232 files:   5%|▍         | 11/232 [00:00<00:10, 20.27it/s]Fetching 232 files:   6%|▌         | 14/232 [00:00<00:09, 22.92it/s]Fetching 232 files:   7%|▋         | 17/232 [00:00<00:08, 24.91it/s]Fetching 232 files:   9%|▉         | 21/232 [00:01<00:07, 27.02it/s]Fetching 232 files:  10%|█         | 24/232 [00:01<00:07, 27.45it/s]Fetching 232 files:  12%|█▎        | 29/232 [00:01<00:06, 29.92it/s]Fetching 232 files:  15%|█▍        | 34/232 [00:01<00:05, 35.14it/s]Fetching 232 files:  16%|█▋        | 38/232 [00:01<00:05, 33.14it/s]Fetching 232 files:  19%|█▉        | 44/232 [00:01<00:04, 39.64it/s]Fetching 232 files:  21%|██        | 49/232 [00:01<00:05, 33.02it/s]Fetching 232 files:  23%|██▎       | 54/232 [00:02<00:05, 33.31it/s]Fetching 232 files:  25%|██▌       | 58/232 [00:02<00:04, 34.82it/s]Fetching 232 files:  27%|██▋       | 62/232 [00:02<00:05, 33.16it/s]Fetching 232 files:  29%|██▉       | 67/232 [00:02<00:04, 37.14it/s]Fetching 232 files:  31%|███       | 71/232 [00:02<00:04, 32.91it/s]Fetching 232 files:  33%|███▎      | 76/232 [00:02<00:04, 33.53it/s]Fetching 232 files:  34%|███▍      | 80/232 [00:02<00:04, 30.45it/s]Fetching 232 files:  36%|███▌      | 84/232 [00:02<00:05, 29.01it/s]Fetching 232 files:  38%|███▊      | 88/232 [00:03<00:04, 29.05it/s]Fetching 232 files:  40%|███▉      | 92/232 [00:03<00:05, 27.48it/s]Fetching 232 files:  41%|████      | 95/232 [00:03<00:05, 26.35it/s]Fetching 232 files:  42%|████▏     | 98/232 [00:03<00:05, 26.44it/s]Fetching 232 files:  44%|████▎     | 101/232 [00:03<00:05, 25.99it/s]Fetching 232 files:  45%|████▍     | 104/232 [00:03<00:04, 25.76it/s]Fetching 232 files:  46%|████▌     | 107/232 [00:03<00:04, 25.42it/s]Fetching 232 files:  47%|████▋     | 110/232 [00:04<00:04, 25.41it/s]Fetching 232 files:  49%|████▊     | 113/232 [00:04<00:04, 25.85it/s]Fetching 232 files:  50%|█████     | 116/232 [00:04<00:04, 25.26it/s]Fetching 232 files:  51%|█████▏    | 119/232 [00:04<00:04, 26.12it/s]Fetching 232 files:  53%|█████▎    | 122/232 [00:04<00:04, 25.07it/s]Fetching 232 files:  54%|█████▍    | 125/232 [00:04<00:04, 26.28it/s]Fetching 232 files:  55%|█████▌    | 128/232 [00:04<00:04, 25.45it/s]Fetching 232 files:  56%|█████▋    | 131/232 [00:04<00:03, 26.33it/s]Fetching 232 files:  58%|█████▊    | 135/232 [00:04<00:03, 28.38it/s]Fetching 232 files:  59%|█████▉    | 138/232 [00:05<00:03, 26.58it/s]Fetching 232 files:  61%|██████    | 142/232 [00:05<00:03, 29.49it/s]Fetching 232 files:  62%|██████▎   | 145/232 [00:05<00:03, 28.33it/s]Fetching 232 files:  64%|██████▍   | 149/232 [00:05<00:02, 30.64it/s]Fetching 232 files:  66%|██████▌   | 153/232 [00:05<00:02, 26.38it/s]Fetching 232 files:  68%|██████▊   | 158/232 [00:05<00:02, 25.34it/s]Fetching 232 files:  70%|███████   | 163/232 [00:05<00:02, 30.45it/s]Fetching 232 files:  72%|███████▏  | 167/232 [00:06<00:03, 18.30it/s]Fetching 232 files:  74%|███████▎  | 171/232 [00:06<00:04, 12.45it/s]Fetching 232 files:  77%|███████▋  | 178/232 [00:07<00:03, 14.50it/s]Fetching 232 files:  80%|███████▉  | 185/232 [00:07<00:03, 14.23it/s]Fetching 232 files:  81%|████████▏ | 189/232 [00:07<00:02, 16.52it/s]Fetching 232 files:  83%|████████▎ | 192/232 [00:08<00:02, 15.33it/s]Fetching 232 files:  84%|████████▍ | 195/232 [00:08<00:02, 16.86it/s]Fetching 232 files:  86%|████████▌ | 199/232 [00:08<00:01, 19.39it/s]Fetching 232 files:  87%|████████▋ | 202/232 [00:08<00:01, 16.57it/s]Fetching 232 files:  89%|████████▉ | 206/232 [00:08<00:01, 18.12it/s]Fetching 232 files:  90%|█████████ | 209/232 [00:09<00:01, 17.81it/s]Fetching 232 files:  92%|█████████▏| 214/232 [00:09<00:00, 18.36it/s]Fetching 232 files:  94%|█████████▍| 218/232 [00:09<00:00, 20.22it/s]Fetching 232 files:  95%|█████████▌| 221/232 [00:09<00:00, 20.54it/s]Fetching 232 files:  97%|█████████▋| 224/232 [00:09<00:00, 21.08it/s]Fetching 232 files:  98%|█████████▊| 227/232 [00:09<00:00, 22.67it/s]Fetching 232 files:  99%|█████████▉| 230/232 [00:10<00:00, 20.03it/s]Fetching 232 files: 100%|██████████| 232/232 [00:13<00:00, 17.49it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-04 22:00:49 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 106G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 195ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 1.07s
+Installed 16 packages in 75ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 70 ms; one SHA-256 in the circuit's executor 7.4 ms; one fsync 0.4 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+22:00:58 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+22:01:01 nodes answer; heights [0]
+22:01:02 ord 1 has indexed its node's chain
+22:01:04 n1's wallet is ready; it mines to bc1pfjjt3wza8d508yq5mg98fl7fc2rak6ttjzpgflx8u826fnk3nf7sh29u4v
+22:01:04 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+22:01:06 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+22:01:07 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+22:01:07 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+22:01:07 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-3e36f878  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-3e36f878  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-04 22:01:12, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+22:01:12 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+ci-join: the installer has joined after 45s
+  n1 qwen-3e36f878  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+ci-join: height 0, the best a peer has 14880, peers 1 (0s)
+ci-join: height 0, the best a peer has 14880, peers 1 (21s)
+ci-join: height 0, the best a peer has 14880, peers 1 (41s)
+ci-join: height 0, the best a peer has 14880, peers 1 (61s)
+ci-join: height 0, the best a peer has 14880, peers 1 (81s)
+ci-join: height 0, the best a peer has 14880, peers 1 (101s)
+ci-join: height 0, the best a peer has 14880, peers 1 (122s)
+ci-join: height 0, the best a peer has 14880, peers 1 (142s)
+ci-join: height 0, the best a peer has 14880, peers 1 (162s)
+ci-join: height 0, the best a peer has 14880, peers 1 (182s)
+ci-join: height 0, the best a peer has 14880, peers 1 (202s)
+ci-join: height 0, the best a peer has 14880, peers 1 (223s)
+ci-join: height 0, the best a peer has 14880, peers 1 (246s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 0, the best a peer has 14880, peers 1 (362s)
+ci-join: height 0, the best a peer has 14880, peers 1 (382s)
+ci-join: height 0, the best a peer has 14880, peers 1 (402s)
+ci-join: height 0, the best a peer has 14880, peers 1 (422s)
+ci-join: height 0, the best a peer has 14880, peers 1 (443s)
+ci-join: height 0, the best a peer has 14880, peers 1 (463s)
+ci-join: height 0, the best a peer has 14880, peers 1 (483s)
+ci-join: height 0, the best a peer has 14880, peers 1 (503s)
+ci-join: height 0, the best a peer has 14880, peers 1 (523s)
+ci-join: height 0, the best a peer has 14880, peers 1 (544s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 0, the best a peer has 14880, peers 1 (652s)
+22:12:08 height     16 4a2856274c0d558c0fc9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+655.8s)
+ci-join: height 16, the best a peer has 14880, peers 1 (672s)
+ci-join: height 16, the best a peer has 14880, peers 1 (692s)
+ci-join: height 16, the best a peer has 14880, peers 1 (712s)
+ci-join: height 16, the best a peer has 14880, peers 1 (733s)
+ci-join: height 16, the best a peer has 14880, peers 1 (753s)
+ci-join: height 16, the best a peer has 14880, peers 1 (773s)
+ci-join: height 16, the best a peer has 14880, peers 1 (793s)
+ci-join: height 16, the best a peer has 14880, peers 1 (814s)
+ci-join: height 16, the best a peer has 14880, peers 1 (834s)
+ci-join: height 16, the best a peer has 14880, peers 1 (854s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 16, the best a peer has 14880, peers 1 (939s)
+22:16:52 height     18 2669efbcfb41235aae65.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+283.7s)
+22:16:58 height     32 8bb15c726bd03cc0b71f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.9s)
+ci-join: height 32, the best a peer has 14880, peers 1 (959s)
+ci-join: height 32, the best a peer has 14880, peers 1 (979s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1000s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1020s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1040s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1060s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1080s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1100s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1121s)
+ci-join: height 32, the best a peer has 14880, peers 1 (1141s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 32, the best a peer has 14880, peers 1 (1230s)
+22:21:49 height     48 07703d148d659c6d6658.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+291.2s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1250s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1271s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1291s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1311s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1332s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1352s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1372s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1392s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1412s)
+ci-join: height 48, the best a peer has 14880, peers 1 (1432s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 48, the best a peer has 14880, peers 1 (1505s)
+22:26:23 height     64 aab195d088df143d8f9e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+274.5s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1525s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1545s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1566s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1586s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1606s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1626s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1646s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1667s)
+ci-join: height 64, the best a peer has 14880, peers 1 (1687s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 64, the best a peer has 14880, peers 1 (1771s)
+22:30:46 height     80 37025d8f8251f7222427.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+262.9s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1791s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1811s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1831s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1851s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1872s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1892s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1912s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1932s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1953s)
+ci-join: height 80, the best a peer has 14880, peers 1 (1973s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 80, the best a peer has 14880, peers 1 (2060s)
+22:35:39 height     96 94c55c532787a21dc4cb.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+292.5s)
+ci-join: height 96, the best a peer has 14880, peers 1 (2080s)
+ci-join: height 96, the best a peer has 14880, peers 1 (2100s)
+ci-join: height 96, the best a peer has 14880, peers 1 (2121s)
+ci-join: height 96, the best a peer has 14880, peers 1 (2141s)
+ci-join: height 96, the best a peer has 14880, peers 1 (2161s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 96, the best a peer has 14880, peers 1 (2204s)
+22:38:00 height    108 98040c6178768e6f36d1.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+141.0s)
+22:38:07 height    112 60fbfeac001efc82d797.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+7.0s)
+ci-join: height 112, the best a peer has 14880, peers 1 (2224s)
+22:38:34 height    115 072df45be6f60ba85876.. bits 2000ffff difficulty 5.96e-08 txs 9 by n? (+27.1s)
+ci-join: height 126, the best a peer has 14880, peers 1 (2245s)
+22:38:41 height    130 c7415c334ca639677b51.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+7.0s)
+ci-join: height 130, the best a peer has 14880, peers 1 (2265s)
+22:39:12 height    147 8b7aa0ece74f263bf5fa.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+30.8s)
+22:39:16 height    148 b7ee5ad7ebb4e2fa443f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.2s)
+ci-join: height 148, the best a peer has 14880, peers 1 (2285s)
+ci-join: height 148, the best a peer has 14880, peers 1 (2305s)
+22:39:46 height    151 36aa656c9b8dd032e317.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+30.3s)
+22:39:51 height    160 e220a5b07234b72f837a.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+4.6s)
+22:39:56 height    165 dfb3c4bf502acb54e595.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.2s)
+ci-join: height 170, the best a peer has 14880, peers 1 (2326s)
+22:40:00 height    170 efa05e94920c1bc792ca.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.2s)
+ci-join: height 170, the best a peer has 14880, peers 1 (2346s)
+22:40:26 height    183 ded7e014c81cb9066662.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+26.0s)
+22:40:30 height    191 fc2871241b74d7ed50d5.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 191, the best a peer has 14880, peers 1 (2366s)
+ci-join: height 191, the best a peer has 14880, peers 1 (2386s)
+22:41:09 height    199 a78941beffffa426ff54.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+38.3s)
+22:41:15 height    206 70d731e365f69001eff9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+6.1s)
+ci-join: FAILED: the node did not reach the public node's chain within 2400s
+stopped (0 remaining); the chain and the wallets are in /Users/runner/work/_temp/qwencoin-join/qwencoin/run
+tools/ci-join.sh: line 45:  2441 Terminated: 15          tail -n +1 -f install.log 2> /dev/null
+tools/ci-join.sh: line 51:  2440 Terminated: 15          ( sed "s/@ACCOUNT@/$ACCOUNT/g; s#@GITHUB@#$GITHUB#g" "$SRC/tools/install.sh" | QWENCOIN_OVERLAY="$SRC" bash ) > install.log 2>&1

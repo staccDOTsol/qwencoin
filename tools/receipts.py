@@ -220,8 +220,10 @@ def render(f: dict) -> str:
     if x["block_age"] is not None and x["block_age"] > STALL:
         cpu = t.get("cpu_seed_miner") or {}
         out.append(f"**No block for {ago(x['block_age'])}.** Nothing new is inscribed (posts, answers, relayed posts) until a block is mined."
-                   + (f" The public node's own miner reports {cpu.get('observed_hps')} attempts/s (`cpu_seed_miner`), {cpu.get('conditional_mean_hours')} a block "
-                      "at this target; the chain moves when a faster miner runs." if cpu.get("observed_hps") else "") + "\n")
+                   + ((f" The public node's CPU miner is modeled (not measured: `cpu_seed_miner`, provenance `{cpu.get('provenance')}`) at "
+                       if "model" in str(cpu.get("provenance", "")) else " The public node's own miner reports ")
+                      + f"{cpu.get('observed_hps')} attempts/s, {cpu.get('conditional_mean_hours')} a block at this target; the chain moves when a "
+                      "faster miner runs." if cpu.get("observed_hps") else "") + "\n")
     lanes = [(k, v) for k, v in t.items() if isinstance(v, dict) and v.get("recent")]
     if lanes:
         out.append("Mining, as the miners logged it (`/api/v1/telemetry`, provenance `measured`):\n")

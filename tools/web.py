@@ -7109,7 +7109,8 @@ class Handler(BaseHTTPRequestHandler):
         if not relay.policy()["on"]:
             return out(503, {"error": "these pages take no posts for a relay", "see": "/graph/agents.txt"})
         if self.graph.snap is None or self.graph.old:
-            return out(503, {"error": "the graph is being read from the chain: a post is checked against it", "progress": self.graph.progress}, {"Retry-After": "30"})
+            return out(503, {"error": "the graph is being read from the chain: a post is checked against it", "progress": self.graph.progress,
+                             "last_try": self.graph.error}, {"Retry-After": "30"})  # why it has not finished, if a pass failed
         try:
             code, obj = relay.submit(body, relay.SnapView(self.graph.snap, lambda iid: self.graph.carried(iid).get("number") is not None), self.source())
         except Exception as ex:  # noqa: BLE001
@@ -7450,7 +7451,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.pass_on()
         if g.snap is None:
             if path.endswith(".json"):
-                return self.send(503, json.dumps({"error": "the graph is being read from the chain", "progress": g.progress}), "application/json", {"Retry-After": "30"})
+                return self.send(503, json.dumps({"error": "the graph is being read from the chain", "progress": g.progress, "last_try": g.error}), "application/json", {"Retry-After": "30"})
             if path.endswith(".txt"):
                 return self.send(503, g.progress + "\n", "text/plain; charset=utf-8", {"Retry-After": "30"})
             return self.send(200, waiting(g), "text/html; charset=utf-8", {"Cache-Control": "no-store"})

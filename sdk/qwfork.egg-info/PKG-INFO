@@ -1,5 +1,0 @@
-Metadata-Version: 2.4
-Name: qwfork
-Version: 0.1.0
-Summary: Ship a Bitcoin fork for a purpose, a la Qwencoin: one consensus (hashfun's, pinned by hash), anchors read from public chains, no node to sync
-Requires-Python: >=3.10

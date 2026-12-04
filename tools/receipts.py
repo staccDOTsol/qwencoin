@@ -76,7 +76,8 @@ def capture(base: str | None = None, github: str | None = None, account: str | N
     for name, path in (("status", "/graph/status.json"), ("genesis0", "/r/blockhash/0"), ("height", "/r/blockheight"),
                        ("blocktime", "/r/blocktime"), ("ord", "/status"), ("telemetry", "/api/v1/telemetry"),
                        ("identities", "/graph/identities.json"), ("swaps", "/graph/swaps.json"), ("otc", "/graph/otc.json"),
-                       ("pools", "/graph/pools.json"), ("catalog", "/graph/exchange.json?view=catalog"), ("relay", "/graph/relay.json")):
+                       ("pools", "/graph/pools.json"), ("catalog", "/graph/exchange.json?view=catalog"), ("relay", "/graph/relay.json"),
+                       ("oracle", "/api/v1/oracle"), ("solvency", "/api/v1/exchange/solvency")):
         f[name] = get(base + path)
     gh = "https://api.github.com/repos/" + github
     f["repo"], f["commit"] = get(gh), get(gh + "/commits/HEAD")
@@ -277,6 +278,22 @@ def render(f: dict) -> str:
         out.append(f"| Exchange markets | {len(x['markets'])} listed (" + ", ".join(f"{c} {k_.lower()}" for k_, c in x["kinds"].most_common()) + "); "
                    + (f"{len(x['traded'])} {'shows' if len(x['traded']) == 1 else 'show'} a matched trade ({', '.join(m['symbol'] for m in x['traded'])})" if x["traded"] else "none shows a matched trade")
                    + f"; {n(x['bids'])} resting bids, {n(x['asks'])} resting asks | `/graph/exchange.json?view=catalog` |")
+    ver = (f.get("oracle") or {}).get("verified") if isinstance(f.get("oracle"), dict) else None
+    sol = f.get("solvency") if isinstance(f.get("solvency"), dict) else None
+    if not isinstance(ver, dict) or sol is None:
+        out.append(f"| Marks | {miss(f.get('solvency') if sol is None else f.get('oracle'))} | `/api/v1/oracle`, `/api/v1/exchange/solvency` |")
+    else:
+        st = sol.get("states") or {}
+        marked = sorted(k for k, v in st.items() if v == "OPEN" and (k.endswith("PERP") or k[-6:].isdigit()))
+        idle = sorted(k for k, v in st.items() if v == "SETTLE_ONLY")
+        by = {}
+        for k, v in sorted(ver.items()):
+            by.setdefault(v.get("chain") or "?", []).append(k)
+        names = "; ".join(", ".join(ks) + f" ({c})" for c, ks in by.items())
+        out.append("| Marks | " + (f"verified on-chain Pyth prints for {names}; " if by else "no verified on-chain print; ")
+                   + f"{len(marked)} contracts marking on them, {len(idle)} settle-only (no verified print for their underlying); "
+                   + f"rules {(sol.get('rules') or {}).get('version', '?')}, ledger invariants {'hold' if sol.get('invariants_ok') else 'FAIL'}"
+                   + " | `/api/v1/oracle`, `/api/v1/exchange/solvency` |")
     out.append("")
 
     # --- the code and the builds
@@ -324,7 +341,9 @@ def render(f: dict) -> str:
                + (f"Every AMM pool and OTC order listed is one key's ({short(next(iter(makers)), 12)}). " if len(makers) == 1 and "?" not in makers and x["pools"] is not None and x["otc"] is not None else "")
                + (f"Who was on either side of the matched trade on {', '.join(m['symbol'] for m in x['traded'])}, and whether it settled, is not shown. " if x["traded"] else "")
                + "A listed price is not a fill.")
-    out.append("- **Custody, perpetuals and pegs in use.** `/api/v1/exchange/custody` describes a design; no settlement against it is shown here.")
+    out.append("- **Custody, perpetuals and pegs in use.** `/api/v1/exchange/custody` describes a design; no settlement against it is shown here. "
+               "Every mark, funding charge and liquidation the engine makes can be replayed from its public log "
+               "(`/api/v1/exchange/wal`, `python3 tools/exchange_audit.py --url ...`); that shows how a position would be charged, not that anyone holds one.")
     out.append("- **What each repository on Hugging Face was checked for.** These receipts show that the repositories exist; what was run on a checkpoint "
                "is on its own card and in its logs.")
     out.append("- **A price, a return or liquidity of any kind.**")

@@ -710,6 +710,35 @@ def get_covenant_perp(contract_id: str) -> Optional[dict]:
     return None
 
 
+def _covenant_attestations_path() -> Path:
+    return net.RUN / "exchange-covenant-attestations.jsonl"
+
+
+def get_covenant_attestation(contract_id: str) -> Optional[dict]:
+    """The one outcome the oracle signed for a covenant perp, if it signed one (it never signs a second)."""
+    p = _covenant_attestations_path()
+    if not p.is_file():
+        return None
+    for ln in p.read_text(errors="replace").splitlines():
+        try:
+            r = json.loads(ln)
+        except Exception:
+            continue
+        if r.get("contract_id") == contract_id.strip():
+            return r
+    return None
+
+
+def record_covenant_attestation(att: dict) -> dict:
+    p = _covenant_attestations_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as fp:
+        fp.write(json.dumps(att, separators=(",", ":"), sort_keys=True) + "\n")
+        fp.flush()
+        os.fsync(fp.fileno())
+    return att
+
+
 def load_oracle_attestation_key() -> Tuple[bytes, str]:
     """Deterministic BIP340 oracle attestation key (signs live Pyth price buckets for OP_CSFS settlement)."""
     kp = net.RUN / "exchange-oracle-csfs.key"

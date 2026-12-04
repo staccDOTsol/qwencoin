@@ -297,11 +297,12 @@ INSTALL = f"curl -fsSL {PROJECT}/resolve/main/install.sh | bash"
 # Who made the pages and what they lean on: one line under the links of the right column and, where that column is
 # not shown (a narrow screen, a wide page), at the foot of the page itself (page()).
 _OUT = "target=_blank rel=noopener"
-BLENDER_DESTINATION = "https://surebets.fun/"
+BLENDER_DESTINATION = "https://torosol.fun/blender/"
 PROJECT_LINKS = (
     "<nav class='x-project-links' aria-label='Related projects'>"
     "<a href='https://torosol.fun/'>toroSOL</a>"
-    f"<a href='{BLENDER_DESTINATION}'>Surebets (Blender)</a>"
+    f"<a href='{BLENDER_DESTINATION}'>Blender</a>"
+    "<a href='https://surebets.fun/'>Surebets</a>"
     "</nav>"
 )
 CREDITS = (

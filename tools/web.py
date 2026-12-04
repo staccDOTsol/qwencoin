@@ -36,7 +36,7 @@ owner said so (QWG_RELAY_PAY=1, on this machine or any other), not this server, 
 (graph/relay.py).
 What people wrote on the chain is shown as text, escaped; it is data, never markup.
 """
-import argparse, html, http.client, json, os, re, signal, socket, sys, threading, time
+import argparse, hashlib, html, http.client, json, os, re, signal, socket, sys, threading, time
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -78,6 +78,9 @@ def _init_exchange():
         return EXCHANGE[0]
     try:
         eng = ExchangeEngine(net.RUN / "exchange")
+        # Rules 2 (exchange_engine.RULES_VERSION); Pyth-pegged contracts mark only on verified on-chain prints
+        # unless QWG_EXCHANGE_VERIFIED=0. Written to the WAL where it changes, so old lines replay as they were.
+        eng.ensure_rules(verified_only=os.environ.get("QWG_EXCHANGE_VERIFIED", "1") != "0")
         EXCHANGE[0] = eng
         EXCHANGE_HUB[0] = ExchangeWSHub(eng)
         if LiveOracleHub is not None and ORACLE_HUB[0] is None:
@@ -122,6 +125,16 @@ def _oracle_loop() -> None:
         except Exception:
             pass
         time.sleep(15)
+
+
+def _keeper_loop() -> None:
+    """Funding at boundaries, liquidations, futures expiry and the ledger audit (tools/exchange_keeper.py)."""
+    try:
+        import exchange_keeper
+    except Exception as ex:  # noqa: BLE001
+        print(f"exchange keeper unavailable: {ex}", flush=True)
+        return
+    exchange_keeper.run(lambda: EXCHANGE[0], lambda: ORACLE_HUB[0], log=lambda m: print(m, flush=True))
 
 
 def _fun_snap_loop() -> None:
@@ -6905,6 +6918,17 @@ class Handler(BaseHTTPRequestHandler):
         eng = EXCHANGE[0] or _init_exchange()
         if eng is None or handle_exchange_rest is None:
             return self.send(503, json.dumps({"error": "exchange engine unavailable"}), "application/json; charset=utf-8")
+        if method == "GET" and u.path == "/api/v1/exchange/wal":
+            # The whole log, for anyone to replay (tools/exchange_audit.py) and check against the state hashes
+            # anchored on chain. QWG_EXCHANGE_PUBLIC_WAL=0 keeps it private.
+            if os.environ.get("QWG_EXCHANGE_PUBLIC_WAL", "1") == "0":
+                return self.send(403, json.dumps({"error": "this node keeps its exchange log private"}), "application/json; charset=utf-8")
+            with eng._lock:
+                eng._wal_fp.flush()
+                raw = eng.wal_path.read_bytes() if eng.wal_path.is_file() else b""
+                sh = eng.state_hash()
+            return self.send(200, raw, "application/x-ndjson", {"Cache-Control": "no-store", "X-State-Hash": sh,
+                                                                 "X-WAL-SHA256": hashlib.sha256(raw).hexdigest()})
         if method == "GET" and u.path == "/api/v1/admin/withdrawals":
             cookie_p = net.RUN / "n1" / ".cookie"
             adm_ok = False
@@ -7719,6 +7743,7 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     threading.Thread(target=_sc_loop, args=(Handler.graph,), daemon=True).start()
     threading.Thread(target=_fun_snap_loop, daemon=True).start()
     threading.Thread(target=_oracle_loop, daemon=True).start()
+    threading.Thread(target=_keeper_loop, daemon=True).start()
     print(f"{time.strftime('%H:%M:%S')} web: http://{bind}:{port}/  (the graph of node {node}, its ord on port {net.ordport(node)}"
           + (f", status files of {status_dir}" if status_dir else "") + ")", flush=True)
     srv.serve_forever()

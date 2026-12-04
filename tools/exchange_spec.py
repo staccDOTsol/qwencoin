@@ -403,7 +403,7 @@ CANONICAL_ASSETS: Dict[str, dict] = {
 @dataclass
 class Instrument:
     symbol: str
-    kind: str                        # "SPOT" | "PERP"
+    kind: str                        # "SPOT" | "PERP" | "FUTURE" (dated: no funding, settles to a fixing at expiry_ts)
     base_asset: str
     quote_asset: str
     collateral_asset: str            # For SPOT: quote_asset (buys) / base_asset (sells); for PERP: linear quote/BTC collateral
@@ -433,6 +433,7 @@ class Instrument:
     pyth_lazer_id: Optional[int] = None
     display_currency: str = "BTC"      # "USD" for Pyth USD perps, "BTC" / "QWEN" for fork pairs
     feed_tier: str = "PERMISSIONLESS_FORK"  # "PYTH_PEGGED" | "PERMISSIONLESS_FORK"
+    expiry_ts: int = 0                 # FUTURE only: trading stops here; the first verified print at or after it is the fixing
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -441,10 +442,55 @@ class Instrument:
         d["collateral_canonical"] = CANONICAL_ASSETS.get(self.collateral_asset, {}).get("canonical_id", f"fork:{self.collateral_asset}")
         d["order_types"] = ["LIMIT", "MARKETABLE_LIMIT"]
         d["tifs"] = ["GTC", "IOC", "FOK"]
-        d["flags"] = ["post_only", "stp"] + (["reduce_only"] if self.kind == "PERP" else [])
+        d["flags"] = ["post_only", "stp"] + (["reduce_only"] if is_margined(self) else [])
         d["scale"] = SCALE
         d["price_scale"] = quote_price_scale(self)
         return d
+
+
+def is_margined(inst: "Instrument") -> bool:
+    """Positions with margin, marks and liquidations: perpetuals and dated futures."""
+    return inst.kind in ("PERP", "FUTURE")
+
+
+# Dated futures are listed on the underlyings with a fresh on-chain Pyth print (tools/pyth_onchain.py): their
+# fixing has to exist at expiry. Quarterly, last Friday of Mar/Jun/Sep/Dec at 08:00 UTC.
+FUTURE_UNDERLYINGS = ("BTC", "XAU")
+
+
+def quarterly_expiries(now_ts: int, n: int = 2) -> List[int]:
+    """The next n quarterly expiries strictly more than a day after now_ts."""
+    import calendar
+    import datetime as _dt
+    out: List[int] = []
+    t = _dt.datetime.fromtimestamp(int(now_ts), _dt.timezone.utc)
+    y, m = t.year, t.month
+    while len(out) < n:
+        if m in (3, 6, 9, 12):
+            last = calendar.monthrange(y, m)[1]
+            d = _dt.datetime(y, m, last, 8, 0, tzinfo=_dt.timezone.utc)
+            while d.weekday() != 4:  # Friday
+                d -= _dt.timedelta(days=1)
+            ts = int(d.timestamp())
+            if ts > int(now_ts) + 86_400:
+                out.append(ts)
+        m += 1
+        if m == 13:
+            y, m = y + 1, 1
+    return out
+
+
+def future_instrument(base: str, expiry_ts: int) -> "Instrument":
+    """A dated future on base/USD, margined in BTC like its perpetual, expiring at expiry_ts (UTC)."""
+    import dataclasses
+    import datetime as _dt
+    base = base.strip().upper()
+    perp = next((i for i in default_instruments() if i.symbol == f"{base}-USD-PERP"), None)
+    if perp is None:
+        raise ValueError(f"no {base}-USD-PERP to model a {base} future on")
+    day = _dt.datetime.fromtimestamp(int(expiry_ts), _dt.timezone.utc).strftime("%y%m%d")
+    return dataclasses.replace(perp, symbol=f"{base}-USD-{day}", kind="FUTURE", expiry_ts=int(expiry_ts),
+                               funding_interest_bps=0, funding_clamp_bps=0, state="OPEN")
 
 
 def default_instruments() -> List[Instrument]:

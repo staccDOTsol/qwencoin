@@ -29,10 +29,11 @@ from exchange_spec import (
     EXCHANGE_API_SPEC,
     ERR_AUTH_INVALID,
     ERR_AUTH_MISSING,
+    ERR_INDEX_OUTAGE,
     ERR_INVALID_FLAGS,
     ERR_UNKNOWN_INSTRUMENT,
 )
-from exchange_engine import ExchangeEngine, ExchangeError
+from exchange_engine import ExchangeEngine, ExchangeError, RateLimiter
 try:
     from exchange_pyth import verify_pyth_pro_proof, PythVerifyError
 except Exception:  # noqa: BLE001
@@ -343,6 +344,93 @@ class _WSConn:
 
 
 # ------------------------------------------------------------------ REST /api/v1/* Router
+_ATTEST_LOCK = threading.Lock()
+_EXPLAIN_RL = RateLimiter(rate_per_sec=0.5, burst=4.0)  # an explain replays the whole WAL
+CLOSE_WINDOW = 120  # seconds a signed close request stays good
+
+
+def covenant_close_msg(contract_id: str, side: str, ts: int) -> bytes:
+    """What a party signs (BIP340, its x-only key in the contract) to ask the oracle to close a covenant perp."""
+    return hashlib.sha256(f"QWEN-CPERP-CLOSE-v1:{contract_id}:{side}:{int(ts)}".encode()).digest()
+
+
+def covenant_attest(engine: ExchangeEngine, data: dict, now: Optional[int] = None) -> Tuple[int, dict]:
+    """The oracle signs one outcome per covenant perp, once, and never another: with two signed outcomes either
+    party could take the one that pays it. The price is the instrument's verified on-chain print (a Pyth-pegged
+    instrument) or its live market index (a fork-tier one), never a price given in the request.
+      * liquidation: anyone, when that price is at or past a liquidation bucket's price;
+      * close: a party, with a BIP340 signature by its key over covenant_close_msg (within CLOSE_WINDOW). The
+        bucket is rounded against the party asking (a long gets the bucket at or below the price, a short the one
+        at or above), so asking at a favourable instant gains nothing from rounding.
+    The attestation, the price and the proof of the print behind it are kept (exchange-covenant-attestations.jsonl)."""
+    import covenant_perp as cp
+    from exchange_engine import _PureBIP340, proof_digest
+    now = int(now if now is not None else time.time())
+    cid = str(data.get("contract_id") or "").strip()
+    c = _vault.get_covenant_perp(cid)
+    if not c:
+        raise ExchangeError(ERR_INVALID_FLAGS, f"unknown covenant contract_id {cid}", 404)
+    with _ATTEST_LOCK:
+        done = _vault.get_covenant_attestation(cid)
+        if done:
+            return 200, {"ok": True, "attestation": done, "final": True}
+        leaves = c["outcome_leaves"]
+        if data.get("bucket_idx") is not None:
+            if os.environ.get("QWG_COVENANT_TEST_ATTEST") != "1":
+                raise ExchangeError(ERR_INVALID_FLAGS, "the oracle picks the bucket from the verified price; a requested bucket is refused")
+            b_idx, mode, who = max(0, min(len(leaves) - 1, int(data["bucket_idx"]))), "test", "test"
+            live_px, src = int(leaves[b_idx]["settlement_price_int"]), {}
+        else:
+            sym = str(c["symbol"]).upper()
+            inst = engine.instruments.get(sym)
+            ix = engine.indices.get(sym)
+            if inst is None or ix is None:
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"unknown instrument {sym}", 404)
+            if inst.feed_tier == "PYTH_PEGGED":
+                src = ix.sources.get("PYTH") or {}
+                if not src.get("verified") or now > int(src.get("valid_until") or 0):
+                    raise ExchangeError(ERR_INDEX_OUTAGE, f"no verified on-chain print for {sym} right now: nothing is signed", 409)
+                live_px = int(src["price"])
+            else:
+                if ix.outage or ix.index_price <= 0:
+                    raise ExchangeError(ERR_INDEX_OUTAGE, f"{sym} has no live index: nothing is signed", 409)
+                src, live_px = {"proof": "", "market_index": True}, int(ix.index_price)
+            prices = [int(lf["settlement_price_int"]) for lf in leaves]
+            side = str(data.get("side") or "").strip().lower()
+            if side in ("long", "short"):
+                ts = int(data.get("ts") or 0)
+                sig = bytes.fromhex(str(data.get("sig") or "")) if len(str(data.get("sig") or "")) == 128 else b""
+                pub = bytes.fromhex(c["long_xonly"] if side == "long" else c["short_xonly"])
+                if abs(now - ts) > CLOSE_WINDOW or not sig or not _PureBIP340.verify_schnorr(pub, sig, covenant_close_msg(cid, side, ts)):
+                    raise ExchangeError(ERR_AUTH_INVALID, "a close is signed by that side's key over covenant_close_msg(contract_id, side, ts), ts within 120 s", 401)
+                if side == "long":
+                    b_idx = max([i for i, p in enumerate(prices) if p <= live_px], default=0)
+                else:
+                    b_idx = min([i for i, p in enumerate(prices) if p >= live_px], default=len(prices) - 1)
+                mode, who = "close", side
+            elif live_px <= prices[0]:
+                b_idx, mode, who = 0, "liquidation", "anyone"
+            elif live_px >= prices[-1]:
+                b_idx, mode, who = len(prices) - 1, "liquidation", "anyone"
+            else:
+                raise ExchangeError(ERR_INVALID_FLAGS, f"price {live_px} is inside ({prices[0]}, {prices[-1]}): only a party can close, with its signature")
+        oracle_sec, _ = _vault.load_oracle_attestation_key()
+        att = cp.sign_oracle_bucket(c, b_idx, oracle_sec)
+        att.update(mode=mode, requested_by=who, live_oracle_price_int=live_px, signed_ts=now,
+                   price_proof=src.get("proof", ""), price_valid_until=src.get("valid_until"),
+                   price_source="market index (fork tier, unverified)" if src.get("market_index") else ("verified on-chain print" if src else "test"))
+        att["attestation_digest"] = proof_digest(att)
+        _vault.record_covenant_attestation(att)
+    ftx = str(data.get("funding_txid") or "").strip().lower()
+    fvout = data.get("funding_vout")
+    out = dict(att)
+    if len(ftx) == 64 and fvout is not None:
+        stxid, sraw = cp.build_csfs_ctv_settlement_tx(contract=c, funding_txid=ftx, funding_vout=int(fvout),
+                                                      bucket_idx=b_idx, oracle_sig64_hex=att["oracle_sig64"])
+        out["settlement_txid"], out["settlement_raw_tx_hex"] = stxid, sraw
+    return 200, {"ok": True, "attestation": out, "final": True}
+
+
 def handle_exchange_rest(
     engine: ExchangeEngine,
     method: str,
@@ -483,6 +571,28 @@ def handle_exchange_rest(
                 return 200, res
             except (ValueError, PythVerifyError) as ex:
                 return 400, {"valid": False, "error": str(ex), "code": ERR_INVALID_FLAGS}
+        if method == "GET" and path == "/api/v1/explain":
+            acct = (q.get("account", [""])[0] or "").strip().lower()
+            if len(acct) != 64 or any(c not in "0123456789abcdef" for c in acct):
+                raise ExchangeError(ERR_INVALID_FLAGS, "account: the 64-hex BIP340 key the account trades under")
+            sym = (q.get("symbol", [""])[0] or "").strip().upper()
+            limit = max(1, min(5000, int(q.get("limit", ["500"])[0] or 500)))
+            if not _EXPLAIN_RL.allow("explain")[0]:
+                return 429, {"error": "explain replays the whole log: at most one every 2 s", "retry_after_ms": 2000}
+            return 200, engine.explain(acct, sym, limit=limit)
+        if method == "GET" and path == "/api/v1/exchange/commitment":
+            return 200, engine.commitment()
+        if method == "GET" and path == "/api/v1/exchange/solvency":
+            try:
+                inv = engine.verify_invariants()
+                inv_ok, inv_err = True, None
+            except AssertionError as ex:
+                inv, inv_ok, inv_err = {}, False, str(ex)
+            return 200, {"rules": dict(engine.rules), "invariants_ok": inv_ok, "invariants_error": inv_err,
+                         "state_hash": inv.get("state_hash") or engine.state_hash(), "assets": engine.solvency(),
+                         "futures_settled": dict(engine.futures_settled),
+                         "states": {k: v.state for k, v in sorted(engine.instruments.items())},
+                         "wal": "/api/v1/exchange/wal", "explain": "/api/v1/explain?account=<64-hex>"}
         if method == "GET" and path == "/api/v1/orderbook":
             sym = (q.get("symbol", ["QWEN-BTC"])[0] or "QWEN-BTC").upper()
             depth = max(1, min(100, int(q.get("depth", ["25"])[0] or 25)))
@@ -664,32 +774,7 @@ def handle_exchange_rest(
         if method == "POST" and path == "/api/v1/covenant/perp/attest":
             if _vault is None:
                 return 503, {"error": "covenant module unavailable", "code": ERR_INVALID_FLAGS}
-            import covenant_perp as cp
-            cid = str(data.get("contract_id") or "").strip()
-            c = _vault.get_covenant_perp(cid)
-            if not c:
-                raise ExchangeError(ERR_INVALID_FLAGS, f"unknown covenant contract_id {cid}", 404)
-            # Select bucket closest to live Pyth/Oracle index price (or explicit bucket_idx if testing)
-            ix = engine.indices.get(c["symbol"])
-            live_px = int((ix.index_price if ix else 0) or c["entry_price_int"])
-            leaves = c["outcome_leaves"]
-            if data.get("bucket_idx") is not None:
-                b_idx = max(0, min(len(leaves) - 1, int(data["bucket_idx"])))
-            else:
-                b_idx = min(range(len(leaves)), key=lambda i: abs(int(leaves[i]["settlement_price_int"]) - live_px))
-            oracle_sec, _ = _vault.load_oracle_attestation_key()
-            att = cp.sign_oracle_bucket(c, b_idx, oracle_sec)
-            att["live_oracle_price_int"] = live_px
-            ftx = str(data.get("funding_txid") or "").strip().lower()
-            fvout = data.get("funding_vout")
-            if len(ftx) == 64 and fvout is not None:
-                stxid, sraw = cp.build_csfs_ctv_settlement_tx(
-                    contract=c, funding_txid=ftx, funding_vout=int(fvout),
-                    bucket_idx=b_idx, oracle_sig64_hex=att["oracle_sig64"],
-                )
-                att["settlement_txid"] = stxid
-                att["settlement_raw_tx_hex"] = sraw
-            return 200, {"ok": True, "attestation": att}
+            return covenant_attest(engine, data)
 
         if method == "POST" and path == "/api/v1/nc/withdraw":
             acct = engine.authenticate(headers, method, raw_path_with_query, body, required_scope="WITHDRAW")

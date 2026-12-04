@@ -19,6 +19,7 @@ Features:
 from __future__ import annotations
 
 import bisect
+import copy
 import fcntl
 import hashlib
 import json
@@ -139,7 +140,7 @@ _bip340 = _PureBIP340()
 
 from exchange_spec import (  # noqa: E402
     SCALE, BPS_DENOM, FUNDING_DENOM,
-    CANONICAL_ASSETS, Instrument, default_instruments,
+    CANONICAL_ASSETS, Instrument, default_instruments, is_margined, future_instrument,
     mul_div_floor, mul_div_ceil, calc_notional_sats, calc_collateral_notional_sats, calc_collateral_pnl_sats,
     calc_fee_sats, calc_margin_sats,
     ERR_AUTH_MISSING, ERR_AUTH_INVALID, ERR_AUTH_EXPIRED, ERR_NONCE_REPLAY,
@@ -153,6 +154,23 @@ from exchange_spec import (  # noqa: E402
     ERR_SETTLEMENT_NOT_FOUND, ERR_SETTLEMENT_INVALID_STATE, ERR_LOCK_VERIFY_FAILED,
     ERR_REFUND_LOCKED, ERR_DUPLICATE_DEPOSIT,
 )
+
+# Rules the WAL was written under. A log replays under the rules of its own lines: a `set_rules` line switches them
+# where it stands, so a log written before a fix replays to the very state (and state hash) it had.
+#   1: as first shipped.
+#   2: funding pays receivers only what payers paid plus what the insurance fund holds (pro rata, never more); a fee
+#      is credited only as far as it was taken; a liquidation that partly fills a resting order releases that
+#      order's reservation for the filled part; marks of Pyth-pegged instruments can be restricted to verified
+#      on-chain prints (verified_only); dated futures; funding on wall-clock interval boundaries.
+RULES_VERSION = 2
+
+
+def proof_digest(proof: Optional[dict]) -> str:
+    """What a WAL line and a chain anchor commit to for one oracle print (tools/pyth_onchain.py proof)."""
+    if not proof:
+        return ""
+    return hashlib.sha256(json.dumps(proof, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
 
 FEE_POOL_ACCOUNT = "__fee_pool__"
 INSURANCE_ACCOUNT = "__insurance_fund__"
@@ -476,6 +494,7 @@ class ExchangeEngine:
         durable_fsync: bool = False,
         enable_deadman_thread: bool = True,
         verify_lock_fn: Optional[Callable[[str, str, str, int, int], dict]] = None,
+        keep_all_events: bool = False,
     ):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -502,7 +521,9 @@ class ExchangeEngine:
         fence_file.write_text(json.dumps({"fence_epoch": self.fence_epoch, "pid": os.getpid(), "ts": int(time.time())}))
 
         # ---- Core State ----
-        self.instruments: Dict[str, Instrument] = {i.symbol: i for i in (instruments or default_instruments())}
+        base_instruments = list(instruments or default_instruments())
+        self._initial_instruments = copy.deepcopy(base_instruments)  # what a replay of this WAL starts from (explain)
+        self.instruments: Dict[str, Instrument] = {i.symbol: i for i in base_instruments}
         self.books: Dict[str, OrderBook] = {sym: OrderBook(inst) for sym, inst in self.instruments.items()}
         self.balances: Dict[str, Dict[str, BalanceBucket]] = {}
         self.deposits_total: Dict[str, int] = {}
@@ -519,11 +540,15 @@ class ExchangeEngine:
             sym: IndexState(symbol=sym, next_funding_ts=0) for sym in self.instruments
         }
         self.trades: Dict[str, Deque[dict]] = {sym: deque(maxlen=500) for sym in self.instruments}
-        self.events: Deque[dict] = deque(maxlen=50_000)
+        self.events: Deque[dict] = deque(maxlen=None if keep_all_events else 50_000)
         self.event_seq: int = 0
         self.order_counter: int = 0
         self.trade_counter: int = 0
         self.settlement_counter: int = 0
+        self.rules: Dict[str, object] = {"version": 1, "verified_only": False}
+        self.fx_meta: Dict[str, dict] = {}            # "USD:BTC" -> {"verified", "valid_until", "proof"}
+        self.futures_settled: Dict[str, dict] = {}    # FUTURE symbol -> its fixing and when it was applied
+        self._health_at: Dict[str, int] = {}          # symbol -> when its mark next goes stale (not state: a hint)
 
         # Auth subkeys, replay nonces, rate limiters, dead-man timers, WS listeners
         self.subkeys: Dict[str, dict] = {}  # sub_pub -> {account, scopes: set}
@@ -663,11 +688,19 @@ class ExchangeEngine:
         elif op == "set_instrument_state":
             self.set_instrument_state(a["symbol"], a["state"], reason=a.get("reason", ""), ts=a["ts"])
         elif op == "update_index_source":
-            self.update_index_source(a["symbol"], a["source"], int(a["price_sats"]), int(a["weight"]), ts=a["ts"])
+            self.update_index_source(a["symbol"], a["source"], int(a["price_sats"]), int(a["weight"]), ts=a["ts"],
+                                     proof=a.get("proof"), valid_until=a.get("valid_until"))
         elif op == "check_index_health":
             self.check_index_health(a["symbol"], now_ts=a["now_ts"])
         elif op == "apply_funding_tick":
-            self.apply_funding_tick(a["symbol"], now_ts=a["now_ts"])
+            self.apply_funding_tick(a["symbol"], now_ts=a["now_ts"], algo=int(a.get("algo", 1)))
+        elif op == "set_rules":
+            self.set_rules(version=int(a["version"]), verified_only=bool(a["verified_only"]), ts=a["ts"])
+        elif op == "list_future":
+            self.list_future(a["base"], int(a["expiry_ts"]), ts=a["ts"])
+        elif op == "settle_future":
+            self.settle_future(a["symbol"], int(a["price_sats"]), publish_time=int(a["publish_time"]),
+                               proof=a.get("proof"), ts=a["ts"])
         elif op == "check_liquidations":
             self.check_liquidations(a["symbol"], now_ts=a["now_ts"])
         elif op == "settlement_update":
@@ -677,7 +710,8 @@ class ExchangeEngine:
         elif op == "register_subkey":
             self.register_subkey(a["account"], a["subkey_pub"], a["scopes"])
         elif op == "update_quote_fx":
-            self.update_quote_fx(a["quote_asset"], a["collateral_asset"], int(a["sats_per_unit_e4"]), ts=a.get("ts"))
+            self.update_quote_fx(a["quote_asset"], a["collateral_asset"], int(a["sats_per_unit_e4"]), ts=a.get("ts"),
+                                 proof=a.get("proof"), valid_until=a.get("valid_until"))
 
     # ------------------------------------------------------------------ Deterministic State Hash
     def state_hash(self) -> str:
@@ -718,6 +752,9 @@ class ExchangeEngine:
                 },
                 "counters": [self.order_counter, self.trade_counter, self.settlement_counter],
             }
+            if int(self.rules.get("version", 1)) >= 2:
+                snap["rules"] = dict(self.rules)
+                snap["futures_settled"] = {k: v["price_sats"] for k, v in sorted(self.futures_settled.items())}
             return hashlib.sha256(json.dumps(snap, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
     # ------------------------------------------------------------------ Auth & Scope Verification
@@ -823,8 +860,10 @@ class ExchangeEngine:
             return 0
         return int(self.quote_fx_e4.get(f"{inst.quote_asset}:{inst.collateral_asset}", 0))
 
-    def update_quote_fx(self, quote_asset: str, collateral_asset: str, sats_per_unit_e4: int, *, ts: Optional[int] = None) -> dict:
-        """WAL-logged FX rate converting 1.0 quote unit into collateral satoshis * 10_000 (e.g. USD:BTC)."""
+    def update_quote_fx(self, quote_asset: str, collateral_asset: str, sats_per_unit_e4: int, *, ts: Optional[int] = None,
+                        proof: Optional[dict] = None, valid_until: Optional[int] = None) -> dict:
+        """WAL-logged FX rate converting 1.0 quote unit into collateral satoshis * 10_000 (e.g. USD:BTC). With a proof
+        (the on-chain print(s) it was computed from) the rate counts for verified marks until valid_until."""
         with self._lock:
             ts = int(ts if ts is not None else time.time())
             if sats_per_unit_e4 <= 0:
@@ -833,8 +872,15 @@ class ExchangeEngine:
             ca = collateral_asset.strip().upper()
             k = f"{qa}:{ca}"
             self.quote_fx_e4[k] = int(sats_per_unit_e4)
-            self._wal_append("update_quote_fx", {"quote_asset": qa, "collateral_asset": ca, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts})
-            return {"pair": k, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts}
+            args = {"quote_asset": qa, "collateral_asset": ca, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts}
+            if proof is not None:
+                vu = int(valid_until if valid_until is not None else ts + 120)
+                self.fx_meta[k] = {"verified": True, "valid_until": vu, "proof": proof_digest(proof)}
+                args.update(proof=proof, valid_until=vu)
+            else:
+                self.fx_meta[k] = {"verified": False, "valid_until": ts + 120, "proof": ""}
+            self._wal_append("update_quote_fx", args)
+            return {"pair": k, "sats_per_unit_e4": int(sats_per_unit_e4), "ts": ts, **({"proof": proof_digest(proof)} if proof else {})}
 
     def vault_reserves_summary(self) -> dict:
         """Honest Proof-of-Reserves separation: real verified L1 deposits vs operator maker quote credit."""
@@ -940,7 +986,12 @@ class ExchangeEngine:
             self._emit("INSTRUMENT_STATE", {"state": state, "reason": reason}, symbol=symbol, ts=ts)
             return inst.to_dict()
 
-    def update_index_source(self, symbol: str, source: str, price_sats: int, weight: int = 100, *, ts: Optional[int] = None) -> dict:
+    def update_index_source(self, symbol: str, source: str, price_sats: int, weight: int = 100, *, ts: Optional[int] = None,
+                            proof: Optional[dict] = None, valid_until: Optional[int] = None) -> dict:
+        """One source's price for an instrument's index. With `proof` (what tools/pyth_onchain.py checked: the
+        on-chain account or contract, slot or block, publish time, and the bytes' hash) the source is verified and
+        counts until `valid_until`; the proof itself goes into the WAL line, so every mark, funding charge and
+        liquidation can be traced to the prints behind it. A print already given (same proof) changes nothing."""
         with self._lock:
             ts = int(ts if ts is not None else time.time())
             inst = self.instruments.get(symbol)
@@ -949,10 +1000,58 @@ class ExchangeEngine:
             if source == "OTC" and not inst.otc_in_index:
                 raise ExchangeError(ERR_INVALID_FLAGS, "bilateral OTC prints are excluded from index calculation")
             idx = self.indices[symbol]
-            idx.sources[source] = {"price": int(price_sats), "weight": max(1, int(weight)), "ts": ts}
+            rec = {"price": int(price_sats), "weight": max(1, int(weight)), "ts": ts}
+            args = {"symbol": symbol, "source": source, "price_sats": int(price_sats), "weight": int(weight), "ts": ts}
+            if proof is not None:
+                digest = proof_digest(proof)
+                old = idx.sources.get(source) or {}
+                if old.get("proof") == digest and old.get("price") == int(price_sats) and not self._replaying:
+                    return idx.to_dict()
+                rec.update(verified=True, proof=digest,
+                           valid_until=int(valid_until if valid_until is not None else ts + inst.max_index_age_sec))
+                args.update(proof=proof, valid_until=rec["valid_until"])
+            idx.sources[source] = rec
             self._recompute_index_mark(symbol, ts)
-            self._wal_append("update_index_source", {"symbol": symbol, "source": source, "price_sats": int(price_sats), "weight": int(weight), "ts": ts})
+            self._wal_append("update_index_source", args)
             return idx.to_dict()
+
+    # ------------------------------------------------------------------ Rules
+    def set_rules(self, *, version: int, verified_only: bool, ts: Optional[int] = None) -> dict:
+        """Switch the rules the engine runs under (RULES_VERSION), recorded in the WAL where it happens."""
+        with self._lock:
+            ts = int(ts if ts is not None else time.time())
+            version = int(version)
+            if version < int(self.rules["version"]) or version > RULES_VERSION:
+                raise ExchangeError(ERR_INVALID_FLAGS, f"rules go from {self.rules['version']} up to {RULES_VERSION}, not to {version}")
+            self.rules = {"version": version, "verified_only": bool(verified_only)}
+            self._wal_append("set_rules", {"version": version, "verified_only": bool(verified_only), "ts": ts})
+            self._emit("RULES", dict(self.rules), ts=ts)
+            for sym, inst in self.instruments.items():
+                if is_margined(inst) and inst.state != "EXPIRED":
+                    self._recompute_index_mark(sym, ts)
+            return dict(self.rules)
+
+    def ensure_rules(self, *, verified_only: bool, ts: Optional[int] = None) -> dict:
+        """The current rules, with verified_only as asked: written to the WAL only if that changes anything."""
+        with self._lock:
+            want = {"version": RULES_VERSION, "verified_only": bool(verified_only)}
+            if self.rules != want:
+                return self.set_rules(**want, ts=ts)
+            return dict(self.rules)
+
+    def _verified_only(self, inst: Instrument) -> bool:
+        """Pyth-pegged instruments mark only on verified prints when the rules say so. Fork-tier instruments are
+        priced by their own markets (CLOB / AMM / FUN) by design, and say so in their inputs."""
+        return bool(self.rules.get("verified_only")) and inst.feed_tier == "PYTH_PEGGED"
+
+    def health_due(self, symbol: str, now_ts: int) -> bool:
+        """True when a source behind this mark has expired since it was computed: check_index_health should run
+        (it is WAL-logged, so a mark going stale is a line in the log, not a guess at replay)."""
+        idx = self.indices.get(symbol)
+        if idx is None or idx.outage:
+            return False
+        due = self._health_at.get(symbol)
+        return due is not None and now_ts > due
 
     def check_index_health(self, symbol: str, *, now_ts: Optional[int] = None) -> dict:
         with self._lock:
@@ -964,16 +1063,35 @@ class ExchangeEngine:
     def _recompute_index_mark(self, symbol: str, now_ts: int) -> None:
         inst = self.instruments[symbol]
         idx = self.indices[symbol]
-        # 1. Filter stale sources
-        fresh = [
-            (s, d["price"], d["weight"])
-            for s, d in idx.sources.items()
-            if d["price"] > 0 and (now_ts - d["ts"]) <= inst.max_index_age_sec
-        ]
+        if inst.state == "EXPIRED":
+            return
+        # 1. Filter stale sources (verified ones by their own validity; with verified_only, unverified ones not at all)
+        strict = self._verified_only(inst)
+        fresh, until = [], []
+        for s, d in idx.sources.items():
+            if d["price"] <= 0:
+                continue
+            if d.get("verified"):
+                if now_ts <= d["valid_until"]:
+                    fresh.append((s, d["price"], d["weight"]))
+                    until.append(d["valid_until"])
+            elif not strict and (now_ts - d["ts"]) <= inst.max_index_age_sec:
+                fresh.append((s, d["price"], d["weight"]))
+                until.append(d["ts"] + inst.max_index_age_sec)
+        if strict and fresh and is_margined(inst) and inst.quote_asset != inst.collateral_asset:
+            fx = self.fx_meta.get(f"{inst.quote_asset}:{inst.collateral_asset}") or {}
+            if fx.get("verified") and now_ts <= fx["valid_until"]:
+                until.append(fx["valid_until"])
+            else:
+                fresh = []  # margin in BTC needs a verified USD:BTC rate as much as a verified index
+        if fresh and int(self.rules.get("version", 1)) >= 2:
+            self._health_at[symbol] = min(until)
+        else:
+            self._health_at.pop(symbol, None)
         if not fresh:
             if not idx.outage:
                 idx.outage = True
-                if inst.kind == "PERP" and inst.state == "OPEN":
+                if is_margined(inst) and inst.state == "OPEN":
                     inst.state = "SETTLE_ONLY"
                     self._emit("INSTRUMENT_STATE", {"state": inst.state, "reason": "INDEX_OUTAGE"}, symbol=symbol, ts=now_ts)
                 self._emit("INDEX_UPDATE", idx.to_dict(), symbol=symbol, ts=now_ts)
@@ -1012,16 +1130,105 @@ class ExchangeEngine:
         idx.funding_rate_e8 = rate_bps * (FUNDING_DENOM // BPS_DENOM)
         idx.updated_ts = now_ts
         if idx.next_funding_ts == 0:
-            idx.next_funding_ts = now_ts + inst.funding_interval_sec
-        if was_outage and inst.kind == "PERP" and inst.state == "SETTLE_ONLY":
+            if int(self.rules.get("version", 1)) >= 2:  # on the interval's wall-clock boundaries (00/08/16 UTC for 8 h)
+                idx.next_funding_ts = (now_ts // inst.funding_interval_sec + 1) * inst.funding_interval_sec
+            else:
+                idx.next_funding_ts = now_ts + inst.funding_interval_sec
+        if was_outage and is_margined(inst) and inst.state == "SETTLE_ONLY":
             inst.state = "OPEN"
             self._emit("INSTRUMENT_STATE", {"state": "OPEN", "reason": "INDEX_RECOVERED"}, symbol=symbol, ts=now_ts)
         self._emit("INDEX_UPDATE", idx.to_dict(), symbol=symbol, ts=now_ts)
 
-    def apply_funding_tick(self, symbol: str, *, now_ts: Optional[int] = None) -> dict:
-        """Exact fixed-point zero-sum funding transfer across all open perp positions."""
+    def apply_funding_tick(self, symbol: str, *, now_ts: Optional[int] = None, algo: Optional[int] = None) -> dict:
+        """Zero-sum funding across a perpetual's open positions. algo 2 (rules 2): payers pay what they can, receivers
+        get what was paid plus what the insurance fund holds, pro rata and never more; every account gets a FUNDING
+        event with the inputs (mark, index, rate, the sources and their proofs) its charge came from. algo 1 is the
+        first version, kept so that a WAL written under it replays to the same state."""
         with self._lock:
             now_ts = int(now_ts if now_ts is not None else time.time())
+            if algo is None:
+                algo = 2 if int(self.rules.get("version", 1)) >= 2 else 1
+            if int(algo) >= 2:
+                return self._funding_v2(symbol, now_ts)
+            return self._funding_v1(symbol, now_ts)
+
+    def _funding_v2(self, symbol: str, now_ts: int) -> dict:
+        inst = self.instruments.get(symbol)
+        if not inst or inst.kind != "PERP":
+            raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"not a perp instrument: {symbol}")
+        idx = self.indices[symbol]
+        if idx.outage or idx.mark_price <= 0:
+            raise ExchangeError(ERR_INDEX_OUTAGE, "cannot apply funding during index outage")
+        rate_e8, mark, fx = idx.funding_rate_e8, idx.mark_price, self._fx_e4(inst)
+        boundary = idx.next_funding_ts
+        inputs = {
+            "mark_price": mark, "index_price": idx.index_price, "basis_ewma_bps": idx.basis_ewma_bps,
+            "funding_rate_e8": rate_e8, "collateral_fx_e4": fx, "boundary_ts": boundary,
+            "sources": {k: {"price": d["price"], "verified": bool(d.get("verified")), "proof": d.get("proof", "")}
+                        for k, d in sorted(idx.sources.items())},
+            "fx_proof": (self.fx_meta.get(f"{inst.quote_asset}:{inst.collateral_asset}") or {}).get("proof", ""),
+        }
+        payers, receivers = [], []
+        for (acct, sym), pos in sorted(self.positions.items()):
+            if sym != symbol or pos.size_sats == 0:
+                continue
+            notional = calc_collateral_notional_sats(inst, abs(pos.size_sats), mark, fx)
+            owed = (notional * abs(rate_e8)) // FUNDING_DENOM
+            if owed == 0:
+                continue
+            pays = (pos.size_sats > 0) == (rate_e8 > 0)
+            (payers if pays else receivers).append((acct, pos, notional, owed))
+        lines, collected = [], 0
+        for acct, pos, notional, owed in payers:
+            buck = self._bucket(acct, inst.collateral_asset)
+            from_sp = min(buck.spendable, owed)
+            buck.spendable -= from_sp
+            from_m = min(pos.margin_sats, owed - from_sp)
+            pos.margin_sats -= from_m
+            buck.reserved_margin -= from_m
+            paid = from_sp + from_m
+            pos.funding_paid_sats += paid
+            collected += paid
+            lines.append({"account": acct, "size_sats": pos.size_sats, "notional_sats": notional, "owed_sats": owed,
+                          "delta_sats": -paid, "from_spendable": from_sp, "from_margin": from_m, "unpaid_sats": owed - paid})
+        due = sum(o for _, _, _, o in receivers)
+        ins = self._bucket(INSURANCE_ACCOUNT, inst.collateral_asset)
+        from_ins = 0
+        if collected >= due:
+            pool = due
+        else:
+            from_ins = min(ins.spendable, due - collected)
+            ins.spendable -= from_ins
+            pool = collected + from_ins
+        given = 0
+        for acct, pos, notional, owed in receivers:
+            got = owed if pool >= due else (owed * pool) // due
+            self._bucket(acct, inst.collateral_asset).spendable += got
+            pos.funding_paid_sats -= got
+            given += got
+            lines.append({"account": acct, "size_sats": pos.size_sats, "notional_sats": notional, "owed_sats": owed,
+                          "delta_sats": got, "haircut_sats": owed - got})
+        kept = collected + from_ins - given  # dust and a payers' surplus stay with the fund
+        ins.spendable += kept
+        if idx.next_funding_ts and now_ts >= idx.next_funding_ts:
+            idx.next_funding_ts = (now_ts // inst.funding_interval_sec + 1) * inst.funding_interval_sec
+        else:
+            idx.next_funding_ts = now_ts + inst.funding_interval_sec
+        tick = f"{symbol}@{now_ts}"
+        res = {"symbol": symbol, "tick": tick, "ts": now_ts, **inputs, "collected_sats": collected, "due_sats": due,
+               "insurance_in_sats": from_ins, "insurance_kept_sats": kept, "insurance_delta": kept - from_ins,
+               "transfers": [{"account": ln["account"], "delta_sats": ln["delta_sats"]} for ln in lines],
+               "next_funding_ts": idx.next_funding_ts}
+        self._wal_append("apply_funding_tick", {"symbol": symbol, "now_ts": now_ts, "algo": 2})
+        self._emit("FUNDING_TICK", res, symbol=symbol, ts=now_ts)
+        for ln in lines:
+            self._emit("FUNDING", {"tick": tick, **ln, "mark_price": mark, "funding_rate_e8": rate_e8,
+                                   "collateral_fx_e4": fx, "sources": inputs["sources"], "fx_proof": inputs["fx_proof"]},
+                       symbol=symbol, account=ln["account"], ts=now_ts)
+        return res
+
+    def _funding_v1(self, symbol: str, now_ts: int) -> dict:
+        if True:  # the first version, unchanged, for replaying the WAL lines written under it
             inst = self.instruments.get(symbol)
             if not inst or inst.kind != "PERP":
                 raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"not a perp instrument: {symbol}")
@@ -1161,8 +1368,10 @@ class ExchangeEngine:
                 raise ExchangeError(ERR_INVALID_FLAGS, f"invalid stp mode {stp}")
             if post_only and tif in ("IOC", "FOK"):
                 raise ExchangeError(ERR_INVALID_FLAGS, "post_only cannot be combined with IOC or FOK")
-            if reduce_only and inst.kind != "PERP":
-                raise ExchangeError(ERR_REDUCE_ONLY_SPOT, "reduce_only is only valid on PERP instruments")
+            if reduce_only and not is_margined(inst):
+                raise ExchangeError(ERR_REDUCE_ONLY_SPOT, "reduce_only is only valid on PERP and FUTURE instruments")
+            if inst.state == "EXPIRED" or (inst.kind == "FUTURE" and ts >= inst.expiry_ts):
+                raise ExchangeError(ERR_INSTRUMENT_SETTLE_ONLY, f"{symbol} expired at {inst.expiry_ts}: no orders; positions settle at the fixing", 409)
             if not isinstance(price_sats, int) or price_sats <= 0 or price_sats % inst.tick_size != 0:
                 raise ExchangeError(ERR_INVALID_PRICE, f"price_sats must be positive integer multiple of tick_size={inst.tick_size}")
             if not isinstance(qty_sats, int) or qty_sats <= 0 or qty_sats % inst.lot_size != 0:
@@ -1189,8 +1398,8 @@ class ExchangeEngine:
             if notional < inst.min_notional:
                 raise ExchangeError(ERR_MIN_NOTIONAL, f"notional {notional} < min_notional {inst.min_notional}")
 
-            # Position limit check on PERP
-            if inst.kind == "PERP" and not reduce_only:
+            # Position limit check on PERP / FUTURE
+            if is_margined(inst) and not reduce_only:
                 cur_pos = self.positions.get((account, symbol))
                 cur_sz = cur_pos.size_sats if cur_pos else 0
                 proj = cur_sz + eff_qty if side == "BUY" else cur_sz - eff_qty
@@ -1453,11 +1662,13 @@ class ExchangeEngine:
             from_sp = min(buck.spendable, fee_sats)
             buck.spendable -= from_sp
             rem_f = fee_sats - from_sp
+            from_m = 0
             if rem_f > 0:
                 from_m = min(pos.margin_sats, rem_f)
                 pos.margin_sats -= from_m
                 buck.reserved_margin -= from_m
-            fee_buck.spendable += fee_sats
+            # rules 2: the fee pool gets what was taken (rules 1 credited the whole fee even when it was not there)
+            fee_buck.spendable += (from_sp + from_m) if int(self.rules.get("version", 1)) >= 2 else fee_sats
         elif fee_sats < 0:
             rebate = -fee_sats
             # Maker rebate funded from fee_pool (since taker_fee > abs(maker_fee), fee_pool stays >= 0!)
@@ -1547,6 +1758,14 @@ class ExchangeEngine:
             inst = book.inst
             if inst.state == "HALTED":
                 raise ExchangeError(ERR_INSTRUMENT_HALTED, f"instrument {inst.symbol} is HALTED", 409)
+            if int(self.rules.get("version", 1)) >= 2:
+                if inst.state == "EXPIRED" or (inst.kind == "FUTURE" and ts >= inst.expiry_ts):
+                    raise ExchangeError(ERR_INSTRUMENT_SETTLE_ONLY, f"{inst.symbol} expired: orders can only be cancelled", 409)
+                if inst.state == "SETTLE_ONLY" and not order.reduce_only and (
+                        (new_price_sats is not None and int(new_price_sats) != order.price_sats)
+                        or (new_qty_sats is not None and int(new_qty_sats) > order.qty_sats)):
+                    # a re-priced or larger order can match: on a settle-only market that is new risk
+                    raise ExchangeError(ERR_INSTRUMENT_SETTLE_ONLY, f"{inst.symbol} is SETTLE_ONLY: only reduce_only orders re-price", 409)
 
             target_price = order.price_sats if new_price_sats is None else int(new_price_sats)
             target_qty = order.qty_sats if new_qty_sats is None else int(new_qty_sats)
@@ -1709,8 +1928,10 @@ class ExchangeEngine:
         with self._lock:
             now_ts = int(now_ts if now_ts is not None else time.time())
             inst = self.instruments.get(symbol)
-            if not inst or inst.kind != "PERP":
+            if not inst or not is_margined(inst) or inst.state == "EXPIRED":
                 return []
+            if inst.kind == "FUTURE" and now_ts >= inst.expiry_ts:
+                return []  # past expiry every position closes at the fixing (settle_future), not at a mark
             idx = self.indices[symbol]
             if idx.outage or idx.mark_price <= 0:
                 return []
@@ -1753,6 +1974,13 @@ class ExchangeEngine:
                             self._release_order_reserve(rest)
                         else:
                             rest.status = "PARTIALLY_FILLED"
+                            if int(self.rules.get("version", 1)) >= 2 and rest.reserved_sats > 0:
+                                # the filled part's reservation, as _apply_perp_fill releases it
+                                rel = (rest.reserved_sats * fq) // (rest.leaves_qty + fq)
+                                rb = self._bucket(rest.account, rest.reserved_asset)
+                                rb.reserved_orders -= rel
+                                rb.spendable += rel
+                                rest.reserved_sats -= rel
                         # Update counterparty position (0 fee on liquidation take)
                         c_delta = fq if rest.side == "BUY" else -fq
                         self._update_perp_position(inst, rest.account, c_delta, p, 0, now_ts)
@@ -1817,6 +2045,173 @@ class ExchangeEngine:
             if liqs:
                 self._wal_append("check_liquidations", {"symbol": symbol, "now_ts": now_ts})
             return liqs
+
+    # ------------------------------------------------------------------ Dated futures
+    def list_future(self, base: str, expiry_ts: int, *, ts: Optional[int] = None) -> dict:
+        """List a dated future on base/USD (exchange_spec.future_instrument). Idempotent; WAL-logged."""
+        with self._lock:
+            ts = int(ts if ts is not None else time.time())
+            if int(self.rules.get("version", 1)) < 2:
+                raise ExchangeError(ERR_INVALID_FLAGS, "dated futures need rules 2 (ensure_rules)")
+            try:
+                inst = future_instrument(base, int(expiry_ts))
+            except ValueError as ex:
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, str(ex), 404) from ex
+            if inst.symbol in self.instruments:
+                return self.instruments[inst.symbol].to_dict()
+            if int(expiry_ts) <= ts:
+                raise ExchangeError(ERR_INVALID_FLAGS, "expiry must be in the future")
+            self.instruments[inst.symbol] = inst
+            self.books[inst.symbol] = OrderBook(inst)
+            self.indices[inst.symbol] = IndexState(symbol=inst.symbol, next_funding_ts=0)
+            self.trades[inst.symbol] = deque(maxlen=500)
+            self._recompute_index_mark(inst.symbol, ts)  # no price yet: settle-only until its first mark
+            self._wal_append("list_future", {"base": inst.base_asset, "expiry_ts": int(expiry_ts), "ts": ts})
+            self._emit("INSTRUMENT_LISTED", inst.to_dict(), symbol=inst.symbol, ts=ts)
+            return inst.to_dict()
+
+    def settle_future(self, symbol: str, price_sats: int, *, publish_time: int, proof: Optional[dict] = None,
+                      ts: Optional[int] = None) -> dict:
+        """Expiry: the fixing is the first print published at or after expiry_ts (verified, for a Pyth-pegged
+        underlying). Resting orders are cancelled and every position closes at the fixing, through the clearing
+        account like any close; a loss larger than what the account holds is covered by the insurance fund as far
+        as it goes. Each account gets a FUTURE_SETTLEMENT event with the fixing and its proof."""
+        with self._lock:
+            ts = int(ts if ts is not None else time.time())
+            inst = self.instruments.get(symbol)
+            if not inst or inst.kind != "FUTURE":
+                raise ExchangeError(ERR_UNKNOWN_INSTRUMENT, f"not a dated future: {symbol}", 404)
+            if inst.state == "EXPIRED":
+                return dict(self.futures_settled.get(symbol) or {})
+            if ts < inst.expiry_ts:
+                raise ExchangeError(ERR_INVALID_FLAGS, f"{symbol} expires at {inst.expiry_ts}")
+            if int(publish_time) < inst.expiry_ts:
+                raise ExchangeError(ERR_INVALID_PRICE, "the fixing is a print published at or after expiry")
+            if self._verified_only(inst) and not proof:
+                raise ExchangeError(ERR_INVALID_PRICE, "the fixing of a Pyth-pegged future is a verified print")
+            price = int(price_sats)
+            if price <= 0:
+                raise ExchangeError(ERR_INVALID_PRICE, "fixing must be positive")
+            book = self.books[symbol]
+            for acct in sorted({o.account for o in book.orders.values()}):
+                self.cancel_all(account=acct, symbol=symbol, reason="EXPIRY", ts=ts)
+            fx = self._fx_e4(inst)
+            ins = self._bucket(INSURANCE_ACCOUNT, inst.collateral_asset)
+            clr = self._bucket(PERP_CLEARING_ACCOUNT, inst.collateral_asset)
+            digest = proof_digest(proof)
+            lines = []
+            for (acct, sym), pos in sorted(self.positions.items()):
+                if sym != symbol or pos.size_sats == 0:
+                    continue
+                size, entry = pos.size_sats, pos.entry_price_sats
+                rpnl = calc_collateral_pnl_sats(inst, size, price - entry, fx)
+                buck = self._bucket(acct, inst.collateral_asset)
+                short = max(0, -rpnl - (buck.spendable + pos.margin_sats))
+                self._update_perp_position(inst, acct, -size, price, 0, ts)
+                cover = min(ins.spendable, short)
+                ins.spendable -= cover
+                clr.spendable += cover
+                ln = {"account": acct, "size_sats": size, "entry_price_sats": entry, "fixing_price_sats": price,
+                      "realized_pnl_sats": rpnl, "unpaid_sats": short, "insurance_cover_sats": cover,
+                      "collateral_fx_e4": fx, "publish_time": int(publish_time), "proof": digest}
+                lines.append(ln)
+                self._emit("FUTURE_SETTLEMENT", ln, symbol=symbol, account=acct, ts=ts)
+            inst.state = "EXPIRED"
+            self.futures_settled[symbol] = {"symbol": symbol, "price_sats": price, "publish_time": int(publish_time),
+                                            "proof": digest, "ts": ts, "positions": len(lines)}
+            args = {"symbol": symbol, "price_sats": price, "publish_time": int(publish_time), "ts": ts}
+            if proof is not None:
+                args["proof"] = proof
+            self._wal_append("settle_future", args)
+            self._emit("INSTRUMENT_STATE", {"state": "EXPIRED", "reason": "FIXING", **self.futures_settled[symbol]}, symbol=symbol, ts=ts)
+            return dict(self.futures_settled[symbol])
+
+    # ------------------------------------------------------------------ Explain: every charge, from the WAL alone
+    CHARGE_KINDS = ("TRADE", "POSITION_UPDATE", "FUNDING", "LIQUIDATION", "FUTURE_SETTLEMENT", "BALANCE_UPDATE")
+
+    def explain(self, account: str, symbol: str = "", *, limit: int = 2000) -> dict:
+        """Why an account was charged what it was: the WAL is replayed into a scratch engine, which keeps every event,
+        and the account's fills (with their fees), position updates, funding charges (with the mark, rate, sources
+        and proofs behind them), liquidations, futures settlements, deposits and withdrawals are returned. The
+        replay's state hash must equal the live one: if it does not, the log does not explain the state."""
+        import tempfile
+        with self._lock:
+            self._wal_fp.flush()
+            live_hash = self.state_hash()
+            wal = self.wal_path.read_bytes() if self.wal_path.is_file() else b""
+            initial = copy.deepcopy(self._initial_instruments)
+        with tempfile.TemporaryDirectory(prefix="qwg-explain-") as d:
+            (Path(d) / "wal.jsonl").write_bytes(wal)
+            twin = ExchangeEngine(d, initial, enable_deadman_thread=False, keep_all_events=True)
+            try:
+                replayed_hash = twin.state_hash()
+                out = []
+                for ev in twin.events:
+                    if ev["kind"] not in self.CHARGE_KINDS or (symbol and ev["symbol"] != symbol):
+                        continue
+                    data = ev["data"]
+                    if ev["account"] != account and data.get("maker") != account and data.get("taker") != account:
+                        continue
+                    if ev["kind"] == "TRADE":
+                        data = {**data, "fee_sats": data["maker_fee_sats"] if data.get("maker") == account else data["taker_fee_sats"],
+                                "role": "maker" if data.get("maker") == account else "taker"}
+                    out.append({"event_seq": ev["event_seq"], "kind": ev["kind"], "symbol": ev["symbol"], "ts": ev["ts"], "data": data})
+                totals = {
+                    "fees_sats": sum(e["data"]["fee_sats"] for e in out if e["kind"] == "TRADE"),
+                    "funding_sats": sum(e["data"]["delta_sats"] for e in out if e["kind"] == "FUNDING"),
+                    "liquidations": sum(1 for e in out if e["kind"] == "LIQUIDATION"),
+                    "futures_settled": sum(1 for e in out if e["kind"] == "FUTURE_SETTLEMENT"),
+                }
+                positions = {
+                    sym: pos.to_dict(twin.indices[sym].mark_price, twin.instruments[sym].contract_multiplier,
+                                     inst=twin.instruments[sym], quote_fx_e4=twin._fx_e4(twin.instruments[sym]))
+                    for (acct, sym), pos in sorted(twin.positions.items())
+                    if acct == account and (not symbol or sym == symbol)
+                }
+                wal_lines = wal.count(b"\n")
+            finally:
+                twin.close()
+        return {
+            "account": account, "symbol": symbol or None, "wal_lines": wal_lines,
+            "wal_sha256": hashlib.sha256(wal).hexdigest(),
+            "replayed_state_hash": replayed_hash, "live_state_hash": live_hash, "replay_matches": replayed_hash == live_hash,
+            "positions": positions, "totals": totals, "events": out[-int(limit):], "events_total": len(out),
+            "how": "the WAL (GET /api/v1/exchange/wal) replayed from empty under its own rules lines; "
+                   "check: python3 tools/exchange_audit.py wal.jsonl --account " + account,
+        }
+
+    def commitment(self) -> dict:
+        """What a chain anchor commits to: after the WAL's first `wal_lines` lines (whose bytes hash to wal_sha256),
+        a replay from empty is in the state with this state_hash. Anyone holding the WAL can check it."""
+        with self._lock:
+            self._wal_fp.flush()
+            raw = self.wal_path.read_bytes() if self.wal_path.is_file() else b""
+            cut = raw.rfind(b"\n") + 1  # whole lines only
+            return {"wal_lines": raw[:cut].count(b"\n"), "wal_sha256": hashlib.sha256(raw[:cut]).hexdigest(),
+                    "state_hash": self.state_hash(), "rules": dict(self.rules), "ts": int(time.time())}
+
+    def solvency(self) -> dict:
+        """Per collateral asset: insurance fund, fee pool, clearing account and the open positions' PnL at mark."""
+        with self._lock:
+            out: Dict[str, dict] = {}
+            for (acct, sym), pos in self.positions.items():
+                if pos.size_sats == 0:
+                    continue
+                inst = self.instruments[sym]
+                a = out.setdefault(inst.collateral_asset, {"open_upnl_sats": 0, "open_positions": 0})
+                a["open_upnl_sats"] += pos.unrealized_pnl_sats(self.indices[sym].mark_price, inst.contract_multiplier,
+                                                               inst=inst, quote_fx_e4=self._fx_e4(inst))
+                a["open_positions"] += 1
+            for asset in set(out) | {a for acct in SYSTEM_ACCOUNTS for a in self.balances.get(acct, {})}:
+                a = out.setdefault(asset, {"open_upnl_sats": 0, "open_positions": 0})
+                a["insurance_sats"] = self.balances.get(INSURANCE_ACCOUNT, {}).get(asset, BalanceBucket()).spendable
+                a["fee_pool_sats"] = self.balances.get(FEE_POOL_ACCOUNT, {}).get(asset, BalanceBucket()).spendable
+                a["clearing_sats"] = self.balances.get(PERP_CLEARING_ACCOUNT, {}).get(asset, BalanceBucket()).spendable
+                # Winners are paid from the clearing account and losers pay into it, so with every loss paid it
+                # holds what open positions are owed (their PnL at mark). Less than that is unpaid loss not yet
+                # covered; FX moves of BTC-margined USD contracts move it too.
+                a["clearing_minus_open_upnl_sats"] = a["clearing_sats"] - a["open_upnl_sats"]
+            return out
 
     # ------------------------------------------------------------------ Cross-Chain Spot Settlement & Batch Netting
     def settlement_update(

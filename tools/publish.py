@@ -28,7 +28,7 @@ import cards  # noqa: E402
 
 DIRS = {"0.8B": "dist/qwen08-sha", "2B": "dist/qwen2b-sha", "4B": "dist/qwen4b-sha", "9B": "dist/qwen9b-sha", "27B": "dist/qwen27b-sha"}
 # bin/ libexec/ lib/: the node programs for Linux x86-64; node/PLATFORM/: the same for every other platform they are built for
-SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
+SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "sdk", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
 
 
 def token() -> str | None:

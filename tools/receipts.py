@@ -93,6 +93,8 @@ def capture(base: str | None = None, github: str | None = None, account: str | N
 
 # ------------------------------------------------------------------ how a number is written
 def n(x) -> str:
+    if x is None:
+        return "unavailable"
     return f"{x:,d}" if isinstance(x, int) else str(x)
 
 
@@ -123,45 +125,66 @@ def miss(x) -> str:
 
 
 # ------------------------------------------------------------------ what the answers come to
+def rows(response, field):
+    """Do not interpret a failed, malformed or partial response as an empty list."""
+    value = response.get(field) if isinstance(response, dict) else None
+    return value if isinstance(value, list) and all(isinstance(row, dict) for row in value) else None
+
+
 def facts(f: dict) -> dict:
     """The numbers the receipts and the summary state, worked out once."""
     out, now = {}, f["at"]
     st = f["status"] if isinstance(f["status"], dict) else {}
-    out["height"] = f["height"] if isinstance(f["height"], int) else st.get("height")
-    out["block_age"] = now - f["blocktime"] if isinstance(f["blocktime"], int) else None
-    ids = f["identities"]["identities"] if isinstance(f["identities"], dict) else []
-    bonded = [i for i in ids if i.get("standing") in ("staked", "leaving")]
-    out["bonded"], out["silent"] = len(bonded), sum(1 for i in bonded if not i.get("posts"))
-    out["unbonded"] = [i for i in ids if i not in bonded and i.get("posts")]
+    out["height"] = f["height"] if type(f["height"]) is int else st.get("height")
+    out["block_age"] = now - f["blocktime"] if type(f["blocktime"]) is int else None
+    ids = rows(f["identities"], "identities")
+    bonded = [i for i in (ids or []) if i.get("standing") in ("staked", "leaving")]
+    out["bonded"] = len(bonded) if ids is not None else None
+    out["silent"] = sum(1 for i in bonded if i.get("posts") == 0)
+    out["unbonded"] = [i for i in (ids or []) if i not in bonded and i.get("posts")]
     out["own_bonds"], out["vouched"] = sum(i.get("own_bond_sats", 0) for i in bonded), sum(i.get("vouched_on_it_sats", 0) for i in bonded)
-    pools = f["pools"]["pools"] if isinstance(f["pools"], dict) else []
-    otc = f["otc"]["orders"] if isinstance(f["otc"], dict) else []
-    out["pools"], out["otc"] = pools, otc
+    out["pools"] = rows(f["pools"], "pools")
+    out["otc"] = rows(f["otc"], "orders")
+    out["swaps"] = rows(f["swaps"], "swaps")
+    out["markets"] = rows(f["catalog"], "markets")
+    pools, otc, mk = out["pools"] or [], out["otc"] or [], out["markets"] or []
     out["pool_makers"], out["otc_makers"] = Counter(p.get("creator", "?") for p in pools), Counter(o.get("maker", "?") for o in otc)
     out["pool_swaps"] = sum(p.get("swaps_settled", 0) or 0 for p in pools)
     out["pool_volume"] = sum((p.get("volume_a") or 0) + (p.get("volume_b") or 0) for p in pools)
     out["pool_onchain"] = sum(1 for p in pools if p.get("por_a_onchain") or p.get("por_b_onchain"))
-    out["swaps"] = f["swaps"]["swaps"] if isinstance(f["swaps"], dict) else None
-    mk = f["catalog"]["markets"] if isinstance(f["catalog"], dict) else []
-    out["markets"], out["traded"] = mk, [m for m in mk if m.get("last_trade")]
+    out["traded"] = [m for m in mk if m.get("last_trade")]
     out["kinds"] = Counter(m.get("kind", "?") for m in mk)
     out["bids"], out["asks"] = sum(m.get("resting_bids", 0) or 0 for m in mk), sum(m.get("resting_asks", 0) or 0 for m in mk)
     return out
 
 
+def identities(x: dict) -> str:
+    if x["bonded"] is None:
+        return "identity counts unavailable"
+    return (f"{pl(x['bonded'], 'bonded identity', 'bonded identities')} ({x['silent']} recorded with no posts); "
+            f"{pl(len(x['unbonded']), 'posting key', 'posting keys')} with no current bond")
+
+
+def counted(items, label: str) -> str:
+    return f"{label}: {n(len(items)) if items is not None else 'unavailable'}"
+
+
 def summary(f: dict) -> str:
-    """Three lines for the project's card: where it stands, what the markets are, what is not shown."""
+    """Card observations with each endpoint's availability tracked separately."""
     st, x = f["status"] if isinstance(f["status"], dict) else {}, facts(f)
-    if not st:
-        return f"The public pages did not answer when this was published {miss(f["status"])}; [RECEIPTS.md](RECEIPTS.md) has the last capture."
     age = x["block_age"]
-    lines = [f"- **{utc(f['at'])[:10]}:** height {n(x['height'])}, newest block {ago(age)} old" + (" (**no block since: nothing new is inscribed until there is one**)" if age and age > STALL else "")
-             + f"; {n(st.get('posts', 0))} signed posts from {pl(x['bonded'], 'bonded identity', 'bonded identities')} and {pl(len(x['unbonded']), 'key', 'keys')} with no bond; "
-             f"{n(st.get('attestations_checked', 0))} attested hashes checked, {n(st.get('attestations_false', 0))} false; {n(st.get('burned_stakes', 0))} stakes burned."]
-    makers = set(x["pool_makers"]) | set(x["otc_makers"])
-    lines.append(f"- **Markets:** {n(len(x['swaps'] or []))} cross-chain swaps settled; {len(x['pools'])} AMM pools and {len(x['otc'])} OTC orders, "
-                 + ("all of them one key's" if len(makers) == 1 else f"from {len(makers)} keys") + f"; {n(len(x['traded']))} of {n(len(x['markets']))} exchange markets {'shows' if len(x['traded']) == 1 else 'show'} a matched trade.")
-    lines.append("- **Not shown by any of it:** who runs the keys (the chain records keys, not people), or a settled trade with a counterparty.")
+    newest = "block time unavailable" if age is None else f"newest block {ago(age)} old"
+    if age is not None and age > STALL:
+        newest += " (**no block since: nothing new is inscribed until there is one**)"
+    lines = [f"- **{utc(f['at'])[:10]}:** height {n(x['height'])}, {newest}. "
+             f"Signed posts: {n(st.get('posts'))}. Identities: {identities(x)}. "
+             f"Attested hashes checked: {n(st.get('attestations_checked'))}; false: {n(st.get('attestations_false'))}. "
+             f"Stakes burned: {n(st.get('burned_stakes'))}."]
+    market = "exchange catalog unavailable" if x["markets"] is None else (
+        f"{n(len(x['traded']))} of {n(len(x['markets']))} exchange markets with a reported match")
+    lines.append("- **Markets:** " + "; ".join((counted(x["swaps"], "indexed settled cross-chain swaps"),
+                 counted(x["pools"], "AMM pools"), counted(x["otc"], "OTC orders"), market)) + ".")
+    lines.append("- **Not shown:** independent operation of the signing keys, or whether a reported match settled with an independent counterparty.")
     return "\n".join(lines)
 
 
@@ -180,8 +203,8 @@ def render(f: dict) -> str:
     g0 = f["genesis0"] if isinstance(f["genesis0"], str) else miss(f["genesis0"])
     out.append(f"| Genesis | {short(g0, 64) if isinstance(f['genesis0'], str) else g0} | `{base}/r/blockhash/0` (ord) |")
     out.append(f"| Height | {n(x['height'])} | `/r/blockheight` |")
-    if x["block_age"] is not None:
-        out.append(f"| Newest block | {utc(f['blocktime'])}, {ago(x['block_age'])} before this capture | `/r/blocktime` |")
+    block = f"{utc(f['blocktime'])}, {ago(x['block_age'])} before this capture" if x["block_age"] is not None else miss(f["blocktime"])
+    out.append(f"| Newest block | {block} | `/r/blocktime` |")
     if st:
         out.append(f"| Tip | {short(st.get('tip', ''), 64)} | `/graph/status.json` |")
         out.append(f"| The public node | {n(node.get('peers', 0))} peers; blocks {n(node.get('height', 0))}, headers {n(node.get('headers', 0))}, "
@@ -214,10 +237,11 @@ def render(f: dict) -> str:
         out.append("## The graph\n\nFrom `/graph/status.json` and `/graph/identities.json`: every signature verified, every attested hash recomputed by the node "
                    "that serves them (graph/index.py).\n\n| | |\n|---|---|")
         out.append(f"| Inscriptions | {n(st.get('inscriptions', 0))}: " + ", ".join(f"{name} {n(c)}" for name, c in sorted(k.items(), key=lambda i: -i[1])) + " |")
-        out.append(f"| Posts | {n(st.get('posts', 0))} in {n(st.get('conversations', 0))} conversations ({n(st.get('answers', 0))} answers) |")
-        out.append(f"| Identities | {x['bonded']} bonded ({x['silent']} of them never posted); "
-                   + (", ".join(f"key {short(i['key'], 12)} with no bond ({n(i.get('posts', 0))} posts)" for i in x["unbonded"]) or "no key without a bond has posted") + " |")
-        out.append(f"| At stake | {coins(st.get('at_stake_sats', 0))}: {coins(x['own_bonds'])} own bonds, {coins(x['vouched'])} vouched by others |")
+        out.append(f"| Posts | {n(st.get('posts'))} in {n(st.get('conversations'))} conversations ({n(st.get('answers'))} answers) |")
+        out.append(f"| Identities | {identities(x)} |")
+        breakdown = "" if x["bonded"] is None else f": {coins(x['own_bonds'])} own bonds, {coins(x['vouched'])} vouched by others"
+        at_stake = st.get("at_stake_sats")
+        out.append(f"| At stake | {coins(at_stake) if at_stake is not None else 'unavailable'}{breakdown} |")
         out.append(f"| Attestations | {n(st.get('attestations_checked', 0))} checked, {n(st.get('attestations_valid', 0))} valid, {n(st.get('attestations_false', 0))} false; "
                    f"{n(st.get('heads', 0))} signed heads |")
         out.append(f"| Slashing | {n(st.get('proofs', 0))} proofs, {n(st.get('burned_stakes', 0))} stakes burned ({coins(st.get('burned_sats', 0))}) |")
@@ -234,14 +258,20 @@ def render(f: dict) -> str:
     out.append("## Markets\n\n| | | from |\n|---|---|---|")
     sw = x["swaps"]
     out.append(f"| Cross-chain swaps settled | {n(len(sw)) if sw is not None else miss(f['swaps'])} | `/graph/swaps.json` |")
-    if x["pools"]:
+    if not x["pools"]:
+        out.append(f"| AMM pools | {miss(f['pools']) if x['pools'] is None else '0'} | `/graph/pools.json` |")
+    else:
         pm = x["pool_makers"].most_common()
         out.append(f"| AMM pools | {len(x['pools'])}, created by {pl(len(pm), 'key', 'keys')} ({', '.join(short(m, 12) + f' {c}' for m, c in pm[:3])}); "
                    f"{n(x['pool_swaps'])} swaps settled, volume {x['pool_volume']:g}; {x['pool_onchain']} with an on-chain proof of reserves | `/graph/pools.json` |")
-    if x["otc"]:
+    if not x["otc"]:
+        out.append(f"| OTC orders | {miss(f['otc']) if x['otc'] is None else '0'} | `/graph/otc.json` |")
+    else:
         om = x["otc_makers"].most_common()
         out.append(f"| OTC orders | {len(x['otc'])}, from {pl(len(om), 'key', 'keys')} ({', '.join(short(m, 12) + f' {c}' for m, c in om[:3])}) | `/graph/otc.json` |")
-    if x["markets"]:
+    if not x["markets"]:
+        out.append(f"| Exchange markets | {miss(f['catalog']) if x['markets'] is None else '0'} | `/graph/exchange.json?view=catalog` |")
+    else:
         out.append(f"| Exchange markets | {len(x['markets'])} listed (" + ", ".join(f"{c} {k_.lower()}" for k_, c in x["kinds"].most_common()) + "); "
                    + (f"{len(x['traded'])} {'shows' if len(x['traded']) == 1 else 'show'} a matched trade ({', '.join(m['symbol'] for m in x['traded'])})" if x["traded"] else "none shows a matched trade")
                    + f"; {n(x['bids'])} resting bids, {n(x['asks'])} resting asks | `/graph/exchange.json?view=catalog` |")
@@ -276,19 +306,20 @@ def render(f: dict) -> str:
     # --- since the census
     if st:
         out.append(f"## Since the census of {CENSUS['when']}\n\nThe numbers the publisher [posted then]({CENSUS['url']}), against this capture.\n\n| | {CENSUS['when']} | now |\n|---|---|---|")
-        out.append(f"| Signed posts | {n(CENSUS['posts'])} | {n(st.get('posts', 0))} |")
-        out.append(f"| Identities | {CENSUS['identities']} | {x['bonded']} bonded, {len(x['unbonded'])} with no bond |")
+        out.append(f"| Signed posts | {n(CENSUS['posts'])} | {n(st.get('posts'))} |")
+        out.append(f"| Identities | {CENSUS['identities']} | {identities(x)} |")
         out.append(f"| Peers of the public node | {CENSUS['peers']} | {n(node.get('peers', 0))} |")
-        out.append(f"| Exchange | one match, not settled | {pl(len(x['traded']), 'market', 'markets')} showing a matched trade; {n(len(sw)) if sw is not None else '?'} cross-chain swaps settled |")
+        matched = "exchange catalog unavailable" if x["markets"] is None else f"{pl(len(x['traded']), 'market', 'markets')} showing a matched trade"
+        out.append(f"| Exchange | one match, not settled | {matched}; {counted(sw, 'indexed settled cross-chain swaps')} |")
         out.append("")
 
     # --- not shown
     makers = set(x["pool_makers"]) | set(x["otc_makers"])
     out.append("## Not shown\n\nNothing above shows these, and nothing on these pages claims them:\n")
-    out.append("- **Who runs a key.** The chain records keys, not people. How many different people run the "
-               f"{x['bonded']} bonded identities is not something any address here can answer; a peer count counts connections, not owners.")
+    out.append("- **Who runs a key.** The chain records keys, not people. The number of independent "
+               "operators is unknown; a peer count counts connections, not owners.")
     out.append("- **A settled trade with a counterparty.** " + (f"{n(len(sw))} cross-chain swaps settled. " if sw is not None else "")
-               + (f"Every AMM pool and OTC order listed is one key's ({short(next(iter(makers)), 12)}). " if len(makers) == 1 else "")
+               + (f"Every AMM pool and OTC order listed is one key's ({short(next(iter(makers)), 12)}). " if len(makers) == 1 and "?" not in makers and x["pools"] is not None and x["otc"] is not None else "")
                + (f"Who was on either side of the matched trade on {', '.join(m['symbol'] for m in x['traded'])}, and whether it settled, is not shown. " if x["traded"] else "")
                + "A listed price is not a fill.")
     out.append("- **Custody, perpetuals and pegs in use.** `/api/v1/exchange/custody` describes a design; no settlement against it is shown here.")

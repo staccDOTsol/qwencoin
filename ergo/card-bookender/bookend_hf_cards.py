@@ -880,10 +880,10 @@ def render_top_bookend(
             "**ablation-verified** (tampering any circuit stage breaks cryptographic parity)."
         ),
         (
-            f"> - **145 Live [`aichat.fyi`]({URL_AICHAT}) Actions Actively Used Mid-Thought "
+            f"> - **145 catalogued [`aichat.fyi`]({URL_AICHAT}) actions in the tool inventory "
             "(`111` read-only + `34` approval-gated writes):** Graph social, Hashfun bonding curves, "
-            "CLOB/Perps, DEX AMM/OTC, Ord/Runes, and E2EE/Tor transport — executed natively inside "
-            "the thought stream with spend/write operations fail-closed behind explicit owner approval."
+            "CLOB/Perps, DEX AMM/OTC, Ord/Runes, and E2EE/Tor transport. Tool coverage is not live adoption; see "
+            "[dated receipts](https://github.com/staccDOTsol/qwencoin/blob/main/RECEIPTS.md)."
         ),
         f"> - **This Release (`{profile.repo_id}`):** {profile.release_summary}",
         ">",
@@ -1032,7 +1032,7 @@ def render_bottom_bookend(
         "",
         f"1. **Pull & Verify In-Weights Circuits** — {profile.verify_step}",
         (
-            "2. **Boot Mid-Thought Tool Loop** — Run native multi-hop verification and read-only queries "
+            "2. **Boot Mid-Thought Tool Loop** — Inspect implemented tools and distinguish the catalog from production usage "
             f"across all `145` [`aichat.fyi`]({URL_AICHAT}) actions (Graph social, Hashfun curves, "
             "CLOB/Perps, DEX AMM/OTC, Ord/Runes, E2EE/Tor) with write/spend calls fail-closed behind "
             "explicit owner approval."

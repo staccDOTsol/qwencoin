@@ -1,5 +1,7 @@
 # Qwencoin
 
+> See the [dated Graph and exchange sample](receipts/2026-12-04-public-graph.md) for the reply-key count, endpoint checks and observation limits.
+
 > **Research & Candor Notice:** Qwencoin is experimental, unaudited open-source research software running on a small-scale beta network: **not an investment, financial promotion, or guarantee of price, liquidity, yield, or returns**. Explicit cryptographic non-claims: a valid QWork/1 hash proves the weight-table work output (not which GPU ran chat); valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.
 
 The code of the project. The merged checkpoints, the node binaries for Linux x86-64 and the chain's work table are on Hugging Face: [staccs/qwencoin](https://huggingface.co/staccs/qwencoin) (the project) and the [collection](https://huggingface.co/collections/staccs/qwencoin-6af6b0cf5a03b5dfc26f52d2) (the checkpoints). `BUILD.md` is the engineering write-up, `RESULTS.md` what every check printed when it ran. `.github/workflows/node.yml` builds the node for each platform (Linux x86-64 and arm64, macOS arm64 and Intel) from upstream sources and `patches/`, and checks it on the runner; the packages are in this repository's releases.

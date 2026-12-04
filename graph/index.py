@@ -11,6 +11,15 @@ weight: an attacker's total weight is its locked capital, however many names it 
 personal view, `trust` is the max flow over vouch edges from the viewer to the target, which is
 capped by the vouches honest identities have placed on the attacker's side.
 
+A post is a statement, and a statement counts once too. Nothing ties a signed post to the output
+it is inscribed on, so anybody can inscribe somebody's post again, and a node that lost its place
+has written its own again. What the signature is over (the key, the number of the key's counter,
+the text, the post it answers, what it carries) is the statement: the earliest inscription of it
+is the post, a later one is a copy of it (`copies`), which answers to the post's id and is never
+a post of its own. The number of the counter is no name for a post: nothing on the chain stops a
+key from signing two statements under one number, and keys have done it (`shared` lists them, for
+a reader who took the number for a name). A post's name is its inscription id.
+
 "Counts once" is enforced here, not assumed. A stake is an id or vouch inscription that
   - was born on its bond: its reveal transaction carries that one inscription and its first
     output is the bond output, with the bond's value. Two messages revealed into one output, or
@@ -113,7 +122,9 @@ def reading() -> str:
 # what a process of that version called its reading while the files of the next were already on its disk (it took
 # the fingerprint from the disk each time it kept something): a node whose file got that name in the half minute
 # between the new files and the restart read the whole chain again, for longer than the next restart let it.
-READ_ALIKE = ("b1fd6bb3", "7f22b15d", "ee86676b")
+# The fourth is the version before a write budget's places were held and settled (protocol.py SessionWriteBudget:
+# nothing that reads an inscription changed with it).
+READ_ALIKE = ("b1fd6bb3", "7f22b15d", "ee86676b", "80669792")
 
 NOTE = None  # a function that is told how far a long reading of the chain is (a loop's log)
 LONG = 60  # seconds after which a reading says how far it is and keeps what it has, and every so many again
@@ -133,6 +144,8 @@ class Index:
     heads: dict = field(default_factory=dict)  # (pid, epoch) -> {root: sig}
     attests: list = field(default_factory=list)  # (pid, x, y, sig, checked)
     posts: list = field(default_factory=list)  # (pid, seq, text, number, inscription id, id of the post it answers or None, ids it carries)
+    copies: dict = field(default_factory=dict)  # inscription id -> the id of the post it is another inscription of (_post)
+    _said: dict = field(default_factory=dict)  # (pid, seq, text, re, att), what a post's signature is over -> where that post is in `posts`
     # {"id", "number", "from", "to", "sats", "re", "ok", "paid"}: ok once it is seen to be paid as it says; paid: the sats its
     # note was born on at the receiver's own key (whatever the note says: they are the receiver's to collect)
     tips: list = field(default_factory=list)
@@ -225,7 +238,7 @@ class Index:
             self.taken_up = self._kept[1] = len(k["records"])
         except Exception as e:  # noqa: BLE001  (another chain, a block that is not there, a file cut short: everything is read again)
             self.seen.clear(), self.records.clear(), self.stakes.clear(), self.heads.clear(), self.attests.clear()
-            self.posts.clear(), self.tips.clear()
+            self.posts.clear(), self.tips.clear(), self.copies.clear(), self._said.clear()
             self.hashes_checked = self.taken_up = 0
             self.why = f"{type(e).__name__}: {str(e)[:80]}"
 
@@ -317,7 +330,45 @@ class Index:
                               "ok": rec.get("tip_ok"), "paid": rec.get("paid", 0)})
         elif m["op"] == "post":
             # ord's inscription number is the chain's order of inscriptions: the order of the feed
-            self.posts.append((pid, int(m["seq"]), m["text"], number, iid, m.get("re"), tuple(m.get("att", []))))
+            self._post((pid, int(m["seq"]), m["text"], number, iid, m.get("re"), tuple(m.get("att", []))))
+
+    def _post(self, post: tuple) -> None:
+        """A signed post into the index: the post, or a copy of one. Two inscriptions are one statement when what
+        the signature is over is the same (not when the signature is: a key can sign the same bytes twice, and the
+        bytes are what it said). The earlier on the chain is the post. Inscriptions are read newest first and taken
+        up oldest first, so a copy may be read before its post: the post then takes its place, and whatever was a
+        copy of the one is a copy of the other."""
+        pid, seq, text, number, iid, re, att = post
+        at = self._said.setdefault((pid, seq, text, re, att), len(self.posts))
+        if at == len(self.posts):
+            self.posts.append(post)
+            return
+        first = self.posts[at]
+        if first[4] == iid:
+            return  # one inscription, one post
+        if (number, iid) < (first[3], first[4]):
+            self.posts[at] = post
+            for c, of in self.copies.items():
+                if of == first[4]:
+                    self.copies[c] = iid
+            self.copies[first[4]] = iid
+        else:
+            self.copies[iid] = first[4]
+
+    def last_seq(self, pid: bytes) -> int:
+        """The highest number of its counter under which the chain has a post of that identity (0: none)."""
+        return max((p[1] for p in self.posts if p[0] == pid), default=0)
+
+    def shared(self) -> dict:
+        """(pid, seq) -> the ids of the posts that identity signed under that one number of its counter, in the
+        chain's order, wherever there is more than one. No rule of the chain is broken by it and nothing burns: a
+        node whose record of itself was behind the chain (stopped between sending a post and noting it, or started
+        from a copy of its files) signed its next post under a number it had used. Each of them is a post. Whoever
+        reads the graph is shown that the number names more than one."""
+        by = {}
+        for p in sorted(self.posts, key=lambda p: (p[3], p[4])):
+            by.setdefault((p[0], p[1]), []).append(p[4])
+        return {k: v for k, v in by.items() if len(v) > 1}
 
     def _unspent(self, outpoint: str) -> bool:
         """Does the node's chain have that output unspent? (Its blocks only, as ord's index: not its mempool.)"""
@@ -376,6 +427,7 @@ class Index:
         by_iid = {iid: (pid.hex(), seq, text, num, re_id, att) for pid, seq, text, num, iid, re_id, att in self.posts}
         out = {}
         for pid, seq, text, num, iid, re_id, att in self.posts:
+            re_id = self.copies.get(re_id, re_id)  # an answer to a copy of a post answers the post
             if not re_id or re_id not in by_iid:
                 continue
             target_author = by_iid[re_id][0]
@@ -400,12 +452,14 @@ class Index:
     def threads(self) -> list:
         """The posts as conversations, in the chain's order: [{"root": inscription id, "posts": [post, ..]}], a post
         being {"id", "pid", "seq", "text", "number", "re", "att"}. A post answers another only if that one is a post earlier
-        on the chain; an answer to anything else stands as the start of a conversation of its own (re None there).
+        on the chain (an answer to a copy of a post answers the post: re is the post's id there); an answer to anything
+        else stands as the start of a conversation of its own (re None there).
         The conversations are ordered by their latest post, the one written in last at the end. Call refresh first."""
         by, root, out = {}, {}, {}
         for pid, seq, text, number, iid, re, att in sorted(self.posts, key=lambda p: p[3]):
             if iid in by:
                 continue  # one inscription, one post
+            re = self.copies.get(re, re)
             re = re if re in by else None
             by[iid] = {"id": iid, "pid": pid, "seq": seq, "text": text, "number": number, "re": re, "att": list(att)}
             root[iid] = root[re] if re else iid

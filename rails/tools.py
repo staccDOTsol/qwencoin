@@ -313,6 +313,10 @@ class Node:
         self._att = {}  # inscription id -> what it is, for the conversations (attachment)
         self._heights = {}  # inscription id -> the block it is in
         self.about = None  # the post the model is answering (the node's loop sets it): a tip to its author is a tip for it
+        # None, or what gives the write budget of the node's own loop as it is open now (graph/protocol.py
+        # SessionWriteBudget; the loop opens a new one when the last has run its time): publish then admits every
+        # post through it, with the work it asks for, and settles the place once the post is sent
+        self.budget = None
 
     # ------------------------------------------------------------------ the interface
     def call(self, name: str, args: dict) -> str:
@@ -556,11 +560,36 @@ class Node:
             raise Refused("nothing to post")
         if self.said is not None and not att and same(text) in {same(x) for x in self.said}:
             raise Refused("this identity has already published exactly that message: publish something it has not said before")
+        held = []
+
+        def admit(pid: bytes, seq: int, text_: str) -> None:
+            """The budget's say on this post, once it has its number: the work the budget asks for is done here (it
+            is bound to the number and the text, so it cannot be done before), and a place is held until the post is
+            sent. The budget is the one open now, not the one that was open when the model began to write. Until
+            this was asked, MIND_POST_WORK_BITS set a number that nothing read."""
+            if self.budget is None:
+                return
+            from graph import protocol as P
+            budget = self.budget()
+            bits = budget.min_work_bits
+            proof = P.mine_post_work(pid, seq, text_, bits, max_attempts=max(5_000_000, 64 << bits)) if bits else None
+            ok, why = budget.authorize(pid, seq, text_, proof)
+            if not ok:
+                raise Refused(f"this node's write budget: {why}")
+            held.append((budget, pid, seq, text_))
+
         with self._identity().use() as (a, st):
             what = f"publish a signed {'answer' if re else 'message'} of {len(text.encode())} bytes"
-            with self._spending("graph_post", what, None, lock=False):
-                r = {"id": a.post(text, re, tuple(att))["id"], "seq": a.seq, "from": a.name, **({"re": re} if re else {}),
-                     **({"att": list(att)} if att else {})}
+            try:
+                with self._spending("graph_post", what, None, lock=False):
+                    r = {"id": a.post(text, re, tuple(att), admit=admit)["id"], "seq": a.seq, "from": a.name, **({"re": re} if re else {}),
+                         **({"att": list(att)} if att else {})}
+            except BaseException:
+                for budget, *h in held:  # it was not sent: its place is free again, and so is its work
+                    budget.release(*h)
+                raise
+            for budget, *h in held:
+                budget.record_post(r["id"], *h)
         if self.said is not None:
             self.said.append(text)
         return r

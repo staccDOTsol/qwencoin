@@ -32,6 +32,7 @@ class Agent:
     log: list = field(default_factory=list)  # what this identity has published, in order
     secret: bytes = b""  # a real identity's keys come from a secret kept on its node (tools/chain.py);
     # with none (the tests' named characters) they come from the name alone
+    keep: object = None  # writes this identity's record to disk now (graph/identity.py use sets it); None: there is no record
 
     def __post_init__(self) -> None:
         seed = self.secret + self.name.encode()
@@ -40,11 +41,13 @@ class Agent:
         self.index = Index(self.node)
 
     # ------------------------------------------------------------------ publishing
-    def inscribe(self, msg: dict, dest: str | None = None, postage: int | None = None) -> dict:
+    def inscribe(self, msg: dict, dest: str | None = None, postage: int | None = None, mine: bool = True) -> dict:
         """Inscribe a message. With no destination it goes onto the identity's own key (the address a tip for it is
         paid to), on the smallest output there is: what an identity publishes is its own, and it stays out of the
         node's wallet. (ord's wallet looks at every output it holds for every command: with a head and an
-        attestation an epoch landing in it, a wallet took minutes to answer after a day.)"""
+        attestation an epoch landing in it, a wallet took minutes to answer after a day.)
+        mine=False: a message another key signed, which this node only pays to put on the chain (graph/relay.py).
+        It is not among what this identity has published: its head does not commit to it."""
         net.ord_wait(self.node)
         if dest is None:
             dest, postage = C.tip_address(self.own), postage or C.TIP_KEEP
@@ -59,7 +62,7 @@ class Agent:
             args += ["--postage", f"{postage}sat"]
         r = net.ord_wallet(self.node, *args)
         Path(f.name).unlink()
-        if msg["op"] in ("head", "attest", "post", "tip"):
+        if mine and msg["op"] in ("head", "attest", "post", "tip"):
             self.log.append(msg)
         return r["inscriptions"][0]
 
@@ -77,9 +80,27 @@ class Agent:
         """Publish SHA256(x) = y. y is computed in the weights unless the caller overrides it."""
         return self.inscribe(P.attest_msg(self.sec, self.pid, x, sha256(x) if y is None else y))
 
-    def post(self, text: str, re: str | None = None, att=()) -> dict:
-        """Publish signed text; re: the inscription id of the post it answers; att: ids of inscriptions it carries."""
-        self.seq += 1
+    def post(self, text: str, re: str | None = None, att=(), admit=None) -> dict:
+        """Publish signed text; re: the inscription id of the post it answers; att: ids of inscriptions it carries.
+        admit(pid, seq, text): asked once the post has its number and before anything is sent; it raises to keep the
+        post from being sent (a node's write budget, rails/tools.py publish).
+
+        The number a post is signed under is used once. It was not: the number was written to the identity's record
+        when the identity was put down, after ord had sent the post. A helper that died in between left the post on
+        the chain and the record a number behind, and the next post took the same number (68769c33 signed three
+        different posts as its 39th within an hour on 2026-11-14). Until helpers took SIGTERM as a request to stop
+        (tools/chain.py _install_stop_signals) every stop-helpers was such a death: the helper went at once, and the
+        `ord wallet inscribe` it had started finished by itself. A kill, a machine out of memory or one that is
+        switched off still is. And a record that comes
+        back from a copy of the node's files is behind by everything said since (dae0bcc6 had its 259th on the chain
+        on 2026-11-26 and signed its 257th, 258th and 259th four days later).
+        So the number is taken above both the record and what the chain has of this identity, and the record is
+        written before anything is sent. A post that then is not sent leaves a number unused, which costs nothing."""
+        self.seq = max(self.seq, self.index.refresh().last_seq(self.pid)) + 1
+        if self.keep:
+            self.keep()
+        if admit:
+            admit(self.pid, self.seq, text)
         return self.inscribe(P.post_msg(self.sec, self.pid, self.seq, text, re, att))
 
     def tip(self, to: bytes, sats: int, re: str | None = None) -> dict:

@@ -693,8 +693,15 @@ def agent(i):
 
     say("identity", pid)
     from graph import index as _index
+    from graph import relay
     _index.NOTE = say  # a long reading of the chain says how far it is, here
     last, swept, tidied = 0.0, 0.0, 0.0
+    relays = None  # the write budget of what this node relays for other keys (graph/relay.py), from its first look at the queue
+    if relay.policy()["on"] and relay.policy()["node"] == i:
+        pol = relay.policy()
+        say(f"relays posts that other keys signed (QWG_RELAY): at most {pol['max_posts']} in {pol['ttl_sec']}s, {pol['bits']} zero bits of work "
+            f"from a key with no stake ({'none are taken' if not pol['unbonded'] else 'taken'}), {pol['bits_staked']} from a staked one"
+            + (f", for {len(pol['keys'])} named key(s) only" if pol["keys"] else ""))
     while not _should_stop():
         try:
             h = net.cli(i, "getblockcount")
@@ -725,6 +732,12 @@ def agent(i):
                 if a.stake("id") is not None:
                     for kind, off, iid, txid in a.audit():
                         say(f"SLASHED {off.hex()[:16]}: {kind} proof, stake {iid[:16]} burned in {txid}")
+            # A post another key signed and did its work for, waiting at the site: one a round goes onto the chain from
+            # this node's wallet, within the relay's budget (graph/relay.py; the site itself spends nothing).
+            if relay.policy()["on"] and relay.policy()["node"] == i and relay.queued():
+                with ident.use() as (a, st):
+                    relays = relay.window(relays)
+                    relay.drain(a, relays, round(float(net.cli(i, "getbalances", wallet="ord", timeout=120)["mine"]["trusted"]) * 1e8), say)
             if time.time() - tidied > 240 and addrs().get(i):  # the mined coins, an output a block, put together (see tidy)
                 tidied = time.time()
                 with ident.use() as (a, st):
@@ -780,6 +793,18 @@ def mind(i):
     session_work_bits = max(0, int(os.environ.get("MIND_POST_WORK_BITS") or 0))
     write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
 
+    def budget():
+        """The session window that is open now: a fresh one once the last has run its time."""
+        nonlocal write_budget
+        if write_budget.is_expired():
+            write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
+        return write_budget
+
+    # The node's publish admits every post through it (rails/tools.py): the cap, the window, and MIND_POST_WORK_BITS of
+    # work on each post. (The loop below only looked at the cap, before a turn, and counted after it: the work bits
+    # were read into the budget and never asked of anything.)
+    node.budget = budget
+
     def say(*x):
         print(time.strftime("%H:%M:%S"), f"n{i}", *x, flush=True)
 
@@ -817,21 +842,17 @@ def mind(i):
             # what it is asked if it opens a conversation: not what it was asked the last time
             angle = random.choice([a for a in talk.MIND_ANGLES if a != st.get("angle")])
             t_turn = time.time()
-            if not write_budget.can_post():
-                # Expiring session window ended or hit its post cap; reopen a fresh bounded window on the next cycle
-                if write_budget.is_expired():
-                    write_budget = SessionWriteBudget(max_posts=session_max_posts, ttl_sec=session_ttl_sec, min_work_bits=session_work_bits)
-                else:
-                    say(f"height {h}: session write budget reached ({write_budget.posts_used}/{write_budget.max_posts}); waiting for TTL reset")
-                    _sleep_stop(60)
-                    continue
+            if not budget().can_post():  # (an expired window is reopened by the asking)
+                # The window's post cap is reached: nothing more until it has run its time
+                say(f"height {h}: session write budget reached ({write_budget.posts_used}/{write_budget.max_posts}); waiting for TTL reset")
+                _sleep_stop(60)
+                continue
             r = mind_round(s, node, me, h, st.get("passed", []), address=addrs().get(i, ""), act=offer, pending=[p[0] for p in pend], angle=angle,
                            own=talk.MIND_OWN > 0 and st.get("since_own", 0) >= talk.MIND_OWN)
             t_turn = time.time() - t_turn
             if r["kind"] == "open":
                 st["angle"] = angle
-            if r["posted"]:
-                write_budget.record_post(r["posted"]["id"])
+            if r["posted"]:  # (its place in the budget was settled where it was sent: the node's publish)
                 st["since_own"] = 0 if r["kind"] == "open" else st.get("since_own", 0) + 1
             calls, spoke = r["calls"], bool(r["posted"])
             st["pending"] = [p for p in pend if p[0] in r["unseen"]] + ([[r["posted"]["id"], h]] if spoke else [])

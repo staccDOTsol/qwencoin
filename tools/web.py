@@ -504,6 +504,7 @@ class Graph:
                     self.progress = f"{len(ix.seen)} inscriptions read and verified ({time.time() - t0:.0f}s); making the pages"
                 if ix.gaps:
                     self.relay_snap = None  # a known incomplete pass immediately invalidates relay admission
+                self._set_aside = list(ix.set_aside)
                 self.publish_snapshot(self.build(ix), ix.gaps)
                 if self.relay_snap is not None and time.time() - self.saved > 60:
                     self.saved = time.time()
@@ -522,6 +523,9 @@ class Graph:
         self.snap, self.old = snap, False
         self.error = (f"{len(gaps)} ord reads unanswered in the last pass, asked again in the next: "
                       + "; ".join(gaps[:3])) if gaps else None
+        aside = list(getattr(self, "_set_aside", []))
+        if aside and not gaps:  # complete but for reads ord keeps failing: said, not hidden
+            self.error = f"complete but {len(aside)} read(s) ord keeps failing, set aside: " + "; ".join(aside[:3])
         if not gaps:
             self.relay_snap = snap
 
@@ -7237,13 +7241,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.p2p(m.group(1))
         if self.command in ("GET", "HEAD") and u.path in ("/fun/launch", "/fun/launch/"):
             return self.send(200, fun_exchange_page(self.graph, "", open_launch=True), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
-        ch = re.fullmatch(r"/chain/header/([0-9]{1,9}|[0-9a-f]{64})", u.path)
-        if self.command in ("GET", "HEAD") and ch:
-            return self.chain_header(ch.group(1))
-        dl = re.fullmatch(r"/d(?:/([a-z]+)(?:/([^/]+))?)?/?", u.path)
-        if self.command in ("GET", "HEAD") and dl:
-            return self.deeplink(dl.group(1) or "", unquote(dl.group(2) or ""), parse_qs(u.query),
-                                 "application/json" in (self.headers.get("Accept") or ""))
         mc_alias = re.fullmatch(r"/fun/coin/([A-Za-z0-9]{2,10})/?", u.path)
         if self.command in ("GET", "HEAD") and mc_alias:
             qs = f"?{u.query}" if u.query else ""
@@ -7424,6 +7421,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self) -> None:
         u = urlsplit(self.path)
+        ch = re.fullmatch(r"/chain/header/([0-9]{1,9}|[0-9a-f]{64})", u.path)
+        if self.command in ("GET", "HEAD") and ch:
+            return self.chain_header(ch.group(1))
+        dl = re.fullmatch(r"/d(?:/([a-z]+)(?:/([^/]+))?)?/?", u.path)
+        if self.command in ("GET", "HEAD") and dl:
+            return self.deeplink(dl.group(1) or "", unquote(dl.group(2) or ""), parse_qs(u.query),
+                                 "application/json" in (self.headers.get("Accept") or ""))
         if u.path.rstrip("/") in ("/blender", "/graph/blender"):
             return self.send(302, "", "text/plain; charset=utf-8",
                              {"Location": BLENDER_DESTINATION, "Cache-Control": "no-store"})

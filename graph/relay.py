@@ -9,11 +9,16 @@ identity's key. It cannot change a word (the signature is over the text), it can
 key, and the author never holds or spends a coin.
 
     the site    tools/web.py, POST /graph/relay. It checks what the pages' snapshot can tell and
-                puts the post in the queue (run/relay/queue). It holds no key and spends nothing.
-    the agent   tools/chain.py agent, on the node that relays. Each round it takes one post from
-                the queue, checks it again against its own index, admits it through the write
-                budget (protocol.SessionWriteBudget.authorize: the window, the cap, the work,
-                each write once), inscribes it and notes what became of it (run/relay/done).
+                puts the post in the queue (run/relay/queue), which anybody can read
+                (/graph/relay/queue.json). It holds no key and spends nothing: a public node has
+                no coins and no agent (tools/runpod.py starts it with AGENTS=0), and is where
+                the queue belongs all the same (tools/seed.sh: QWG_RELAY=1 there).
+    a node that pays   tools/chain.py agent, with QWG_RELAY_PAY=1 in its own local.env: a node
+                with coins, at home behind a router as well as anywhere. Each round it takes one
+                post from the queue (the site's, fetched from QWG_RELAY_FROM, and this folder's
+                own), checks it again against its own index, admits it through the write budget
+                (protocol.SessionWriteBudget.authorize: the window, the cap, the work, each write
+                once) and inscribes it. The site learns what became of a post from the chain.
 
 What a relayed post costs its sender is work: SHA-256 over a challenge bound to (key, seq, text)
 (protocol.post_work_challenge), with QWG_RELAY_BITS leading zero bits for a key that has no stake
@@ -27,8 +32,11 @@ post is taken only under a number the chain and the queue do not have for its ke
 that is on the chain already is answered with its id. A post's receipt is its "statement": the
 SHA-256 of what its signature is over, which whoever signed it can compute before sending it.
 
-    QWG_RELAY=1               this machine relays (the site takes posts, the agent inscribes them)
-    QWG_RELAY_NODE            the node whose agent and wallet do it (QWEN_WEB_NODE, else 1)
+    QWG_RELAY=1               this machine's pages take posts into the queue (it costs them nothing)
+    QWG_RELAY_PAY=1           this machine's node pays for queued posts: only ever set by its owner, in local.env
+    QWG_RELAY_FROM            the site whose queue it pays for (default: the file WEB, the project's public pages)
+    QWG_RELAY_NODE            the node whose agent and wallet pay (1)
+    QWG_RELAY_WAIT=21600      seconds a post waits in the queue for a node that pays, before it is given up
     QWG_RELAY_BITS=20         zero bits of work for a key with no stake
     QWG_RELAY_BITS_STAKED=14  for a key with a stake
     QWG_RELAY_MAX_POSTS=6     inscriptions the node pays for per window
@@ -56,6 +64,14 @@ _LOCK = threading.Lock()  # the site's threads: one at a time decides what the q
 _SOURCES = {}  # who sent (an address) -> when, in this process: PER_SOURCE tries a window from one, taken or not
 PER_SOURCE = 30
 _pruned = [0.0]
+_TRIED = {}  # statement -> times this process tried to inscribe it and could not
+_settled, _sent = [0.0], [0.0, None]  # when the queue was last held against the chain; when the notes were last gone through for describe()
+_REMOTE = {"at": 0.0, "from": "", "posts": [], "why": ""}  # what a site's queue held when this process last asked (once a minute)
+REMOTE_EVERY, REMOTE_BYTES = 60, 1 << 20
+
+
+def hex64(x) -> bool:
+    return type(x) is str and len(x) == 64 and all(c in "0123456789abcdef" for c in x)
 
 
 def policy() -> dict:
@@ -70,7 +86,13 @@ def policy() -> dict:
             return default
 
     keys = {k.strip().lower() for k in (e("QWG_RELAY_KEYS") or "").replace(",", " ").split() if len(k.strip()) == 64}
-    return {"on": (e("QWG_RELAY") or "0") != "0", "node": num("QWG_RELAY_NODE", num("QWEN_WEB_NODE", 1, 1), 1),
+    on = (e("QWG_RELAY") or "0") != "0"
+    web = (ROOT / "WEB").read_text().strip().rstrip("/") if (ROOT / "WEB").exists() else ""
+    # where a node that pays looks beside its own folder: the site it is told, else the project's pages (unless it is
+    # those pages' own machine: its queue is this folder's)
+    frm = (e("QWG_RELAY_FROM") or ("" if on else web)).strip().rstrip("/")
+    return {"on": on, "pay": (e("QWG_RELAY_PAY") or "0") != "0", "from": frm if frm.startswith(("http://", "https://")) else "",
+            "wait": num("QWG_RELAY_WAIT", 21600, 60), "node": num("QWG_RELAY_NODE", 1, 1),
             "bits": num("QWG_RELAY_BITS", 20), "bits_staked": num("QWG_RELAY_BITS_STAKED", 14),
             "max_posts": num("QWG_RELAY_MAX_POSTS", 6, 1), "ttl_sec": num("QWG_RELAY_TTL_SEC", 1800, 60), "per_key": num("QWG_RELAY_PER_KEY", 2, 1),
             "unbonded": (e("QWG_RELAY_UNBONDED") or "1") != "0", "keys": keys or None, "max_text": num("QWG_RELAY_MAX_TEXT", 2000, 1),
@@ -80,7 +102,7 @@ def policy() -> dict:
 # ------------------------------------------------------------------ a post's statement, and its work, without the weights
 # The same bytes as protocol.post_bytes and protocol.post_work_challenge, hashed by hashlib: what the site computes for
 # everything it is sent, before it knows whether the sender did any work. (In the weights a hash of a 2,000 byte text
-# is a tenth of a second; a signature is checked there, last, for what has passed everything else. tests/check_relay.py
+# is a tenth of a second; a signature is checked there, last, for what has passed everything else. tests/check_posts.py
 # holds these to the protocol's own.)
 def _h(b: bytes) -> bytes:
     return hashlib.sha256(b).digest()
@@ -131,7 +153,7 @@ class IndexView:
     """The graph as a node's index has it (graph/index.py): what the agent decides from."""
 
     def __init__(self, ix) -> None:
-        self.ix, self._w, self._bad, self._by = ix, ix.weight(), ix.convicted(), None
+        self.ix, self._w, self._bad, self._by, self._st = ix, ix.weight(), ix.convicted(), None, None
 
     def standing(self, key: str) -> str:
         pid = bytes.fromhex(key)
@@ -148,6 +170,12 @@ class IndexView:
     def last_seq(self, key: str) -> int:
         return self.ix.last_seq(bytes.fromhex(key))
 
+    def has(self, st: str):
+        """The id of the post with that statement, if the chain has it."""
+        if self._st is None:
+            self._st = {statement(pid.hex(), n, text, re, att): iid for pid, n, text, number, iid, re, att in self.ix.posts}
+        return self._st.get(st)
+
     def post(self, iid: str) -> bool:
         return iid in self.ix.copies or any(p[4] == iid for p in self.ix.posts)
 
@@ -157,21 +185,36 @@ class IndexView:
 
 class SnapView:
     """The graph as the site's pages have it (tools/web.py Graph.snap). known: asks ord whether an inscription is
-    on the chain (the snapshot lists posts, not everything inscribed)."""
+    on the chain (the snapshot lists posts, not everything inscribed). The snapshot's posts are gone through once,
+    the first time something is asked of them."""
 
     def __init__(self, snap: dict, known=None) -> None:
-        self.snap, self._known = snap, known
+        self.snap, self._known, self._st, self._by, self._last = snap, known, None, {}, {}
+
+    def _read(self) -> None:
+        if self._st is None:
+            self._st = {}
+            for p in self.snap["posts"]:
+                st = p.get("statement") or statement(p["author"], p["seq"], p["text"], p.get("re"), [a["id"] for a in p.get("att", [])])
+                self._st.setdefault(st, p["id"])
+                self._by.setdefault((p["author"], p["seq"]), []).append({"id": p["id"], "statement": st})
+                self._last[p["author"]] = max(self._last.get(p["author"], 0), p["seq"])
 
     def standing(self, key: str) -> str:
         s = self.snap["identities"].get(key, {}).get("standing", "no stake")
         return "staked" if s == "leaving" else s  # (it burns until it has left)
 
     def said(self, key: str, seq: int) -> list:
-        return [{"id": p["id"], "statement": p.get("statement") or statement(key, seq, p["text"], p.get("re"), [a["id"] for a in p.get("att", [])])}
-                for p in self.snap["posts"] if p["author"] == key and p["seq"] == seq]
+        self._read()
+        return list(self._by.get((key, seq), []))
 
     def last_seq(self, key: str) -> int:
-        return max((p["seq"] for p in self.snap["posts"] if p["author"] == key), default=0)
+        self._read()
+        return self._last.get(key, 0)
+
+    def has(self, st: str):
+        self._read()
+        return self._st.get(st)
 
     def post(self, iid: str) -> bool:
         return iid in self.snap["post"]
@@ -201,11 +244,13 @@ def _read(path: Path):
 
 
 def _all(what: str) -> list:
+    """The records of a folder that have the shape of one (a file somebody put there that has not is no record)."""
     out = []
     for f in folder(what).glob("*.json"):
         if not f.name.startswith("."):
             r = _read(f)
-            if isinstance(r, dict) and r.get("statement"):
+            if isinstance(r, dict) and hex64(r.get("statement")) and (
+                    what != "queue" or (isinstance(r.get("post"), dict) and hex64(r["post"].get("id")) and type(r["post"].get("seq")) is int)):
                 out.append(r)
     return out
 
@@ -215,22 +260,30 @@ def queued() -> list:
     return sorted(_all("queue"), key=lambda r: (-r.get("bits", 0), r.get("at", 0), r["statement"]))
 
 
-def noted(st: str):
-    """What became of the post with that statement: {"status": "queued" | "inscribed" | "refused" | "displaced", ..}
-    or None (nothing is known of it here)."""
-    if len(st) != 64 or any(c not in "0123456789abcdef" for c in st):
+def noted(st: str, view=None):
+    """What became of the post with that statement: {"status": "queued" | "inscribed" | "refused" | "displaced" |
+    "expired", ..} or None (nothing is known of it here). With a view of the graph, the chain's word comes first: a
+    post that is on it is inscribed, whoever paid for it and whatever this folder noted."""
+    if not hex64(st):
         return None
+    if view is not None:
+        settle(view)
+        iid = view.has(st)
+        if iid:
+            return {**(_read(folder("done") / f"{st}.json") or {"statement": st}), "status": "inscribed", "id": iid}
     done = _read(folder("done") / f"{st}.json")
     if done:
         return done
     q = _read(folder("queue") / f"{st}.json")
-    return {"statement": st, "status": "queued", "author": q["post"]["id"], "seq": q["post"]["seq"], "bits": q.get("bits"), "at": q.get("at")} if q else None
+    if not isinstance(q, dict) or not isinstance(q.get("post"), dict):
+        return None
+    return {"statement": st, "status": "queued", "author": q["post"].get("id"), "seq": q["post"].get("seq"), "bits": q.get("bits"), "at": q.get("at")}
 
 
 def _note(rec: dict, status: str, **more) -> dict:
     """A queued post leaves the queue: what became of it is noted."""
-    m = rec["post"]
-    out = {"statement": rec["statement"], "status": status, "author": m["id"], "seq": m["seq"], "bits": rec.get("bits"), "at": time.time(), **more}
+    m = rec["post"]  # (what another machine's queue calls a post may lack a post's fields: it is noted all the same)
+    out = {"statement": rec["statement"], "status": status, "author": m.get("id"), "seq": m.get("seq"), "bits": rec.get("bits"), "at": time.time(), **more}
     _write(folder("done") / f"{rec['statement']}.json", out)
     (folder("queue") / f"{rec['statement']}.json").unlink(missing_ok=True)
     return out
@@ -263,6 +316,72 @@ def prune() -> None:
     for k, (at, r) in enumerate(notes):
         if now - at > (KEEP_SENT if r.get("status") == "inscribed" else KEEP_REFUSED) or len(notes) - k > KEEP_AT_MOST:
             (folder("done") / f"{r['statement']}.json").unlink(missing_ok=True)
+
+
+def settle(view, now_: bool = False) -> None:
+    """The site's side of what a node elsewhere does with its queue. A queued post that the chain has is noted as
+    inscribed and leaves the queue; one whose number the chain has meanwhile under another statement, and one that
+    no node paid for within QWG_RELAY_WAIT, are given up. (For those who only read, once a second is enough.)"""
+    pol, now = policy(), time.time()
+    if not now_ and now - _settled[0] < 1:
+        return
+    _settled[0] = now
+    for rec in _all("queue"):
+        m, iid = rec["post"], view.has(rec["statement"])
+        if iid:
+            _note(rec, "inscribed", id=iid)
+        elif view.said(m["id"], m["seq"]):
+            _note(rec, "refused", why=f"the chain has another post of this key as its number {m['seq']}", next_seq=view.last_seq(m["id"]) + 1)
+        elif now - rec.get("at", 0) > pol["wait"]:
+            _note(rec, "expired", why=f"no node paid for it within {pol['wait']} seconds: send it again")
+
+
+def queue_json(view=None) -> dict:
+    """What waits here, for whoever pays for it: the posts as they were signed and the work done for them. Nothing in
+    it is secret (a post is public the moment it is inscribed), and nothing in it is trusted by who reads it."""
+    if view is not None:
+        settle(view)
+    return {"waiting": [{"statement": r["statement"], "post": r["post"], "work": r.get("work"), "bits": r.get("bits", 0), "at": r.get("at", 0)} for r in queued()]}
+
+
+def clean(recs) -> list:
+    """What another machine says is waiting, as far as it has the shape of it: a statement is 64 hex digits (it
+    becomes a file's name here), a post is an object. Everything else about it is checked where a post is checked."""
+    out = []
+    for r in recs if isinstance(recs, list) else []:
+        if isinstance(r, dict) and hex64(r.get("statement")) and isinstance(r.get("post"), dict) and hex64(r["post"].get("id")):
+            out.append({"statement": r["statement"], "post": r["post"], "work": r.get("work") if isinstance(r.get("work"), dict) else None,
+                        "bits": r["bits"] if type(r.get("bits")) is int else 0, "at": r["at"] if type(r.get("at")) in (int, float) else 0})
+    return out[:256]
+
+
+def remote(pol: dict | None = None) -> list:
+    """The queue of the site this node pays for (QWG_RELAY_FROM), asked at most once a minute. A site that does not
+    answer has nothing waiting as far as this node knows; why is kept in _REMOTE["why"]."""
+    pol = pol or policy()
+    if not pol["from"]:
+        return []
+    if time.time() - _REMOTE["at"] < REMOTE_EVERY and _REMOTE["from"] == pol["from"]:
+        return _REMOTE["posts"]
+    import urllib.request
+    _REMOTE.update(at=time.time(), **{"from": pol["from"]}, posts=[], why="")
+    try:
+        req = urllib.request.Request(pol["from"] + "/graph/relay/queue.json", headers={"Accept": "application/json", "User-Agent": "qwg-relay-pay/1"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            _REMOTE["posts"] = clean(json.loads(r.read(REMOTE_BYTES)).get("waiting"))
+    except Exception as e:  # noqa: BLE001  (no way out, the site is down or relays nothing: nothing to pay for now)
+        _REMOTE["why"] = f"{type(e).__name__}: {str(e)[:120]}"
+    return _REMOTE["posts"]
+
+
+def waiting(pol: dict | None = None) -> list:
+    """Everything a node that pays may pay for: this folder's queue ("local": True) and the queue of the site it pays
+    for, each post once, the one that goes first at the front."""
+    pol = pol or policy()
+    mine = [{**r, "local": True} for r in _all("queue")]
+    have = {r["statement"] for r in mine}
+    both = mine + [{**r, "local": False} for r in remote(pol) if r["statement"] not in have]
+    return sorted(both, key=lambda r: (-r.get("bits", 0), r.get("at", 0), r["statement"]))
 
 
 # ------------------------------------------------------------------ the checks
@@ -337,25 +456,36 @@ def check(post, proof, view, pol: dict | None = None, mine: str | None = None) -
 
 
 # ------------------------------------------------------------------ the site's side: into the queue
-def describe() -> dict:
-    """What a sender needs to know: whether this node relays, what it asks, how full it is."""
+def describe(view=None) -> dict:
+    """What a sender needs to know: whether these pages take posts, what is asked, how full the queue is, and how
+    long ago a post that waited here was last seen on the chain (a queue nobody pays for only grows old)."""
     pol = policy()
+    if pol["on"] and view is not None:
+        settle(view)
     q = queued() if pol["on"] else []
+    now = time.time()
+    if pol["on"] and now - _sent[0] > 10:  # (the notes are files: they are gone through every ten seconds at most)
+        _sent[:] = [now, max((r.get("at", 0) for r in _all("done") if r.get("status") == "inscribed"), default=None)]
+    last = _sent[1] if pol["on"] else None
     return {"relays": pol["on"], "post_to": "/graph/relay", "body": {"post": "the signed post", "work": {"schema": "qwg/post-work/1", "nonce": "N"}},
             "work": {"challenge": 'SHA256("qwg/post-work/1:" + key (32 bytes) + seq (8 bytes, big endian) + SHA256(text))',
                      "proof": "a nonce N (8 bytes, little endian) with SHA256(challenge + N) beginning with that many zero bits",
                      "bits": pol["bits"], "bits_staked": pol["bits_staked"]},
             "statement": 'SHA256 of what the signature is over: the receipt, at /graph/relay/STATEMENT.json',
             "keys_without_stake": pol["unbonded"], "named_keys_only": pol["keys"] is not None, "max_text_bytes": pol["max_text"],
-            "posts_per_window": pol["max_posts"], "window_seconds": pol["ttl_sec"], "posts_per_key_per_window": pol["per_key"],
-            "waiting": len(q), "queue": pol["queue"], "least_work_waiting": min((r.get("bits", 0) for r in q), default=None)}
+            "posts_per_key_per_window": pol["per_key"], "window_seconds": pol["ttl_sec"],
+            "waiting": len(q), "queue": pol["queue"], "queue_at": "/graph/relay/queue.json", "least_work_waiting": min((r.get("bits", 0) for r in q), default=None),
+            "oldest_waiting_seconds": int(now - min(r.get("at", now) for r in q)) if q else None, "given_up_after_seconds": pol["wait"],
+            "last_inscribed_seconds_ago": max(0, int(now - last)) if last else None,
+            "who_pays": "a node with coins whose owner set QWG_RELAY_PAY=1: it reads the queue, checks every post again and inscribes within its own budget. "
+                        "These pages hold no key and spend nothing"}
 
 
 def submit(body: bytes, view, source: str = "") -> tuple:
-    """A post and its work, as the site was sent them: (HTTP status, answer). 202: it waits for the node's agent."""
+    """A post and its work, as the site was sent them: (HTTP status, answer). 202: it waits for a node that pays."""
     pol = policy()
     if not pol["on"]:
-        return 503, {"error": "this node relays no posts: a post is inscribed by a node of its author's, or by a node that relays (QWG_RELAY=1)"}
+        return 503, {"error": "these pages take no posts: a post is inscribed by a node of its author's, or handed to pages that relay (QWG_RELAY=1)"}
     with _LOCK:
         now = time.time()
         if source:  # every try of an address counts, whatever comes of it
@@ -373,6 +503,7 @@ def submit(body: bytes, view, source: str = "") -> tuple:
             return 400, {"error": 'send JSON: {"post": the signed post, "work": {"schema": "qwg/post-work/1", "nonce": N}}'}
         post = obj.get("post") if "post" in obj else obj  # (the signed post alone, with "work" beside its fields, is taken too)
         proof = obj.get("work")
+        settle(view, True)
         r = check(post, proof, view, pol)
         if not r["ok"] or r["code"] == 200 or r.get("known"):
             return r["code"], {k: v for k, v in r.items() if k not in ("code", "known")}
@@ -405,25 +536,35 @@ def window(budget=None):
     return b
 
 
-def drain(a, budget, coins: int, say=None) -> dict | None:
+def drain(a, budget, coins: int, say=None, posts: list | None = None) -> dict | None:
     """One post from the queue onto the chain, if the budget has a place and the wallet the coins. a: the node's
     agent, its identity in hand (graph/identity.py use: the node's lock is held); budget: window(); coins: what the
-    node's wallet can spend, in sats. Returns the note of the post it inscribed, or None.
+    node's wallet can spend, in sats; posts: waiting() (None: asked here). Returns the note of the post it inscribed,
+    or None.
 
-    Every post is looked at again here, against this node's own index: the queue is a folder, and what is in it is
-    not trusted for having got there. The budget admits it (authorize), and its place is settled when the post is
-    sent (record_post) or given back when it is not (release): a post that ord could not send has not used up its
-    work, and is tried again."""
+    Every post is looked at again here, against this node's own index: a queue is a folder or another machine's
+    answer, and what is in it is not trusted for having got there. The budget admits it (authorize), and its place
+    is settled when the post is sent (record_post) or given back when it is not (release): a post that ord could not
+    send has not used up its work, and is tried again. What this node has sent, or has looked at and refused, it
+    notes in its own folder and does not take up again while the site still lists it (the site strikes a post when
+    the chain shows it, which is blocks later)."""
     say = say or (lambda *x: None)
     pol = policy()
     prune()
-    q = queued()
+    q = waiting(pol) if posts is None else posts
     if not q or coins < pol["floor"] or not budget.can_post():
         return None
-    view = IndexView(a.index.refresh())
+    view, now = IndexView(a.index.refresh()), time.time()
     for rec in q:
+        local = bool(rec.get("local"))
+        if not local:
+            mine = _read(folder("done") / f"{rec['statement']}.json")
+            if mine and now - mine.get("at", 0) < (PENDING_FOR if mine.get("status") == "inscribed" else KEEP_REFUSED):
+                continue
         m, proof = rec["post"], rec.get("work")
-        r = check(m, proof, view, pol, mine=rec["statement"])
+        r = check(m, proof, view, pol, mine=rec["statement"] if local else None)
+        if r["ok"] and r.get("known"):
+            continue  # (this node has that very post in hand already: in its own queue, or sent and not in a block yet)
         if r["ok"] and r["code"] == 200:
             _note(rec, "inscribed", id=r.get("id"), why="the chain has it")
             continue
@@ -431,6 +572,7 @@ def drain(a, budget, coins: int, say=None) -> dict | None:
             _note(rec, "refused", why=r.get("error", "it is not the post that was queued"), **({"next_seq": r["next_seq"]} if "next_seq" in r else {}))
             continue
         m, pid = r["post"], bytes.fromhex(r["post"]["id"])
+        rec = {**rec, "post": m, "bits": r["bits"]}  # (as it was checked here, whatever the queue said of it)
         ok, why = budget.authorize(pid, m["seq"], m["text"], proof)
         if not ok:
             if budget.closed or budget.is_expired() or not budget.can_post():
@@ -441,18 +583,18 @@ def drain(a, budget, coins: int, say=None) -> dict | None:
             got = a.inscribe(m, mine=False)
         except Exception as e:  # noqa: BLE001  (ord said no, the wallet is busy or short: its place and its work are free again)
             budget.release(pid, m["seq"], m["text"])
-            rec["tries"] = rec.get("tries", 0) + 1
+            tries = _TRIED[rec["statement"]] = _TRIED.get(rec["statement"], rec.get("tries", 0)) + 1
             err = str(e).strip().splitlines()[-1][:200] if str(e).strip() else type(e).__name__
-            if rec["tries"] >= TRIES:
+            if tries >= TRIES:
                 _note(rec, "refused", why=f"it could not be inscribed in {TRIES} tries ({err}): send it again later")
-            else:
-                _write(folder("queue") / f"{rec['statement']}.json", rec)
-            say(f"relay: the post {rec['statement'][:16]} of {m['id'][:16]} could not be inscribed ({err}); try {rec['tries']} of {TRIES}")
+            elif local:
+                _write(folder("queue") / f"{rec['statement']}.json", {k: v for k, v in {**rec, "tries": tries}.items() if k != "local"})
+            say(f"relay: the post {rec['statement'][:16]} of {m['id'][:16]} could not be inscribed ({err}); try {tries} of {TRIES}")
             return None
         budget.record_post(got["id"], pid, m["seq"], m["text"])
         note = _note(rec, "inscribed", id=got["id"])
-        say(f"relayed a post of {m['id'][:16]} (its number {m['seq']}, {rec.get('bits')} zero bits of work, {r['standing']}): {got['id']}; "
-            f"{budget.posts_used}/{budget.max_posts} of this window")
+        say(f"relayed a post of {m['id'][:16]} (its number {m['seq']}, {rec.get('bits')} zero bits of work, {r['standing']}"
+            + ("" if local else f", from the queue of {pol['from']}") + f"): {got['id']}; {budget.posts_used}/{budget.max_posts} of this window")
         return note
     return None
 

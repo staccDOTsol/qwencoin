@@ -20,6 +20,10 @@ budget and the relay are the real ones.
      more work), the agent's side (budget, wallet floor, a failed inscription is tried again with the same work),
      and the post on the chain under its author's key
   7. the site: POST /graph/relay, /graph/relay.json, /graph/relay/STATEMENT.json (tools/web.py), if its modules load
+  8. two machines, as real processes: a site that takes posts and holds no key, and a node elsewhere whose owner said
+     it pays (QWG_RELAY_PAY=1). The node reads the site's queue over HTTP, trusts nothing in it, inscribes what
+     passes its own checks from its own wallet; the site learns from the chain what became of the post, and gives up
+     a post nobody paid for
 """
 import hashlib, itertools, json, os, signal, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -154,7 +158,7 @@ def check_index() -> None:
     for r in recs + recs:  # and an inscription that is taken in twice is one post
         jx._apply(r)
     assert (said(jx), dict(jx.copies), jx.shared()) == want
-    print(f"[1/7] PASS  the index: {len(ix.posts)} posts of 7 inscriptions, 2 copies that lead to their post, one number shared by two posts; "
+    print(f"[1/8] PASS  the index: {len(ix.posts)} posts of 7 inscriptions, 2 copies that lead to their post, one number shared by two posts; "
           f"the same in all {seen} orders of reading")
 
 
@@ -190,7 +194,7 @@ def check_reading() -> None:
     finally:
         os.environ["QWG_INDEX_KEEP"] = "0"
     assert "80669792" in I.READ_ALIKE and I.reading() not in I.READ_ALIKE
-    print(f"[2/7] PASS  the reading ({I.reading()}): what the version before it (80669792) kept beside the node is taken up, 1 of 4 inscriptions read again; "
+    print(f"[2/8] PASS  the reading ({I.reading()}): what the version before it (80669792) kept beside the node is taken up, 1 of 4 inscriptions read again; "
           "what other code read is not")
 
 
@@ -280,7 +284,7 @@ def check_number() -> None:
     assert p.returncode == 0 and "POSTED 3 " in out, (out, err[-600:])
     seqs = [json.loads(x["content"])["seq"] for x in kill.all()]
     assert seqs == [1, 2, 3], seqs
-    print("[3/7] PASS  the number of a post: above the record and above the chain (a record from a copy took 4 after 1, 2, 3; it had taken 2 again); "
+    print("[3/8] PASS  the number of a post: above the record and above the chain (a record from a copy took 4 after 1, 2, 3; it had taken 2 again); "
           "written before the post is sent (a process killed while ord was sending left 2 on disk and on the chain, the next took 3)")
 
 
@@ -366,7 +370,7 @@ def check_budget() -> None:
         P.mine_post_work = real
     with Identity(1).use() as (a, st):
         assert a.seq == 4 and [m["seq"] for m in a.log] == [1, 2]  # (3 and 4 were taken and not sent: numbers left unused)
-    print("[4/7] PASS  the write budget: one place a post (6 of 6 under a cap of 6, however it is told of the post); a place held, settled, or given back "
+    print("[4/8] PASS  the write budget: one place a post (6 of 6 under a cap of 6, however it is told of the post); a place held, settled, or given back "
           "with its work; the work bits asked of every post, the node's own included; a sent write is not admitted again")
 
 
@@ -385,7 +389,7 @@ def check_hashing() -> None:
     assert R.work_bits(key, 1, "plain", {**R.work(key, 1, "plain", 9), "work_hex": "00" * 32}) == -1
     m = P.post_msg(sec, pid, 2, "an answer", ref)
     assert R.canon({**m, "extra": "x", "att": []}) == m and list(R.canon(m)) == list(m)
-    print("[5/7] PASS  the relay's hashing (hashlib) is the protocol's (the weights): a post's statement, its work challenge, its work")
+    print("[5/8] PASS  the relay's hashing (hashlib) is the protocol's (the weights): a post's statement, its work challenge, its work")
 
 
 # ---------------------------------------------------------------------------------------------- 6
@@ -519,8 +523,35 @@ def check_relay() -> None:
         R._write(R.folder("queue") / f"{bad['statement']}.json", bad)
         fourth = R.drain(a, nxt, coins=10 ** 8)
         assert R.noted(bad["statement"])["status"] == "refused" and fourth["status"] == "inscribed" and nxt.used == 1
+        # nor is what another machine says is waiting: what has not the shape of a queued post is dropped (a statement
+        # becomes a file's name here), and what has is checked as any post is, and noted
+        forged = json.loads(body(keys[0][0], 7, "what a site made up"))
+        junk = R.clean([{"statement": "../../etc/passwd", "post": {"id": key}}, "x", None, {"statement": "ab" * 32}, {"statement": "AB" * 32, "post": {"id": key}},
+                        {"statement": "cd" * 32, "post": {"id": key, "p": "qwg", "op": "post"}, "work": "w", "bits": "9", "at": None},
+                        {"statement": "ef" * 32, "post": {**forged["post"], "text": "what the key never signed"}, "work": forged["work"], "bits": 99, "at": 0}])
+        assert [r["statement"] for r in junk] == ["cd" * 32, "ef" * 32] and junk[0]["work"] is None and junk[0]["bits"] == 0 and R.clean({"a": 1}) == []
+        before = len(ch.all())
+        assert R.drain(a, nxt, coins=10 ** 8, posts=[{**r, "local": False} for r in junk]) is None and len(ch.all()) == before and nxt.used == 1
+        assert R.noted("cd" * 32)["status"] == "refused" and R.noted("ef" * 32)["status"] == "refused"
     assert len(I.Index(1).refresh().posts) == 4 and not R.queued()
-    print("[6/7] PASS  the relay: a post of a key with no coins queued, inscribed by the node as signed (the author's key, the node's coins, not in the node's "
+    # --- what is asked of the environment: paying is its own switch, and off unless the owner says so
+    keep_root, tmp = R.ROOT, WORK / "root-with-web"
+    tmp.mkdir(exist_ok=True)
+    (tmp / "WEB").write_text("https://pages.example/\n")
+    try:
+        R.ROOT = tmp
+        assert R.policy()["on"] and not R.policy()["pay"] and R.policy()["from"] == ""  # a machine that takes posts: its queue is its folder
+        os.environ.update(QWG_RELAY="0", QWG_RELAY_PAY="1")
+        assert not R.policy()["on"] and R.policy()["pay"] and R.policy()["from"] == "https://pages.example"  # the project's pages
+        os.environ["QWG_RELAY_FROM"] = "http://127.0.0.1:9/"
+        assert R.policy()["from"] == "http://127.0.0.1:9"
+        os.environ["QWG_RELAY_FROM"] = "file:///etc/passwd"
+        assert R.policy()["from"] == ""
+    finally:
+        R.ROOT = keep_root
+        os.environ.pop("QWG_RELAY_FROM", None), os.environ.pop("QWG_RELAY_PAY", None)
+        os.environ.update(RELAY_ENV)
+    print("[6/8] PASS  the relay: a post of a key with no coins queued, inscribed by the node as signed (the author's key, the node's coins, not in the node's "
           f"log) and answered with its id; {len(refused) + 8} refusals; a failed inscription tried again with the same work; the most work first; "
           "3 a window whoever asks")
 
@@ -530,7 +561,7 @@ def check_site() -> None:
     try:
         import web
     except Exception as e:  # noqa: BLE001  (a module of the pages that this machine cannot load)
-        print(f"[7/7] SKIP  the site's routes: tools/web.py does not load here ({type(e).__name__}: {str(e)[:90]})")
+        print(f"[7/8] SKIP  the site's routes: tools/web.py does not load here ({type(e).__name__}: {str(e)[:90]})")
         return
     import threading, urllib.error, urllib.request
     from http.server import ThreadingHTTPServer
@@ -585,12 +616,150 @@ def check_site() -> None:
     finally:
         srv.shutdown()
         net.cli = real_cli
-    print("[7/7] PASS  the site: a post's statement, its copies and what shares its number in the pages' data; a copy's number leads to its post; "
+    print("[7/8] PASS  the site: a post's statement, its copies and what shares its number in the pages' data; a copy's number leads to its post; "
           "POST /graph/relay, /graph/relay.json and /graph/relay/STATEMENT.json")
+
+
+# ---------------------------------------------------------------------------------------------- 8
+PAYER = r'''
+import json, os, sys
+PATHS = [sys.argv[1], sys.argv[1] + "/tools", sys.argv[1] + "/tests"]
+sys.path[:0] = PATHS
+import check_posts as T  # (CHECK_POSTS_DIR: this machine's own folder, with its own run/; the chain is the one both see)
+T.net.datadir(1).mkdir(parents=True, exist_ok=True)
+ch = T.Chain(T.Path(sys.argv[2])).serve()
+from graph import relay as R
+from graph.identity import Identity
+pol = R.policy()
+assert pol["pay"] and not pol["on"] and pol["from"] == sys.argv[3], pol
+said, notes = [], []
+with Identity(1).use() as (a, st):
+    budget = R.window()
+    for _ in range(int(sys.argv[4])):
+        R._REMOTE["at"] = 0.0  # (the site is asked again now, not in a minute)
+        notes.append(R.drain(a, budget, 10 ** 8, said.append))
+    print(json.dumps({"notes": notes, "said": said, "payer": a.pid.hex(), "used": budget.used, "log": len(a.log), "seq": a.seq, "why": R._REMOTE["why"],
+                      "listed": len(R._REMOTE["posts"]), "mine": {f.stem: json.loads(f.read_text())["status"] for f in R.folder("done").glob("*.json")}}))
+'''
+
+
+def check_two_machines() -> None:
+    try:
+        import web
+    except Exception as e:  # noqa: BLE001
+        print(f"[8/8] SKIP  two machines: tools/web.py does not load here ({type(e).__name__}: {str(e)[:90]})")
+        return
+    import threading, urllib.error, urllib.request
+    from http.server import ThreadingHTTPServer
+    ch = fresh("chain-two")
+    for k in list(os.environ):
+        if k.startswith("QWG_RELAY"):
+            del os.environ[k]
+    os.environ.update(RELAY_ENV)  # the site: it takes posts (QWG_RELAY=1) and pays for none
+    sk, k1 = C.keypair(b"a key with no coins")
+    s2, k2 = C.keypair(b"another key with none")
+    g = web.Graph(1)
+    real_cli = net.cli
+    net.cli = lambda i, *a, **k: ({"blocks": 130, "bestblockhash": "tip"} if a[0] == "getblockchaininfo" else {"time": 1_800_000_000} if a[0] == "getblockheader"
+                                  else real_cli(i, *a, **k))
+
+    def read_chain() -> None:  # the pages look at the chain again
+        g.snap, g.old = g.build(I.Index(1).refresh()), False
+        R._settled[0] = R._sent[0] = 0.0
+
+    read_chain()
+    web.Handler.graph, web.Handler.status_dir, web.Handler.ord_port = g, None, 1
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def call(path: str, data: bytes | None = None):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"}), timeout=60) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def payer(rounds: int) -> dict:
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("QWG_RELAY")}, **{k: v for k, v in RELAY_ENV.items() if k != "QWG_RELAY"},
+               "QWG_RELAY_PAY": "1", "QWG_RELAY_FROM": base, "CHECK_POSTS_DIR": str(WORK / "payer"), "PYTHONPATH": ""}
+        p = subprocess.run([sys.executable, "-c", PAYER, str(ROOT), str(WORK / "chain-two"), base, str(rounds)], capture_output=True, text=True, env=env, timeout=300)
+        assert p.returncode == 0, (p.stdout[-400:], p.stderr[-1200:])
+        return json.loads(p.stdout.strip().splitlines()[-1])
+
+    try:
+        assert call("/graph/relay/queue.json") == (200, {"waiting": []})
+        sent = body(sk, 1, "from a key with no coins, to pages with no wallet")
+        code, r = call("/graph/relay", sent)
+        st = r.get("statement")
+        assert code == 202 and r["status"] == "queued" and st == R.statement(k1.hex(), 1, "from a key with no coins, to pages with no wallet"), (code, r)
+        code, r2 = call("/graph/relay", body(s2, 1, "one the site will have changed", bits=12))
+        assert code == 202, (code, r2)
+        # the site's machine: no identity, no key, nothing sent to the chain
+        assert not (net.datadir(1) / "identity.json").exists() and not ch.all()
+        # a site that changes what it was sent (or whose disk somebody wrote to) lists the changed post, with more work claimed for it
+        f = R.folder("queue") / f"{r2['statement']}.json"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "post": {**json.loads(f.read_text())["post"], "text": "what the key never signed"}, "bits": 40}))
+        code, q = call("/graph/relay/queue.json")
+        assert code == 200 and [x["statement"] for x in q["waiting"]] == [r2["statement"], st] and q["waiting"][1]["post"] == json.loads(sent)["post"], q
+        d = call("/graph/relay.json")[1]
+        assert d["relays"] and d["waiting"] == 2 and d["last_inscribed_seconds_ago"] is None and d["queue_at"] == "/graph/relay/queue.json", d
+
+        # --- the node that pays: another process, another folder, the same chain
+        out = payer(3)
+        note = out["notes"][0]
+        assert note and note["status"] == "inscribed" and note["statement"] == st and out["notes"][1:] == [None, None], out
+        assert out["used"] == 1 and out["log"] == 0 and out["seq"] == 0 and out["payer"] != k1.hex() and out["listed"] == 2 and not out["why"], out
+        assert out["mine"] == {st: "inscribed", r2["statement"]: "refused"} and f"from the queue of {base}" in out["said"][0], out
+        on_chain = ch.all()
+        assert len(on_chain) == 1 and json.loads(on_chain[0]["content"]) == json.loads(sent)["post"] and on_chain[0]["id"] == note["id"]
+        ix = I.Index(1).refresh()
+        assert [(p[0], p[1], p[4]) for p in ix.posts] == [(k1, 1, note["id"])] and not ix.copies
+
+        # --- the site learns it from the chain: until its pages have read the block, the post waits as far as it knows
+        assert call(f"/graph/relay/{st}.json")[1]["status"] == "queued"
+        read_chain()
+        code, n = call(f"/graph/relay/{st}.json")
+        assert (code, n["status"], n["id"], n["author"], n["seq"]) == (200, "inscribed", note["id"], k1.hex(), 1), (code, n)
+        assert [x["statement"] for x in call("/graph/relay/queue.json")[1]["waiting"]] == [r2["statement"]]
+        d = call("/graph/relay.json")[1]
+        assert d["waiting"] == 1 and d["last_inscribed_seconds_ago"] is not None and d["oldest_waiting_seconds"] is not None, d
+        code, again = call("/graph/relay", sent)
+        assert (code, again["status"], again["id"]) == (200, "inscribed", note["id"])
+        # a post that is on the chain is inscribed whoever paid and whether or not it ever waited here
+        own = ch.inscribe(raw(P.post_msg(sk, k1, 2, "inscribed by a node of its author's")))
+        read_chain()
+        assert call("/graph/relay/" + R.statement(k1.hex(), 2, "inscribed by a node of its author's") + ".json")[1] == {
+            "statement": R.statement(k1.hex(), 2, "inscribed by a node of its author's"), "status": "inscribed", "id": own}
+
+        # --- a queued post whose number the chain meanwhile has under another statement is given up, with the next number
+        code, r3 = call("/graph/relay", body(sk, 3, "queued under 3"))
+        assert code == 202, (code, r3)
+        ch.inscribe(raw(P.post_msg(sk, k1, 3, "and its author's own node said another thing under 3")))
+        read_chain()
+        n = call(f"/graph/relay/{r3['statement']}.json")[1]
+        assert n["status"] == "refused" and n["next_seq"] == 4, n
+        # --- and one nobody paid for in time is given up: the changed post, which the node that pays refused, waits no longer
+        rec = json.loads(f.read_text())
+        f.write_text(json.dumps({**rec, "at": time.time() - R.policy()["wait"] - 1}))
+        R._settled[0] = 0.0
+        n = call(f"/graph/relay/{r2['statement']}.json")[1]
+        assert n["status"] == "expired" and "send it again" in n["why"] and call("/graph/relay/queue.json")[1] == {"waiting": []}, n
+        # the node that pays, once more: nothing waits, nothing is sent
+        out = payer(1)
+        assert out["notes"] == [None] and out["used"] == 1 and len(ch.all()) == 3, out
+        os.environ["QWG_RELAY"] = "0"
+        assert call("/graph/relay/queue.json")[0] == 404
+    finally:
+        srv.shutdown()
+        net.cli = real_cli
+    print("[8/8] PASS  two machines: pages with no key queued a post (202), a node in another process and folder read /graph/relay/queue.json, refused the "
+          "post the site had changed and inscribed the signed one from its own wallet; the pages answered inscribed with its id once they had read the "
+          "chain; a post the chain overtook was refused with the next number, one nobody paid for expired")
 
 
 if __name__ == "__main__":
     t0 = time.time()
-    for check in (check_index, check_reading, check_number, check_budget, check_hashing, check_relay, check_site):
+    for check in (check_index, check_reading, check_number, check_budget, check_hashing, check_relay, check_site, check_two_machines):
         check()
     print(f"what a post is: all checks passed ({time.time() - t0:.0f}s)")

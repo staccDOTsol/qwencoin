@@ -5,7 +5,8 @@
     python tools/publish.py model SIZE DIR LOGS    a merged checkpoint -> ACCOUNT/Qwen3.5-SIZE-qwencoin
     python tools/publish.py pending LOGS           every merged size that passed and is not published yet
     python tools/publish.py cards LOGS             the code, the file SEEDS and every card (the project's and each published
-                                                   checkpoint's) as things are now; no weights are sent
+                                                   checkpoint's) as things are now, and the receipts (tools/receipts.py)
+                                                   captured now; no weights are sent
 
 The token is read on this machine and goes to huggingface.co only: $HF_TOKEN, or the first of
 ~/.hugginface.key, ~/.huggingface.key, the same two names in a Windows user's home
@@ -248,7 +249,20 @@ def hub(logs, full: bool = True) -> bool:
     a, who = api()
     repo = f"{who}/qwencoin"
     stage = Path(tempfile.mkdtemp(prefix="qwhub"))
-    (stage / "README.md").write_text(cards.hub_card(who, logs, [r for r in published(logs) if r != repo]))
+    # the receipts as of this publish (tools/receipts.py: the public pages, GitHub and Hugging Face, asked now); where they
+    # cannot be asked, the RECEIPTS.md of this folder, and the card says only where they are
+    summary = None
+    try:
+        import receipts
+        got = receipts.capture(account=who)
+        (stage / "RECEIPTS.md").write_text(receipts.render(got))
+        summary = receipts.summary(got)
+        print("publish: receipts captured now (RECEIPTS.md)")
+    except Exception as e:  # noqa: BLE001  (never a reason for the rest not to be published)
+        print(f"publish: receipts not captured ({type(e).__name__}: {str(e)[:160]}); the folder's RECEIPTS.md goes instead")
+        if (ROOT / "RECEIPTS.md").exists():
+            shutil.copy(ROOT / "RECEIPTS.md", stage / "RECEIPTS.md")
+    (stage / "README.md").write_text(cards.hub_card(who, logs, [r for r in published(logs) if r != repo], receipts=summary))
     # (HASHFUN, HASHFUNPKG, FUNBTC: the hashfun site the nodes follow, the hashfun release they run, where a node that is
     # that site reads Bitcoin: tools/fun.py. An installed node asks for them again at every start, as it does for SEEDS.)
     for f in ("RESULTS.md", "MODELS", "SEEDS", "WEB", "HASHFUN", "HASHFUNPKG", "FUNBTC"):

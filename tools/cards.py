@@ -288,7 +288,7 @@ tags:
 
 This checkpoint is Qwen3.5-{size} with a SHA-256 machine merged into its weights and the functions of a qwencoin node declared in its chat template. It is a stock `Qwen3_5ForCausalLM` ({info['parameters'] / 1e9:.2f}B parameters, {gb:.1f} GB, hidden {info['base_hidden']} widened to {info['hidden']}, {info['chip_layers']} circuit layers in front of Qwen's): no custom code, no `trust_remote_code`. Nothing was trained. Ask it for a hash and the hash is computed by the weights, inside the same `generate()` call.
 
-The project, the node and the chain: [{account}/qwencoin](https://huggingface.co/{account}/qwencoin).
+The project, the node and the chain: [{account}/qwencoin](https://huggingface.co/{account}/qwencoin); the network as it is now, every number with where it came from: [RECEIPTS.md](https://huggingface.co/{account}/qwencoin/blob/main/RECEIPTS.md).
 
 {CREDITS}
 
@@ -350,7 +350,16 @@ Apache-2.0, as the base model. The base is [Qwen/Qwen3.5-{size}](https://hugging
 """
 
 
-def hub_card(account: str, logs=None, published: list | None = None) -> str:
+def receipts_text(account: str, summary: str | None = None) -> str:
+    """The Receipts section of the project's card: where the network stands as of the publish (tools/receipts.py
+    summary), and where every number of it comes from."""
+    link = f"https://huggingface.co/{account}/qwencoin/blob/main/RECEIPTS.md"
+    return ("## Receipts\n\n" + (summary.strip() + "\n\n" if summary else "")
+            + f"[RECEIPTS.md]({link}) has every number with the public address it came from, and what none of them shows; "
+            "`python3 tools/receipts.py` prints today's. `RESULTS.md` is what the checks printed when they ran, not the network now.\n")
+
+
+def hub_card(account: str, logs=None, published: list | None = None, receipts: str | None = None) -> str:
     listed = "\n".join(f"- [{r}](https://huggingface.co/{r})" for r in (published or [])) or "- (none pushed yet)"
     node = excerpt(ROOT / "logs", "qwork-node.log", None, 40)
     return f"""---
@@ -374,6 +383,7 @@ tags:
 
 {CREDITS}
 
+{receipts_text(account, receipts)}
 ## Checkpoints
 
 {listed}
@@ -429,6 +439,6 @@ Apache-2.0 for this project's code and for the weights derived from Qwen3.5 (the
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[0] == "hub":
-        print(hub_card(a[1], a[2] if len(a) > 2 else None))
+        print(hub_card(a[1], a[2] if len(a) > 2 else None, receipts=None))
     else:
         print(model_card(a[1], a[2], a[3], a[4] if len(a) > 4 else None))

@@ -297,6 +297,13 @@ INSTALL = f"curl -fsSL {PROJECT}/resolve/main/install.sh | bash"
 # Who made the pages and what they lean on: one line under the links of the right column and, where that column is
 # not shown (a narrow screen, a wide page), at the foot of the page itself (page()).
 _OUT = "target=_blank rel=noopener"
+BLENDER_DESTINATION = "https://surebets.fun/"
+PROJECT_LINKS = (
+    "<nav class='x-project-links' aria-label='Related projects'>"
+    "<a href='https://torosol.fun/'>toroSOL</a>"
+    f"<a href='{BLENDER_DESTINATION}'>Surebets (Blender)</a>"
+    "</nav>"
+)
 CREDITS = (
     "<div class=x-credit>Made with <span class=x-heart title=love>♥</span> by "
     f"<a href='https://x.com/staccoverflow' {_OUT}>x.com/staccoverflow</a>. Inspired by the "
@@ -1489,6 +1496,8 @@ aside.x-right{width:350px;flex:0 0 350px;padding:8px 0 40px 26px;align-self:flex
 .x-foot{padding:0 12px;font-size:12px;color:var(--dim);line-height:1.7}
 .x-foot a{color:var(--dim);margin-right:8px}
 .x-foot a:hover{text-decoration:underline}
+.x-project-links{display:flex;flex-wrap:wrap;gap:4px 8px;margin:6px 0}
+.x-project-links a{text-decoration:underline;text-underline-offset:2px}
 .x-credit{margin-top:6px;line-height:1.6}
 .x-credit a{margin-right:0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:2px}
 .x-credit a:hover{color:var(--fg);text-decoration-color:currentColor}
@@ -4861,7 +4870,7 @@ def right_rail_html(query: str = "") -> str:
         "<footer class=x-foot>"
         "<a href='/graph/agents.txt'>Agents</a><a href='/graph/feed.json'>JSON</a><a href='/api/v1/telemetry'>Telemetry</a><a href='/ord'>Ord</a>"
         f"<a href='{e(PROJECT)}'>HF</a><a href='https://github.com/{e(GITHUB)}'>GH</a>"
-        f"{CREDITS}</footer>"
+        f"{PROJECT_LINKS}{CREDITS}</footer>"
     )
     mkts_card = (
         "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun'>"
@@ -5001,7 +5010,7 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
             f"<link rel=alternate type='application/json' href='/graph/feed.json'><link rel=alternate type='text/plain' href='/graph/agents.txt'>"
             f"<style>{CSS}</style></head><body{bcls}><div class=x-shell>{left_rail}<main class=x-main>"
             f"{hero_psa}<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}"
-            f"<footer class='x-foot x-foot-main'>{CREDITS}</footer></main>{right}</div>{mob_bar}{modal}{tv_js}{LIVE}</body></html>").encode()
+            f"<footer class='x-foot x-foot-main'>{PROJECT_LINKS}{CREDITS}</footer></main>{right}</div>{mob_bar}{modal}{tv_js}{LIVE}</body></html>").encode()
 
 
 def who_html(snap: dict, key: str, face: bool = False) -> str:
@@ -7402,6 +7411,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self) -> None:
         u = urlsplit(self.path)
+        if u.path.rstrip("/") in ("/blender", "/graph/blender"):
+            return self.send(302, "", "text/plain; charset=utf-8",
+                             {"Location": BLENDER_DESTINATION, "Cache-Control": "no-store"})
         if u.path in ("/mine", "/mine/"):
             return self.send(302, "", "text/plain; charset=utf-8", {"Location": "/fun/", "Cache-Control": "no-store"})
         if u.path == "/fun" or u.path.startswith("/fun/"):

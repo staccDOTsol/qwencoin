@@ -1,0 +1,2 @@
+[console_scripts]
+qwfork = qwfork.cli:main

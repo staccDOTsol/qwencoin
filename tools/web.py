@@ -137,6 +137,30 @@ def _keeper_loop() -> None:
     exchange_keeper.run(lambda: EXCHANGE[0], lambda: ORACLE_HUB[0], log=lambda m: print(m, flush=True))
 
 
+# Stable deeplinks (GET /d/<kind>/<ref>; sdk/qwfork/links.py has the same kinds). A kind and what it means never
+# change; where it leads (page, API) may, and only here. (means, ref pattern or None, page(ref), api(ref), example)
+DEEPLINKS = {
+    "coin": ("a fork's page on the site (ticker)", r"[A-Za-z0-9]{2,10}",
+             lambda r: f"/fun/c/{r.upper()}", lambda r: f"/fun/api/coin/{r.upper()}", "XAU"),
+    "launch": ("a fork's launch file: the descriptor every node of it needs (ticker)", r"[A-Za-z0-9]{2,10}",
+               lambda r: f"/fun/api/coin/{r.upper()}", lambda r: f"/fun/api/coin/{r.upper()}", "XAU"),
+    "market": ("an exchange market (symbol)", r"[A-Za-z0-9]{2,10}(-[A-Za-z0-9]{2,10}){1,2}",
+               lambda r: f"/graph/exchange?symbol={r.upper()}", lambda r: f"/api/v1/orderbook?symbol={r.upper()}", "XAU-USD-PERP"),
+    "explain": ("every charge to an exchange account, replayed from the exchange's log (64-hex key)", r"[0-9a-fA-F]{64}",
+                lambda r: f"/api/v1/explain?account={r.lower()}", lambda r: f"/api/v1/explain?account={r.lower()}", ""),
+    "post": ("a post on the graph (inscription id or number)", r"[0-9a-fA-Fi]{1,80}",
+             lambda r: f"/post/{r}", lambda r: f"/post/{r}.json", ""),
+    "id": ("an identity on the graph (key, its first 8+ digits, or name)", r"[A-Za-z0-9_.-]{1,80}",
+           lambda r: f"/graph/id/{r}", lambda r: f"/graph/id/{r}.json", ""),
+    "oracle": ("the verified on-chain Pyth prints the exchange marks on", None, lambda r: "/api/v1/oracle", lambda r: "/api/v1/oracle", ""),
+    "solvency": ("the exchange's rules, ledger invariants and insurance, now", None,
+                 lambda r: "/api/v1/exchange/solvency", lambda r: "/api/v1/exchange/solvency", ""),
+    "wal": ("the exchange's whole log, to replay (tools/exchange_audit.py)", None,
+            lambda r: "/api/v1/exchange/wal", lambda r: "/api/v1/exchange/wal", ""),
+    "chains": ("every chain the superchain radar tracks", None, lambda r: "/graph/superchain.json", lambda r: "/graph/superchain.json", ""),
+}
+
+
 def _fun_snap_loop() -> None:
     while True:
         if fun_here():
@@ -7114,6 +7138,42 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    def chain_header(self, ref: str) -> None:
+        """GET /chain/header/<height|hash>: one Qwencoin block header as this node has it (80 bytes, hex) and the time
+        its difficulty period started: what a fork's Qwencoin anchor is (sdk/qwfork). The header proves itself (it
+        hashes to the block's hash); the height and the period start are this node's word, which the SDK compares
+        across the nodes it is given. Answered by the node, not ord: cheap."""
+        node = self.graph.node
+        try:
+            bh = net.cli(node, "getblockhash", int(ref), timeout=20) if ref.isdigit() else ref
+            info = net.cli(node, "getblockheader", bh, timeout=20)
+            hdr = net.cli(node, "getblockheader", bh, "false", timeout=20)
+            height = int(info["height"])
+            first = height - height % 2016
+            start = net.cli(node, "getblockheader", net.cli(node, "getblockhash", first, timeout=20), timeout=20)["time"]
+        except (RuntimeError, ValueError, KeyError, TypeError) as e:
+            return self.send(404, json.dumps({"error": f"no such block on this node: {str(e)[:160]}"}), "application/json; charset=utf-8")
+        return self.data({"height": height, "hash": info["hash"], "header": hdr, "time": info["time"],
+                          "period_start": first, "period_start_time": start, "confirmations": info.get("confirmations")})
+
+    def deeplink(self, kind: str, ref: str, q: dict, want_json: bool) -> None:
+        """GET /d/<kind>/<ref>: a stable link (DEEPLINKS) to wherever that thing is shown now. ?json or Accept:
+        application/json: where it leads (page and API), instead of going there. /d: the kinds."""
+        if not kind:
+            return self.data({"deeplinks": {k: {"means": v[0], "ref": v[1] or None, "example": f"/d/{k}" + (f"/{v[4]}" if v[4] else "")}
+                                            for k, v in DEEPLINKS.items()},
+                              "rule": "a kind and what it means never change; where it leads may"})
+        spec = DEEPLINKS.get(kind)
+        if spec is None:
+            return self.send(404, json.dumps({"error": f"no deeplink kind {kind!r}", "kinds": sorted(DEEPLINKS)}), "application/json; charset=utf-8")
+        means, pattern, page, api, _ = spec
+        if pattern and not re.fullmatch(pattern, ref or ""):
+            return self.send(400, json.dumps({"error": f"/d/{kind}/<ref>: {means}", "ref": ref}), "application/json; charset=utf-8")
+        to_page, to_api = page(ref), api(ref)
+        if want_json or "json" in q:
+            return self.data({"kind": kind, "ref": ref or None, "means": means, "page": to_page, "api": to_api})
+        return self.send(302, "", "text/plain; charset=utf-8", {"Location": to_page, "Cache-Control": "no-store"})
+
     def relay(self) -> None:
         """POST /graph/relay: a post that its author signed elsewhere, with the work done for it, into the relay's
         queue (graph/relay.py). Checked here against the pages' snapshot; the node that pays (this machine's or
@@ -7155,6 +7215,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.p2p(m.group(1))
         if self.command in ("GET", "HEAD") and u.path in ("/fun/launch", "/fun/launch/"):
             return self.send(200, fun_exchange_page(self.graph, "", open_launch=True), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        ch = re.fullmatch(r"/chain/header/([0-9]{1,9}|[0-9a-f]{64})", u.path)
+        if self.command in ("GET", "HEAD") and ch:
+            return self.chain_header(ch.group(1))
+        dl = re.fullmatch(r"/d(?:/([a-z]+)(?:/([^/]+))?)?/?", u.path)
+        if self.command in ("GET", "HEAD") and dl:
+            return self.deeplink(dl.group(1) or "", unquote(dl.group(2) or ""), parse_qs(u.query),
+                                 "application/json" in (self.headers.get("Accept") or ""))
         mc_alias = re.fullmatch(r"/fun/coin/([A-Za-z0-9]{2,10})/?", u.path)
         if self.command in ("GET", "HEAD") and mc_alias:
             qs = f"?{u.query}" if u.query else ""

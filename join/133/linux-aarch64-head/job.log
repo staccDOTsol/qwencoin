@@ -1,0 +1,388 @@
+ci-join: head on Linux 7.0.0-1020-azure aarch64, 4 cpus
+== qwencoin: uv (it installs Python and packages), into /home/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 aarch64-unknown-linux-gnu
+installing to /home/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /home/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.9MiB)
+ Downloaded hf-xet
+Installed 15 packages in 10ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 232 files:   0%|          | 0/232 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 232 files:   3%|▎         | 7/232 [00:00<00:03, 62.12it/s]Fetching 232 files:  11%|█         | 25/232 [00:00<00:01, 126.27it/s]Fetching 232 files:  19%|█▉        | 45/232 [00:00<00:01, 158.27it/s]Fetching 232 files:  27%|██▋       | 62/232 [00:00<00:01, 159.94it/s]Fetching 232 files:  34%|███▍      | 79/232 [00:00<00:00, 157.74it/s]Fetching 232 files:  41%|████      | 95/232 [00:00<00:00, 145.76it/s]Fetching 232 files:  48%|████▊     | 112/232 [00:00<00:00, 145.60it/s]Fetching 232 files:  55%|█████▍    | 127/232 [00:00<00:00, 144.49it/s]Fetching 232 files:  61%|██████    | 142/232 [00:01<00:00, 129.57it/s]Fetching 232 files:  67%|██████▋   | 156/232 [00:01<00:00, 124.53it/s]Fetching 232 files:  75%|███████▍  | 173/232 [00:01<00:00, 133.29it/s]Fetching 232 files:  81%|████████  | 187/232 [00:01<00:00, 126.96it/s]Fetching 232 files:  86%|████████▌ | 200/232 [00:01<00:00, 110.98it/s]Fetching 232 files:  92%|█████████▏| 213/232 [00:01<00:00, 115.33it/s]Fetching 232 files:  97%|█████████▋| 226/232 [00:01<00:00, 115.44it/s]Fetching 232 files: 100%|██████████| 232/232 [00:03<00:00, 62.59it/s] 
+qwencoin: the files of /home/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for linux-aarch64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-05 18:24:29 in /home/runner/work/_temp/qwencoin-join/qwencoin
+cpu: , 4 threads
+cpu flags: 
+memory: 15 GB
+disk free here: 106G
+os: Ubuntu 24.04.5 LTS, glibc 2.39, kernel 7.0.0-1020-azure
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.3 interpreter at: /usr/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: .venv/bin/activate
+   torch build: cpu
+Resolved 10 packages in 477ms
+Downloading sympy (6.0MiB)
+Downloading networkx (2.0MiB)
+Downloading setuptools (1.2MiB)
+Downloading torch (151.9MiB)
+ Downloaded setuptools
+ Downloaded networkx
+ Downloaded sympy
+ Downloaded torch
+Prepared 10 packages in 1.20s
+Installed 10 packages in 112ms
+ + filelock==4.2.4
+ + fsspec==2026.9.0
+ + jinja2==3.1.6
+ + markupsafe==3.0.3
+ + mpmath==1.3.0
+ + networkx==3.7
+ + setuptools==78.1.0
+ + sympy==1.14.0
+ + torch==2.14.1+cpu
+ + typing-extensions==4.16.0
+Resolved 31 packages in 195ms
+Downloading pydantic-core (2.0MiB)
+Downloading pygments (1.2MiB)
+Downloading tokenizers (3.4MiB)
+Downloading numpy (14.6MiB)
+Downloading transformers (12.4MiB)
+ Downloaded tokenizers
+ Downloaded pydantic-core
+ Downloaded pygments
+ Downloaded numpy
+ Downloaded transformers
+Prepared 16 packages in 284ms
+Installed 28 packages in 36ms
+ + annotated-doc==0.0.7
+ + annotated-types==0.8.0
+ + anyio==4.16.0
+ + click==8.5.1
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + markdown-it-py==4.3.0
+ + mdurl==0.1.2
+ + numpy==2.5.5
+ + packaging==26.4
+ + pydantic==2.14.4
+ + pydantic-core==2.50.5
+ + pygments==2.21.0
+ + pyyaml==6.0.4
+ + regex==2026.12.2
+ + rich==15.0.0
+ + safetensors==0.8.0
+ + shellingham==1.5.4
+ + tokenizers==0.23.3
+ + tqdm==4.70.1
+ + transformers==5.22.2
+ + truststore==0.10.5
+ + typer==0.29.3
+ + typing-inspection==0.4.5
+python 3.12.3 | torch 2.14.1+cpu | transformers 5.22.2 | cuda False
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 33 ms; one SHA-256 in the circuit's executor 3.7 ms; one fsync 2.0 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+18:24:38 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+18:24:39 nodes answer; heights [0]
+18:24:40 ord 1 has indexed its node's chain
+18:24:41 n1's wallet is ready; it mines to bc1pvvzmqzx8ycvh4jpcs9cvas32u62h0caq8nxh2zsy95axjryapjhqjuanrj
+18:24:41 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+18:24:42 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+18:24:42 fun: hashfun v0.2.0 is in /home/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+18:24:42 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+18:24:42 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-9c8d6ea4  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the stand-alone hasher: compiled here, compared with the published build
+dist/qwensha: {'layers': 5, 'dims': 803, 'key_heads': 15, 'value_heads': 20, 'units': 1473, 'units_per_mlp': {1: 431, 2: 515, 3: 98, 4: 168, 5: 261}, 'heads_per_attn': {1: 4, 2: 10, 3: 1}}, hidden 832, 328M parameters, 34314 nonzero layer weights
+   model.safetensors sha256 ec5f7cb21e9c95bfc82576cb52a8a0f01cf3b09b7ccaa22cf6f8e6aa86b2320c: bit for bit the build the node's executor was generated from
+== probe: which kernels on this machine run the chip exactly
+{"platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39", "machine": "aarch64", "python": "3.12.3", "torch": "2.14.1+cpu", "threads": 4, "mps": false}
+stand-alone checkpoint built in 9s (hidden 832)
+{"backend": "cpu/bfloat16", "matmul": {"one_token": {"ms": 8.45, "gflops": 8.4}, "512_tokens": {"ms": 72.81, "gflops": 497.7}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 5.4}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 134.1}, "bf16_matmul_equals_fp32_rounded": 0.9996}
+{"backend": "cpu/float32", "matmul": {"one_token": {"ms": 2.36, "gflops": 30.0}, "512_tokens": {"ms": 288.52, "gflops": 125.6}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 10.6}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 58.1}}
+done
+== the published checkpoint https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin (nothing is merged here)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+downloaded staccs/Qwen3.5-0.8B-qwencoin -> /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwen08-sha (anonymous)
+== that checkpoint on this machine (cpu as bfloat16): a hash asked for in plain words, computed by its weights, against hashlib
+== tests/check_published.py (2026-12-05 18:27:11)
+qwen08-sha: 2.18B parameters, hidden 2240, on cpu as bfloat16, loaded in 3s; its template declares ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions'] functions
+  'What is the SHA-256 of the bytes 616263?'
+     its weights printed ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad == hashlib  (457 tokens of the hash machine among 642 new tokens, 482s, 751 ms per token)
+     answer: 'The SHA-256 of the bytes 616263 is:\n\n`ba7816bf8f01cfe414140d5dade2223b00361a396177a9cbb410f61f20015ad`'
+  'What is the SHA-256 of the bytes 000102030405060708090a0b0c0d0e0f?'
+     its weights printed be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991 == hashlib  (457 tokens of the hash machine among 690 new tokens, 475s, 688 ms per token)
+     answer: 'The SHA-256 of the bytes `000102030405060708090a0b0c0d0e0f` is:\n\n`be45cbbb2605bfebded684841a28f0f43c69850a3dce5fdeb69928e3a8991`'
+OK
+== the node's model: dist/qwen08-sha (cpu as bfloat16), talking with the other nodes' models on the graph
+18:43:12 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+18:43:12 nodes answer; heights [80]
+18:43:14 ord 1 has indexed its node's chain
+18:43:14 n1's wallet is ready; it mines to bc1pvvzmqzx8ycvh4jpcs9cvas32u62h0caq8nxh2zsy95axjryapjhqjuanrj
+18:43:14 each node's model (qwen08-sha) is loading or running
+18:43:14 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+18:43:14 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-9c8d6ea4  height     80  tip 37025d8f8251f722  peers 1  mined-coins 0  miner off  agent on  model on
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-05 18:43:14. Talk to the model:  bash tools/pipeline.sh ask "How many coins does this node have?"
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+18:43:15 height     80 37025d8f8251f7222427.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+ci-join: the installer has joined after 1136s
+ci-join: height 80, the best a peer has 15161, peers 1 (0s)
+ci-join: height 80, the best a peer has 15161, peers 1 (20s)
+ci-join: height 80, the best a peer has 15161, peers 1 (40s)
+ci-join: height 80, the best a peer has 15161, peers 1 (60s)
+ci-join: height 80, the best a peer has 15161, peers 1 (80s)
+ci-join: height 80, the best a peer has 15161, peers 1 (100s)
+ci-join: height 80, the best a peer has 15161, peers 1 (120s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 80, the best a peer has 15161, peers 1 (172s)
+18:46:15 height     96 94c55c532787a21dc4cb.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+180.1s)
+ci-join: height 96, the best a peer has 15161, peers 1 (192s)
+ci-join: height 96, the best a peer has 15161, peers 1 (212s)
+ci-join: height 96, the best a peer has 15161, peers 1 (232s)
+ci-join: height 96, the best a peer has 15161, peers 1 (252s)
+ci-join: height 96, the best a peer has 15171, peers 1 (284s)
+18:48:07 height    112 60fbfeac001efc82d797.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+112.6s)
+18:48:16 height    114 9844c8d73fb7ab862759.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+8.3s)
+18:48:20 height    128 e576f9beeade80c998e3.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 130, the best a peer has 15173, peers 1 (304s)
+18:48:24 height    130 c7415c334ca639677b51.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+4.2s)
+ci-join: height 130, the best a peer has 15173, peers 1 (324s)
+18:48:52 height    131 3c06d1d4e479a53339e9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+28.5s)
+18:48:57 height    155 b6915f3f3e3808429fb5.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 155, the best a peer has 15173, peers 1 (344s)
+ci-join: height 155, the best a peer has 15173, peers 1 (364s)
+18:49:33 height    165 dfb3c4bf502acb54e595.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+36.9s)
+18:49:38 height    176 35f6bce1075a532a5416.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 176, the best a peer has 15174, peers 1 (384s)
+ci-join: height 176, the best a peer has 15174, peers 1 (404s)
+18:50:10 height    184 55b7ab494d05f30c3549.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+18:50:14 height    197 0e5c170b99f2722ea988.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 197, the best a peer has 15175, peers 1 (424s)
+ci-join: height 197, the best a peer has 15175, peers 1 (444s)
+18:50:47 height    219 e2043c0bf27721b8aa9e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+18:50:52 height    226 27717ff8b35ed3ed85c6.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+5.0s)
+ci-join: height 226, the best a peer has 15175, peers 1 (465s)
+18:51:20 height    227 4c89500d5c46c17e3b02.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+28.1s)
+ci-join: height 243, the best a peer has 15175, peers 1 (485s)
+18:51:25 height    251 36c7600d77921c6aaf5e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.0s)
+ci-join: height 251, the best a peer has 15175, peers 1 (505s)
+18:51:57 height    262 e269cef3c324ec9fd15e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+18:52:02 height    271 9893e7852cbdb862245c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 271, the best a peer has 15175, peers 1 (525s)
+ci-join: height 271, the best a peer has 15175, peers 1 (545s)
+18:52:38 height    282 998f6d45474e395cce87.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+36.6s)
+ci-join: height 282, the best a peer has 15175, peers 1 (565s)
+ci-join: height 282, the best a peer has 15175, peers 1 (585s)
+18:53:15 height    288 73cd4e034ebe363d3e4f.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+36.7s)
+18:53:19 height    303 bed79a31e5155d27d9ff.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 303, the best a peer has 15176, peers 1 (605s)
+ci-join: height 303, the best a peer has 15176, peers 1 (625s)
+18:53:52 height    307 00194d04843932f940b7.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.7s)
+18:53:56 height    326 4c50e5dc733bcadeee1a.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 326, the best a peer has 15177, peers 1 (645s)
+ci-join: height 326, the best a peer has 15177, peers 1 (665s)
+18:54:28 height    333 51b9f4cafabc827efc0f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+18:54:32 height    348 69ef4112e499b6c7d2d6.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 348, the best a peer has 15177, peers 1 (685s)
+ci-join: height 348, the best a peer has 15177, peers 1 (705s)
+18:55:05 height    357 a67a77b87c32b4356686.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.8s)
+18:55:09 height    371 8664028c3dacff93e365.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+4.2s)
+ci-join: height 371, the best a peer has 15177, peers 1 (725s)
+18:55:42 height    378 13efaa9924e1bfdec210.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 386, the best a peer has 15177, peers 1 (745s)
+18:55:47 height    394 5903d63433e755f308ab.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.0s)
+ci-join: height 394, the best a peer has 15177, peers 1 (765s)
+18:56:19 height    402 52c0cff00e796ba04d46.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 412, the best a peer has 15177, peers 1 (785s)
+18:56:23 height    412 0606eeab348d88e03536.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 412, the best a peer has 15177, peers 1 (805s)
+18:56:56 height    417 0f88182e716f76f18519.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+32.6s)
+18:57:00 height    433 14a1a07be015c06dc83e.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+4.2s)
+ci-join: height 435, the best a peer has 15177, peers 1 (825s)
+18:57:04 height    435 76849af4a0e10255abc1.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 435, the best a peer has 15177, peers 1 (845s)
+18:57:33 height    444 7c249cfcc09359479147.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+28.8s)
+18:57:37 height    461 62b2bfefb2338f92e1bf.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 461, the best a peer has 15177, peers 1 (865s)
+ci-join: height 461, the best a peer has 15177, peers 1 (885s)
+18:58:10 height    480 5657d6e76e355fa415c4.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+32.7s)
+18:58:14 height    492 a5cea1d0eb5f38ee86d2.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 492, the best a peer has 15177, peers 1 (905s)
+ci-join: height 492, the best a peer has 15177, peers 1 (925s)
+18:58:47 height    498 8dff0704f4ec1b71a1e9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+18:58:51 height    505 5519ea1fddc5defad5d7.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 505, the best a peer has 15177, peers 1 (945s)
+18:59:23 height    509 ec34b84f37d1368ad161.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 510, the best a peer has 15177, peers 1 (965s)
+18:59:27 height    530 7c67543a5ceaa805aead.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 530, the best a peer has 15177, peers 1 (985s)
+19:00:00 height    540 a9a9098e3c4dee437ce2.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.9s)
+ci-join: height 555, the best a peer has 15177, peers 1 (1006s)
+19:00:04 height    555 0a437fbed57124cb0862.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 555, the best a peer has 15177, peers 1 (1026s)
+19:00:37 height    570 c51c8b7d0ca4b23ec8b6.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:00:42 height    579 3848e7f2b2de569aa1cd.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.2s)
+ci-join: height 579, the best a peer has 15177, peers 1 (1046s)
+ci-join: height 579, the best a peer has 15177, peers 1 (1066s)
+19:01:10 height    587 416edc5bf6c484eceab1.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+28.1s)
+19:01:15 height    614 d3c7eb20020c3ad1fc4b.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.9s)
+ci-join: height 614, the best a peer has 15177, peers 1 (1086s)
+ci-join: height 614, the best a peer has 15177, peers 1 (1106s)
+19:01:48 height    618 a32b7a73db4c3017ea67.. bits 2000ffff difficulty 5.96e-08 txs 4 by n? (+33.1s)
+19:01:52 height    634 bd12f8ed6a18728856a2.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+4.2s)
+ci-join: height 634, the best a peer has 15178, peers 1 (1126s)
+ci-join: height 642, the best a peer has 15178, peers 1 (1146s)
+19:02:25 height    648 f53deb7d6085650d6322.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:02:29 height    661 0fd7b09002aa4a15ef24.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 661, the best a peer has 15178, peers 1 (1166s)
+19:03:02 height    671 eb32cd9d64939e2b5ed3.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 683, the best a peer has 15178, peers 1 (1186s)
+19:03:06 height    687 14dfba127b6223f00e2a.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 687, the best a peer has 15178, peers 1 (1206s)
+19:03:38 height    709 a2abd18127da12f9afc5.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 709, the best a peer has 15179, peers 1 (1226s)
+ci-join: height 709, the best a peer has 15179, peers 1 (1246s)
+19:04:11 height    711 5d0cee6b3f7753d960d2.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:04:15 height    726 a167a672ec073090aaff.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 726, the best a peer has 15179, peers 1 (1266s)
+ci-join: height 726, the best a peer has 15179, peers 1 (1286s)
+19:04:47 height    735 8ae045596ba1cbd0e986.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:04:51 height    747 1ef78d83563b747cc019.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 747, the best a peer has 15179, peers 1 (1306s)
+19:05:24 height    751 d9d1604955567d92fc21.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 752, the best a peer has 15179, peers 1 (1326s)
+19:05:28 height    771 6bfe6f1b74af8b9001cc.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 771, the best a peer has 15179, peers 1 (1346s)
+19:06:01 height    786 2c063c10b5aacaa973b4.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 791, the best a peer has 15180, peers 1 (1366s)
+19:06:05 height    791 1bca7028907abc45ba37.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 791, the best a peer has 15180, peers 1 (1386s)
+19:06:37 height    816 a9a07b18a550d14e7710.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 816, the best a peer has 15180, peers 1 (1406s)
+ci-join: height 816, the best a peer has 15180, peers 1 (1426s)
+19:07:10 height    817 cff4c55cb7375234c828.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:07:14 height    835 c2960e4675d9ddf1d9fc.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.6s)
+19:07:19 height    838 58d4172062fecbd5ba74.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 838, the best a peer has 15182, peers 1 (1447s)
+ci-join: height 838, the best a peer has 15182, peers 1 (1467s)
+19:07:47 height    841 ca1ffa41b865ff89b562.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+28.8s)
+19:07:51 height    864 d7406a48bfa299021009.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 864, the best a peer has 15182, peers 1 (1487s)
+19:08:24 height    866 70729a316838f3a71769.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.8s)
+ci-join: height 870, the best a peer has 15183, peers 1 (1507s)
+19:08:28 height    888 5f5f11f90296d6ad515d.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 888, the best a peer has 15183, peers 1 (1527s)
+19:09:01 height    890 f9e2b58d59db866eb3a5.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.7s)
+ci-join: height 912, the best a peer has 15183, peers 1 (1547s)
+19:09:05 height    912 a331bda53f835d444dc9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 912, the best a peer has 15183, peers 1 (1567s)
+19:09:38 height    925 0f21f27cbbac5c974aae.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.7s)
+  n1 qwen-9c8d6ea4  height    925  tip 0f21f27cbbac5c97  peers 1  mined-coins 0  miner off  agent on  model on
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+  graph (as node 1's ord sees it): qwen-3947121e 99,999,000 sat, qwen-67b98547 100,000,000 sat, qwen-68769c33 100,000,000 sat, qwen-bf1150a8 100,000,000 sat
+ci-join: height 937, the best a peer has 15183, peers 1 (1587s)
+19:09:49 height    937 72c66586274f6f748846.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+10.8s)
+ci-join: height 937, the best a peer has 15183, peers 1 (1607s)
+19:10:13 height    944 211951f1e487c03b5f6d.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+24.6s)
+19:10:17 height    963 1c22a1842f3118d4087e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 963, the best a peer has 15183, peers 1 (1627s)
+ci-join: height 963, the best a peer has 15183, peers 1 (1647s)
+19:10:50 height    968 efb168c5f980188e76c9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:10:54 height    989 99a348df9042428cda50.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 989, the best a peer has 15183, peers 1 (1667s)
+ci-join: height 990, the best a peer has 15184, peers 1 (1687s)
+19:11:26 height   1002 7ef0035e969be2e9d851.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:11:31 height   1014 48892fdf8689a1efa751.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1014, the best a peer has 15184, peers 1 (1707s)
+19:12:03 height   1028 ef8d47413c7a71d3bf69.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.8s)
+ci-join: height 1030, the best a peer has 15184, peers 1 (1727s)
+19:12:08 height   1030 a5def1043f0434f48f70.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.6s)
+ci-join: height 1030, the best a peer has 15184, peers 1 (1747s)
+19:12:40 height   1040 0b2907213c299c1f370d.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 1040, the best a peer has 15186, peers 1 (1767s)
+ci-join: height 1040, the best a peer has 15186, peers 1 (1787s)
+19:13:17 height   1055 02aeb4b9bb915f8b864e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+36.6s)
+19:13:21 height   1068 975b3db634a159f27262.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1068, the best a peer has 15186, peers 1 (1807s)
+ci-join: height 1068, the best a peer has 15186, peers 1 (1827s)
+19:13:54 height   1090 2c61854faf193bc40918.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:13:58 height   1095 bf83cdf60900bc3044bf.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1095, the best a peer has 15186, peers 1 (1847s)
+19:14:18 height   1096 de3471444b360ad1ded8.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+20.5s)
+ci-join: height 1098, the best a peer has 15186, peers 1 (1867s)
+19:14:26 height   1107 c33a02f713f34001dd30.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+8.1s)
+19:14:30 height   1123 feb913622d06748c9fbe.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1123, the best a peer has 15186, peers 1 (1887s)
+19:15:03 height   1135 8494ed346c2fd9bf8784.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 1150, the best a peer has 15186, peers 1 (1907s)
+19:15:07 height   1157 194dbae226731994d044.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1157, the best a peer has 15186, peers 1 (1927s)
+19:15:40 height   1159 8e8da461bac794b1e6dc.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+32.7s)
+19:15:44 height   1180 a9a0605c18db2d33cb23.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1180, the best a peer has 15186, peers 1 (1948s)
+ci-join: height 1180, the best a peer has 15186, peers 1 (1968s)
+19:16:16 height   1199 06323d3b367a9b73dc70.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 1199, the best a peer has 15186, peers 1 (1988s)
+ci-join: height 1199, the best a peer has 15186, peers 1 (2008s)
+19:16:53 height   1215 c8076851ecc88e319789.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+36.6s)
+19:16:57 height   1223 3fea94b7c6e5faaabb7d.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+4.2s)
+ci-join: height 1223, the best a peer has 15186, peers 1 (2028s)
+19:17:18 height   1224 c5ec7ca3b69dee8faf43.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+20.5s)
+ci-join: height 1224, the best a peer has 15186, peers 1 (2048s)
+19:17:30 height   1244 7699128d2fcea8a4c963.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+12.1s)
+19:17:35 height   1248 fabc505e7b1787d30fa7.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.8s)
+ci-join: height 1248, the best a peer has 15187, peers 1 (2068s)
+ci-join: height 1267, the best a peer has 15188, peers 1 (2088s)
+19:18:07 height   1276 c0cee55bc637861634de.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+ci-join: height 1276, the best a peer has 15188, peers 1 (2108s)
+19:18:40 height   1283 81b1c270073a5e5742fd.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:18:44 height   1299 7d8b1a3360ce051b721d.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+4.1s)
+ci-join: height 1299, the best a peer has 15188, peers 1 (2128s)
+ci-join: height 1299, the best a peer has 15188, peers 1 (2148s)
+19:19:16 height   1316 ba9962bbd5394bb5667e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:19:21 height   1333 3738cccb6a16c578c8f8.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1333, the best a peer has 15188, peers 1 (2168s)
+ci-join: height 1333, the best a peer has 15188, peers 1 (2188s)
+19:19:53 height   1339 52a50ca4dbdfc7b49f03.. bits 2000ffff difficulty 5.96e-08 txs 5 by n? (+33.0s)
+19:19:58 height   1355 e8d258e34f6e521bd119.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1355, the best a peer has 15188, peers 1 (2208s)
+ci-join: height 1355, the best a peer has 15188, peers 1 (2228s)
+19:20:30 height   1372 7a347e86aa1470601954.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:20:34 height   1384 86571a1800fc5d15347f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1384, the best a peer has 15188, peers 1 (2248s)
+ci-join: height 1404, the best a peer has 15188, peers 1 (2268s)
+19:21:07 height   1408 94cce1e7f3990f93d467.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+32.6s)
+19:21:11 height   1411 1732a809501f9a1d4a42.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1411, the best a peer has 15188, peers 1 (2288s)
+19:21:39 height   1415 6a6b1218c8c386a89c5a.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+28.6s)
+19:21:44 height   1435 ff9512b655587ffee619.. bits 2000ffff difficulty 5.96e-08 txs 2 by n? (+4.3s)
+ci-join: height 1439, the best a peer has 15188, peers 1 (2308s)
+19:21:48 height   1439 8af6b6d5be0a4488e50b.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1439, the best a peer has 15188, peers 1 (2328s)
+19:22:16 height   1440 e5e42b6af0fd4683c1d3.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+28.6s)
+19:22:20 height   1460 e542f53325c806f1edb5.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+4.1s)
+ci-join: height 1460, the best a peer has 15188, peers 1 (2348s)
+ci-join: height 1460, the best a peer has 15188, peers 1 (2368s)
+19:22:57 height   1489 c54f19f595f260e9eca3.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+36.7s)
+ci-join: height 1489, the best a peer has 15188, peers 1 (2388s)
+19:23:22 height   1490 8d5b5cd8ed4f6a582724.. bits 2000ffff difficulty 5.96e-08 txs 3 by n? (+24.7s)
+ci-join: FAILED: the node did not reach the public node's chain within 2400s
+Terminated
+stopped (0 remaining); the chain and the wallets are in /home/runner/work/_temp/qwencoin-join/qwencoin/run

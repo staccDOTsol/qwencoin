@@ -1,0 +1,111 @@
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 35ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 232 files:   0%|          | 0/232 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 232 files:   0%|          | 1/232 [00:00<00:27,  8.28it/s]Fetching 232 files:   3%|▎         | 6/232 [00:00<00:08, 27.96it/s]Fetching 232 files:   6%|▌         | 14/232 [00:00<00:04, 48.60it/s]Fetching 232 files:   9%|▉         | 22/232 [00:00<00:03, 59.13it/s]Fetching 232 files:  13%|█▎        | 30/232 [00:00<00:03, 65.99it/s]Fetching 232 files:  16%|█▋        | 38/232 [00:00<00:02, 68.85it/s]Fetching 232 files:  19%|█▉        | 45/232 [00:00<00:02, 66.20it/s]Fetching 232 files:  22%|██▏       | 52/232 [00:00<00:02, 64.15it/s]Fetching 232 files:  25%|██▌       | 59/232 [00:01<00:02, 62.55it/s]Fetching 232 files:  28%|██▊       | 66/232 [00:01<00:02, 61.32it/s]Fetching 232 files:  31%|███▏      | 73/232 [00:01<00:02, 63.50it/s]Fetching 232 files:  34%|███▍      | 80/232 [00:01<00:02, 55.94it/s]Fetching 232 files:  37%|███▋      | 86/232 [00:01<00:02, 56.46it/s]Fetching 232 files:  40%|███▉      | 92/232 [00:01<00:02, 57.19it/s]Fetching 232 files:  43%|████▎     | 99/232 [00:01<00:02, 55.85it/s]Fetching 232 files:  46%|████▌     | 106/232 [00:01<00:02, 54.08it/s]Fetching 232 files:  48%|████▊     | 112/232 [00:02<00:02, 46.28it/s]Fetching 232 files:  51%|█████     | 118/232 [00:02<00:02, 45.13it/s]Fetching 232 files:  53%|█████▎    | 124/232 [00:02<00:02, 47.01it/s]Fetching 232 files:  56%|█████▌    | 129/232 [00:02<00:02, 44.72it/s]Fetching 232 files:  58%|█████▊    | 134/232 [00:02<00:02, 43.76it/s]Fetching 232 files:  60%|█████▉    | 139/232 [00:02<00:02, 42.12it/s]Fetching 232 files:  62%|██████▏   | 144/232 [00:02<00:02, 40.21it/s]Fetching 232 files:  65%|██████▍   | 150/232 [00:02<00:02, 38.87it/s]Fetching 232 files:  67%|██████▋   | 156/232 [00:03<00:01, 39.83it/s]Fetching 232 files:  70%|██████▉   | 162/232 [00:03<00:01, 42.18it/s]Fetching 232 files:  72%|███████▏  | 168/232 [00:03<00:01, 38.35it/s]Fetching 232 files:  75%|███████▌  | 174/232 [00:03<00:01, 42.03it/s]Fetching 232 files:  77%|███████▋  | 179/232 [00:03<00:01, 37.03it/s]Fetching 232 files:  79%|███████▉  | 183/232 [00:03<00:01, 34.79it/s]Fetching 232 files:  81%|████████  | 187/232 [00:04<00:01, 26.61it/s]Fetching 232 files:  82%|████████▏ | 190/232 [00:04<00:02, 20.89it/s]Fetching 232 files:  83%|████████▎ | 193/232 [00:04<00:01, 21.92it/s]Fetching 232 files:  84%|████████▍ | 196/232 [00:04<00:02, 14.66it/s]Fetching 232 files:  87%|████████▋ | 202/232 [00:05<00:01, 20.01it/s]Fetching 232 files:  90%|████████▉ | 208/232 [00:05<00:00, 25.04it/s]Fetching 232 files:  92%|█████████▏| 214/232 [00:05<00:00, 29.79it/s]Fetching 232 files:  95%|█████████▍| 220/232 [00:05<00:00, 35.30it/s]Fetching 232 files:  97%|█████████▋| 225/232 [00:05<00:00, 36.06it/s]Fetching 232 files: 100%|█████████▉| 231/232 [00:11<00:00,  2.79it/s]Fetching 232 files: 100%|██████████| 232/232 [00:11<00:00, 19.55it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-05 06:31:31 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 107G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 213ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 1.49s
+Installed 16 packages in 576ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 77 ms; one SHA-256 in the circuit's executor 8.4 ms; one fsync 0.5 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+06:31:43 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+06:31:47 nodes answer; heights [0]
+06:31:48 ord 1 has indexed its node's chain
+06:31:51 n1's wallet is ready; it mines to bc1pfctktz2l45d9zykep7ejpwyvrefgrjuw3taf9c6x3jt8kwnpq0jshgjpdj
+06:31:51 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+06:31:51 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+06:31:52 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+06:31:52 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+06:31:52 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-9bf5d390  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-9bf5d390  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-05 06:31:59, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+06:32:01 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+  n1 qwen-9bf5d390  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+06:45:30 height     16 4a2856274c0d558c0fc9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+809.2s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+06:51:10 height     32 8bb15c726bd03cc0b71f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+340.2s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+06:56:33 height     48 07703d148d659c6d6658.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+322.8s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+07:01:58 height     64 aab195d088df143d8f9e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+325.7s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+07:07:21 height     80 37025d8f8251f7222427.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+323.0s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+07:12:21 height     96 94c55c532787a21dc4cb.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+299.4s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t

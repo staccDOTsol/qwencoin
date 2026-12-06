@@ -1,0 +1,15 @@
+06:49:51 n1 loading qwen08-sha (2 threads); spending limit: 100000000; temperature of its wording: 0.8
+06:49:53 n1 loaded; the functions in its template: ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions']
+06:49:53 n1 its wallet has 0 outputs: the node lists them in 0.0s, `ord wallet balance` takes 0s
+06:49:53 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:50:23 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:50:54 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:51:32 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:52:10 n1 height 112: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:52:42 n1 height 288: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:53:13 n1 height 480: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:53:44 n1 height 672: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:54:15 n1 height 870: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:54:46 n1 height 1073: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:55:18 n1 height 1278: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+06:55:52 n1 height 1476: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)

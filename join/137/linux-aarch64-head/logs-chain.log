@@ -1,0 +1,22 @@
+06:31:25 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+06:31:26 nodes answer; heights [0]
+06:31:27 ord 1 has indexed its node's chain
+06:31:28 n1's wallet is ready; it mines to bc1pkh6j8aufclts7cgw8pd4zgq32fqac509fl5nlw84zt7hj8m6e9ns8wfnqm
+06:31:28 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+06:31:28 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+06:31:29 fun: hashfun v0.2.0 is in /home/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+06:31:29 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+06:31:29 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-3ad58bb2  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+06:49:48 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+06:49:48 nodes answer; heights [96]
+06:49:50 ord 1 has indexed its node's chain
+06:49:50 n1's wallet is ready; it mines to bc1pkh6j8aufclts7cgw8pd4zgq32fqac509fl5nlw84zt7hj8m6e9ns8wfnqm
+06:49:50 each node's model (qwen08-sha) is loading or running
+06:49:51 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+06:49:51 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-3ad58bb2  height     96  tip 94c55c532787a21d  peers 1  mined-coins 0  miner off  agent on  model on
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now

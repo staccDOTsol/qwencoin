@@ -1,0 +1,797 @@
+#!/usr/bin/env python3
+"""OpenRouter-compatible hosted gateway (/v1 + WS /v1/stream + outbound worker pool + web funnel).
+
+Works both standalone (`create_hosted_gateway`) and mounted inside `tools/web.py` on a single port.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import select
+import sys
+import tempfile
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from .billing import (
+    DEFAULT_BASE_POW_BITS,
+    DEFAULT_SPOT_SATS,
+    FREE_TIER_MAX_TOKENS,
+    AdaptivePoWGate,
+    PaymentLedger,
+    build_402_payload,
+)
+from .catalog import HERO_TIERS, ModelTierSpec
+from .web_pages import render_buzz_html, render_home_html, render_lab_html, render_run_sh
+from .worker_pool import WorkerPool
+from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
+
+CORS_ALLOW_HEADERS = (
+    "Accept, Content-Type, Authorization, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
+    "X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token, "
+    "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id"
+)
+CORS_EXPOSE_HEADERS = (
+    "WWW-Authenticate, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
+    "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Receipt-Id"
+)
+GATEWAY_HTML_CSP = (
+    "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self' ws: wss: https://huggingface.co http://127.0.0.1:*; "
+    "base-uri 'none'; form-action 'self'"
+)
+
+
+def _default_catalog() -> dict[str, ModelTierSpec]:
+    return {t.repo_id: t for t in HERO_TIERS}
+
+
+class HostedGatewayApp:
+    def __init__(
+        self,
+        *,
+        db_path: Path | None = None,
+        public_base_url: str = "https://aichat.fyi",
+        base_pow_bits: int = DEFAULT_BASE_POW_BITS,
+        spot_sats: int = DEFAULT_SPOT_SATS,
+        http_upstreams: dict[str, str] | None = None,
+        allow_test_settle: bool = False,
+    ) -> None:
+        self.public_base_url = public_base_url.rstrip("/")
+        self.spot_sats = int(spot_sats)
+        self.catalog = _default_catalog()
+        self.default_model_id = HERO_TIERS[1].repo_id  # staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF
+        self.pow_gate = AdaptivePoWGate(base_bits=base_pow_bits)
+        eff_db = db_path or (Path(tempfile.gettempdir()) / "qwencoin_hosted_gateway.db")
+        self.ledger = PaymentLedger(eff_db)
+        self.pool = WorkerPool(http_upstreams=http_upstreams)
+        self.allow_test_settle = allow_test_settle
+
+    def resolve_model(self, requested: str | None) -> ModelTierSpec:
+        req = (requested or "").strip()
+        if req in self.catalog:
+            return self.catalog[req]
+        low = req.lower()
+        for k, spec in self.catalog.items():
+            if k.lower() == low:
+                return spec
+        return self.catalog[self.default_model_id]
+
+    def list_models_payload(self) -> list[dict[str, Any]]:
+        now = int(time.time())
+        out = []
+        for spec in HERO_TIERS:
+            out.append(
+                {
+                    "id": spec.repo_id,
+                    "object": "model",
+                    "created": now,
+                    "owned_by": "staccs",
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "llama_cmd": spec.llama_cmd,
+                    "ram_gb": spec.min_ram_gb,
+                    "gguf_size_gib": spec.gguf_size_gib,
+                    "quant": spec.quant,
+                    "spot_sats": self.spot_sats,
+                    "free_max_tokens": FREE_TIER_MAX_TOKENS,
+                    "live_workers": self.pool.live_worker_count_for(spec.repo_id),
+                }
+            )
+        return out
+
+    def health_payload(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "service": "qwencoin-hosted-gateway",
+            "version": "0.2.0",
+            "pool": self.pool.stats(),
+            "models_count": len(HERO_TIERS),
+            "free_max_tokens": FREE_TIER_MAX_TOKENS,
+            "spot_sats": self.spot_sats,
+        }
+
+    def authorize_request(
+        self,
+        *,
+        client_ip: str,
+        requested_max_tokens: int | None,
+        auth_header: str = "",
+        pow_raw: str | dict[str, Any] | None = None,
+        preimage_hex: str = "",
+        payment_token: str = "",
+        spec: ModelTierSpec,
+    ) -> tuple[bool, dict[str, Any]]:
+        """Authorize via L402 paid invoice OR adaptive PoW free tier; otherwise return dual-door 402 payload."""
+        eff_auth = (auth_header or "").strip()
+        eff_pre = (preimage_hex or "").strip()
+        ptok = (payment_token or "").strip()
+        if ptok and not eff_pre and not eff_auth.lower().startswith(("l402 ", "lsat ")):
+            if ptok.lower().startswith(("l402 ", "lsat ")):
+                eff_auth = ptok
+            elif ":" in ptok:
+                eff_auth = f"L402 {ptok}"
+            else:
+                eff_pre = ptok
+
+        # 1. Paid LN BOLT11 / L402 rail (supports full max_tokens)
+        if eff_pre or eff_auth.lower().startswith(("l402 ", "lsat ")):
+            ok_p, reason_p, paid_sats = self.ledger.verify_and_consume_l402(
+                auth_header=eff_auth,
+                preimage_hex=eff_pre,
+                min_sats=self.spot_sats,
+            )
+            if ok_p:
+                eff_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else 2048
+                return True, {"rail": "ln_l402", "cost_sats": paid_sats, "max_tokens": min(eff_mt, 4096)}
+            inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} paid turn")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            return False, build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason=reason_p,
+            )
+
+        # 2. Adaptive PoW free tier (capped at FREE_TIER_MAX_TOKENS=512)
+        if pow_raw:
+            ok_w, reason_w = self.pow_gate.verify_and_consume(client_ip, pow_raw)
+            if ok_w:
+                req_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else FREE_TIER_MAX_TOKENS
+                return True, {"rail": "x402_qwork_pow", "cost_sats": 0, "max_tokens": min(req_mt, FREE_TIER_MAX_TOKENS)}
+            inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} turn")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            return False, build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason=reason_w,
+            )
+
+        # 3. Unpaid / missing PoW -> HTTP 402 dual-door HF graduation payload
+        inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} turn")
+        ch = self.pow_gate.issue_challenge(client_ip)
+        return False, build_402_payload(
+            hf_repo=spec.repo_id,
+            llama_cmd=spec.llama_cmd,
+            invoice=inv,
+            pow_challenge=ch,
+            reason="Provide X-Qwencoin-Work micro-PoW for free tier (<=512 tokens), top up via LN BOLT11/L402, or run locally for $0 via Hugging Face.",
+        )
+
+    # --- Reusable BaseHTTPRequestHandler mount methods (used by both standalone server and tools/web.py) ---
+
+    @staticmethod
+    def _client_ip(handler: BaseHTTPRequestHandler) -> str:
+        xff = str(handler.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        return xff or (handler.client_address[0] if handler.client_address else "127.0.0.1")
+
+    @staticmethod
+    def _send_cors(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_header("Access-Control-Allow-Origin", "*")
+        handler.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+        handler.send_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
+        handler.send_header("Access-Control-Expose-Headers", CORS_EXPOSE_HEADERS)
+
+    def _send_json(
+        self,
+        handler: BaseHTTPRequestHandler,
+        code: int,
+        obj: Any,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        handler.close_connection = True
+        handler.send_response(code)
+        self._send_cors(handler)
+        handler.send_header("Content-Type", "application/json; charset=utf-8")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        handler.send_header("Connection", "close")
+        for k, v in (extra_headers or {}).items():
+            handler.send_header(k, v)
+        handler.end_headers()
+        if getattr(handler, "command", "GET") != "HEAD":
+            handler.wfile.write(body)
+            handler.wfile.flush()
+
+    def _send_text(
+        self,
+        handler: BaseHTTPRequestHandler,
+        code: int,
+        text: str,
+        content_type: str,
+    ) -> None:
+        body = text.encode("utf-8")
+        handler.close_connection = True
+        handler.send_response(code)
+        self._send_cors(handler)
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        if content_type.startswith("text/html"):
+            handler.send_header("Content-Security-Policy", GATEWAY_HTML_CSP)
+            handler.send_header("Referrer-Policy", "no-referrer")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        if getattr(handler, "command", "GET") != "HEAD":
+            handler.wfile.write(body)
+            handler.wfile.flush()
+
+    @staticmethod
+    def _read_json(handler: BaseHTTPRequestHandler) -> tuple[dict[str, Any] | None, str | None]:
+        try:
+            clen = int(handler.headers.get("Content-Length") or "0")
+        except ValueError:
+            return None, "invalid_content_length"
+        if clen < 0 or clen > (4 << 20):
+            return None, "payload_too_large"
+        raw = handler.rfile.read(clen) if clen else b"{}"
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except json.JSONDecodeError:
+            return None, "invalid_json"
+        if not isinstance(parsed, dict):
+            return None, "json_object_required"
+        return parsed, None
+
+    def handle_http_options(self, handler: BaseHTTPRequestHandler) -> None:
+        handler.close_connection = True
+        handler.send_response(204)
+        self._send_cors(handler)
+        handler.send_header("Content-Length", "0")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+
+    def handle_ws_upgrade(self, handler: BaseHTTPRequestHandler, path: str) -> bool:
+        """Handle WebSocket upgrade on `/v1/stream` and `/v1/workers/connect`. Returns True if handled."""
+        if path not in ("/v1/stream", "/v1/workers/connect"):
+            return False
+        handler.close_connection = True
+        upgrade = str(handler.headers.get("Upgrade") or "").strip().lower()
+        key = str(handler.headers.get("Sec-WebSocket-Key") or "").strip()
+        if getattr(handler, "command", "GET") != "GET" or upgrade != "websocket" or not key:
+            self._send_json(
+                handler,
+                426,
+                {"error": "websocket_upgrade_required", "message": "WebSocket upgrade required"},
+                extra_headers={"Upgrade": "websocket"},
+            )
+            return True
+        ws = accept_websocket_handshake(handler)
+        if ws is None:
+            return True
+        if path == "/v1/stream":
+            self._handle_ws_client_stream(handler, ws)
+        else:
+            self.pool.handle_worker_connection(ws)
+        return True
+
+    def handle_http_get(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
+        """Handle GET/HEAD routes owned by hosted_gateway. Returns True if handled."""
+        p = path if path is not None else urllib.parse.urlparse(handler.path).path
+
+        if p in ("/v1/stream", "/v1/workers/connect"):
+            return self.handle_ws_upgrade(handler, p)
+
+        if p in ("/health", "/v1/health"):
+            self._send_json(handler, 200, self.health_payload())
+            return True
+
+        if p == "/v1/models":
+            self._send_json(handler, 200, {"object": "list", "data": self.list_models_payload()})
+            return True
+
+        if p == "/v1/pow-challenge":
+            self._send_json(handler, 200, self.pow_gate.issue_challenge(self._client_ip(handler)))
+            return True
+
+        if p in ("/", "/index.html"):
+            self._send_text(
+                handler,
+                200,
+                render_home_html(self.list_models_payload(), public_base_url=self.public_base_url),
+                "text/html; charset=utf-8",
+            )
+            return True
+
+        if p == "/buzz":
+            self._send_text(
+                handler,
+                200,
+                render_buzz_html(public_base_url=self.public_base_url),
+                "text/html; charset=utf-8",
+            )
+            return True
+
+        if p == "/lab":
+            self._send_text(
+                handler,
+                200,
+                render_lab_html(public_base_url=self.public_base_url),
+                "text/html; charset=utf-8",
+            )
+            return True
+
+        if p == "/run.sh":
+            self._send_text(handler, 200, render_run_sh(), "text/x-shellscript; charset=utf-8")
+            return True
+
+        return False
+
+    def handle_http_post(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
+        """Handle POST `/v1/*` routes owned by hosted_gateway. Returns True if handled."""
+        p = path if path is not None else urllib.parse.urlparse(handler.path).path
+        if p not in ("/v1/chat/completions", "/v1/invoices", "/v1/invoices/settle"):
+            return False
+
+        body, err = self._read_json(handler)
+        if err is not None or body is None:
+            self._send_json(handler, 400, {"ok": False, "error": err or "invalid_json"})
+            return True
+
+        if p == "/v1/invoices":
+            amt = int(body.get("amount_sats") or self.spot_sats)
+            memo = str(body.get("memo") or "aichat.fyi inference")
+            inv = self.ledger.create_invoice(amt, memo=memo)
+            self._send_json(handler, 200, {"ok": True, "invoice": inv})
+            return True
+
+        if p == "/v1/invoices/settle":
+            if not self.allow_test_settle:
+                self._send_json(handler, 403, {"ok": False, "error": "test_settlement_disabled"})
+                return True
+            ph = str(body.get("payment_hash") or "").strip()
+            settled = self.ledger.settle_invoice_for_test(ph)
+            if settled is None:
+                self._send_json(handler, 404, {"ok": False, "error": "invoice_not_found"})
+                return True
+            self._send_json(handler, 200, {"ok": True, "settled": settled})
+            return True
+
+        self._handle_http_chat(handler, body)
+        return True
+
+    def _handle_http_chat(self, handler: BaseHTTPRequestHandler, req: dict[str, Any]) -> None:
+        client_ip = self._client_ip(handler)
+        spec = self.resolve_model(str(req.get("model") or ""))
+        messages = req.get("messages")
+        if not isinstance(messages, list) or not messages:
+            self._send_json(handler, 400, {"error": "messages list is required"})
+            return
+
+        raw_mt = req.get("max_tokens")
+        req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
+        ok_auth, auth_res = self.authorize_request(
+            client_ip=client_ip,
+            requested_max_tokens=req_mt,
+            auth_header=str(handler.headers.get("Authorization") or ""),
+            pow_raw=handler.headers.get("X-Qwencoin-Work") or req.get("pow"),
+            preimage_hex=str(handler.headers.get("X-Aichat-Preimage") or req.get("preimage") or ""),
+            payment_token=str(
+                handler.headers.get("X-Payment-Token")
+                or handler.headers.get("X-Aichat-Payment-Token")
+                or req.get("payment_token")
+                or ""
+            ),
+            spec=spec,
+        )
+        if not ok_auth:
+            hdrs = {
+                "WWW-Authenticate": auth_res["invoice"]["l402_header"],
+                "X-Qwencoin-HF-Repo": spec.repo_id,
+                "X-Qwencoin-Run-Local": spec.local_cmd,
+            }
+            self._send_json(handler, 402, auth_res, extra_headers=hdrs)
+            return
+
+        if not self.pow_gate.try_acquire_ip_slot(client_ip):
+            self._send_json(
+                handler,
+                429,
+                {"error": "too_many_concurrent_requests", "local_cmd": spec.local_cmd, "hf_repo": spec.repo_id},
+            )
+            return
+
+        try:
+            worker_id, ev_iter = self.pool.stream_chat(
+                model_id=spec.repo_id,
+                messages=messages,
+                max_tokens=int(auth_res["max_tokens"]),
+                temperature=req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None,
+                tools=req.get("tools") if isinstance(req.get("tools"), list) else None,
+            )
+        except RuntimeError as exc:
+            self.pow_gate.release_ip_slot(client_ip)
+            self._send_json(
+                handler,
+                503,
+                {
+                    "error": str(exc),
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                },
+            )
+            return
+
+        stream = bool(req.get("stream", False))
+        cid = f"chatcmpl-hgw-{int(time.time() * 1000)}"
+        rail = str(auth_res["rail"])
+        cost_sats = int(auth_res["cost_sats"])
+
+        try:
+            if stream:
+                receipt_stub = self.ledger.record_receipt(
+                    model=spec.repo_id,
+                    hf_repo=spec.repo_id,
+                    rail=rail,
+                    cost_sats=cost_sats,
+                    worker_id=worker_id,
+                )
+                handler.close_connection = True
+                handler.send_response(200)
+                self._send_cors(handler)
+                handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                handler.send_header("Cache-Control", "no-cache")
+                handler.send_header("Connection", "close")
+                handler.send_header("X-Qwencoin-HF-Repo", spec.repo_id)
+                handler.send_header("X-Qwencoin-Run-Local", spec.local_cmd)
+                handler.send_header("X-Aichat-Rail", rail)
+                handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
+                handler.send_header("X-Aichat-Receipt-Id", receipt_stub["receipt_id"])
+                handler.end_headers()
+                for ev in ev_iter:
+                    et = str(ev.get("type") or "")
+                    if et == "delta":
+                        chunk = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": spec.repo_id,
+                            "choices": [{"index": 0, "delta": {"content": str(ev.get("content") or "")}, "finish_reason": None}],
+                        }
+                        handler.wfile.write(("data: " + json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
+                        handler.wfile.flush()
+                    elif et == "done":
+                        fin = {
+                            "id": cid,
+                            "object": "chat.completion.chunk",
+                            "created": int(time.time()),
+                            "model": spec.repo_id,
+                            "choices": [{"index": 0, "delta": {}, "finish_reason": str(ev.get("finish_reason") or "stop")}],
+                        }
+                        handler.wfile.write(("data: " + json.dumps(fin, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
+                        handler.wfile.write(b"data: [DONE]\n\n")
+                        handler.wfile.flush()
+                        break
+                    elif et == "error":
+                        err_chunk = {"error": {"message": str(ev.get("error") or "worker_error")}}
+                        handler.wfile.write(("data: " + json.dumps(err_chunk, ensure_ascii=False) + "\n\ndata: [DONE]\n\n").encode("utf-8"))
+                        handler.wfile.flush()
+                        break
+                return
+
+            # Non-streaming response
+            parts: list[str] = []
+            finish_reason = "stop"
+            usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            for ev in ev_iter:
+                et = str(ev.get("type") or "")
+                if et == "delta":
+                    parts.append(str(ev.get("content") or ""))
+                elif et == "done":
+                    finish_reason = str(ev.get("finish_reason") or "stop")
+                    if isinstance(ev.get("usage"), dict):
+                        usage = ev["usage"]
+                    break
+                elif et == "error":
+                    self._send_json(handler, 502, {"error": str(ev.get("error") or "worker_error")})
+                    return
+
+            receipt = self.ledger.record_receipt(
+                model=spec.repo_id,
+                hf_repo=spec.repo_id,
+                rail=rail,
+                cost_sats=cost_sats,
+                worker_id=worker_id,
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+            )
+            resp_obj = {
+                "id": cid,
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": spec.repo_id,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "".join(parts)},
+                        "finish_reason": finish_reason,
+                    }
+                ],
+                "usage": usage,
+                "qwencoin": {
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "receipt": receipt,
+                },
+            }
+            self._send_json(
+                handler,
+                200,
+                resp_obj,
+                extra_headers={
+                    "X-Qwencoin-HF-Repo": spec.repo_id,
+                    "X-Qwencoin-Run-Local": spec.local_cmd,
+                    "X-Aichat-Rail": rail,
+                    "X-Aichat-Cost-Sats": str(cost_sats),
+                    "X-Aichat-Receipt-Id": receipt["receipt_id"],
+                },
+            )
+        finally:
+            self.pow_gate.release_ip_slot(client_ip)
+
+    def _handle_ws_client_stream(self, handler: BaseHTTPRequestHandler, ws: WSConnection) -> None:
+        """Buzz v1.0.11 `wss:` native WebSocket streaming protocol."""
+        client_ip = self._client_ip(handler)
+
+        def _ws_err(err_msg: str, **extra: Any) -> None:
+            ws.send_json({"type": "error", "error": err_msg, "message": err_msg, **extra})
+
+        try:
+            while True:
+                msg = ws.recv_json()
+                if not isinstance(msg, dict):
+                    continue
+                mtype = str(msg.get("type") or "")
+                if mtype == "ping":
+                    ws.send_json({"type": "pong", "ts": int(time.time())})
+                    continue
+                if mtype == "cancel":
+                    ws.send_json({"type": "cancelled", "ok": True})
+                    continue
+                if mtype == "pow_challenge":
+                    ws.send_json({"type": "pow_challenge", **self.pow_gate.issue_challenge(client_ip)})
+                    continue
+                if mtype != "chat":
+                    _ws_err(f"unsupported_message_type:{mtype}")
+                    continue
+
+                spec = self.resolve_model(str(msg.get("model") or ""))
+                messages = msg.get("messages")
+                if not isinstance(messages, list) or not messages:
+                    _ws_err("messages list is required")
+                    continue
+
+                raw_mt = msg.get("max_tokens")
+                req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
+                ok_auth, auth_res = self.authorize_request(
+                    client_ip=client_ip,
+                    requested_max_tokens=req_mt,
+                    auth_header=str(msg.get("authorization") or handler.headers.get("Authorization") or ""),
+                    pow_raw=msg.get("pow") or handler.headers.get("X-Qwencoin-Work"),
+                    preimage_hex=str(msg.get("preimage") or handler.headers.get("X-Aichat-Preimage") or ""),
+                    payment_token=str(
+                        msg.get("payment_token")
+                        or handler.headers.get("X-Payment-Token")
+                        or handler.headers.get("X-Aichat-Payment-Token")
+                        or ""
+                    ),
+                    spec=spec,
+                )
+                if not ok_auth:
+                    ws.send_json(
+                        {
+                            "type": "payment_required",
+                            "model": spec.repo_id,
+                            "invoice": auth_res["invoice"],
+                            "bolt11": auth_res["bolt11"],
+                            "amount_sats": auth_res["amount_sats"],
+                            "address": auth_res["address"],
+                            "bip21_uri": auth_res["bip21_uri"],
+                            "summary": auth_res["summary"],
+                            "reason": auth_res["reason"],
+                            "pow_challenge": auth_res["pow_challenge"],
+                            "hf_repo": spec.repo_id,
+                            "huggingface_url": spec.huggingface_url,
+                            "local_cmd": spec.local_cmd,
+                            "llama_cmd": spec.llama_cmd,
+                            "local_hf": auth_res["local_hf"],
+                            "doors": auth_res["doors"],
+                        }
+                    )
+                    continue
+
+                if not self.pow_gate.try_acquire_ip_slot(client_ip):
+                    _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
+                    continue
+
+                try:
+                    worker_id, ev_iter = self.pool.stream_chat(
+                        model_id=spec.repo_id,
+                        messages=messages,
+                        max_tokens=int(auth_res["max_tokens"]),
+                        temperature=msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None,
+                        tools=msg.get("tools") if isinstance(msg.get("tools"), list) else None,
+                    )
+                    ws.send_json(
+                        {
+                            "type": "meta",
+                            "route": "hosted_wss",
+                            "model": spec.repo_id,
+                            "hf_repo": spec.repo_id,
+                            "huggingface_url": spec.huggingface_url,
+                            "local_cmd": spec.local_cmd,
+                            "llama_cmd": spec.llama_cmd,
+                            "tier": spec.tier_id,
+                            "rail": str(auth_res["rail"]),
+                            "cost_sats": int(auth_res["cost_sats"]),
+                            "worker_id": worker_id,
+                        }
+                    )
+                    usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                    had_err = False
+                    cancelled = False
+                    for ev in ev_iter:
+                        try:
+                            rdy, _, _ = select.select([ws.sock], [], [], 0.0)
+                        except (OSError, ValueError):
+                            rdy = []
+                        if rdy:
+                            ctrl = ws.recv_json()
+                            if isinstance(ctrl, dict) and str(ctrl.get("type") or "") == "cancel":
+                                cancelled = True
+                                ws.send_json({"type": "cancelled", "ok": True})
+                                break
+                        et = str(ev.get("type") or "")
+                        if et == "delta":
+                            ws.send_json({"type": "delta", "content": str(ev.get("content") or "")})
+                        elif et == "done":
+                            if isinstance(ev.get("usage"), dict):
+                                usage = ev["usage"]
+                            break
+                        elif et == "error":
+                            had_err = True
+                            _ws_err(str(ev.get("error") or "worker_error"))
+                            break
+                    if not had_err and not cancelled:
+                        receipt = self.ledger.record_receipt(
+                            model=spec.repo_id,
+                            hf_repo=spec.repo_id,
+                            rail=str(auth_res["rail"]),
+                            cost_sats=int(auth_res["cost_sats"]),
+                            worker_id=worker_id,
+                            prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                            completion_tokens=int(usage.get("completion_tokens") or 0),
+                        )
+                        ws.send_json(
+                            {
+                                "type": "done",
+                                "receipt": receipt,
+                                "hf_repo": spec.repo_id,
+                                "huggingface_url": spec.huggingface_url,
+                                "local_cmd": spec.local_cmd,
+                                "llama_cmd": spec.llama_cmd,
+                            }
+                        )
+                except RuntimeError as exc:
+                    _ws_err(str(exc), hf_repo=spec.repo_id, local_cmd=spec.local_cmd)
+                finally:
+                    self.pow_gate.release_ip_slot(client_ip)
+        except (WebSocketClosed, OSError, json.JSONDecodeError):
+            pass
+        finally:
+            ws.close()
+
+
+def create_hosted_gateway(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8095,
+    db_path: Path | None = None,
+    public_base_url: str = "https://aichat.fyi",
+    base_pow_bits: int = DEFAULT_BASE_POW_BITS,
+    spot_sats: int = DEFAULT_SPOT_SATS,
+    http_upstreams: dict[str, str] | None = None,
+    allow_test_settle: bool = False,
+) -> tuple[ThreadingHTTPServer, HostedGatewayApp]:
+    app = HostedGatewayApp(
+        db_path=db_path,
+        public_base_url=public_base_url,
+        base_pow_bits=base_pow_bits,
+        spot_sats=spot_sats,
+        http_upstreams=http_upstreams,
+        allow_test_settle=allow_test_settle,
+    )
+
+    class GatewayHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            sys.stderr.write(f"[hosted-gw] {self.address_string()} " + (fmt % args) + "\n")
+            sys.stderr.flush()
+
+        def do_OPTIONS(self) -> None:
+            app.handle_http_options(self)
+
+        def do_HEAD(self) -> None:
+            if not app.handle_http_get(self):
+                app._send_json(self, 404, {"error": f"not_found: {urllib.parse.urlparse(self.path).path}"})
+
+        def do_GET(self) -> None:
+            if not app.handle_http_get(self):
+                app._send_json(self, 404, {"error": f"not_found: {urllib.parse.urlparse(self.path).path}"})
+
+        def do_POST(self) -> None:
+            if not app.handle_http_post(self):
+                app._send_json(self, 404, {"error": f"not_found: {urllib.parse.urlparse(self.path).path}"})
+
+    server = ThreadingHTTPServer((host, port), GatewayHandler)
+    server.daemon_threads = True
+    return server, app
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Standalone OpenRouter-compatible Qwencoin Hosted Gateway.")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8095)
+    ap.add_argument("--db-path", type=Path, default=None)
+    ap.add_argument("--public-base-url", default="https://aichat.fyi")
+    ap.add_argument("--base-pow-bits", type=int, default=DEFAULT_BASE_POW_BITS)
+    ap.add_argument("--spot-sats", type=int, default=DEFAULT_SPOT_SATS)
+    ap.add_argument("--http-upstream", default=None, help="Optional fallback HTTP OpenAI upstream URL for all models")
+    ap.add_argument("--allow-test-settle", action="store_true")
+    args = ap.parse_args(argv)
+
+    upstreams = {"*": args.http_upstream} if args.http_upstream else None
+    srv, _app = create_hosted_gateway(
+        host=args.host,
+        port=args.port,
+        db_path=args.db_path,
+        public_base_url=args.public_base_url,
+        base_pow_bits=args.base_pow_bits,
+        spot_sats=args.spot_sats,
+        http_upstreams=upstreams,
+        allow_test_settle=args.allow_test_settle,
+    )
+    print(f"[hosted-gw] listening on http://{args.host}:{srv.server_address[1]} (WS /v1/stream + /v1/workers/connect)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qwencoin"
+version = "0.2.0"
+description = "Unified local runner, hardware auto-sizer, weight-circuit verifier, and OpenRouter-compatible hosted gateway for staccs/* Qwencoin models on Hugging Face."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+circuits = ["numpy>=1.24"]
+
+[project.scripts]
+qwencoin = "qwencoin_runner.cli:main"
+qwencoin-gateway = "tools.hosted_gateway.server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["qwencoin_runner*", "tools", "tools.hosted_gateway*"]

@@ -64,6 +64,30 @@ try:
     import blob_transport  # noqa: E402
 except Exception:  # noqa: BLE001
     blob_transport = None
+try:
+    from tools.hosted_gateway.server import (  # noqa: E402
+        CORS_ALLOW_HEADERS as _HGW_CORS_ALLOW,
+        CORS_EXPOSE_HEADERS as _HGW_CORS_EXPOSE,
+        HostedGatewayApp,
+    )
+except Exception:  # noqa: BLE001
+    try:
+        from hosted_gateway.server import (  # noqa: E402
+            CORS_ALLOW_HEADERS as _HGW_CORS_ALLOW,
+            CORS_EXPOSE_HEADERS as _HGW_CORS_EXPOSE,
+            HostedGatewayApp,
+        )
+    except Exception:  # noqa: BLE001
+        HostedGatewayApp = None
+        _HGW_CORS_ALLOW = (
+            "Accept, Content-Type, Authorization, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
+            "X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token, "
+            "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id"
+        )
+        _HGW_CORS_EXPOSE = (
+            "WWW-Authenticate, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
+            "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Receipt-Id"
+        )
 
 SC_LOCK = threading.Lock()
 SC_CACHE = [None]
@@ -71,6 +95,29 @@ _FUN_SNAP = {"board": [], "coins": {}}
 EXCHANGE = [None]
 EXCHANGE_HUB = [None]
 ORACLE_HUB = [None]
+HOSTED_GATEWAY = [None]
+_HGW_LOCK = threading.Lock()
+
+
+def _init_hosted_gateway():
+    if HOSTED_GATEWAY[0] is not None or HostedGatewayApp is None:
+        return HOSTED_GATEWAY[0]
+    with _HGW_LOCK:
+        if HOSTED_GATEWAY[0] is not None:
+            return HOSTED_GATEWAY[0]
+        try:
+            up_url = (os.environ.get("QWEN_HOSTED_UPSTREAM") or "").strip()
+            upstreams = {"*": up_url} if up_url else None
+            pub_url = (os.environ.get("QWEN_PUBLIC_BASE_URL") or base() or "https://aichat.fyi").strip()
+            HOSTED_GATEWAY[0] = HostedGatewayApp(
+                db_path=net.RUN / "hosted_gateway" / "gateway.db",
+                public_base_url=pub_url,
+                http_upstreams=upstreams,
+                allow_test_settle=os.environ.get("QWEN_HOSTED_TEST_SETTLE", "0") == "1",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    return HOSTED_GATEWAY[0]
 
 
 def _init_exchange():
@@ -682,7 +729,7 @@ ORD_PREFIXES = {"static", "content", "preview", "inscription", "inscriptions", "
                 "child", "parent", "bounties", "faq", "input", "ordinal", "range", "update", "decode", "attributes",
                 "trending", "offers", "offer", "blockinfo", "sats", "address", "addresses"}
 RESERVED = {"graph", "post", "u", "ord", "fun", "mine", "infer", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "sitemap.xml",
-            "favicon.ico", "install.sh", "env"} | ORD_PREFIXES
+            "favicon.ico", "install.sh", "env", "v1", "buzz", "lab", "run.sh", "health"} | ORD_PREFIXES
 
 
 def slug(snap: dict, key: str):
@@ -7823,6 +7870,13 @@ class Handler(BaseHTTPRequestHandler):
             u = urlsplit(self.path)
             if u.path.startswith("/api/v1/"):
                 return self._exchange_api("POST", u)
+            if u.path.startswith("/v1/"):
+                gw = _init_hosted_gateway()
+                if gw is None:
+                    return self.send(503, json.dumps({"error": "hosted gateway unavailable"}), "application/json; charset=utf-8")
+                if gw.handle_http_post(self, u.path):
+                    return
+                return self.send(404, json.dumps({"error": f"not_found: {u.path}"}), "application/json; charset=utf-8")
             if u.path == "/fun" or u.path.startswith("/fun/"):
                 return self.fun(u)
             if u.path.rstrip("/") == "/graph/relay":
@@ -8157,8 +8211,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
-        for k, v in (("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, DELETE, OPTIONS"),
-                     ("Access-Control-Allow-Headers", "Accept, Content-Type, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE"), ("Content-Length", "0")):
+        for k, v in (
+            ("Access-Control-Allow-Origin", "*"),
+            ("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, DELETE, OPTIONS"),
+            ("Access-Control-Allow-Headers", _HGW_CORS_ALLOW),
+            ("Access-Control-Expose-Headers", _HGW_CORS_EXPOSE),
+            ("Content-Length", "0"),
+        ):
             self.send_header(k, v)
         self.end_headers()
 
@@ -8178,6 +8237,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(302, "", "text/plain; charset=utf-8", {"Location": "/fun/", "Cache-Control": "no-store"})
         if u.path == "/fun" or u.path.startswith("/fun/"):
             return self.fun(u)
+        if u.path in ("/v1/stream", "/v1/workers/connect"):
+            gw = _init_hosted_gateway()
+            if gw is None:
+                return self.send(503, "hosted gateway unavailable\n", "text/plain; charset=utf-8")
+            gw.handle_ws_upgrade(self, u.path)
+            return
+        if u.path in ("/", "/index.html", "/buzz", "/run.sh", "/health", "/v1/models", "/v1/pow-challenge", "/v1/health"):
+            gw = _init_hosted_gateway()
+            if gw is not None and gw.handle_http_get(self, u.path):
+                return
+        if u.path.rstrip("/") == "/lab":
+            if self.graph.snap is not None:
+                return self.send(200, home(self.graph, self.status_dir, parse_qs(u.query)), "text/html; charset=utf-8")
+            gw = _init_hosted_gateway()
+            if gw is not None and gw.handle_http_get(self, "/lab"):
+                return
         if u.path.startswith("/api/v1/"):
             return self._exchange_api("GET", u)
         if u.path == "/graph/tv-charts.js":
@@ -8575,6 +8650,7 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     NOTE[0] = Handler.graph
     threading.Thread(target=Handler.graph.watch, daemon=True).start()
     _init_exchange()
+    _init_hosted_gateway()
     def _init_transport_bg():
         if blob_transport is None:
             return

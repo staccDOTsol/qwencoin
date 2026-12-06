@@ -28,6 +28,7 @@ from .billing import (
 )
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
 from .web_pages import render_buzz_html, render_home_html, render_lab_html, render_rails_html, render_run_sh
+from .worker_auth import WorkerBip340Verifier, load_worker_pubkeys
 from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
@@ -62,6 +63,9 @@ class HostedGatewayApp:
         http_upstreams: dict[str, str] | None = None,
         allow_test_settle: bool = False,
         worker_token: str | None = None,
+        worker_pubkeys: set[str] | list[str] | None = None,
+        worker_pubkeys_path: Path | None = None,
+        allow_unauthenticated_workers: bool | None = None,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -74,6 +78,21 @@ class HostedGatewayApp:
         self.allow_test_settle = allow_test_settle
         raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
         self.worker_token = str(raw_wt or "").strip()
+        self.worker_pubkeys_path = worker_pubkeys_path or (Path(__file__).resolve().parent / "worker_pubkeys.json")
+        self._explicit_pubkeys: set[str] | None = (
+            {str(k).strip().lower() for k in worker_pubkeys if str(k).strip()} if worker_pubkeys is not None else None
+        )
+        self.worker_pubkeys: set[str] = self._resolve_worker_pubkeys()
+        self.bip340_verifier = WorkerBip340Verifier(max_skew_s=120)
+        if allow_unauthenticated_workers is None:
+            self.allow_unauthenticated_workers = os.environ.get("QWEN_ALLOW_ANON_WORKERS", "0") == "1"
+        else:
+            self.allow_unauthenticated_workers = bool(allow_unauthenticated_workers)
+
+    def _resolve_worker_pubkeys(self) -> set[str]:
+        if self._explicit_pubkeys is not None:
+            return set(self._explicit_pubkeys)
+        return load_worker_pubkeys(json_path=self.worker_pubkeys_path)
 
     def resolve_model(self, requested: str | None) -> ModelTierSpec:
         req = (requested or "").strip()
@@ -109,6 +128,8 @@ class HostedGatewayApp:
         return out
 
     def health_payload(self) -> dict[str, Any]:
+        pubkeys = self._resolve_worker_pubkeys()
+        self.worker_pubkeys = pubkeys
         return {
             "ok": True,
             "service": "qwencoin-hosted-gateway",
@@ -117,6 +138,11 @@ class HostedGatewayApp:
             "models_count": len(HERO_TIERS),
             "free_max_tokens": FREE_TIER_MAX_TOKENS,
             "spot_sats": self.spot_sats,
+            "worker_auth": {
+                "fail_closed": not self.allow_unauthenticated_workers,
+                "bearer_configured": bool(self.worker_token),
+                "bip340_pubkeys_count": len(pubkeys),
+            },
         }
 
     def authorize_request(
@@ -289,14 +315,27 @@ class HostedGatewayApp:
                 extra_headers={"Upgrade": "websocket"},
             )
             return True
-        if path == "/v1/workers/connect" and self.worker_token:
+        if path == "/v1/workers/connect" and not self.allow_unauthenticated_workers:
+            authed = False
             auth = str(handler.headers.get("Authorization") or "").strip()
-            expected = f"Bearer {self.worker_token}"
-            if not hmac.compare_digest(auth, expected):
+            if self.worker_token and hmac.compare_digest(auth, f"Bearer {self.worker_token}"):
+                authed = True
+            if not authed:
+                pubkeys = self._resolve_worker_pubkeys()
+                self.worker_pubkeys = pubkeys
+                if pubkeys:
+                    ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
+                    if ok_b:
+                        authed = True
+            if not authed:
                 self._send_json(
                     handler,
                     401,
-                    {"error": "worker_auth_required", "message": "Valid Authorization: Bearer token required"},
+                    {
+                        "error": "worker_auth_required",
+                        "message": "Valid Bearer token or allowlisted BIP-340 worker signature required",
+                        "methods": ["bearer", "bip340"],
+                    },
                     extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
                 )
                 return True
@@ -762,6 +801,9 @@ def create_hosted_gateway(
     spot_sats: int = DEFAULT_SPOT_SATS,
     http_upstreams: dict[str, str] | None = None,
     allow_test_settle: bool = False,
+    worker_token: str | None = None,
+    worker_pubkeys: set[str] | list[str] | None = None,
+    allow_unauthenticated_workers: bool | None = None,
 ) -> tuple[ThreadingHTTPServer, HostedGatewayApp]:
     app = HostedGatewayApp(
         db_path=db_path,
@@ -770,6 +812,9 @@ def create_hosted_gateway(
         spot_sats=spot_sats,
         http_upstreams=http_upstreams,
         allow_test_settle=allow_test_settle,
+        worker_token=worker_token,
+        worker_pubkeys=worker_pubkeys,
+        allow_unauthenticated_workers=allow_unauthenticated_workers,
     )
 
     class GatewayHandler(BaseHTTPRequestHandler):
@@ -809,6 +854,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spot-sats", type=int, default=DEFAULT_SPOT_SATS)
     ap.add_argument("--http-upstream", default=None, help="Optional fallback HTTP OpenAI upstream URL for all models")
     ap.add_argument("--allow-test-settle", action="store_true")
+    ap.add_argument("--allow-anon-workers", action="store_true", help="Allow unauthenticated WS workers (local dev/tests only)")
     args = ap.parse_args(argv)
 
     upstreams = {"*": args.http_upstream} if args.http_upstream else None
@@ -821,6 +867,7 @@ def main(argv: list[str] | None = None) -> int:
         spot_sats=args.spot_sats,
         http_upstreams=upstreams,
         allow_test_settle=args.allow_test_settle,
+        allow_unauthenticated_workers=True if args.allow_anon_workers else None,
     )
     print(f"[hosted-gw] listening on http://{args.host}:{srv.server_address[1]} (WS /v1/stream + /v1/workers/connect)", flush=True)
     try:

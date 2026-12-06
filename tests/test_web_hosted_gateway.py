@@ -24,6 +24,11 @@ from tools import chain as chain_mod  # noqa: E402
 from tools import web as web_mod  # noqa: E402
 from tools.hosted_gateway.billing import FREE_TIER_MAX_TOKENS, solve_pow_stamp  # noqa: E402
 from tools.hosted_gateway.server import HostedGatewayApp  # noqa: E402
+from tools.hosted_gateway.worker_auth import (  # noqa: E402
+    build_bip340_worker_headers,
+    derive_pubkey_hex,
+    generate_seckey_hex,
+)
 from tools.hosted_gateway.worker_pool import OutboundWorkerClient  # noqa: E402
 from tools.hosted_gateway.ws_proto import connect_websocket_client  # noqa: E402
 
@@ -70,18 +75,49 @@ def main() -> None:
         stub_graph = _StubGraph()
         web_mod.Handler.graph = stub_graph
         web_mod.Handler.status_dir = None
+        pubkeys_json = Path(td) / "worker_pubkeys.json"
         web_mod.HOSTED_GATEWAY[0] = HostedGatewayApp(
             db_path=Path(td) / "web_hosted_gw.db",
             public_base_url="https://aichat.fyi",
             base_pow_bits=8,
             spot_sats=25,
             allow_test_settle=True,
+            worker_token="",
+            worker_pubkeys_path=pubkeys_json,
+            allow_unauthenticated_workers=False,
         )
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), web_mod.Handler)
         srv.daemon_threads = True
         port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        # 0. Verify FAIL-CLOSED default BEFORE any token/pubkey is configured!
+        st_h0, _, raw_h0 = _http_req(port, "GET", "/health")
+        assert st_h0 == 200
+        wa0 = json.loads(raw_h0)["worker_auth"]
+        assert wa0 == {"fail_closed": True, "bearer_configured": False, "bip340_pubkeys_count": 0}, wa0
+        try:
+            connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", timeout=3.0)
+            raise AssertionError("Default fail-closed /v1/workers/connect MUST reject unauthenticated workers with 401")
+        except RuntimeError as exc:
+            assert "401" in str(exc), f"Expected 401, got {exc}"
+
+        # Generate BIP-340 worker keypair via CLI `--keygen` (0600 file, NEVER prints secret key!)
+        key_file = Path(td) / "worker.key"
+        kg = subprocess.run(
+            [sys.executable, "-m", "qwencoin_runner.cli", "worker", "--keygen", "--bip340-key-file", str(key_file), "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        kg_obj = json.loads(kg.stdout)
+        worker_sec_hex = key_file.read_text(encoding="utf-8").strip()
+        assert worker_sec_hex not in kg.stdout and worker_sec_hex not in kg.stderr, "secret key must NEVER be printed!"
+        assert kg_obj["ok"] is True and kg_obj["pubkey"] == derive_pubkey_hex(worker_sec_hex)
+        assert (key_file.stat().st_mode & 0o777) == 0o600
+        pubkeys_json.write_text(json.dumps({"pubkeys": [kg_obj["pubkey"]]}), encoding="utf-8")
 
         def mock_worker_infer(job_msg: dict):
             yield {"type": "delta", "content": "Hello "}
@@ -98,13 +134,14 @@ def main() -> None:
             models=["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF", "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin"],
             infer_fn=mock_worker_infer,
             max_concurrent=4,
+            bip340_seckey_hex=worker_sec_hex,
         )
         threading.Thread(target=worker.run_once, daemon=True).start()
 
         deadline = time.monotonic() + 5.0
         while web_mod.HOSTED_GATEWAY[0].pool.stats()["ws_workers"] < 1 and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert web_mod.HOSTED_GATEWAY[0].pool.stats()["ws_workers"] == 1, "Worker failed to connect via tools/web.py WS"
+        assert web_mod.HOSTED_GATEWAY[0].pool.stats()["ws_workers"] == 1, "BIP-340 worker failed to connect via tools/web.py WS"
 
         try:
             # 1. CORS OPTIONS preflight includes all hosted_gateway + Buzz headers
@@ -259,15 +296,17 @@ def main() -> None:
             st_426, _, _ = _http_req(port, "GET", "/v1/stream")
             assert st_426 == 426
 
-            # Worker token enforcement on WS /v1/workers/connect (401 on missing/bad token, 101 on matching Bearer)
+            # Worker auth enforcement on WS /v1/workers/connect: Bearer + BIP-340 (valid, replay, expired, unknown)
             orig_tok = web_mod.HOSTED_GATEWAY[0].worker_token
             try:
                 web_mod.HOSTED_GATEWAY[0].worker_token = "test-secret-worker-token"
+                # 4a. Unauthenticated -> 401
                 try:
                     connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", timeout=3.0)
                     raise AssertionError("Unauthenticated worker connect must fail with 401")
                 except RuntimeError as exc:
                     assert "401" in str(exc), f"Expected 401, got {exc}"
+                # 4b. Wrong Bearer -> 401
                 try:
                     connect_websocket_client(
                         f"ws://127.0.0.1:{port}/v1/workers/connect",
@@ -277,15 +316,42 @@ def main() -> None:
                     raise AssertionError("Wrong worker token must fail with 401")
                 except RuntimeError as exc:
                     assert "401" in str(exc), f"Expected 401, got {exc}"
+                # 4c. Valid Bearer -> 101
                 ws_ok = connect_websocket_client(
                     f"ws://127.0.0.1:{port}/v1/workers/connect",
                     headers={"Authorization": "Bearer test-secret-worker-token"},
                     timeout=3.0,
                 )
                 ws_ok.close()
+
+                # 4d. Valid BIP-340 signed handshake -> 101; exact replay -> 401
+                b_hdrs = build_bip340_worker_headers(worker_sec_hex, path="/v1/workers/connect")
+                ws_b = connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", headers=b_hdrs, timeout=3.0)
+                ws_b.close()
+                try:
+                    connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", headers=b_hdrs, timeout=3.0)
+                    raise AssertionError("Replayed BIP-340 nonce must fail with 401")
+                except RuntimeError as exc:
+                    assert "401" in str(exc), f"Expected 401 on replay, got {exc}"
+
+                # 4e. Expired BIP-340 timestamp (>120s skew) -> 401
+                exp_hdrs = build_bip340_worker_headers(worker_sec_hex, path="/v1/workers/connect", ts=int(time.time()) - 300)
+                try:
+                    connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", headers=exp_hdrs, timeout=3.0)
+                    raise AssertionError("Expired BIP-340 ts must fail with 401")
+                except RuntimeError as exc:
+                    assert "401" in str(exc), f"Expected 401 on expired ts, got {exc}"
+
+                # 4f. Unknown / non-allowlisted BIP-340 pubkey -> 401
+                unk_hdrs = build_bip340_worker_headers(generate_seckey_hex(), path="/v1/workers/connect")
+                try:
+                    connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", headers=unk_hdrs, timeout=3.0)
+                    raise AssertionError("Unknown BIP-340 pubkey must fail with 401")
+                except RuntimeError as exc:
+                    assert "401" in str(exc), f"Expected 401 on unknown pubkey, got {exc}"
             finally:
                 web_mod.HOSTED_GATEWAY[0].worker_token = orig_tok
-            print("PASS 4: tools/web.py WS /v1/stream + WS /v1/workers/connect Bearer token enforcement (401/101) verified")
+            print("PASS 4: tools/web.py WS /v1/stream + fail-closed worker auth (Bearer + BIP-340 + replay/expiry/unknown 401) verified")
 
             # 5. Preserved existing tools/web.py routes (untouched!)
             st_r, _, raw_r = _http_req(port, "GET", "/robots.txt")

@@ -155,7 +155,30 @@ def _cmd_rails(args: argparse.Namespace) -> int:
 
 
 def _cmd_worker(args: argparse.Namespace) -> int:
+    from tools.hosted_gateway.worker_auth import derive_pubkey_hex, generate_seckey_hex
     from tools.hosted_gateway.worker_pool import OutboundWorkerClient, WorkerPool
+
+    if args.keygen:
+        key_path = Path(args.bip340_key_file).expanduser() if args.bip340_key_file else (Path.home() / ".config" / "qwencoin" / "worker.key")
+        key_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(key_path.parent, 0o700)
+        except OSError:
+            pass
+        sec_hex = generate_seckey_hex()
+        pub_hex = derive_pubkey_hex(sec_hex)
+        # Write secret key atomically with 0600 permissions; NEVER print secret key!
+        fd = os.open(str(key_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, (sec_hex + "\n").encode("ascii"))
+        finally:
+            os.close(fd)
+        if args.json:
+            print(json.dumps({"ok": True, "pubkey": pub_hex, "key_file": str(key_path)}, indent=2))
+        else:
+            print(f"[qwencoin worker] generated BIP-340 worker keypair (saved 0600 to {key_path})")
+            print(f"pubkey: {pub_hex}")
+        return 0
 
     if args.models:
         models = [m.strip() for m in str(args.models).split(",") if m.strip()]
@@ -167,6 +190,16 @@ def _cmd_worker(args: argparse.Namespace) -> int:
 
     worker_id = (args.worker_id or "").strip() or f"worker-{socket.gethostname()}-{os.getpid()}"
     auth_token = os.environ.get(str(args.auth_token_env or "QWEN_WORKER_TOKEN"), "").strip() or None
+    bip340_sec: str | None = None
+    if args.bip340_key_file:
+        kp = Path(args.bip340_key_file).expanduser()
+        if not kp.is_file():
+            print(f"BIP-340 key file not found: {kp}", file=sys.stderr)
+            return 2
+        bip340_sec = kp.read_text(encoding="utf-8").strip()
+    elif args.bip340_key_env:
+        bip340_sec = os.environ.get(str(args.bip340_key_env), "").strip() or None
+
     upstream = str(args.upstream).rstrip("/")
     pool_helper = WorkerPool()
 
@@ -188,6 +221,7 @@ def _cmd_worker(args: argparse.Namespace) -> int:
         infer_fn=_infer_fn,
         max_concurrent=max(1, int(args.max_concurrent)),
         auth_token=auth_token,
+        bip340_seckey_hex=bip340_sec,
     )
 
     def _handle_sig(_signum: int, _frame: object) -> None:
@@ -196,9 +230,11 @@ def _cmd_worker(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, _handle_sig)
     signal.signal(signal.SIGTERM, _handle_sig)
 
+    auth_mode = "bip340" if bip340_sec else ("bearer" if auth_token else "none")
+    pub_info = f" pubkey={derive_pubkey_hex(bip340_sec)}" if bip340_sec else ""
     print(
         f"[qwencoin worker] connecting worker_id={worker_id} gateway={args.gateway} "
-        f"upstream={upstream} models={','.join(models)} auth={'set' if auth_token else 'none'}",
+        f"upstream={upstream} models={','.join(models)} auth={auth_mode}{pub_info}",
         flush=True,
     )
     if args.once:
@@ -276,6 +312,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_wrk.add_argument("--models", default="", help="Comma-separated canonical staccs/* model IDs")
     p_wrk.add_argument("--max-concurrent", type=int, default=2)
     p_wrk.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN", help="Env var holding optional bearer token")
+    p_wrk.add_argument("--bip340-key-env", default="QWEN_WORKER_SECKEY", help="Env var holding 64-hex BIP-340 worker secret key")
+    p_wrk.add_argument("--bip340-key-file", default="", help="Path to 0600 file holding 64-hex BIP-340 worker secret key")
+    p_wrk.add_argument("--keygen", action="store_true", help="Generate a 0600 BIP-340 worker keypair and print ONLY the public key")
+    p_wrk.add_argument("--json", action="store_true")
     p_wrk.add_argument("--timeout", type=float, default=180.0)
     p_wrk.add_argument("--once", action="store_true", help="Run a single connection lifecycle then exit")
     p_wrk.set_defaults(func=_cmd_worker)

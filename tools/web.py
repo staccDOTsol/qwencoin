@@ -114,6 +114,7 @@ def _init_hosted_gateway():
                 public_base_url=pub_url,
                 http_upstreams=upstreams,
                 allow_test_settle=os.environ.get("QWEN_HOSTED_TEST_SETTLE", "0") == "1",
+                allow_unauthenticated_workers=os.environ.get("QWEN_ALLOW_ANON_WORKERS", "0") == "1",
             )
         except Exception:  # noqa: BLE001
             pass

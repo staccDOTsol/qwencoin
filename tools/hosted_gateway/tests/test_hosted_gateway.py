@@ -48,6 +48,7 @@ def http_req(
 
 def main() -> None:
     with tempfile.TemporaryDirectory() as td:
+        test_bearer = "hosted-gw-e2e-bearer-token"
         srv, app = create_hosted_gateway(
             host="127.0.0.1",
             port=0,
@@ -55,9 +56,18 @@ def main() -> None:
             base_pow_bits=8,  # Fast deterministic PoW in tests
             spot_sats=25,
             allow_test_settle=True,
+            worker_token=test_bearer,
+            allow_unauthenticated_workers=False,
         )
         port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        # Verify unauthenticated worker connect is rejected with 401 (fail-closed!)
+        try:
+            connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", timeout=3.0)
+            raise AssertionError("Unauthenticated worker must be rejected with 401")
+        except RuntimeError as exc:
+            assert "401" in str(exc), f"Expected 401, got {exc}"
 
         # Connect an outbound AMD/RunPod mock worker via real RFC 6455 WebSocket to WS /v1/workers/connect!
         seen_jobs: list[dict] = []
@@ -86,6 +96,7 @@ def main() -> None:
             models=["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF", "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin"],
             infer_fn=mock_worker_infer,
             max_concurrent=4,
+            auth_token=test_bearer,
         )
         w_th = threading.Thread(target=worker.run_once, daemon=True)
         w_th.start()

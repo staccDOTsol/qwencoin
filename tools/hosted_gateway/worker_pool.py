@@ -12,6 +12,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
+from .worker_auth import build_bip340_worker_headers
 from .ws_proto import WSConnection, WebSocketClosed, connect_websocket_client
 
 
@@ -297,6 +298,7 @@ class OutboundWorkerClient:
         infer_fn: Any,
         max_concurrent: int = 2,
         auth_token: str | None = None,
+        bip340_seckey_hex: str | None = None,
     ) -> None:
         self.gateway_ws_url = gateway_ws_url
         self.worker_id = worker_id
@@ -304,12 +306,18 @@ class OutboundWorkerClient:
         self.infer_fn = infer_fn
         self.max_concurrent = max_concurrent
         self.auth_token = (auth_token or "").strip() or None
+        self.bip340_seckey_hex = (bip340_seckey_hex or "").strip() or None
         self._stop = threading.Event()
         self._ws: WSConnection | None = None
 
     def run_once(self) -> None:
-        hdrs = {"Authorization": f"Bearer {self.auth_token}"} if self.auth_token else None
-        ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs, timeout=10.0)
+        hdrs: dict[str, str] = {}
+        if self.auth_token:
+            hdrs["Authorization"] = f"Bearer {self.auth_token}"
+        if self.bip340_seckey_hex:
+            ws_path = urllib.parse.urlparse(self.gateway_ws_url).path or "/v1/workers/connect"
+            hdrs.update(build_bip340_worker_headers(self.bip340_seckey_hex, path=ws_path))
+        ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs or None, timeout=10.0)
         self._ws = ws
         try:
             ws.send_json(

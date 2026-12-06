@@ -1,23 +1,86 @@
-"""qwfork: ship a Bitcoin fork for a purpose, a la Qwencoin.
+"""qwfork: Qwencoin Fork SDK — ship a Bitcoin fork for a purpose, without changing the base.
 
-Every fork here is a hashfun launch: its own chain, mined into existence along a BTC curve and a QWEN curve,
-anchored to a Bitcoin block and a Qwencoin block, swappable with both by the same HTLC. What differs between
-forks is a descriptor (name, ticker, curve, spacing, fee, purpose); what does not differ is the consensus,
-which is hashfun's, run by one node program for every fork. That is the base nobody gets to change, and this
-SDK enforces it: it uses only the hashfun release Qwencoin pins by sha256 (qwfork.base), and refuses a
-launch file that release's own parser refuses.
+Core properties:
+- Soft-fork rules on one pinned base (Bitcoin Inquisition v29.4 + hashfun release pinned by SHA-256).
+  A descriptor chooses PoW (sha256d or model-tied hash), issuance (schedule or FUN dual-curve, zero
+  premint), block-1 Inquisition opcodes, and OP_SUCCESSx slots; base consensus stays unfuckable-with
+  and is enforced via allowlisted soft-fork deltas, fail-closed diff auditing, binary scanning, and
+  node admission gating (qwfork.rules, qwfork.enforce).
+- Shared covenant program library (bonds & vouches, launches, perps, swaps, pegs) with opcode-aware
+  compatibility checks and zero operator keys (qwfork.covenants).
+- Interop by default: dual Bitcoin + Qwencoin anchors, superchain HTLC tiering and radar entries,
+  cross-fork HTLC swap planning, and BTC unit-of-account pricing with strict 3-fact separation
+  [price, route, counterparty] (qwfork.interop).
+- No-sync zero-trust client & human governance gate: reads through pages, locally verifies every
+  BIP340 Schnorr signature, canonical statement hash, and 80-byte header instead of trusting servers,
+  and writes via /graph/relay only with explicit digest-bound human approval. Mining is OFF by
+  default and cannot be armed by untrusted descriptors or prompts (qwfork.crypto, qwfork.nosync,
+  qwfork.governance).
+- Full 4-platform release kit generator: linux-x86_64, linux-aarch64, darwin-arm64, windows-x86_64
+  builds + SHA256SUMS, verified one-command install.sh, ord support, explorer & pages with stable
+  routes (/post/N, /graph/id/KEY, /graph/relay, /d/<kind>/<ref>, /chain/header/<ref>,
+  /graph/superchain.json), and public seed node bundle (qwfork.generate).
 
-Nothing here needs a node or a synced chain: Bitcoin is read from two public explorers run by different
-operators (their answers must match), Qwencoin from a public Qwencoin node, launches from the site that runs
-them. A node is for mining and for checking it all yourself (qwfork.base.hashfun() gives the same code it runs).
-
-    qwfork base                      the pinned consensus, fetched and checked
-    qwfork anchors                   the Bitcoin and Qwencoin blocks a launch made now would be anchored to
-    qwfork terms --qwen-total 300    what a launch costs to create and settle
-    qwfork plan  ...                 a launch previewed locally, nothing sent
-    qwfork launch ...                created on the site (a public node: no sync), then verified
-    qwfork verify TICKER|FILE        every rule, both anchors against public chains, collisions with live launches
-    qwfork links TICKER              stable aichat.fyi deeplinks for it
+Python 3.10+, standard library only.
 """
-__version__ = "0.1.0"
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+__version__ = "0.2.0"
 SITE = "https://aichat.fyi"
+
+_SUBMODULES = (
+    "base",
+    "chains",
+    "cli",
+    "covenants",
+    "crypto",
+    "enforce",
+    "fork",
+    "generate",
+    "governance",
+    "interop",
+    "links",
+    "nosync",
+    "rules",
+    "site",
+)
+
+_SYMBOL_MAP = {
+    "CounterpartyFact": ("interop", "CounterpartyFact"),
+    "GovernanceGate": ("governance", "GovernanceGate"),
+    "GovernancePolicy": ("governance", "GovernancePolicy"),
+    "HumanApproval": ("governance", "HumanApproval"),
+    "NoSyncClient": ("nosync", "NoSyncClient"),
+    "Proposal": ("governance", "Proposal"),
+    "QuoteFact": ("interop", "QuoteFact"),
+    "RouteFact": ("interop", "RouteFact"),
+    "default_gate": ("governance", "default_gate"),
+}
+
+__all__ = [
+    "__version__",
+    "SITE",
+    *_SUBMODULES,
+    *_SYMBOL_MAP.keys(),
+]
+
+
+def __getattr__(name: str) -> Any:
+    if name in _SUBMODULES:
+        mod = importlib.import_module(f".{name}", __name__)
+        globals()[name] = mod
+        return mod
+    if name in _SYMBOL_MAP:
+        sub, attr = _SYMBOL_MAP[name]
+        mod = importlib.import_module(f".{sub}", __name__)
+        val = getattr(mod, attr)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals().keys()) | set(__all__))

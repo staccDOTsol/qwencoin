@@ -67,7 +67,10 @@ def seed_transport_plan() -> dict:
     """
     ts = _tor_seed_mod()
     if ts is not None:
-        return ts.resolve_dial_plan(root=ROOT, run_dir=RUN)
+        try:
+            return ts.resolve_dial_plan(root=ROOT, run_dir=RUN)
+        except Exception:  # noqa: BLE001  (its channel certificates need leanify/, which a copy may not have, a rented pod
+            pass           # that only follows tools/ graph/ rails/ hashformer/ tests/ among them: the plan below, without them)
     req_t = os.environ.get("QWEN_TRANSPORT", "tor").strip().lower() or "unspecified"
     osds = onion_seeds()
     csds = seeds()
@@ -298,7 +301,7 @@ def up(n):
     try:
         RUN.mkdir(parents=True, exist_ok=True)
         (RUN / "transport.json").write_text(json.dumps(seed_transport_plan(), indent=2) + "\n")
-    except OSError:
+    except Exception:  # noqa: BLE001  (a report of the seed plan: never the reason a node does not start)
         pass
     for i in range(1, n + 1):
         d = datadir(i)

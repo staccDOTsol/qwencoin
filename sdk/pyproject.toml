@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qwfork"
-version = "0.1.0"
-description = "Ship a Bitcoin fork for a purpose, a la Qwencoin: one consensus (hashfun's, pinned by hash), anchors read from public chains, no node to sync"
+version = "0.2.0"
+description = "Qwencoin Fork SDK: soft-fork rules on pinned Bitcoin Inquisition 29.4 + hashfun base, shared covenant library, interop-by-default, zero-trust no-sync pages/relay client, human governance gate, and full 4-platform kit generator"
 requires-python = ">=3.10"
 dependencies = []
 
@@ -13,4 +13,4 @@ dependencies = []
 qwfork = "qwfork.cli:main"
 
 [tool.setuptools]
-packages = ["qwfork"]
+packages = ["qwfork", "qwfork.templates"]

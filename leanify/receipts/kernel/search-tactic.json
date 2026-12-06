@@ -1,0 +1,170 @@
+{
+  "spec": "spec/02-pure-steps.md \u00a7\u00a71, 4",
+  "search_derivable": [
+    {
+      "name": "rfl_arith",
+      "found": true,
+      "steps": 1,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "rfl_refl",
+      "found": true,
+      "steps": 3,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "mp",
+      "found": true,
+      "steps": 26,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "imp_chain",
+      "found": true,
+      "steps": 60,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "true_ctor",
+      "found": true,
+      "steps": 1,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "and_intro",
+      "found": true,
+      "steps": 27,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "or_inl",
+      "found": true,
+      "steps": 19,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "or_inr",
+      "found": true,
+      "steps": 20,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "false_elim",
+      "found": true,
+      "steps": 6,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "and_comm",
+      "found": true,
+      "steps": 53,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "or_comm",
+      "found": true,
+      "steps": 52,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_symm",
+      "found": true,
+      "steps": 20,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_trans",
+      "found": true,
+      "steps": 85,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "nat_zero_add",
+      "found": true,
+      "steps": 27,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "rw_named",
+      "found": true,
+      "steps": 14,
+      "verdict": "derived[f_op,ax_f_idem]"
+    },
+    {
+      "name": "agenda_reversed",
+      "found": true,
+      "steps": 50,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "agenda_single_hint",
+      "found": true,
+      "steps": 15,
+      "verdict": "derived[f_op,ax_f_idem]"
+    }
+  ],
+  "search_unprovable_exhausted": [
+    {
+      "name": "unprov_false",
+      "exhausted": true,
+      "steps": 11
+    },
+    {
+      "name": "unprov_p_to_q",
+      "exhausted": true,
+      "steps": 38
+    },
+    {
+      "name": "unprov_2_eq_3",
+      "exhausted": true,
+      "steps": 11
+    },
+    {
+      "name": "unprov_any_prop",
+      "exhausted": true,
+      "steps": 21
+    }
+  ],
+  "tactic_scripts": [
+    {
+      "name": "tac_mp",
+      "ok": true,
+      "tactic_steps": 6,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "tac_and_comm",
+      "ok": true,
+      "tactic_steps": 9,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "tac_or_comm",
+      "ok": true,
+      "tactic_steps": 10,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "tac_nat_zero_add",
+      "ok": true,
+      "tactic_steps": 7,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "tac_rw_named",
+      "ok": true,
+      "tactic_steps": 4,
+      "verdict": "derived[f_op,ax_f_idem]"
+    },
+    {
+      "name": "tac_eq_cases",
+      "ok": true,
+      "tactic_steps": 5,
+      "verdict": "derived[]"
+    }
+  ],
+  "dual_oracle_checked_terms": 23,
+  "lean_v4_36_0_accepted": true,
+  "nanoda_bin_accepted": true
+}

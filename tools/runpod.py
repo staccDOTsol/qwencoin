@@ -106,7 +106,20 @@ PY
 for k in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -s /status/address ] && break; sleep 1; done
 ADDR=$(python3 -c "import json; print(json.load(open('/status/address')).get('address') or '')" 2>/dev/null || true)
 echo "seed: public address ${ADDR:-not given to this pod}"
-(apt-get -qq update && apt-get -qq install -y --no-install-recommends procps) >/dev/null 2>&1 || echo "seed: procps not installed (only stopping by hand needs it)"
+(apt-get -qq update && apt-get -qq install -y --no-install-recommends procps tor) >/dev/null 2>&1 || echo "seed: procps/tor not installed (only stopping by hand or onion seed needs them)"
+if command -v tor >/dev/null 2>&1; then
+  mkdir -p /qwencoin/run/tor/data && chmod 700 /qwencoin/run/tor/data
+  cat > /qwencoin/run/tor/torrc.daemon <<'TORRC'
+DataDirectory /qwencoin/run/tor/data
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFile /qwencoin/run/tor/control_auth_cookie
+TORRC
+  (tor -f /qwencoin/run/tor/torrc.daemon >/qwencoin/run/tor/daemon.log 2>&1 &)
+  for k in 1 2 3 4 5 6 7 8 9 10; do [ -f /qwencoin/run/tor/control_auth_cookie ] && break; sleep 1; done
+  echo "seed: local Tor daemon started (SocksPort 9050, ControlPort 9051)"
+fi
 pip install -q --no-input --root-user-action=ignore numpy huggingface_hub || stay "pip could not install numpy and huggingface_hub"
 python3 - <<'PY' || stay "the project could not be downloaded from @HUB@/@REPO@"
 import time
@@ -129,8 +142,10 @@ mkdir -p run
 [ -n "$ADDR" ] && export QWEN_EXTERNAL="$ADDR"
 [ -n "$WEB_DOMAIN" ] && echo "$WEB_DOMAIN" > run/WEBNAME   # what the pages call themselves (tools/web.py reads it)
 export QWEN_SEEDS=none   # this is the public node: the others dial it
+export QWEN_ONION_SEED=1 # expose Tor v3 .onion P2P (:8733) + HTTP/Graph (:8080) seed listener
 echo "seed: starting the node"
-QWEN_MINE_WAIT=1800 AGENTS=0 bash tools/seed.sh || stay "the node did not start"
+QWEN_MINE_WAIT=1800 AGENTS=0 QWEN_ONION_SEED=1 bash tools/seed.sh || stay "the node did not start"
+[ -s /qwencoin/run/ONION_SEED ] && cp /qwencoin/run/ONION_SEED /status/onion_seed 2>/dev/null || true
 echo "seed: UP"
 if [ -n "$TUNNEL_TOKEN" ]; then  # the pages under a domain: this pod dials out to Cloudflare, which serves it
   echo "seed: a tunnel to Cloudflare for the pages${WEB_DOMAIN:+ (https://$WEB_DOMAIN)}"
@@ -159,13 +174,29 @@ fi
 (while true; do sleep 600
    python3 - <<'PY' || { echo "seed: the project's code could not be looked at; again in ten minutes"; continue; }
 from huggingface_hub import snapshot_download
-snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "graph/*", "rails/*", "hashformer/*", "tests/*"])
+snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "graph/*", "rails/*", "hashformer/*", "leanify/*", "tests/*"])
 PY
-   if python3 tools/chain.py stale-helpers; then
+   if ! command -v tor >/dev/null 2>&1; then
+     (apt-get -qq update && apt-get -qq install -y --no-install-recommends tor) >/dev/null 2>&1 || true
+   fi
+   if command -v tor >/dev/null 2>&1 && ! [ -f /qwencoin/run/tor/control_auth_cookie ]; then
+     mkdir -p /qwencoin/run/tor/data && chmod 700 /qwencoin/run/tor/data
+     cat > /qwencoin/run/tor/torrc.daemon <<'TORRC'
+DataDirectory /qwencoin/run/tor/data
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFile /qwencoin/run/tor/control_auth_cookie
+TORRC
+     (tor -f /qwencoin/run/tor/torrc.daemon >/qwencoin/run/tor/daemon.log 2>&1 &)
+     sleep 2
+   fi
+   if python3 tools/chain.py stale-helpers || ([ -f tools/tor_seed.py ] && ! [ -s /qwencoin/run/ONION_SEED ] && command -v tor >/dev/null 2>&1); then
      command -v pkill >/dev/null 2>&1 || { echo "seed: the project's code has changed, but procps is not here: it is used from the pod's next start"; continue; }
-     echo "seed: the project's code has changed: ord, the miner and the pages start again from it (the node keeps running)"
+     echo "seed: the project's code has changed: ord, the miner, the onion seed and the pages start again from it (the node keeps running)"
      touch /tmp/seed-updating; pkill -f "tools/chain.py watch" || true
-     python3 tools/chain.py stop-helpers && QWEN_MINE_WAIT=1800 AGENTS=0 bash tools/seed.sh || echo "seed: not everything started again; the next look is in ten minutes"
+     python3 tools/chain.py stop-helpers && QWEN_MINE_WAIT=1800 AGENTS=0 QWEN_ONION_SEED=1 bash tools/seed.sh || echo "seed: not everything started again; the next look is in ten minutes"
+     [ -s /qwencoin/run/ONION_SEED ] && cp /qwencoin/run/ONION_SEED /status/onion_seed 2>/dev/null || true
      rm -f /tmp/seed-updating
      echo "seed: UP again, from the project's code as it is now"
    fi
@@ -488,6 +519,26 @@ def nodes():
 
 def seed_files() -> list:
     return [ROOT / "SEEDS"] + ([Path(os.environ["KIT_SRC"]).parent / "SEEDS"] if os.environ.get("KIT_SRC") else [])
+
+
+def onion_seed_of(pid: str | None) -> str | None:
+    """Read the pod's live Tor v3 `.onion:8733` seed from `/status/onion_seed`, if published."""
+    if not pid:
+        return None
+    raw = (page(pid, "onion_seed", timeout=10) or "").strip().lower()
+    if not raw:
+        return None
+    cand = raw.splitlines()[0].strip()
+    if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", cand):
+        for f in [sf.with_name("ONION_SEEDS") for sf in seed_files()]:
+            try:
+                existing = [ln.strip() for ln in f.read_text(errors="replace").splitlines()] if f.is_file() else []
+                if cand not in existing:
+                    f.write_text("\n".join([x for x in existing if x] + [cand]) + "\n")
+            except OSError:
+                pass
+        return cand
+    return None
 
 
 def web_of(pid: str | None) -> str | None:

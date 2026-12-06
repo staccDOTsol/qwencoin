@@ -13,6 +13,9 @@ on:
       - "graph/**"
       - "rails/**"
       - "hashformer/**"
+      - "leanify/**"
+      - "bake/**"
+      - "vendor/qwenputer/**"
       - "tests/**"
       - "sdk/**"
       - ".github/workflows/publish.yml"
@@ -30,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: every file compiles on the pods' Python (3.12, tools/runpod.py IMAGE), or nothing is published
-        run: python -m compileall -q tools graph rails hashformer tests sdk
+        run: python -m compileall -q tools graph rails hashformer leanify bake vendor/qwenputer tests sdk
       - run: python -m pip install --quiet "huggingface_hub>=0.24"
       - name: the code, to Hugging Face
         env:

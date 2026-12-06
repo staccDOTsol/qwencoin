@@ -1,0 +1,23 @@
+{
+ "firmware": "tiny_search.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 52165,
+ "exit": 0,
+ "fault": null,
+ "chunks": 5,
+ "tokens": 74220,
+ "positions_checked": 74215,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 366.5,
+ "output": "search_found (fun (_x0 : (Sort 0)) => (fun (_x1 : _x0) => _x1))\ngoal_type (forall (_x0 : (Sort 0)), (forall (_x1 : _x0), _x0))\nverdict derived[]\nsteps=6\n"
+}

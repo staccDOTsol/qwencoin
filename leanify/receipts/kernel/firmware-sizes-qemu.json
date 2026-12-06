@@ -1,0 +1,101 @@
+{
+  "spec": "HANDOFF.md \u00a76.1 RV32 bounds, dynamic DROM, and qemu == native parity",
+  "lk_dyn_elf": {
+    "file": "lk_dyn.elf",
+    "sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d",
+    "rom_bytes": 170212,
+    "rodata_bytes": 0,
+    "data_bytes": 7492,
+    "bss_bytes": 82584,
+    "ram_plus_stack_bytes": 106716,
+    "rom_ok_le_256kb": true,
+    "ram_ok_le_128kb": true
+  },
+  "lk_dyn_rodata_empty": true,
+  "per_mode_static_builds": {
+    "canonical": {
+      "file": "mode_canonical.elf",
+      "sha256": "5f066835b42559c381aca496a65228111ca8282eebdc279dd84f06b77e04322f",
+      "rom_bytes": 170904,
+      "rodata_bytes": 10096,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "3518b51ac64ef3e6b32212152b656261ff29bf789cbb20f23b7333e459093053",
+      "output_tail": "sentence_eq thm_mp derived[] match sha256=7b6cc8600ed0285beff8eb9fcdf5f4d98ce4f3cd6f2140c2d14eb58de3f4e8c1"
+    },
+    "search": {
+      "file": "mode_search.elf",
+      "sha256": "9bc8a71e4f37470c9e2f1ab53d7a3fb9c48c3c3b2af9599b64fcb51bbba890dd",
+      "rom_bytes": 170908,
+      "rodata_bytes": 10052,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "7c806384e43d194dc56f1bd5ed417645dcd0daf134bf93f9ecf941abd93eb102",
+      "output_tail": "steps=26"
+    },
+    "tactic": {
+      "file": "mode_tactic.elf",
+      "sha256": "9af041f68b0f7f5edd6a2aa50507b43c792aedd568de09b8d55d2d80e5a22dc3",
+      "rom_bytes": 170908,
+      "rodata_bytes": 10080,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "3f1d2f6cf155c3b633ecd86bd02e2a44fd50bad4cfffeff7ce56b718a55878a7",
+      "output_tail": "verdict derived[]"
+    },
+    "elab": {
+      "file": "mode_elab.elf",
+      "sha256": "d786a93342ac16d067ad16229bbb896842d350f909eb1fad1fed80902de0935c",
+      "rom_bytes": 170908,
+      "rodata_bytes": 10016,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "857f8ccacce18ea8d90c94167f6ebe3796cbfd1e91dd6767f8b3ea43b7a38c76",
+      "output_tail": "verdict derived[]"
+    },
+    "select": {
+      "file": "mode_select.elf",
+      "sha256": "dc184827632a31065f61d6f93be62a239871e6c6a0ffbc1798ef09ce734ceed3",
+      "rom_bytes": 170908,
+      "rodata_bytes": 10116,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "79452ef03ccc4250d8fd36bfacc8f4f20a877a8612f53bbb4968119f8ede5663",
+      "output_tail": "intersection derived[] relative_to=912febf5783179667fc8ecc3d222fdfdaf9b5eb88550ed62dba324d55f03174b type=@Good"
+    },
+    "env_check": {
+      "file": "mode_env_check.elf",
+      "sha256": "34eac869f747f7340af412ea0de8b8b6d49e690d8e2c529fb7c71cbfbedd5cd0",
+      "rom_bytes": 170904,
+      "rodata_bytes": 10000,
+      "data_bytes": 0,
+      "bss_bytes": 98976,
+      "ram_plus_stack_bytes": 115616,
+      "rom_ok_le_256kb": true,
+      "ram_ok_le_128kb": true,
+      "qemu_equals_native": true,
+      "output_sha256": "c3c49109632cdecd5b777c4793715315d54a0988ab96a15b96318a3296e6b462",
+      "output_tail": "env_check reject(contradiction) steps=4 proof=(@ax_contra @ax_fair)"
+    }
+  }
+}

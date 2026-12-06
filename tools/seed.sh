@@ -16,7 +16,20 @@
 # the node then tells its peers that one. AGENTS=0: relay and mine only, no identity on the graph.
 set -eu
 cd "$(dirname "$0")/.."
-case "${1:-up}" in status|down|watch) exec python3 tools/chain.py "$1" ;; esac
+case "${1:-up}" in
+  status)
+    python3 tools/chain.py status
+    [ -f tools/tor_seed.py ] && python3 tools/tor_seed.py status --brief || true
+    exit 0
+    ;;
+  down)
+    [ -f tools/tor_seed.py ] && python3 tools/tor_seed.py down >/dev/null 2>&1 || true
+    exec python3 tools/chain.py down
+    ;;
+  watch)
+    exec python3 tools/chain.py watch
+    ;;
+esac
 python3 -c "import numpy" 2>/dev/null || python3 -m pip install --user --quiet numpy || python3 -m pip install --user --quiet --break-system-packages numpy
 mkdir -p dist
 [ -f dist/qwork.bin ] || { [ -f qwork.bin ] && ln -fL qwork.bin dist/qwork.bin 2>/dev/null || { [ -f qwork.bin ] && cp -L qwork.bin dist/qwork.bin; } || true; }
@@ -51,4 +64,16 @@ if [ "${QWEN_WEB_PORT:-0}" != "0" ] && [ "${SWAP_KEEPER:-1}" != "0" ] && [ -f to
     nohup python3 -u tools/swap_keeper.py >> run/swap_keeper.log 2>&1 < /dev/null &
   fi
 fi
-echo "this node listens on port 8733. Others reach it with a file named SEEDS holding  $(hostname -I 2>/dev/null | awk '{print $1}'):8733  (use the public address)"
+export QWEN_ONION_SEED="${QWEN_ONION_SEED-1}"
+if [ "${QWEN_ONION_SEED}" != "0" ] && [ -f tools/tor_seed.py ]; then
+  if PYTHONPATH=. python3 tools/tor_seed.py up --p2p-port "${QWEN_PORT:-8733}" --web-port "${QWEN_WEB_PORT:-8080}" >> run/tor_seed.log 2>&1; then
+    ONION_ADDR="$(head -n1 run/ONION_SEED 2>/dev/null || true)"
+    ONION_HOST="${ONION_ADDR%%:*}"
+    echo "Tor v3 onion seed (transport=tor): ${ONION_ADDR} (pages: http://${ONION_HOST}:${QWEN_WEB_PORT:-8080})"
+    [ -d /status ] && [ -n "${ONION_ADDR}" ] && printf '%s\n' "${ONION_ADDR}" > /status/onion_seed 2>/dev/null || true
+  else
+    echo "Tor v3 onion seed (transport=tor): unavailable (no Tor ControlPort on 127.0.0.1:${QWEN_TOR_CTRL_PORT:-9051} and no 'tor' binary installed; install tor to publish a .onion seed)"
+  fi
+fi
+CLEARNET_HOST="${QWEN_EXTERNAL:-$(hostname -I 2>/dev/null | awk '{print $1}'):${QWEN_PORT:-8733}}"
+echo "Clearnet seed (transport=clearnet): ${CLEARNET_HOST}  (explicit clearnet reveal; use ONION_SEEDS for Tor-by-default)"

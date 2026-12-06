@@ -32,7 +32,7 @@ import cards  # noqa: E402
 
 DIRS = {"0.8B": "dist/qwen08-sha", "2B": "dist/qwen2b-sha", "4B": "dist/qwen4b-sha", "9B": "dist/qwen9b-sha", "27B": "dist/qwen27b-sha"}
 # bin/ libexec/ lib/: the node programs for Linux x86-64; node/PLATFORM/: the same for every other platform they are built for
-SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "sdk", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
+SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "sdk", "leanify", "bake", "vendor/qwenputer", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
 
 
 def token() -> str | None:
@@ -325,7 +325,7 @@ def hub(logs, full: bool = True) -> bool:
 
 
 # what a merge to main changes: the pods follow all of these but sdk/ (tools/runpod.py), every ten minutes
-CODE = ["tools", "graph", "rails", "hashformer", "tests", "sdk"]
+CODE = ["tools", "graph", "rails", "hashformer", "leanify", "bake", "vendor/qwenputer", "tests", "sdk"]
 
 
 def code() -> bool:

@@ -1,0 +1,13 @@
+# Qwencoin Tor v3 Onion Seeds (transport=tor, spec/05 & spec/06)
+#
+# One persistent Tor v3 `.onion:8733` seed per line (56-char base32 + `.onion:port`).
+# Populated automatically when a public seed node runs `bash tools/seed.sh` with
+# `QWEN_ONION_SEED=1` (via `tools/tor_seed.py up`, writing `run/ONION_SEED` and
+# `/status/onion_seed`), or manually by listing verified Tor v3 seed addresses below.
+#
+# While this file has no active `.onion:8733` entries, nodes falling back to `SEEDS`
+# (`157.157.221.29:56877`) explicitly record `transport=clearnet` in channel certificates
+# and `run/transport.json` (never claiming `tor` for a clearnet seed).
+#
+# Example entry format:
+#   <56-char-base32-v3-service-id>.onion:8733

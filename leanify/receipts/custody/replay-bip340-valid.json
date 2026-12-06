@@ -1,0 +1,23 @@
+{
+ "firmware": "vec0_valid.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 3153133,
+ "exit": 0,
+ "fault": null,
+ "chunks": 64,
+ "tokens": 5733114,
+ "positions_checked": 5733050,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 3026.6,
+ "output": "bip340: OK 745e2ca9c1f8287849638c92b506b5554390197a7d62400ac82116842c140a03\n"
+}

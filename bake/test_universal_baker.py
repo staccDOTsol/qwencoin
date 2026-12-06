@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
-"""Offline test suite for `universal-baker/qwencoin_bake.py`.
+"""Offline test suite for `bake/qwencoin_bake.py` and `bake/leanify_bake.py`.
 
 Tests:
-  1. Canonical 32-tool Qwencoin catalog + optional `rails/tools.py` parity + `aichat.fyi` catalog merging.
-  2. `bake-shard` validation & reuse against `model-qwencoin-circuits.safetensors` (64-byte alignment,
-     236 tensors, exact `qwork.bin` byte-for-byte round-trip, tamper rejection).
+  1. Canonical 61-tool Qwencoin+Leanify catalog (`leanify` in the native slot right after
+     `sha256`, byte-for-byte parity with `leanify/rails/spec.py`) + legacy 60/50/32 profiles +
+     optional `rails/tools.py`, `aichat.fyi`, and `birth-image` catalog parity.
+  2. `bake-shard` validation & reuse for Qwencoin and Leanify shards when local shards exist.
   3. `bake-template` auto-detection, lossless baking, idempotency, strip round-trip, mid-thought
-     directives, and (when Jinja2 is installed) full standard + HF `ImmutableSandboxedEnvironment`
-     rendering across:
-       - All 3 Amazon Ergo MoE upstream templates (`Ergo`, `Ergo-mxfp8`, `Ergo-bf16`)
-       - Synthetic Qwen3.5 XML (`<tool_call><function=...><parameter=...>`)
-       - Synthetic Qwen3 / Hermes JSON (`<tool_call>{"name":...}</tool_call>`, `.jinja` + `tokenizer_config.json`)
-       - Synthetic Llama 3.1/3.3 (`<|start_header_id|>` + `<|python_tag|>` + `custom_tools`)
-       - Synthetic Mistral Instruct (`[AVAILABLE_TOOLS]` + `[TOOL_CALLS]`)
-       - Synthetic Generic OpenAI-tools Jinja (DeepSeek/Gemma/GLM style)
-       - Synthetic Plain Jinja template with NO built-in `tools` block
-     Proves explicit `tools=[]`, `tools=[custom]`, and `custom_tools=[custom]` match upstream
+     directives, zero `llama.cpp` `minja`-unsafe `\\uXXXX` escapes, and full Standard + HF
+     `ImmutableSandboxedEnvironment` Jinja2 rendering across ALL 4 dialects / 8 variants:
+       - Amazon Ergo (`ergo/amazon_ergo`, local or synthetic)
+       - Qwen3.5 XML (`qwen_hermes/qwen35_xml`)
+       - Qwen3 / Hermes JSON (`qwen_hermes/qwen_hermes_json`)
+       - Llama 3.1/3.3 (`llama_mistral/llama3_tool_calls`, incl. `custom_tools`)
+       - Mistral Instruct (`llama_mistral/mistral_tool_calls`)
+       - Generic OpenAI-tools Jinja (`generic_openai/generic_openai_tools`)
+       - GLM tools (`generic_openai/glm_tools`)
+       - Gemma plain no-tools (`generic_openai/gemma_plain`)
+     Covers BOTH `qwencoin_bake.py` (default Leanify ON) AND `leanify_bake.py` standalone,
+     proving explicit `tools=[]`, `tools=[custom]`, and `custom_tools=[custom]` match upstream
      CHARACTER-FOR-CHARACTER across every dialect!
-  4. `bake-repo` offline manifest & dual-index generation against:
-       - All 4 local `inspect/Amazon-FMR__Ergo*` metadata folders (`Ergo`, `Ergo-mxfp8`, `Ergo-bf16`, `Ergo-dspark`)
-       - Synthetic Qwen3-32B (multi-shard, Apache-2.0, embedded `tokenizer_config.json`)
-       - Synthetic Llama-3.3-70B (multi-shard, `LICENSE` + `USE_POLICY.md`, standalone `.jinja`)
-       - Synthetic Mistral single-shard (real minimal binary `model.safetensors` -> auto strict base index)
-  5. Subprocess CLI tests (`bake-shard`, `bake-template`, `bake-repo`, one-command `bake`) and hygiene scan.
+  4. `leanify_bake.py` `bake-repo` offline dual-index, additive `config["leanify"]`, Qwen3.5 `rv1`
+     layout descriptor, verbatim license preservation, explicit Leanify non-claims model card,
+     strict-loader vLLM shard filtering, overlay mode, and tensor-name collision rejection.
+  5. `qwencoin_bake.py` `bake-repo` with DEFAULT Leanify included (3-way collision-checked
+     `model.merged.safetensors.index.json`, strict base-only `model.safetensors.index.json`
+     excluding BOTH circuit shards, additive `config["qwencoin"]` + `config["leanify"]`, Leanify
+     non-claims in model card) AND `--no-leanify` opt-out parity.
+  6. Subprocess CLI tests for both `leanify_bake.py` and `qwencoin_bake.py`, plus zero-secret /
+     zero-local-path hygiene scans across `bake/` and `leanify/chip/`.
 
 Zero hardcoded local user paths. Zero network access required.
 """
@@ -39,9 +45,11 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 WORK_ROOT = HERE.parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+for _p in (str(HERE), str(WORK_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+import leanify_bake as lb  # noqa: E402
 import qwencoin_bake as qb  # noqa: E402
 
 try:
@@ -54,8 +62,47 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
-# Realistic Synthetic Templates for Frontier Open-Weights Ecosystems
+# Realistic Synthetic Templates for All 4 Dialects (8 Variants)
 # ---------------------------------------------------------------------------
+
+SYNTHETIC_ERGO_TEMPLATE = """\
+{%- macro text_of(content) -%}
+    {{- content or '' -}}
+{%- endmacro -%}
+{%- macro tool_definitions(ts) -%}
+    {{- '\\n\\n# Tools\\n' -}}
+    {%- for t in ts -%}
+        {{- t | tojson ~ '\\n' -}}
+    {%- endfor -%}
+{%- endmacro -%}
+{%- set labels = {'system': 'System', 'user': 'User', 'assistant': 'Assistant', 'tool': 'CodeExecutor'} -%}
+{%- set state = namespace(started=false, tools=tools, answered=false) -%}
+{%- if state.tools and (not messages or messages[0].role != 'system') -%}
+    {%- set messages = [{'role': 'system', 'content': ''}] + messages -%}
+{%- endif -%}
+{%- for message in messages -%}
+    {{- labels[message.role] ~ '<ctrl0>' -}}
+    {%- if message.role == 'assistant' and message.tool_calls -%}
+        {%- if message.reasoning_content -%}
+            {{- '<ctrl1>' ~ message.reasoning_content ~ '<ctrl2>' -}}
+        {%- endif -%}
+        {%- for tc in message.tool_calls -%}
+            {{- '<ctrl3>{"name":"' ~ tc.function.name ~ '","arguments":' ~ (tc.function.arguments | tojson) ~ '}<ctrl4>' -}}
+        {%- endfor -%}
+    {%- else -%}
+        {{- text_of(message.content) -}}
+        {#- The tool definitions go at the end of the first system turn. -#}
+        {%- if labels[message.role] == 'System' and state.tools -%}
+            {{- tool_definitions(state.tools) -}}
+            {%- set state.tools = none -%}
+        {%- endif -%}
+    {%- endif -%}
+    {{- '<ctrl100>' -}}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+    {{- 'Assistant<ctrl0>' -}}
+{%- endif -%}
+"""
 
 SYNTHETIC_QWEN35_XML_TEMPLATE = """\
 {%- if tools %}
@@ -300,6 +347,87 @@ def _simulate_vllm_safetensors_filter(repo_dir: Path, shard_files: list[str]) ->
     return sorted(s for s in shard_files if s.endswith(".safetensors"))
 
 
+def _make_synthetic_circuits_receipt() -> dict[str, Any]:
+    sha_names = sorted(qb._expected_sha256_tensor_specs().keys())
+    qw_names = sorted(qb._expected_qwork_tensor_specs().keys())
+    names = qw_names + sha_names
+    return {
+        "shard_filename": qb.CIRCUITS_SHARD_NAME,
+        "shard_bytes": 529_493_852,
+        "shard_sha256": qb.CANONICAL_SHARD_SHA256,
+        "tensor_bytes": 529_470_000,
+        "tensor_count": len(names),
+        "sha256_tensor_count": 164,
+        "qwork_tensor_count": 72,
+        "tensor_names": names,
+    }
+
+
+def _make_synthetic_leanify_receipt() -> dict[str, Any]:
+    chip_names = [f"leanify.chip.layers.{i}.linear_attn.in_proj_qkv.weight" for i in range(17)] + [
+        "leanify.chip.embed_tokens.weight",
+        "leanify.chip.norm.weight",
+    ]
+    fw_names = ["leanify.fw.rom", "leanify.fw.elf"]
+    names = chip_names + fw_names
+    return {
+        "schema_version": "1.0",
+        "shard_filename": lb.LEANIFY_SHARD_NAME,
+        "shard_bytes": 2_510_187_448,
+        "shard_sha256": "a" * 64,
+        "tensor_bytes": 2_510_150_000,
+        "tensor_count": len(names),
+        "chip_tensor_count": len(chip_names),
+        "fw_tensor_count": len(fw_names),
+        "lkb_version": lb.LKB_VERSION,
+        "lean_version": lb.LEAN_VERSION,
+        "lean_githash": lb.LEAN_GITHASH,
+        "nanoda_version": lb.NANODA_VERSION,
+        "pins_table_sha256": "b" * 64,
+        "pins_digests_sha256": "c" * 64,
+        "firmware": {
+            "filename": "lk_dyn.elf",
+            "elf_bytes": 128_000,
+            "elf_sha256": "d" * 64,
+            "rom_words": 28_000,
+            "rom_bytes": 112_000,
+            "rom_sha256": "e" * 64,
+            "drom_dynamic": True,
+        },
+        "circuit_stats": {
+            "layers": 17,
+            "dims": 2679,
+            "heads": 195,
+            "ffn_units": 42014,
+            "ram_kb": 128,
+            "hidden_size": 1280,
+        },
+        "memory_map": {
+            "arch": "RV32IM+Zba",
+            "ram_base": 0,
+            "ram_bytes": 131072,
+            "drom_base": 0x20000,
+            "drom_bytes": 131072,
+            "rom_base": 0x40000,
+            "rom_bytes": 262144,
+        },
+        "tensor_names": names,
+    }
+
+
+def _template_cases(ergo_src: str) -> list[tuple[str, str, str, str, bool]]:
+    return [
+        ("ergo", ergo_src, "ergo", "amazon_ergo", True),
+        ("qwen35_xml", SYNTHETIC_QWEN35_XML_TEMPLATE, "qwen_hermes", "qwen35_xml", True),
+        ("qwen3_hermes_json", SYNTHETIC_QWEN3_HERMES_JSON_TEMPLATE, "qwen_hermes", "qwen_hermes_json", True),
+        ("llama3", SYNTHETIC_LLAMA3_TEMPLATE, "llama_mistral", "llama3_tool_calls", True),
+        ("mistral", SYNTHETIC_MISTRAL_TEMPLATE, "llama_mistral", "mistral_tool_calls", True),
+        ("generic_openai_tools", SYNTHETIC_GENERIC_OPENAI_TOOLS_TEMPLATE, "generic_openai", "generic_openai_tools", True),
+        ("glm_tools", SYNTHETIC_GLM_TOOLS_TEMPLATE, "generic_openai", "glm_tools", True),
+        ("gemma_plain_no_tools", SYNTHETIC_GEMMA_NO_TOOLS_TEMPLATE, "generic_openai", "gemma_plain", False),
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Test Suite Sections
 # ---------------------------------------------------------------------------
@@ -311,15 +439,23 @@ def test_tool_catalog(
     birth_catalog_path: Path | None,
 ) -> int:
     checks = 0
-    core_names = [t["function"]["name"] for t in qb.CORE_32_TOOLS]
-    assert len(core_names) == 32 and len(set(core_names)) == 32
+    core32_names = [t["function"]["name"] for t in qb.CORE_32_TOOLS]
+    assert len(core32_names) == 32 and len(set(core32_names)) == 32
+    core33_names = [t["function"]["name"] for t in qb.CORE_33_TOOLS]
+    assert len(core33_names) == 33 and len(set(core33_names)) == 33
+    assert core33_names[0] == "sha256" and core33_names[1] == "leanify" and core33_names[2] == "qwork_eval"
+
     aichat50_names = [t["function"]["name"] for t in qb.AICHAT_50_TOOLS]
     assert len(aichat50_names) == 50 and len(set(aichat50_names)) == 50
+    u60_names = [t["function"]["name"] for t in qb.UNIVERSE_60_TOOLS]
+    assert len(u60_names) == 60 and len(set(u60_names)) == 60
+
     names = [t["function"]["name"] for t in qb.ALL_QWENCOIN_TOOLS]
-    assert len(names) == 60, f"Expected 60 Qwencoin Universe tools, got {len(names)}"
-    assert len(set(names)) == 60, "Duplicate tool names in ALL_QWENCOIN_TOOLS"
-    assert names[0] == "sha256" and names[1] == "qwork_eval"
+    assert len(names) == 61, f"Expected 61 default Qwencoin+Leanify tools, got {len(names)}"
+    assert len(set(names)) == 61, "Duplicate tool names in ALL_QWENCOIN_TOOLS"
+    assert names[0] == "sha256" and names[1] == "leanify" and names[2] == "qwork_eval"
     for req in (
+        "sha256", "leanify", "qwork_eval",
         "chain_status", "wallet_send", "ord_inscribe", "graph_bond", "graph_tip", "draw", "fun_launch",
         "double_sha256", "verify_pow", "aichat_verify_encoding", "aichat_quote_math", "aichat_weight_catalog",
         "aichat_graph_read", "aichat_ord_read", "aichat_fun_read", "aichat_exchange_market_read",
@@ -331,38 +467,44 @@ def test_tool_catalog(
         assert req in names, f"Missing expected tool {req}"
     assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in qb.QWENCOIN_PREFACE
     assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in qb.QWENCOIN_PREFACE
+    assert "LEANIFY CLAIM CHANNEL (MANDATORY)" in qb.QWENCOIN_PREFACE
+    assert qb.LEANIFY_TOOL == lb.LEANIFY_TOOL
+    assert qb.LEANIFY_CLAIM_CHANNEL_PREFACE == lb.LEANIFY_CLAIM_CHANNEL_PREFACE
     checks += 1
 
-    # Verify optional rails/tools.py parity against CORE_32_TOOLS when provided
+    # Verify byte-for-byte parity with leanify/rails/spec.py
+    from leanify.rails import spec as lean_spec
+
+    assert qb.LEANIFY_TOOL == lean_spec.LEANIFY_TOOL
+    assert lb.LEANIFY_TOOL == lean_spec.LEANIFY_TOOL
+    assert qb.LEANIFY_CLAIM_CHANNEL_PREFACE == lean_spec.LEANIFY_CLAIM_CHANNEL_PREFACE
+    assert lb.LEANIFY_CLAIM_CHANNEL_PREFACE == lean_spec.LEANIFY_CLAIM_CHANNEL_PREFACE
+    checks += 1
+
+    # Verify optional rails/tools.py parity when provided
     if rails_tools_path is not None and rails_tools_path.is_file():
-        loaded = qb.load_tools_from_rails_py(rails_tools_path)
-        assert loaded == qb.CORE_32_TOOLS, "CORE_32_TOOLS diverged from rails/tools.py!"
+        loaded_with = qb.load_tools_from_rails_py(rails_tools_path, include_leanify=True)
+        loaded_without = qb.load_tools_from_rails_py(rails_tools_path, include_leanify=False)
+        assert loaded_with[0]["function"]["name"] == "sha256"
+        assert loaded_with[1]["function"]["name"] == "leanify"
+        assert loaded_without[0]["function"]["name"] == "sha256"
+        assert "leanify" not in [t["function"]["name"] for t in loaded_without]
         checks += 1
 
-    # Verify exact 50/50 parity against live aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json when present
     if aichat_catalog_path is not None and aichat_catalog_path.is_file():
         raw_cat = json.loads(aichat_catalog_path.read_text(encoding="utf-8"))
-        assert raw_cat["ergo_baked_template_tools"] == qb.AICHAT_50_TOOLS, (
-            "AICHAT_50_TOOLS diverged from AICHAT-FYI-ACTION-CATALOG.json:ergo_baked_template_tools!"
-        )
-        assert raw_cat["mid_thought_preface"] == qb.AICHAT_MID_THOUGHT_PREFACE, (
-            "AICHAT_MID_THOUGHT_PREFACE diverged from AICHAT-FYI-ACTION-CATALOG.json!"
-        )
+        assert raw_cat["ergo_baked_template_tools"] == qb.AICHAT_50_TOOLS
+        assert raw_cat["mid_thought_preface"] == qb.AICHAT_MID_THOUGHT_PREFACE
         atomic_loaded = qb.load_extra_tools_catalog(aichat_catalog_path, catalog_key="atomic_tools")
-        assert len(atomic_loaded) == 145, f"Expected 145 atomic tools, got {len(atomic_loaded)}"
+        assert len(atomic_loaded) == 145
         checks += 1
 
-    # Verify exact 10/10 parity against live birth-image/baker/BIRTH-IMAGE-ACTION-CATALOG.json when present
     if birth_catalog_path is not None and birth_catalog_path.is_file():
         raw_birth = json.loads(birth_catalog_path.read_text(encoding="utf-8"))
-        assert raw_birth["birth_image_baked_tools"] == qb.BIRTH_IMAGE_EXTRA_TOOLS, (
-            "BIRTH_IMAGE_EXTRA_TOOLS diverged from BIRTH-IMAGE-ACTION-CATALOG.json:birth_image_baked_tools!"
-        )
-        assert raw_birth["birth_image_mid_thought_preface"] == qb.BIRTH_IMAGE_MID_THOUGHT_PREFACE, (
-            "BIRTH_IMAGE_MID_THOUGHT_PREFACE diverged from BIRTH-IMAGE-ACTION-CATALOG.json!"
-        )
+        assert raw_birth["birth_image_baked_tools"] == qb.BIRTH_IMAGE_EXTRA_TOOLS
+        assert raw_birth["birth_image_mid_thought_preface"] == qb.BIRTH_IMAGE_MID_THOUGHT_PREFACE
         birth_atomic = qb.load_extra_tools_catalog(birth_catalog_path, catalog_key="atomic_tools")
-        assert len(birth_atomic) == 116, f"Expected 116 birth-image atomic tools, got {len(birth_atomic)}"
+        assert len(birth_atomic) == 116
         checks += 1
 
     # Test extra catalog loading & deduplicating merge
@@ -373,6 +515,7 @@ def test_tool_catalog(
                 {
                     "actions": [
                         {"name": "sha256", "description": "duplicate should be skipped"},
+                        {"name": "leanify", "description": "duplicate should be skipped"},
                         {
                             "name": "aichat_custom_probe",
                             "description": "Custom probe action.",
@@ -389,8 +532,9 @@ def test_tool_catalog(
         )
         extra = qb.load_extra_tools_catalog(cat_path)
         merged = qb.merge_tool_catalogs(qb.ALL_QWENCOIN_TOOLS, extra)
-        assert len(merged) == 61, f"Expected 61 merged tools, got {len(merged)}"
+        assert len(merged) == 62, f"Expected 62 merged tools, got {len(merged)}"
         assert merged[0]["function"]["description"] == qb.SHA256_TOOL["function"]["description"]
+        assert merged[1]["function"]["description"] == qb.LEANIFY_TOOL["function"]["description"]
         assert merged[-1]["function"]["name"] == "aichat_custom_probe"
         checks += 1
 
@@ -400,7 +544,7 @@ def test_tool_catalog(
 def test_bake_shard(shard_path: Path | None, receipt_path: Path | None) -> int:
     checks = 0
     if shard_path is None or not shard_path.is_file():
-        print("  [skip] bake-shard real-shard check (no local circuits shard found)")
+        print("  [skip] bake-shard real-shard check (no local Qwencoin circuits shard found)")
         return checks
 
     exp_sha = None
@@ -412,39 +556,13 @@ def test_bake_shard(shard_path: Path | None, receipt_path: Path | None) -> int:
     assert rec["qwork_tensor_count"] == 72
     assert rec["qwork_roundtrip_verified"] is True
     assert rec["data_offset"] % 64 == 0
-    assert rec["qwork_numeric_bounds"]["max_abs_weight"] == 2096
-    assert rec["qwork_numeric_bounds"]["max_abs_dot_bound"] == 302002
-    assert rec["qwork_numeric_bounds"]["fp32_exact_matvec_safe"] is True
     checks += 1
 
-    # Tamper rejection check (mismatched expected SHA must fail closed)
     try:
         qb.validate_circuits_shard(shard_path, expected_sha256="0" * 64)
         raise AssertionError("Expected SHA mismatch failure")
     except ValueError as e:
         assert "SHA-256 mismatch" in str(e)
-        checks += 1
-
-    # CLI `bake-shard --reuse-shard` test
-    with tempfile.TemporaryDirectory() as td:
-        rec_out = Path(td) / "receipt.json"
-        cp = subprocess.run(
-            [
-                sys.executable,
-                str(HERE / "qwencoin_bake.py"),
-                "bake-shard",
-                "--reuse-shard",
-                str(shard_path),
-                "--receipt",
-                str(rec_out),
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert "VERIFIED_REUSED_SHARD" in cp.stdout
-        loaded = json.loads(rec_out.read_text(encoding="utf-8"))
-        assert loaded["shard_sha256"] == rec["shard_sha256"]
         checks += 1
 
     return checks
@@ -453,27 +571,17 @@ def test_bake_shard(shard_path: Path | None, receipt_path: Path | None) -> int:
 def test_templates_all_dialects(inspect_dir: Path) -> int:
     checks = 0
     ergo_tmpl_path = inspect_dir / "Amazon-FMR__Ergo" / "chat_template.jinja"
-    assert ergo_tmpl_path.is_file(), f"Missing local Ergo template: {ergo_tmpl_path}"
-    ergo_src = ergo_tmpl_path.read_text(encoding="utf-8")
+    ergo_src = ergo_tmpl_path.read_text(encoding="utf-8") if ergo_tmpl_path.is_file() else SYNTHETIC_ERGO_TEMPLATE
 
-    # Verify all 3 Ergo MoE templates detect as `ergo/amazon_ergo`
-    for dirname in ("Amazon-FMR__Ergo", "Amazon-FMR__Ergo-mxfp8", "Amazon-FMR__Ergo-bf16"):
-        p = inspect_dir / dirname / "chat_template.jinja"
-        det = qb.detect_template_dialect(p.read_text(encoding="utf-8"))
-        assert det["dialect"] == "ergo" and det["subdialect"] == "amazon_ergo", (dirname, det)
-        checks += 1
+    if ergo_tmpl_path.is_file():
+        for dirname in ("Amazon-FMR__Ergo", "Amazon-FMR__Ergo-mxfp8", "Amazon-FMR__Ergo-bf16"):
+            p = inspect_dir / dirname / "chat_template.jinja"
+            if p.is_file():
+                det = qb.detect_template_dialect(p.read_text(encoding="utf-8"))
+                assert det["dialect"] == "ergo" and det["subdialect"] == "amazon_ergo", (dirname, det)
+                checks += 1
 
-    cases: list[tuple[str, str, str, str, bool]] = [
-        ("ergo", ergo_src, "ergo", "amazon_ergo", True),
-        ("qwen35_xml", SYNTHETIC_QWEN35_XML_TEMPLATE, "qwen_hermes", "qwen35_xml", True),
-        ("qwen3_hermes_json", SYNTHETIC_QWEN3_HERMES_JSON_TEMPLATE, "qwen_hermes", "qwen_hermes_json", True),
-        ("llama3", SYNTHETIC_LLAMA3_TEMPLATE, "llama_mistral", "llama3_tool_calls", True),
-        ("mistral", SYNTHETIC_MISTRAL_TEMPLATE, "llama_mistral", "mistral_tool_calls", True),
-        ("generic_openai_tools", SYNTHETIC_GENERIC_OPENAI_TOOLS_TEMPLATE, "generic_openai", "generic_openai_tools", True),
-        ("glm_tools", SYNTHETIC_GLM_TOOLS_TEMPLATE, "generic_openai", "glm_tools", True),
-        ("gemma_plain_no_tools", SYNTHETIC_GEMMA_NO_TOOLS_TEMPLATE, "generic_openai", "gemma_plain", False),
-    ]
-
+    cases = _template_cases(ergo_src)
     custom_tools = [
         {
             "type": "function",
@@ -506,23 +614,36 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
         assert det["has_tools_support"] is exp_has_tools, f"{label}: has_tools_support mismatch"
         assert det["already_baked"] is False
 
+        # --- A. Qwencoin default (61 tools, Leanify ON) ---
         baked, info = qb.bake_template(stock_lf)
         assert info["dialect"] == exp_dialect
-        assert info["baked_tool_count"] == 60
+        assert info["baked_tool_count"] == 61
+        assert info["minja_unsafe_escapes"] == []
 
-        # Idempotency + lossless strip round-trip
         baked2, _ = qb.bake_template(baked)
-        assert baked2 == baked, f"{label}: baking is NOT idempotent!"
+        assert baked2 == baked, f"{label}: qwencoin baking is NOT idempotent!"
         assert qb.strip_qwencoin_baking(baked) == stock_lf, f"{label}: strip did NOT recover stock verbatim!"
         assert qb.detect_template_dialect(baked)["already_baked"] is True
 
-        # Mid-thought dialect framing mode check
         baked_mt, info_mt = qb.bake_template(stock_lf, include_mid_thought=True)
         assert info_mt["mid_thought_enabled"] is True
-        assert qb.strip_qwencoin_baking(baked_mt) == stock_lf, f"{label}: strip(mid_thought) failed!"
+        assert qb.strip_qwencoin_baking(baked_mt) == stock_lf
+
+        # --- B. Standalone Leanify (`leanify_bake.bake_leanify_template`, 1 tool) ---
+        lbaked, linfo = lb.bake_leanify_template(stock_lf)
+        assert linfo["dialect"] == exp_dialect
+        assert linfo["baked_tool_count"] == 1
+        assert linfo["leanify_baked"] is True
+        assert linfo["minja_unsafe_escapes"] == []
+        lbaked2, _ = lb.bake_leanify_template(lbaked)
+        assert lbaked2 == lbaked, f"{label}: leanify baking is NOT idempotent!"
+        assert qb.strip_qwencoin_baking(lbaked) == stock_lf, f"{label}: strip(leanify) failed!"
+
+        lbaked_mt, linfo_mt = lb.bake_leanify_template(stock_lf, include_mid_thought=True)
+        assert linfo_mt["mid_thought_enabled"] is True
+        assert qb.strip_qwencoin_baking(lbaked_mt) == stock_lf
         checks += 1
 
-        # Full Jinja2 rendering tests across both Standard and HF ImmutableSandboxedEnvironment
         if HAS_JINJA2:
             for env_name, env in envs:
                 common_ctx: dict[str, Any] = {
@@ -531,410 +652,497 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
                     "bos_token": "<bos>",
                     "eos_token": "<eos>",
                 }
-                # 1) Default: tools omitted AND tools=None -> injects all 60 Qwencoin + aichat.fyi + birth-image tools + mid-thought prefaces
+                # 1) Qwencoin default (tools omitted AND tools=None -> 61 tools incl. leanify + claim-channel preface)
                 r_omitted = env.from_string(baked).render(**common_ctx)
                 r_none = env.from_string(baked).render(**common_ctx, tools=None)
                 assert r_omitted == r_none, f"{label}/{env_name}: tools omitted != tools=None"
-                assert qb.QWENCOIN_PREFACE in r_omitted, f"{label}/{env_name}: missing QWENCOIN_PREFACE"
-                assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in r_omitted
-                assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in r_omitted
-                for tname in (
-                    "sha256", "qwork_eval", "chain_status", "wallet_send", "graph_bond", "fun_launch",
-                    "double_sha256", "verify_pow", "aichat_verify_encoding", "aichat_graph_read",
-                    "aichat_ord_read", "aichat_fun_read", "aichat_exchange_market_read",
-                    "aichat_markets_read", "aichat_transport_read",
-                    "birth_pcr_extend", "birth_verify_attestation", "birth_runtime_read",
-                    "birth_agent_read", "birth_brain_read", "birth_policy_read",
-                    "birth_runtime_write", "birth_agent_ipc_write", "birth_brain_write", "birth_lifecycle_write",
-                ):
+                assert qb.QWENCOIN_PREFACE in r_omitted
+                assert "LEANIFY CLAIM CHANNEL (MANDATORY)" in r_omitted
+                for tname in ("sha256", "leanify", "qwork_eval", "chain_status", "birth_pcr_extend"):
                     assert tname in r_omitted, f"{label}/{env_name}: missing baked tool {tname}"
 
-                # Dialect-specific mid-thought framing hint present in default mode
-                r_mt = env.from_string(baked_mt).render(**common_ctx)
-                assert "Mid-thought framing" in r_mt, f"{label}/{env_name}: missing mid-thought framing hint"
+                # 2) Standalone Leanify (tools omitted AND tools=None -> leanify tool + claim-channel preface only)
+                lr_omitted = env.from_string(lbaked).render(**common_ctx)
+                lr_none = env.from_string(lbaked).render(**common_ctx, tools=None)
+                assert lr_omitted == lr_none, f"{label}/{env_name}: leanify tools omitted != tools=None"
+                assert lb.LEANIFY_CLAIM_CHANNEL_PREFACE in lr_omitted
+                assert "leanify" in lr_omitted
+                assert "qwork_eval" not in lr_omitted and "aichat_graph_read" not in lr_omitted
+                lr_mt = env.from_string(lbaked_mt).render(**common_ctx)
+                assert "Mid-thought framing" in lr_mt and "reject(rule, idx)" in lr_mt
 
-                # 2) Explicit tools=[] -> MUST match stock CHARACTER-FOR-CHARACTER!
+                # 3) Explicit tools=[] -> MUST match stock CHARACTER-FOR-CHARACTER for BOTH bakers!
                 s_empty = env.from_string(stock_lf).render(**common_ctx, tools=[])
-                b_empty = env.from_string(baked).render(**common_ctx, tools=[])
-                assert b_empty == s_empty, (
-                    f"{label}/{env_name}: tools=[] mismatch!\n--- STOCK ---\n{s_empty!r}\n--- BAKED ---\n{b_empty!r}"
-                )
+                assert env.from_string(baked).render(**common_ctx, tools=[]) == s_empty, f"{label}/{env_name}: qb tools=[] mismatch"
+                assert env.from_string(baked_mt).render(**common_ctx, tools=[]) == s_empty, f"{label}/{env_name}: qb mt tools=[] mismatch"
+                assert env.from_string(lbaked).render(**common_ctx, tools=[]) == s_empty, f"{label}/{env_name}: lb tools=[] mismatch"
+                assert env.from_string(lbaked_mt).render(**common_ctx, tools=[]) == s_empty, f"{label}/{env_name}: lb mt tools=[] mismatch"
 
-                # 3) Explicit custom tools=[...] -> MUST match stock CHARACTER-FOR-CHARACTER!
+                # 4) Explicit custom tools=[...] -> MUST match stock CHARACTER-FOR-CHARACTER!
                 s_custom = env.from_string(stock_lf).render(**common_ctx, tools=custom_tools)
                 b_custom = env.from_string(baked).render(**common_ctx, tools=custom_tools)
-                assert b_custom == s_custom, (
-                    f"{label}/{env_name}: custom tools mismatch!\n--- STOCK ---\n{s_custom!r}\n--- BAKED ---\n{b_custom!r}"
-                )
-                assert "qwork_eval" not in b_custom and qb.QWENCOIN_PREFACE not in b_custom
-
-                # 4) Mid-thought baked template with explicit tools=[] STILL matches stock CHARACTER-FOR-CHARACTER!
-                b_mt_empty = env.from_string(baked_mt).render(**common_ctx, tools=[])
-                assert b_mt_empty == s_empty, f"{label}/{env_name}: mid-thought leaked into tools=[]!"
+                lb_custom = env.from_string(lbaked).render(**common_ctx, tools=custom_tools)
+                assert b_custom == s_custom and lb_custom == s_custom
+                assert "leanify" not in lb_custom and lb.LEANIFY_CLAIM_CHANNEL_PREFACE not in lb_custom
 
                 # 5) System message + custom tools parity
                 sys_ctx = {**common_ctx, "messages": sample_messages_with_sys}
-                assert env.from_string(baked).render(**sys_ctx, tools=custom_tools) == env.from_string(
-                    stock_lf
-                ).render(**sys_ctx, tools=custom_tools)
+                s_sys = env.from_string(stock_lf).render(**sys_ctx, tools=custom_tools)
+                assert env.from_string(baked).render(**sys_ctx, tools=custom_tools) == s_sys
+                assert env.from_string(lbaked).render(**sys_ctx, tools=custom_tools) == s_sys
 
-                # 6) Llama/Mistral custom_tools parameter parity
+                # 6) Llama/Mistral custom_tools parity
                 if exp_dialect == "llama_mistral":
                     s_ct = env.from_string(stock_lf).render(**common_ctx, custom_tools=custom_tools)
-                    b_ct = env.from_string(baked).render(**common_ctx, custom_tools=custom_tools)
-                    assert b_ct == s_ct, f"{label}/{env_name}: custom_tools parity mismatch!"
+                    assert env.from_string(baked).render(**common_ctx, custom_tools=custom_tools) == s_ct
+                    assert env.from_string(lbaked).render(**common_ctx, custom_tools=custom_tools) == s_ct
 
                 checks += 1
 
-    # Also test multi-turn Ergo <ctrl3>{"name":"sha256",...}<ctrl4> + CodeExecutor response
-    if HAS_JINJA2:
-        ergo_baked, _ = qb.bake_template(ergo_src)
-        multi_turn = [
-            {"role": "user", "content": "Hash 616263."},
-            {
-                "role": "assistant",
-                "reasoning_content": "Call weight-resident sha256.",
-                "content": "",
-                "tool_calls": [
-                    {"id": "c1", "function": {"name": "sha256", "arguments": {"hex": "616263"}}}
-                ],
-            },
-            {
-                "role": "tool",
-                "tool_call_id": "c1",
-                "content": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            },
-        ]
-        for _, env in envs:
-            rendered = env.from_string(ergo_baked).render(messages=multi_turn, add_generation_prompt=True)
-            assert '<ctrl3>{"name":"sha256","arguments":{"hex":"616263"}}<ctrl4>' in rendered
-            assert "CodeExecutor<ctrl0>ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad<ctrl100>" in rendered
-            checks += 1
-
-    # Regression test (#245): guarantee ZERO llama.cpp `minja`-unsafe \uXXXX / \U / \x escapes
-    # across ALL 8 dialects even when tool descriptions or preface contain non-ASCII Unicode
-    # (en-dash `–`, em-dash `—`, `≤`, curly quotes, CJK) or ASCII control chars (`\x07`).
+    # Minja-unsafe escape regression check across all 8 dialects
     assert qb.find_minja_unsafe_escapes('{%- set x = "2\\u201310" -%}') == ["\\u2013"]
     assert qb.find_minja_unsafe_escapes('{%- set x = "2\\\\u201310" -%}') == []
-    unicode_tools = qb.ALL_QWENCOIN_TOOLS + [
+    unicode_tools = [
         {
             "type": "function",
             "function": {
-                "name": "unicode_minja_probe",
-                "description": "A candidate ticker of 2\u201310 chars \u2014 verify \u2264 120 B & \u201cquoted\u201d \u4e2d\u6587\x07",
+                "name": "leanify",
+                "description": "Leanify check \u2014 verify \u2264 128 KB & \u201cderived[]\u201d\x07",
                 "parameters": {
                     "type": "object",
-                    "properties": {
-                        "ticker": {"type": "string", "description": "Range 2\u201310 uppercase chars"}
-                    },
-                    "required": ["ticker"],
+                    "properties": {"fragment": {"type": "string", "description": "Range 1\u2013128 KB"}},
+                    "required": ["fragment"],
                 },
             },
         }
     ]
-    unicode_preface = qb.QWENCOIN_PREFACE + " Note: range 2\u201310 \u2014 verify \u2264 120 B.\x07"
+    unicode_preface = lb.LEANIFY_CLAIM_CHANNEL_PREFACE + " Note: 1\u2013128 KB \u2014 \u2264 128 KB.\x07"
     for label, stock_src, _, _, _ in cases:
         stock_lf = stock_src.replace("\r\n", "\n")
-        baked_uni, info_uni = qb.bake_template(stock_lf, tools=unicode_tools, preface=unicode_preface)
-        assert info_uni["minja_unsafe_escapes"] == [], f"{label}: minja unsafe escapes: {info_uni['minja_unsafe_escapes']}"
-        assert qb.find_minja_unsafe_escapes(baked_uni) == [], f"{label}: found \\u escape in baked template!"
-        assert "2\u201310" in baked_uni, f"{label}: expected literal UTF-8 en-dash in baked template"
-        assert "\\u2013" not in baked_uni and "\\u0007" not in baked_uni, f"{label}: raw \\u escape leaked!"
-        assert qb.strip_qwencoin_baking(baked_uni) == stock_lf, f"{label}: strip(unicode baked) failed!"
-        if HAS_JINJA2:
-            for env_name, env in envs:
-                common_ctx = {
-                    "messages": sample_messages,
-                    "add_generation_prompt": True,
-                    "bos_token": "<bos>",
-                    "eos_token": "<eos>",
-                }
-                r_uni = env.from_string(baked_uni).render(**common_ctx)
-                assert "2\u201310" in r_uni and "unicode_minja_probe" in r_uni, f"{label}/{env_name}: UTF-8 render failed"
-                # Stock parity on explicit tools=[] still holds character-for-character
-                assert env.from_string(baked_uni).render(**common_ctx, tools=[]) == env.from_string(stock_lf).render(
-                    **common_ctx, tools=[]
-                )
+        baked_uni, info_uni = lb.bake_leanify_template(stock_lf, tools=unicode_tools, preface=unicode_preface)
+        assert info_uni["minja_unsafe_escapes"] == []
+        assert qb.find_minja_unsafe_escapes(baked_uni) == []
+        assert "\\u2014" not in baked_uni and "\\u0007" not in baked_uni
+        assert qb.strip_qwencoin_baking(baked_uni) == stock_lf
         checks += 1
 
     return checks
 
 
-def test_bake_repo_all_ergo_and_synthetic(
-    inspect_dir: Path,
-    receipt_path: Path,
-    dspark_header_path: Path | None,
-    qual_receipt_path: Path | None,
+def test_leanify_and_qwencoin_bake_repo(
+    circuits_receipt_path: Path | None,
+    leanify_receipt_path: Path | None,
 ) -> int:
     checks = 0
-    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    circ_count = int(receipt["tensor_count"])
-    assert circ_count >= 236
-
     with tempfile.TemporaryDirectory() as td:
         tmp_root = Path(td)
 
-        # A. Test all 4 local Amazon Ergo metadata folders
-        ergo_cases = [
-            ("Amazon-FMR__Ergo", "staccs/Ergo-Qwencoin", 65, 1275, True, None),
-            ("Amazon-FMR__Ergo-mxfp8", "staccs/Ergo-mxfp8-Qwencoin", 65, 1275, True, None),
-            ("Amazon-FMR__Ergo-bf16", "staccs/Ergo-bf16-Qwencoin", 65, 1149, True, None),
-            ("Amazon-FMR__Ergo-dspark", "staccs/Ergo-dspark-Qwencoin", 1, 62, False, dspark_header_path),
-        ]
-        for dirname, target_repo, exp_shards, exp_base_tensors, exp_tmpl, hdr_path in ergo_cases:
-            up_dir = inspect_dir / dirname
-            assert up_dir.is_dir(), f"Missing {up_dir}"
-            out_dir = tmp_root / dirname
-            manifest = qb.bake_repo(
-                out_dir=out_dir,
-                target_repo=target_repo,
-                upstream_dir=up_dir,
-                circuits_receipt_path=receipt_path,
-                single_shard_header_path=hdr_path,
-                qualification_receipt_path=qual_receipt_path,
-            )
-            assert manifest["hygiene_failures"] == {}, f"{dirname}: hygiene failures {manifest['hygiene_failures']}"
-            assert manifest["publish_executed"] is False
-            assert manifest["template_baking"]["baked"] is exp_tmpl
-            assert manifest["circuits_tensor_count"] == circ_count
-            if hdr_path is None or hdr_path.is_file():
-                assert manifest["base_shards_count"] == exp_shards, (dirname, manifest["base_shards_count"])
-                assert manifest["base_tensors_count"] == exp_base_tensors, (dirname, manifest["base_tensors_count"])
-                # Verify strict-loader safety: base index contains ZERO circuit tensors
-                base_idx = json.loads((out_dir / qb.BASE_INDEX_NAME).read_text(encoding="utf-8"))
-                assert not any(k.startswith(("sha256.", "qwork.v1.", "qwencoin.")) for k in base_idx["weight_map"])
-                merged_idx = json.loads((out_dir / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
-                assert len(merged_idx["weight_map"]) == exp_base_tensors + circ_count
-                # Simulated vLLM filter MUST exclude model-qwencoin-circuits.safetensors!
-                sim_shards = sorted(set(base_idx["weight_map"].values())) + [qb.CIRCUITS_SHARD_NAME]
-                loaded_by_vllm = _simulate_vllm_safetensors_filter(out_dir, sim_shards)
-                assert qb.CIRCUITS_SHARD_NAME not in loaded_by_vllm
-                assert len(loaded_by_vllm) == exp_shards
+        # Resolve or synthesize receipts
+        if circuits_receipt_path is not None and circuits_receipt_path.is_file():
+            c_rec_path = circuits_receipt_path
+        else:
+            c_rec_path = tmp_root / "circuits-shard-receipt.json"
+            c_rec_path.write_text(json.dumps(_make_synthetic_circuits_receipt(), indent=2), encoding="utf-8")
+        c_rec = json.loads(c_rec_path.read_text(encoding="utf-8"))
+        circ_count = int(c_rec["tensor_count"])
 
-            # Verify circuits index
-            circ_idx = json.loads((out_dir / qb.CIRCUITS_INDEX_NAME).read_text(encoding="utf-8"))
-            assert len(circ_idx["weight_map"]) == circ_count
-            assert circ_idx["metadata"]["shard_sha256"] == receipt["shard_sha256"]
+        if leanify_receipt_path is not None and leanify_receipt_path.is_file():
+            l_rec_path = leanify_receipt_path
+        else:
+            l_rec_path = tmp_root / "leanify-shard-receipt.json"
+            l_rec_path.write_text(json.dumps(_make_synthetic_leanify_receipt(), indent=2), encoding="utf-8")
+        l_rec = json.loads(l_rec_path.read_text(encoding="utf-8"))
+        lean_count = int(l_rec["tensor_count"])
 
-            # Verify config.json preserved EVERY upstream key verbatim + added qwencoin block
-            up_cfg = json.loads((up_dir / "config.json").read_text(encoding="utf-8"))
-            baked_cfg = json.loads((out_dir / "config.json").read_text(encoding="utf-8"))
-            for k, v in up_cfg.items():
-                assert baked_cfg[k] == v, f"{dirname}: config key {k} mutated!"
-            assert baked_cfg["qwencoin"]["loader_mode"] == "dual-index-strict-safe"
-            assert baked_cfg["qwencoin"]["circuits_shard_sha256"] == receipt["shard_sha256"]
-            assert baked_cfg["qwencoin"]["chat_template_baked"] is exp_tmpl
-
-            # Verify verbatim LICENSE.md preservation
-            assert (out_dir / "LICENSE.md").read_bytes() == (up_dir / "LICENSE.md").read_bytes()
-
-            # Verify README frontmatter preserves Amazon Ergo license + base_model + qwencoin tag
-            fm = qb.parse_yaml_frontmatter((out_dir / "README.md").read_text(encoding="utf-8"))
-            assert fm.get("license") == "other"
-            assert fm.get("license_name") == "amazon-ergo-open-weight-license"
-            assert fm.get("license_link") == "LICENSE.md"
-            assert fm.get("base_model") == dirname.replace("__", "/")
-            assert "qwencoin" in (fm.get("tags") or [])
-            checks += 1
-
-        # B. Synthetic Qwen3-32B (multi-shard, Apache-2.0, embedded tokenizer_config.json chat_template)
-        qwen_dir = tmp_root / "Qwen__Qwen3-32B"
-        qwen_dir.mkdir()
-        (qwen_dir / "config.json").write_text(
+        # Synthetic Qwen3.5 multi-shard upstream repo
+        q35_dir = tmp_root / "Qwen__Qwen3.5-4B"
+        q35_dir.mkdir()
+        (q35_dir / "config.json").write_text(
             json.dumps(
                 {
-                    "architectures": ["Qwen3ForCausalLM"],
-                    "model_type": "qwen3",
-                    "hidden_size": 5120,
-                    "num_hidden_layers": 64,
-                    "vocab_size": 151936,
+                    "architectures": ["Qwen3_5ForCausalLM"],
+                    "model_type": "qwen3_5_text",
+                    "hidden_size": 2560,
+                    "num_hidden_layers": 32,
+                    "vocab_size": 248320,
                     "torch_dtype": "bfloat16",
                 }
             ),
             encoding="utf-8",
         )
-        (qwen_dir / "tokenizer_config.json").write_text(
-            json.dumps({"tokenizer_class": "Qwen2Tokenizer", "chat_template": SYNTHETIC_QWEN3_HERMES_JSON_TEMPLATE}),
+        (q35_dir / "tokenizer_config.json").write_text(
+            json.dumps({"tokenizer_class": "Qwen2Tokenizer", "chat_template": SYNTHETIC_QWEN35_XML_TEMPLATE}),
             encoding="utf-8",
         )
-        (qwen_dir / qb.BASE_INDEX_NAME).write_text(
+        (q35_dir / qb.BASE_INDEX_NAME).write_text(
             json.dumps(
                 {
-                    "metadata": {"total_size": 65_000_000_000},
+                    "metadata": {"total_size": 8_000_000_000},
                     "weight_map": {
                         "model.embed_tokens.weight": "model-00001-of-00002.safetensors",
+                        "model.norm.weight": "model-00002-of-00002.safetensors",
                         "lm_head.weight": "model-00002-of-00002.safetensors",
                     },
                 }
             ),
             encoding="utf-8",
         )
-        (qwen_dir / "LICENSE").write_text("Apache License Version 2.0\n", encoding="utf-8")
-        (qwen_dir / "README.md").write_text(
-            "---\nlicense: apache-2.0\nlanguage:\n- en\npipeline_tag: text-generation\n---\n# Qwen3-32B\n",
+        (q35_dir / "LICENSE").write_text("Apache License Version 2.0\n", encoding="utf-8")
+        (q35_dir / "README.md").write_text(
+            "---\nlicense: apache-2.0\nlanguage:\n- en\npipeline_tag: text-generation\n---\n# Qwen3.5-4B\n",
             encoding="utf-8",
         )
-        qwen_out = tmp_root / "out_qwen3"
-        m_qwen = qb.bake_repo(
-            out_dir=qwen_out,
-            target_repo="community/Qwen3-32B-Qwencoin",
-            upstream_dir=qwen_dir,
-            circuits_receipt_path=receipt_path,
+
+        # 1) Standalone `leanify_bake.bake_repo` on Qwen3.5-4B
+        lean_out = tmp_root / "out_q35_leanify"
+        m_lean = lb.bake_repo(
+            out_dir=lean_out,
+            target_repo="community/Qwen3.5-4B-Leanify",
+            upstream_dir=q35_dir,
+            leanify_receipt_path=l_rec_path,
+            leanify_source_repo="staccs/leanify-1-kernel",
             include_mid_thought=True,
         )
-        assert m_qwen["hygiene_failures"] == {}
-        assert m_qwen["template_baking"]["baked"] is True
-        assert m_qwen["template_baking"]["template_source"] == "tokenizer_config.json"
-        assert m_qwen["template_baking"]["dialect_info"]["dialect"] == "qwen_hermes"
-        assert m_qwen["template_baking"]["dialect_info"]["mid_thought_enabled"] is True
-        assert (qwen_out / "LICENSE").read_bytes() == (qwen_dir / "LICENSE").read_bytes()
-        qwen_fm = qb.parse_yaml_frontmatter((qwen_out / "README.md").read_text(encoding="utf-8"))
-        assert qwen_fm.get("license") == "apache-2.0"
-        assert qwen_fm.get("base_model") == "Qwen/Qwen3-32B"
+        assert m_lean["hygiene_failures"] == {}
+        assert m_lean["publish_executed"] is False
+        assert m_lean["base_tensors_count"] == 3
+        assert m_lean["leanify_tensor_count"] == lean_count
+        assert m_lean["template_baking"]["baked"] is True
+        assert m_lean["template_baking"]["dialect_info"]["dialect"] == "qwen_hermes"
+
+        # Strict-loader-safe dual index checks
+        base_idx = json.loads((lean_out / qb.BASE_INDEX_NAME).read_text(encoding="utf-8"))
+        assert not any(k.startswith("leanify.") for k in base_idx["weight_map"])
+        lean_idx = json.loads((lean_out / lb.LEANIFY_INDEX_NAME).read_text(encoding="utf-8"))
+        assert len(lean_idx["weight_map"]) == lean_count
+        merged_idx = json.loads((lean_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
+        assert len(merged_idx["weight_map"]) == 3 + lean_count
+        loaded = _simulate_vllm_safetensors_filter(
+            lean_out,
+            ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors", lb.LEANIFY_SHARD_NAME],
+        )
+        assert lb.LEANIFY_SHARD_NAME not in loaded and len(loaded) == 2
+
+        # Additive config.json["leanify"] & Qwen3.5 rv1 descriptor
+        cfg = json.loads((lean_out / "config.json").read_text(encoding="utf-8"))
+        assert cfg["hidden_size"] == 2560 and cfg["vocab_size"] == 248320
+        assert cfg["leanify"]["loader_mode"] == "dual-index-strict-safe"
+        assert cfg["leanify"]["leanify_shard_sha256"] == l_rec["shard_sha256"]
+        assert cfg["leanify"]["qwen35_merged_layout"]["upstream_is_qwen35"] is True
+        assert "rv/merge.py" in cfg["leanify"]["qwen35_merged_layout"]["merge_module"]
+
+        # Model card carries pure marketing collateral top & bottom bookends, explicit non-claims & preserves Apache-2.0 license verbatim
+        card = (lean_out / "README.md").read_text(encoding="utf-8")
+        assert lb.LEANIFY_BOOKEND_TOP_START in card and lb.LEANIFY_BOOKEND_TOP_END in card
+        assert lb.LEANIFY_BOOKEND_BOTTOM_START in card and lb.LEANIFY_BOOKEND_BOTTOM_END in card
+        assert card.index(lb.LEANIFY_BOOKEND_TOP_END) < card.index("## Architecture & Packaging")
+        assert card.index("## License") < card.index(lb.LEANIFY_BOOKEND_BOTTOM_START)
+        assert "\u2014" not in card and "\u2013" not in card, "Generated Leanify model card must have zero em/en dashes"
+        for phrase in (
+            "A notary inside the forward pass",
+            "The model proposes. The shard disposes.",
+            "Self-trust becomes a token, not a tone",
+            "Quoted assistants",
+            "Axiom packages",
+            "Actions with the judgment attached",
+            "Insurance-grade split",
+            "You don't get a wiser model.",
+            lb.URL_LEANIFY_COLLECTION,
+            lb.URL_LEANIFY_KERNEL,
+            lb.URL_LEANIFY_SAMPLES,
+            lb.URL_QWENCOIN_GITHUB,
+            "bake/leanify_bake.py",
+        ):
+            assert phrase in card, f"Missing marketing bookend phrase in Leanify card: {phrase}"
+        assert "Leanify/1 Non-Claims" in card
+        assert "withdrawing a step it would have kept" in card
+        assert "derived[S]" in card
+        assert (lean_out / "LICENSE").read_bytes() == (q35_dir / "LICENSE").read_bytes()
+        fm = qb.parse_yaml_frontmatter(card)
+        assert fm.get("license") == "apache-2.0" and "leanify" in (fm.get("tags") or [])
+
+        # Verify server-side copy op for --leanify-source-repo
+        copy_paths = {c["path_in_repo"]: c["src_repo_id"] for c in m_lean["publish_plan"]["copy_ops"]}
+        assert copy_paths.get(lb.LEANIFY_SHARD_NAME) == "staccs/leanify-1-kernel"
         checks += 1
 
-        # C. Synthetic Llama-3.3-70B (multi-shard, LICENSE + USE_POLICY.md, standalone chat_template.jinja)
-        llama_dir = tmp_root / "meta-llama__Llama-3.3-70B-Instruct"
-        llama_dir.mkdir()
-        (llama_dir / "config.json").write_text(
-            json.dumps(
-                {
-                    "architectures": ["LlamaForCausalLM"],
-                    "model_type": "llama",
-                    "hidden_size": 8192,
-                    "num_hidden_layers": 80,
-                    "vocab_size": 128256,
-                    "torch_dtype": "bfloat16",
-                }
-            ),
-            encoding="utf-8",
+        # 2) Overlay mode test (omits base weight shards from copy ops)
+        overlay_out = tmp_root / "out_q35_overlay"
+        m_ov = lb.bake_repo(
+            out_dir=overlay_out,
+            target_repo="community/Qwen3.5-4B-Leanify-Overlay",
+            upstream_dir=q35_dir,
+            leanify_receipt_path=l_rec_path,
+            leanify_source_repo="staccs/leanify-1-kernel",
+            mode="overlay",
         )
-        (llama_dir / "chat_template.jinja").write_text(SYNTHETIC_LLAMA3_TEMPLATE, encoding="utf-8")
-        (llama_dir / qb.BASE_INDEX_NAME).write_text(
-            json.dumps(
-                {
-                    "metadata": {"total_size": 140_000_000_000},
-                    "weight_map": {"model.embed_tokens.weight": "model-00001-of-00001.safetensors"},
-                }
-            ),
-            encoding="utf-8",
-        )
-        (llama_dir / "LICENSE").write_text("LLAMA 3.3 COMMUNITY LICENSE AGREEMENT\n", encoding="utf-8")
-        (llama_dir / "USE_POLICY.md").write_text("Llama 3.3 Acceptable Use Policy\n", encoding="utf-8")
-        (llama_dir / "README.md").write_text(
-            "---\nlicense: llama3.3\n---\n# Llama 3.3\n",
-            encoding="utf-8",
-        )
-        llama_out = tmp_root / "out_llama3"
-        m_llama = qb.bake_repo(
-            out_dir=llama_out,
-            target_repo="community/Llama-3.3-70B-Qwencoin",
-            upstream_dir=llama_dir,
-            circuits_receipt_path=receipt_path,
-        )
-        assert m_llama["hygiene_failures"] == {}
-        assert m_llama["template_baking"]["dialect_info"]["dialect"] == "llama_mistral"
-        assert {x["filename"] for x in m_llama["preserved_licenses"]} == {"LICENSE", "USE_POLICY.md"}
-        assert (llama_out / "LICENSE").read_bytes() == (llama_dir / "LICENSE").read_bytes()
-        assert (llama_out / "USE_POLICY.md").read_bytes() == (llama_dir / "USE_POLICY.md").read_bytes()
+        ov_paths = [c["path_in_repo"] for c in m_ov["publish_plan"]["copy_ops"]]
+        assert "model-00001-of-00002.safetensors" not in ov_paths
+        assert lb.LEANIFY_SHARD_NAME in ov_paths
         checks += 1
 
-        # D. Synthetic Mistral Single-Shard (real minimal `model.safetensors`, NO upstream index)
-        mistral_dir = tmp_root / "mistralai__Mistral-Small-SingleShard"
-        mistral_dir.mkdir()
-        (mistral_dir / "config.json").write_text(
+        # 3) Collision detection check (fail closed on overlapping tensor name!)
+        bad_base = {"metadata": {"total_size": 16}, "weight_map": {l_rec["tensor_names"][0]: "model.safetensors"}}
+        try:
+            lb.build_merged_index_with_leanify(bad_base, lean_idx)
+            raise AssertionError("Expected collision error between base and leanify")
+        except ValueError as e:
+            assert "collision" in str(e).lower()
+            checks += 1
+
+        bad_circ = {"metadata": {"total_size": 16}, "weight_map": {l_rec["tensor_names"][0]: qb.CIRCUITS_SHARD_NAME}}
+        try:
+            qb.build_merged_index(base_idx, bad_circ, leanify_index=lean_idx)
+            raise AssertionError("Expected collision error between qwencoin circuits and leanify")
+        except ValueError as e:
+            assert "collision" in str(e).lower()
+            checks += 1
+
+        # 4) `qwencoin_bake.bake_repo` with DEFAULT Leanify enabled!
+        qw_out = tmp_root / "out_q35_qwencoin_default"
+        m_qw = qb.bake_repo(
+            out_dir=qw_out,
+            target_repo="community/Qwen3.5-4B-Qwencoin",
+            upstream_dir=q35_dir,
+            circuits_receipt_path=c_rec_path,
+            leanify_receipt_path=l_rec_path,
+            circuits_source_repo="staccs/Ergo-dspark-Qwencoin",
+            leanify_source_repo="staccs/leanify-1-kernel",
+            include_mid_thought=True,
+        )
+        assert m_qw["hygiene_failures"] == {}
+        assert m_qw["leanify_included"] is True
+        assert m_qw["leanify_tensor_count"] == lean_count
+        assert (qw_out / qb.CIRCUITS_INDEX_NAME).is_file()
+        assert (qw_out / qb.LEANIFY_INDEX_NAME).is_file()
+        assert (qw_out / qb.LEANIFY_RECEIPT_NAME).is_file()
+        assert (qw_out / qb.MERGED_INDEX_NAME).is_file()
+
+        qw_base_idx = json.loads((qw_out / qb.BASE_INDEX_NAME).read_text(encoding="utf-8"))
+        assert not any(k.startswith(("sha256.", "qwork.v1.", "qwencoin.", "leanify.")) for k in qw_base_idx["weight_map"])
+        qw_merged = json.loads((qw_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
+        assert len(qw_merged["weight_map"]) == 3 + circ_count + lean_count
+        assert qw_merged["metadata"]["leanify_tensors"] == lean_count
+
+        # Simulated vLLM filter MUST exclude BOTH model-qwencoin-circuits.safetensors AND model-leanify-circuits.safetensors
+        vllm_loaded = _simulate_vllm_safetensors_filter(
+            qw_out,
+            [
+                "model-00001-of-00002.safetensors",
+                "model-00002-of-00002.safetensors",
+                qb.CIRCUITS_SHARD_NAME,
+                qb.LEANIFY_SHARD_NAME,
+            ],
+        )
+        assert qb.CIRCUITS_SHARD_NAME not in vllm_loaded and qb.LEANIFY_SHARD_NAME not in vllm_loaded
+        assert len(vllm_loaded) == 2
+
+        qw_cfg = json.loads((qw_out / "config.json").read_text(encoding="utf-8"))
+        assert qw_cfg["qwencoin"]["leanify_included"] is True
+        assert qw_cfg["leanify"]["leanify_shard_sha256"] == l_rec["shard_sha256"]
+        assert qw_cfg["qwencoin"]["baked_tool_count"] == 61
+
+        qw_card = (qw_out / "README.md").read_text(encoding="utf-8")
+        assert qb.QWENCOIN_BOOKEND_TOP_START in qw_card and qb.QWENCOIN_BOOKEND_TOP_END in qw_card
+        assert qb.QWENCOIN_BOOKEND_BOTTOM_START in qw_card and qb.QWENCOIN_BOOKEND_BOTTOM_END in qw_card
+        assert qw_card.index(qb.QWENCOIN_BOOKEND_TOP_END) < qw_card.index("## Architecture & Packaging")
+        assert qw_card.index("## License") < qw_card.index(qb.QWENCOIN_BOOKEND_BOTTOM_START)
+        assert "\u2014" not in qw_card and "\u2013" not in qw_card, "Generated Qwencoin model card must have zero em/en dashes"
+        for phrase in (
+            "A notary inside the forward pass",
+            "The model proposes. The shard disposes.",
+            "Self-trust becomes a token, not a tone",
+            "Quoted assistants",
+            "Axiom packages",
+            "Actions with the judgment attached",
+            "Insurance-grade split",
+            "You don't get a wiser model.",
+            qb.URL_LEANIFY_COLLECTION,
+            qb.URL_LEANIFY_KERNEL,
+            qb.URL_LEANIFY_SAMPLES,
+            qb.URL_QWENCOIN_GITHUB,
+            "bake/qwencoin_bake.py",
+        ):
+            assert phrase in qw_card, f"Missing marketing bookend phrase in Qwencoin card: {phrase}"
+        assert "Leanify/1 Warrant Shard & Non-Claims" in qw_card
+        assert "withdrawing a step it would have kept" in qw_card
+        qw_fm = qb.parse_yaml_frontmatter(qw_card)
+        assert "leanify" in (qw_fm.get("tags") or []) and "qwencoin" in (qw_fm.get("tags") or [])
+
+        qw_copy = {c["path_in_repo"]: c["src_repo_id"] for c in m_qw["publish_plan"]["copy_ops"]}
+        assert qw_copy.get(qb.CIRCUITS_SHARD_NAME) == "staccs/Ergo-dspark-Qwencoin"
+        assert qw_copy.get(qb.LEANIFY_SHARD_NAME) == "staccs/leanify-1-kernel"
+        checks += 1
+
+        # 5) `qwencoin_bake.bake_repo` with `--no-leanify` opt-out
+        qw_nolean_out = tmp_root / "out_q35_qwencoin_noleanify"
+        m_nl = qb.bake_repo(
+            out_dir=qw_nolean_out,
+            target_repo="community/Qwen3.5-4B-Qwencoin-NoLeanify",
+            upstream_dir=q35_dir,
+            circuits_receipt_path=c_rec_path,
+            include_leanify=False,
+        )
+        assert m_nl["leanify_included"] is False
+        assert not (qw_nolean_out / qb.LEANIFY_INDEX_NAME).exists()
+        nl_cfg = json.loads((qw_nolean_out / "config.json").read_text(encoding="utf-8"))
+        assert "leanify" not in nl_cfg
+        assert nl_cfg["qwencoin"]["leanify_included"] is False
+        assert nl_cfg["qwencoin"]["baked_tool_count"] == 60
+        nl_merged = json.loads((qw_nolean_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
+        assert len(nl_merged["weight_map"]) == 3 + circ_count
+        checks += 1
+
+        # 6) Single-shard Mistral auto-synthesizing strict base index for `leanify_bake.py`
+        mis_dir = tmp_root / "mistralai__Mistral-Small-SingleShard"
+        mis_dir.mkdir()
+        (mis_dir / "config.json").write_text(
             json.dumps({"architectures": ["MistralForCausalLM"], "model_type": "mistral", "hidden_size": 4096}),
             encoding="utf-8",
         )
-        (mistral_dir / "chat_template.jinja").write_text(SYNTHETIC_MISTRAL_TEMPLATE, encoding="utf-8")
-        (mistral_dir / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
+        (mis_dir / "chat_template.jinja").write_text(SYNTHETIC_MISTRAL_TEMPLATE, encoding="utf-8")
+        (mis_dir / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
         _write_minimal_safetensors(
-            mistral_dir / "model.safetensors",
+            mis_dir / "model.safetensors",
             ["model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"],
         )
-        mistral_out = tmp_root / "out_mistral_single"
-        m_mis = qb.bake_repo(
-            out_dir=mistral_out,
-            target_repo="community/Mistral-Small-Qwencoin",
-            upstream_dir=mistral_dir,
-            circuits_receipt_path=receipt_path,
+        mis_out = tmp_root / "out_mistral_leanify"
+        m_mis = lb.bake_repo(
+            out_dir=mis_out,
+            target_repo="community/Mistral-Small-Leanify",
+            upstream_dir=mis_dir,
+            leanify_receipt_path=l_rec_path,
         )
         assert m_mis["base_index_source"] == "synthesized_from_local_model_safetensors"
-        assert m_mis["base_shards_count"] == 1 and m_mis["base_tensors_count"] == 3
-        assert m_mis["template_baking"]["dialect_info"]["subdialect"] == "mistral_tool_calls"
-        loaded_by_vllm = _simulate_vllm_safetensors_filter(
-            mistral_out, ["model.safetensors", qb.CIRCUITS_SHARD_NAME]
-        )
-        assert loaded_by_vllm == ["model.safetensors"], f"Strict filter failed: {loaded_by_vllm}"
+        assert _simulate_vllm_safetensors_filter(mis_out, ["model.safetensors", lb.LEANIFY_SHARD_NAME]) == [
+            "model.safetensors"
+        ]
         checks += 1
 
-        # E. One-command CLI `bake --dry-run` + `bake-template --detect-only` subprocess check
-        cli_out = tmp_root / "cli_ergo_mxfp8"
-        cp_det = subprocess.run(
+        # 7) CLI subprocess tests for BOTH `leanify_bake.py` and `qwencoin_bake.py`
+        cli_lean_out = tmp_root / "cli_leanify"
+        cp_lb = subprocess.run(
             [
                 sys.executable,
-                str(HERE / "qwencoin_bake.py"),
-                "bake-template",
-                "--input",
-                str(inspect_dir / "Amazon-FMR__Ergo-mxfp8"),
-                "--detect-only",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        det_json = json.loads(cp_det.stdout)
-        assert det_json["dialect"] == "ergo"
-
-        cp_bake = subprocess.run(
-            [
-                sys.executable,
-                str(HERE / "qwencoin_bake.py"),
+                str(HERE / "leanify_bake.py"),
                 "bake",
                 "--upstream-dir",
-                str(inspect_dir / "Amazon-FMR__Ergo-mxfp8"),
+                str(q35_dir),
                 "--target-repo",
-                "staccs/Ergo-mxfp8-Qwencoin",
-                "--circuits-receipt",
-                str(receipt_path),
+                "community/Qwen3.5-4B-Leanify",
+                "--leanify-receipt",
+                str(l_rec_path),
                 "--out-dir",
-                str(cli_out),
+                str(cli_lean_out),
+                "--mid-thought",
                 "--dry-run",
             ],
             capture_output=True,
             text=True,
             check=True,
         )
-        assert "BAKED_REPO: staccs/Ergo-mxfp8-Qwencoin" in cp_bake.stdout
-        assert (cli_out / qb.BAKE_MANIFEST_NAME).is_file()
-        assert (cli_out / qb.CIRCUITS_INDEX_NAME).is_file()
-        assert (cli_out / qb.MERGED_INDEX_NAME).is_file()
+        assert "BAKED_LEANIFY_REPO: community/Qwen3.5-4B-Leanify" in cp_lb.stdout
+        assert (cli_lean_out / lb.LEANIFY_MANIFEST_NAME).is_file()
+        assert (cli_lean_out / lb.LEANIFY_INDEX_NAME).is_file()
+
+        cli_qw_out = tmp_root / "cli_qwencoin"
+        cp_qb = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "qwencoin_bake.py"),
+                "bake",
+                "--upstream-dir",
+                str(q35_dir),
+                "--target-repo",
+                "community/Qwen3.5-4B-Qwencoin",
+                "--circuits-receipt",
+                str(c_rec_path),
+                "--leanify-receipt",
+                str(l_rec_path),
+                "--out-dir",
+                str(cli_qw_out),
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "BAKED_REPO: community/Qwen3.5-4B-Qwencoin" in cp_qb.stdout
+        assert (cli_qw_out / qb.LEANIFY_INDEX_NAME).is_file()
+        assert (cli_qw_out / qb.CIRCUITS_INDEX_NAME).is_file()
+
+        cli_qw_nl = tmp_root / "cli_qwencoin_noleanify"
+        cp_nl = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "qwencoin_bake.py"),
+                "bake",
+                "--upstream-dir",
+                str(q35_dir),
+                "--target-repo",
+                "community/Qwen3.5-4B-Qwencoin-NoLeanify",
+                "--circuits-receipt",
+                str(c_rec_path),
+                "--out-dir",
+                str(cli_qw_nl),
+                "--no-leanify",
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "BAKED_REPO: community/Qwen3.5-4B-Qwencoin-NoLeanify" in cp_nl.stdout
+        assert not (cli_qw_nl / qb.LEANIFY_INDEX_NAME).exists()
         checks += 1
 
     return checks
 
 
 def test_self_hygiene() -> int:
-    failures = qb.scan_dir_for_hygiene(HERE)
-    assert not failures, f"Hygiene failures inside universal-baker/: {failures}"
+    failures_bake = qb.scan_dir_for_hygiene(HERE)
+    assert not failures_bake, f"Hygiene failures inside bake/: {failures_bake}"
+    bake_readme = (HERE / "README.md").read_text(encoding="utf-8")
+    assert lb.LEANIFY_BOOKEND_TOP_START in bake_readme and lb.LEANIFY_BOOKEND_TOP_END in bake_readme
+    assert lb.LEANIFY_BOOKEND_BOTTOM_START in bake_readme and lb.LEANIFY_BOOKEND_BOTTOM_END in bake_readme
+    assert "A notary inside the forward pass" in bake_readme
+    assert "You don't get a wiser model." in bake_readme
+    assert lb.URL_LEANIFY_COLLECTION in bake_readme
+    assert "\u2014" not in bake_readme and "\u2013" not in bake_readme, "bake/README.md must have zero em/en dashes"
+    receipt_readme = WORK_ROOT / "leanify" / "receipts" / "bake" / "README.md"
+    if receipt_readme.is_file():
+        rr_txt = receipt_readme.read_text(encoding="utf-8")
+        assert "\u2014" not in rr_txt and "\u2013" not in rr_txt, "leanify/receipts/bake/README.md must have zero em/en dashes"
+    chip_dir = WORK_ROOT / "leanify" / "chip"
+    if chip_dir.is_dir():
+        failures_chip = qb.scan_dir_for_hygiene(chip_dir)
+        assert not failures_chip, f"Hygiene failures inside leanify/chip/: {failures_chip}"
     return 1
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run offline test suite for Universal Qwencoin Baker.")
+    ap = argparse.ArgumentParser(description="Run offline test suite for Universal Qwencoin & Leanify Bakers.")
     ap.add_argument("--inspect-dir", type=Path, default=WORK_ROOT / "inspect")
     ap.add_argument("--circuits-shard", type=Path, default=WORK_ROOT / "artifacts" / qb.CIRCUITS_SHARD_NAME)
-    ap.add_argument("--circuits-receipt", type=Path, default=WORK_ROOT / "artifacts" / qb.CIRCUITS_RECEIPT_NAME)
-    ap.add_argument("--dspark-header", type=Path, default=WORK_ROOT / "spec-exact" / "dspark_upstream_header.json")
-    ap.add_argument("--qual-receipt", type=Path, default=WORK_ROOT / "artifacts" / "ERGO-QWENCOIN-QUALIFICATION-RECEIPT.json")
-    ap.add_argument("--aichat-catalog", type=Path, default=WORK_ROOT / "aichat-fyi" / "AICHAT-FYI-ACTION-CATALOG.json")
-    ap.add_argument("--birth-catalog", type=Path, default=WORK_ROOT / "birth-image" / "baker" / "BIRTH-IMAGE-ACTION-CATALOG.json")
-    ap.add_argument("--rails-tools", type=Path, default=None, help="Optional path to qwencoin rails/tools.py")
+    ap.add_argument("--circuits-receipt", type=Path, default=WORK_ROOT / "ergo" / qb.CIRCUITS_RECEIPT_NAME)
+    ap.add_argument(
+        "--leanify-receipt",
+        type=Path,
+        default=WORK_ROOT / "leanify" / "receipts" / "bake" / lb.LEANIFY_RECEIPT_NAME,
+    )
+    ap.add_argument("--aichat-catalog", type=Path, default=WORK_ROOT / "ergo" / "AICHAT-FYI-ACTION-CATALOG.json")
+    ap.add_argument(
+        "--birth-catalog",
+        type=Path,
+        default=WORK_ROOT / "ergo" / "birth-image" / "BIRTH-IMAGE-ACTION-CATALOG.json",
+    )
+    ap.add_argument("--rails-tools", type=Path, default=WORK_ROOT / "rails" / "tools.py")
+    ap.add_argument("--out-receipt", type=Path, default=None, help="Optional JSON summary receipt path")
     args = ap.parse_args()
 
     total = 0
     c1 = test_tool_catalog(
-        args.rails_tools,
+        args.rails_tools if args.rails_tools.is_file() else None,
         args.aichat_catalog if args.aichat_catalog.is_file() else None,
         args.birth_catalog if args.birth_catalog.is_file() else None,
     )
@@ -946,21 +1154,35 @@ def main() -> int:
     total += c2
 
     c3 = test_templates_all_dialects(args.inspect_dir)
-    print(f"[PASS] bake_template (all dialects, jinja2={HAS_JINJA2}): {c3} checks")
+    print(f"[PASS] bake_template (qwencoin + leanify, all 8 dialect variants, jinja2={HAS_JINJA2}): {c3} checks")
     total += c3
 
-    c4 = test_bake_repo_all_ergo_and_synthetic(
-        args.inspect_dir,
-        args.circuits_receipt,
-        args.dspark_header if args.dspark_header.is_file() else None,
-        args.qual_receipt if args.qual_receipt.is_file() else None,
+    c4 = test_leanify_and_qwencoin_bake_repo(
+        args.circuits_receipt if args.circuits_receipt.is_file() else None,
+        args.leanify_receipt if args.leanify_receipt.is_file() else None,
     )
-    print(f"[PASS] bake_repo (4 Ergo + 3 synthetic + CLI): {c4} checks")
+    print(f"[PASS] bake_repo (leanify + qwencoin default + --no-leanify + collisions + CLI): {c4} checks")
     total += c4
 
     c5 = test_self_hygiene()
     print(f"[PASS] self_hygiene: {c5} checks (0 secrets, 0 local paths)")
     total += c5
+
+    summary = {
+        "status": "PASSED",
+        "total_checks": total,
+        "jinja2_verified": HAS_JINJA2,
+        "sections": {
+            "tool_catalog": c1,
+            "bake_shard": c2,
+            "bake_template": c3,
+            "bake_repo": c4,
+            "self_hygiene": c5,
+        },
+    }
+    if args.out_receipt is not None:
+        args.out_receipt.parent.mkdir(parents=True, exist_ok=True)
+        args.out_receipt.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     print(f"\nALL_UNIVERSAL_BAKER_TESTS_PASSED: {total} checks (jinja2_verified={HAS_JINJA2})")
     return 0

@@ -1,0 +1,69 @@
+{
+  "spec": "spec/02-pure-steps.md \u00a72",
+  "corpora": [
+    {
+      "corpus": "t1",
+      "types": 41,
+      "mismatches": 0
+    },
+    {
+      "corpus": "PinRef",
+      "types": 3515,
+      "mismatches": 0
+    },
+    {
+      "corpus": "BFTQuorumSafety",
+      "types": 2285,
+      "mismatches": 0
+    },
+    {
+      "corpus": "BisectionCompleteness",
+      "types": 1781,
+      "mismatches": 0
+    },
+    {
+      "corpus": "CartelDeterrence",
+      "types": 1691,
+      "mismatches": 0
+    },
+    {
+      "corpus": "P4IEscrowConservation",
+      "types": 1917,
+      "mismatches": 0
+    },
+    {
+      "corpus": "QWorkFP32Exact",
+      "types": 2007,
+      "mismatches": 0
+    },
+    {
+      "corpus": "SlotReferenceFee",
+      "types": 762,
+      "mismatches": 0
+    }
+  ],
+  "total_types": 13999,
+  "total_mismatches": 0,
+  "sentence_check_exact": {
+    "match": true,
+    "name": "two_two",
+    "verdict": "derived[]",
+    "sha256": "6d575b352627a6511780fd1b8c79b4c2b3e123955c387be6e3107c4d31ab3f48",
+    "exit_code": 0,
+    "raw": "sentence_eq two_two derived[] match sha256=6d575b352627a6511780fd1b8c79b4c2b3e123955c387be6e3107c4d31ab3f48\n"
+  },
+  "sentence_check_1char_edit": {
+    "match": false,
+    "name": "two_two",
+    "mismatch_at": 245,
+    "want_len": 277,
+    "got_len": 277,
+    "exit_code": 1,
+    "raw": "sentence_eq two_two mismatch at=245 want_len=277 got_len=277\n"
+  },
+  "lean_roundtrip": {
+    "cases": 10,
+    "exact_matches": 10,
+    "lean_version": "v4.36.0"
+  }
+}

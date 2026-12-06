@@ -1,0 +1,178 @@
+{
+  "total": 11,
+  "valid_cases": 3,
+  "invalid_cases": 8,
+  "wrong": 0,
+  "cases": [
+    {
+      "name": "valid_match_vote",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyVoteInst.valid_vote_471af49fc1c7",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=90 derived=90 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 58056,
+      "lkb_sha256": "02f4a0061ca0ff435589ff047f2cb2701c0bb14b46c34529635d38e5a863974f",
+      "vote_sha256": "471af49fc1c71cb3531ccbe3336d26e9ade965d8830d14d9257e6a84b4ad676f"
+    },
+    {
+      "name": "valid_mismatch_vote",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyVoteInst.valid_vote_505dff353c7f",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=90 derived=90 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 58280,
+      "lkb_sha256": "e3dcc485b8d41f111d5cab2976dab0079404338273a689dc68d8e3b25efe22e4",
+      "vote_sha256": "505dff353c7f68d0d35726943387c99e7f763f233dadd4d20fb8e7199ddf346e"
+    },
+    {
+      "name": "valid_tiebreaker_n3_f0",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyVoteInst.valid_vote_0de26c7e5e2a",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=90 derived=90 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 57712,
+      "lkb_sha256": "f61a9ee47870c2619f6f312131cf57407b179ab094a9d17a74ff2e3b2419ee7a",
+      "vote_sha256": "0de26c7e5e2a66b923fb223a79e2a478e88e55093b01946eb581ac5114abd898"
+    },
+    {
+      "name": "invalid_equivocating_vote",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_87f4d203569f",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "87f4d203569fbe36209dd7f5582f6290563ee4b04f59d6602b56f8b674e73434",
+      "error": "VoteInst_87f4d203569f.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_duplicate_vote",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_dc9a56f9a301",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "dc9a56f9a301b9b3d649580d609b2be62f1763765ba0a9a05796a1510be5b841",
+      "error": "VoteInst_dc9a56f9a301.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_self_verification_worker",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_1bd7666f6477",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "1bd7666f64774bd101b286c640327a62d26f171cb426923859f39bbdbf5d0e87",
+      "error": "VoteInst_1bd7666f6477.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_model_hash_mismatch",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_dc28784225a8",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "dc28784225a87b756a3caff8d9891964df080ebde2b0e07e0bf6485e52613c94",
+      "error": "VoteInst_dc28784225a8.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_non_member_voter",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_e9f5b7b48038",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "e9f5b7b48038bbbf97171bcbaa9873e6f00498e1786076ac727241b7cda083b9",
+      "error": "VoteInst_e9f5b7b48038.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_duplicate_committee_peer",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_35859154794f",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "35859154794f7f80d0ba909aa1d0c2650f3d8561a6e58dd427b55a983d3ec920",
+      "error": "VoteInst_35859154794f.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_byzantine_bound",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_fdbaab90328e",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "fdbaab90328ebeb3fee4b24f13190e9cbba0d4857b80237c6d1034609329bd59",
+      "error": "VoteInst_fdbaab90328e.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    },
+    {
+      "name": "invalid_equivocating_history",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyVoteInst.valid_vote_14ec5633b6e5",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "vote_sha256": "14ec5633b6e5e24b20f17a5e8bde05731d7b03e7869acf6c0cf1255704d09b4e",
+      "error": "VoteInst_14ec5633b6e5.lean:15:2: error: Tactic `decide` proved that the proposition\n  LeanifyVote.valid_vote instVote\nis false"
+    }
+  ]
+}

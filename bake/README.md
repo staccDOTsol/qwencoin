@@ -1,119 +1,116 @@
-# Universal Qwencoin Baker (`qwencoin_bake.py`)
+# Universal Qwencoin & Leanify Bakers (`qwencoin_bake.py`, `leanify_bake.py`)
 
-Turn **any** open-weights Hugging Face safetensors model — **Amazon Ergo, Qwen3, DeepSeek, Llama 3/4, Gemma, GLM, Mistral**, or custom architectures — into a verified, weight-resident **Qwencoin consensus model** in one command and under 60 seconds, with **zero local download of multi-GB/multi-TB base shards**.
+<!-- LEANIFY_BOOKEND_TOP_START -->
+> **A notary inside the forward pass, plus weight-resident SHA-256 and QWork/1 consensus.**
+> **The model proposes. The shard disposes.**
+> **Self-trust becomes a token, not a tone. The non-claims are the product.**
+
+Turn **any** open-weights Hugging Face safetensors model (**Amazon Ergo, Qwen3, Qwen3.5, DeepSeek, Llama 3/4, Gemma, GLM, Mistral**, or custom architectures) into a verified, weight-resident **Qwencoin + Leanify/1** model (or a standalone **Leanify/1** warrant-sharded model) in one command and under 60 seconds, with **zero local download of multi-GB/multi-TB base shards** and **`0` base bits modified**.
+
+| Product Capability | What Ships in the Weights & Stream |
+|---|---|
+| **Quoted assistants** | A chat you can cite, because a citation is a kernel verdict (`derived[]` or `derived[S]`), never a fluent paragraph. Unchecked speech stays unchecked. |
+| **Axiom packages** | Philosophy, policy, statutes, and protocol rules enter as named, hashed axiom sets. `derived[S]` keeps `S` on the label; dropping `S` later is a broken trace. |
+| **Actions with the judgment attached** | Spending, custody signing, vote gossip, and game-theoretic position acts require a matching prior `derived` warrant in the same stream. The shard holds no keys; the node refuses to move without the warrant. |
+| **Insurance-grade split** | The proposer is an ordinary open-weights model. The checker is a compiled Lean 4 kernel (`v4.36.0` + `nanoda 0.4.17`) alongside bit-exact weight-resident `SHA-256` & `QWork/1`. **You insure the warrant, not the personality.** |
+
+*The metric is fewer held claims. The demo is a model withdrawing a step it would have kept.*
+<!-- LEANIFY_BOOKEND_TOP_END -->
+
+- **`bake/leanify_bake.py`**: Universal Leanify/1 baker ("bake-any-hf for Leanify"). Pairs any upstream model with `model-leanify-circuits.safetensors` (128 KB-RAM RV32IM+Zba chip layers `leanify.chip.*` + resident Lean 4 kernel firmware `leanify.fw.elf`/`leanify.fw.rom`), injects the `leanify` tool schema + Leanify claim-channel preface across all 4 chat-template dialects, and emits a strict-loader-safe dual index + honest model card with explicit Leanify non-claims.
+- **`bake/qwencoin_bake.py`**: Universal Qwencoin baker with **Leanify/1 enabled by default** (opt-out via `--no-leanify`). Pairs any upstream model with both `model-qwencoin-circuits.safetensors` (SHA-256 + QWork/1 + optional `aichat.fyi`) and `model-leanify-circuits.safetensors`, injects all **61 canonical Qwencoin Universe tools** (`sha256`, `leanify`, `qwork_eval`, node/graph/ord/hashfun, `aichat.fyi`, `birth-image`) + mid-thought & Leanify claim-channel prefaces, and maintains strict-loader-safe multi-index separation.
 
 ## Why Universal Weight-Resident Baking Works Everywhere
 
-Quantizing SHA-256 predicate-step circuits (`F32`/`I32`) or QWork/1 gated-MLP matrices (`INT16`, `max|dot| = 302,002`) into BF16, FP16, MXFP8, or MXFP4 breaks consensus bit-exactness. Instead, `qwencoin_bake.py` pairs any unmodified upstream model with one canonical unquantized safetensors shard (`model-qwencoin-circuits.safetensors`, `529,493,852` bytes, `236` tensors) using a **strict-loader-safe dual-index layout**:
+Quantizing SHA-256 predicate-step circuits (`F32`/`I32`), QWork/1 gated-MLP matrices (`INT16`, `max|dot| = 302,002`), or the Leanify/1 RV32 chip weights (exact coefficients times powers of two in `BF16`) into arbitrary low-bit formats breaks consensus and kernel bit-exactness. Instead, both bakers keep every upstream base weight **100% bit-identical (`0` bits altered)** and use a **strict-loader-safe multi-index layout**:
 
-1. **Zero base-weight modification:** Every upstream safetensors weight stays 100% bit-identical (`0` bits altered).
-2. **Strict-loader-safe dual index:**
-   - `model.safetensors.index.json` remains strictly scoped to upstream base weights (and is automatically synthesized for single-shard `model.safetensors` checkpoints!) so stock **vLLM**, **SGLang**, and **Hugging Face Transformers** load the base model with zero `KeyError` / unexpected-key failures.
-   - `qwencoin-circuits.safetensors.index.json` indexes all unquantized Qwencoin circuit tensors (`164` `sha256.*` F32/I32 + `72` 64-byte-aligned `qwork.v1.*` INT16 matrices, plus any optional `qwencoin.aichat_fyi.*` extension tensors).
-   - `model.merged.safetensors.index.json` provides a unified collision-checked inspection index across base + circuits.
-   - `config.json` preserves every upstream field verbatim and adds a clean top-level `"qwencoin"` descriptor.
-3. **Auto-detected multi-dialect chat template baking (with full `aichat.fyi` + `birth-image-runtime`/`birth-image-agent` active mid-thought grounding):** Detects the model's native chat template (`chat_template.jinja` or embedded `tokenizer_config.json["chat_template"]`) across **Amazon Ergo** (`<ctrl3>..<ctrl4>`), **Qwen/Hermes** (`<tool_call>` XML & JSON), **Llama 3/4 & Mistral** (`<|python_tag|>` / `[TOOL_CALLS]`), and **Generic OpenAI-tools Jinja** (DeepSeek, Gemma, GLM, gpt-oss, etc.) — injecting all **60 canonical Qwencoin Universe tools** (the 32 core `rails/tools.py` + weight-resident `sha256`/`qwork_eval` tools verbatim + 18 `aichat.fyi` tools covering **100% of all 145 atomic `aichat.fyi` actions** + 10 `birth-image` tools covering **100% of all 116 atomic `birth-image-runtime`/`birth-image-agent` & PCR-in-weights actions** = **261 total atomic actions**) AND the mandatory active mid-thought grounding prefaces **only when the caller omits `tools` or passes `tools=None`**. Passing explicit `tools=[]` or custom `tools=[...]` renders **character-for-character identically** to upstream, with zero `llama.cpp` `minja`-unsafe `\uXXXX` escapes. (Use `--tool-profile aichat50` for the 50-tool `aichat.fyi` profile, `--tool-profile core32` for the compact 32-tool profile, or `--extra-tools-catalog` + `--catalog-key atomic_tools` for atomic schemas.)
-4. **Verbatim license preservation & honest model cards:** Automatically copies every upstream `LICENSE*`, `NOTICE*`, and `USE_POLICY*` file byte-for-byte, preserves Hugging Face YAML license frontmatter, and emits an honest model card with exact SHA-256 receipts.
-5. **Under-60-second zero-disk HF publishing:** Uses Hugging Face server-side `CommitOperationCopy` to copy upstream weight shards (and an already-published `model-qwencoin-circuits.safetensors`) directly on Hugging Face servers — **0 bytes of base model weights downloaded locally**.
+1. **Zero base-weight modification:** Every upstream safetensors shard stays untouched.
+2. **Strict-loader-safe indexes:**
+   - `model.safetensors.index.json` stays **strictly base-only** (automatically synthesized for single-shard `model.safetensors` checkpoints), so stock **vLLM**, **SGLang**, and **Transformers** load the base model with zero unexpected-key errors.
+   - `qwencoin-circuits.safetensors.index.json` indexes all unquantized Qwencoin consensus tensors (`164` `sha256.*` F32/I32 + `72` 64-byte-aligned `qwork.v1.*` INT16 matrices, plus optional `qwencoin.aichat_fyi.*` tensors).
+   - `leanify-circuits.safetensors.index.json` indexes all `242` Leanify/1 warrant-shard tensors (`240` `leanify.chip.*` BF16 Qwen3.5 RV32 layers/embedding/norm + `leanify.fw.rom` U32 + `leanify.fw.elf` U8).
+   - `model.merged.safetensors.index.json` provides a unified, pairwise collision-checked inspection index across base + Qwencoin circuits + Leanify circuits.
+   - `config.json` preserves every upstream key verbatim and adds clean top-level `"qwencoin"` and/or `"leanify"` descriptor blocks.
+3. **Auto-detected multi-dialect chat template baking:** Detects the model's native chat template (`chat_template.jinja` or embedded `tokenizer_config.json["chat_template"]`) across **Amazon Ergo** (`<ctrl3>..<ctrl4>`), **Qwen/Hermes** (`<tool_call>` XML & JSON), **Llama 3/4 & Mistral** (`<|python_tag|>` / `[TOOL_CALLS]`), and **Generic OpenAI-tools Jinja** (DeepSeek, Gemma, GLM, gpt-oss, etc.), injecting default tools + prefaces **only when the caller omits `tools` or passes `tools=None`**. Passing explicit `tools=[]` or custom `tools=[...]` renders **character-for-character identically** to upstream, with zero `llama.cpp` `minja`-unsafe `\uXXXX` escapes.
+4. **Who answers `leanify(...)` calls:**
+   - **Any HF model:** `leanify.chip.exec_chip` loads `model-leanify-circuits.safetensors` as a stock `Qwen3_5ForCausalLM`, injects the firmware + span LKB into the 128 KB DROM state (`core.snapshot` -> `rv.hf.inject`), and executes deterministically (returning exact verdict lines + trace stats).
+   - **Qwen3.5 in-stream merged (`rv1` layout):** `vendor/qwenputer/chipformer/rv/merge.py` (exposed via `leanify_bake.build_qwen35_rv1_merged`) merges the 128 KB-RAM RV32 chip layers first, widens Qwen3.5 layers and mutes them on chip tokens, and appends `<|rv:FAM:p|>` special tokens so chip execution happens directly inside `generate()`.
+5. **Verbatim license preservation & honest model cards:** Automatically copies every upstream `LICENSE*`, `NOTICE*`, and `USE_POLICY*` file byte-for-byte, preserves Hugging Face YAML license frontmatter, and embeds explicit Leanify/1 & Qwencoin non-claims.
+6. **Under-60-second zero-disk HF publishing:** Uses Hugging Face server-side `CommitOperationCopy` to copy upstream weight shards, `model-qwencoin-circuits.safetensors`, and `model-leanify-circuits.safetensors` directly on Hugging Face servers (**0 bytes of base model weights downloaded locally**).
 
 ## Requirements
 
 - **Python 3.10+** (standard library only for `bake-template` and `bake-repo` offline mode)
-- **NumPy** (`pip install numpy`) for `bake-shard` compilation and `qwork.bin` numeric-bounds verification
-- **Optional:** `huggingface_hub` (`pip install huggingface_hub`) only when inspecting remote `--upstream-repo` repositories or publishing with `--publish`
+- **NumPy** for `qwencoin_bake.py bake-shard`; **PyTorch + Transformers + Safetensors** (`~/leanify-work/venv`) for `leanify/chip/shard.py` and `leanify/chip/exec_chip.py`
+- **Optional:** `huggingface_hub` only for remote `--upstream-repo` metadata inspection or `--publish`
 
-## Quickstart: Bake Any Frontier Model in Under 60 Seconds
+## Quickstart
 
-### One-Command Zero-Disk Publish (Server-Side Copy of Base Shards + Circuits Shard)
-
-Publish a Qwencoin-baked checkpoint for **any** HF safetensors model (e.g. `Qwen/Qwen3-32B`, `deepseek-ai/DeepSeek-V3`, `meta-llama/Llama-3.3-70B-Instruct`, `mistralai/Mistral-Large-Instruct-2411`, `google/gemma-3-27b-it`, `Amazon-FMR/Ergo-mxfp8`):
+### 1. Build or Validate the Leanify/1 Side Shard (`leanify/chip/shard.py`)
 
 ```bash
-export HF_TOKEN="<your_hf_write_token>"
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  python -m leanify.chip.shard build \
+  --firmware path/to/lk_dyn.elf \
+  --out-dir ./staged/leanify-shard
 
-# 1. Dry-run first (0 bytes of base model weights downloaded; inspects metadata & builds full plan)
-python qwencoin_bake.py bake \
+# Validate structure, 64B alignment, embedded ELF/ROM SHA-256, and metadata (stdlib only)
+python -m leanify.chip.shard validate ./staged/leanify-shard/model-leanify-circuits.safetensors
+```
+
+### 2. Bake Any HF Model with Standalone Leanify (`bake/leanify_bake.py`)
+
+```bash
+# Dry-run (0 bytes of base weights downloaded)
+python bake/leanify_bake.py bake \
   --upstream-repo Qwen/Qwen3-32B \
-  --target-repo your-org/Qwen3-32B-Qwencoin \
-  --circuits-receipt ./circuits-shard-receipt.json \
-  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \
-  --out-dir ./staged/Qwen3-32B-Qwencoin \
+  --target-repo your-org/Qwen3-32B-Leanify \
+  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \
+  --leanify-source-repo your-org/leanify-1-kernel \
+  --out-dir ./staged/Qwen3-32B-Leanify \
   --mid-thought \
   --dry-run
 
-# 2. Publish live via zero-disk server-side CommitOperationCopy (<60 seconds!)
-python qwencoin_bake.py bake \
+# Live zero-disk server-side publish
+python bake/leanify_bake.py bake \
   --upstream-repo Qwen/Qwen3-32B \
-  --target-repo your-org/Qwen3-32B-Qwencoin \
-  --circuits-receipt ./circuits-shard-receipt.json \
-  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \
-  --out-dir ./staged/Qwen3-32B-Qwencoin \
+  --target-repo your-org/Qwen3-32B-Leanify \
+  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \
+  --leanify-source-repo your-org/leanify-1-kernel \
+  --out-dir ./staged/Qwen3-32B-Leanify \
   --mid-thought \
   --publish
 ```
 
-> **First-time publisher without `--circuits-source-repo`?** Pass `--reuse-shard ./model-qwencoin-circuits.safetensors` (uploads the 529.5 MB shard once) or `--plan-gguf ./sha256-plan.gguf --qwork-bin ./qwork.bin` to build it on the fly.
+### 3. Bake Any HF Model with Qwencoin + Default Leanify (`bake/qwencoin_bake.py`)
 
----
+Leanify/1 is included **by default** (61 tools with `leanify` right after `sha256`, Leanify claim-channel preface, `leanify-circuits.safetensors.index.json`, `config["leanify"]`, 3-way merged index, and Leanify non-claims). Pass `--no-leanify` to opt out.
+
+```bash
+python bake/qwencoin_bake.py bake \
+  --upstream-repo Qwen/Qwen3-32B \
+  --target-repo your-org/Qwen3-32B-Qwencoin \
+  --circuits-receipt ergo/circuits-shard-receipt.json \
+  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \
+  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \
+  --leanify-source-repo your-org/leanify-1-kernel \
+  --out-dir ./staged/Qwen3-32B-Qwencoin \
+  --mid-thought \
+  --dry-run
+```
 
 ## Subcommand Reference
 
-### 1. `bake-shard` — Build or Verify `model-qwencoin-circuits.safetensors`
+Both `bake/qwencoin_bake.py` and `bake/leanify_bake.py` share the same 4-subcommand CLI:
 
-Build the canonical 64-byte-aligned shard from `sha256-plan.gguf` (164 sparse tensors) + `qwork.bin` (72 INT16 matrices) — optionally appending all 16 deterministic `qwencoin.aichat_fyi.*` LUT/schema tensors (`--aichat-tables`, 252 total tensors) — with automatic byte-for-byte `qwork.bin` round-trip verification:
+| Subcommand | `qwencoin_bake.py` | `leanify_bake.py` |
+|---|---|---|
+| `bake-shard` | Build/validate `model-qwencoin-circuits.safetensors` | Build/validate `model-leanify-circuits.safetensors` |
+| `bake-template` | Detect dialect & inject 61 Qwencoin+Leanify tools (or `--no-leanify` for 60) | Detect dialect & inject `leanify` tool + claim-channel preface |
+| `bake-repo` | Dual/triple-index metadata, `config.json`, license copy, model card, HF copy plan | Dual-index metadata, `config.json["leanify"]`, license copy, model card, HF copy plan |
+| `bake` | End-to-end `bake-shard` + `bake-template` + `bake-repo` (`--dry-run` / `--publish`) | End-to-end `bake-shard` + `bake-template` + `bake-repo` (`--dry-run` / `--publish`) |
 
-```bash
-# 236-tensor core consensus shard
-python qwencoin_bake.py bake-shard \
-  --plan-gguf ./sha256-plan.gguf \
-  --qwork-bin ./qwork.bin \
-  --out ./artifacts/model-qwencoin-circuits.safetensors
-
-# 252-tensor unified consensus + aichat.fyi weight-baked LUT/schema shard
-python qwencoin_bake.py bake-shard \
-  --plan-gguf ./sha256-plan.gguf \
-  --qwork-bin ./qwork.bin \
-  --aichat-tables ./aichat-fyi/aichat-fyi-baked-tables.safetensors \
-  --out ./artifacts/model-qwencoin-circuits.safetensors
-```
-
-Or validate & reuse an already-built canonical shard (verifies SHA-256 `8d6cf33f...5ca4`, 64-byte alignment, all 236 tensors, and exact `qwork.bin` round-trip SHA-256 `8f53884f...2c03`):
-
-```bash
-python qwencoin_bake.py bake-shard \
-  --reuse-shard ./artifacts/model-qwencoin-circuits.safetensors \
-  --receipt ./artifacts/circuits-shard-receipt.json
-```
-
-### 2. `bake-template` — Auto-Detect Dialect & Inject Qwencoin Tools
-
-Inspect a model's detected chat template dialect (works on `.jinja`, `tokenizer_config.json`, or a checkpoint directory):
-
-```bash
-python qwencoin_bake.py bake-template \
-  --input ./path/to/model_dir \
-  --detect-only
-```
-
-Bake Qwencoin Universe's complete **60-tool** catalog (32 core `rails/tools.py` + `qwork_eval` + 18 `aichat.fyi` tools + 10 `birth-image` tools covering 100% of all 261 atomic read-only & write actions) and mandatory active mid-thought prefaces (`--mid-thought` also appends the dialect-specific mid-thought syntax hint; zero `\uXXXX` `minja`-unsafe escapes guaranteed):
-
-```bash
-python qwencoin_bake.py bake-template \
-  --input ./upstream/chat_template.jinja \
-  --output ./staged/chat_template.jinja \
-  --mid-thought
-
-# Optional: cross-check against rails/tools.py, or bake all 145 atomic schemas individually
-python qwencoin_bake.py bake-template \
-  --input ./upstream/tokenizer_config.json \
-  --output ./staged/tokenizer_config.json \
-  --rails-tools ./qwencoin/rails/tools.py \
-  --extra-tools-catalog ./aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json \
-  --catalog-key atomic_tools \
-  --mid-thought
-```
-
-#### Supported Chat Template Dialects
+### Supported Chat Template Dialects
 
 | Dialect | Subdialects | Native Tool Syntax | Explicit `tools` Parity |
 |---|---|---|---|
@@ -122,63 +119,68 @@ python qwencoin_bake.py bake-template \
 | `llama_mistral` | `llama3_tool_calls`, `mistral_tool_calls` | `<\|python_tag\|>{...}` / `[TOOL_CALLS][{...}]` | Character-for-character (incl. `custom_tools`) |
 | `generic_openai` | `deepseek_tools`, `gemma_*`, `glm_*`, `generic_openai_tools`, `generic_no_tools` | OpenAI-tools Jinja / guarded fallback | Character-for-character |
 
-### 3. `bake-repo` — Dual-Index Metadata, Verbatim License, Model Card & Dry-Run / Publish
-
-Bake from a local metadata or checkpoint directory completely offline (`--dry-run` is the safe default):
-
-```bash
-# Multi-shard checkpoint (e.g., Amazon Ergo MXFP8, Qwen3-32B, Llama-3.3-70B)
-python qwencoin_bake.py bake-repo \
-  --upstream-dir ./inspect/Amazon-FMR__Ergo-mxfp8 \
-  --target-repo staccs/Ergo-mxfp8-Qwencoin \
-  --circuits-receipt ./artifacts/circuits-shard-receipt.json \
-  --qualification-receipt ./artifacts/ERGO-QWENCOIN-QUALIFICATION-RECEIPT.json \
-  --out-dir ./staged/Ergo-mxfp8-Qwencoin \
-  --dry-run
-
-# Single-shard checkpoint (synthesizes strict base `model.safetensors.index.json` automatically!)
-python qwencoin_bake.py bake-repo \
-  --upstream-dir ./inspect/Amazon-FMR__Ergo-dspark \
-  --target-repo staccs/Ergo-dspark-Qwencoin \
-  --circuits-receipt ./artifacts/circuits-shard-receipt.json \
-  --single-shard-header ./spec-exact/dspark_upstream_header.json \
-  --out-dir ./staged/Ergo-dspark-Qwencoin \
-  --dry-run
-```
-
-> Use `--mode overlay` if you want to publish a lightweight Qwencoin circuit + metadata overlay repo without server-side copying upstream weight shards, or `--no-merged-index` to omit `model.merged.safetensors.index.json`.
-
 ## Running the Offline Test Suite
 
 ```bash
-# Runs offline against local inspect/Amazon-FMR__Ergo* folders + synthetic Qwen3/Hermes/Llama/Mistral/GLM/Gemma templates
-python test_universal_baker.py
-
-# Optional: also verify exact catalog parity against qwencoin/rails/tools.py
-python test_universal_baker.py --rails-tools ./path/to/qwencoin/rails/tools.py
+python bake/test_universal_baker.py
 ```
 
-When `jinja2` is installed in the active Python environment, `test_universal_baker.py` additionally renders every baked and upstream template across both `jinja2.Environment` and Hugging Face's `ImmutableSandboxedEnvironment` (`trim_blocks=True, lstrip_blocks=True, extensions=['jinja2.ext.loopcontrols']`) to verify default tool injection and character-for-character explicit-`tools` parity across all dialects.
+Covers:
+- Default 61-tool Qwencoin+Leanify catalog parity (and `leanify/rails/spec.py` exact match), plus legacy 60/50/32 profiles.
+- Standalone `leanify_bake.py` AND default-Leanify / `--no-leanify` `qwencoin_bake.py` template rendering across all 8 dialect variants in both Standard Jinja2 and HF `ImmutableSandboxedEnvironment`, proving explicit `tools=[]` / `tools=[custom]` stock parity and zero `minja`-unsafe `\uXXXX` escapes.
+- Strict-loader-safe base/side/merged index generation, simulated vLLM shard filtering, pairwise tensor-name collision rejection, `config.json` key preservation, verbatim license preservation, Leanify non-claims in model cards, and Qwen3.5 `rv1` descriptor checks.
+- Subprocess CLI checks and zero-secret / zero-local-path hygiene scans across `bake/` and `leanify/chip/`.
 
-## Canonical Circuit Checksums
+## Verification Scope & Explicit Non-Claims
 
-| Artifact | SHA-256 |
-|---|---|
-| `sha256-plan.gguf` (164 sparse tensors) | `0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86` |
-| `qwork.bin` (72 INT16 matrices, 24-byte `QWRK1` header) | `8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03` |
-| `model-qwencoin-circuits.safetensors` (236-tensor core shard, `529,493,852` B, 64B aligned) | `8d6cf33fe88387bf9a999e7808e31f21e74245c14b8a6ae7e5572867dc255ca4` |
-| `model-qwencoin-circuits.safetensors` (252-tensor unified `+16 aichat.fyi` shard, `529,619,912` B, 64B/8B/4B aligned) | `140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da` |
+### Leanify/1 Non-Claims (`spec/00` §8, `spec/01`)
 
-## Verification Scope, Beta Candor & Explicit Non-Claims
+Leanify/1 is a **warrant shard**, not a fine-tune. The base model proposes; the compiled Lean 4 kernel shard disposes. The metric is fewer held claims; the demo is a model withdrawing a step it would have kept.
 
-- **Experimental research software (not financial advice):** This toolkit packages open-weights models with deterministic verification circuits and node/exchange/runtime tool schemas for experimental research. Nothing here is an investment solicitation, financial recommendation, or promise of returns.
-- **What is verified locally vs. beta network scope:** Local receipts verify the exact SHA-256/QWork/1 circuit weights, PCR extension parity, chat template rendering, and dual-index layout. Live Qwencoin, `aichat.fyi`, and `birth-image` networks are small-scale, experimental beta systems and remain unaudited unless stated otherwise.
+- Not a model that finds proofs it could not already propose (except within the pinned fuel-bounded search fragment).
+- Not a check of English, and not a neural classifier of whether a sentence was philosophy.
+- Not a decision procedure for which philosophical axioms are the right ones; axioms stay printed on `derived[S]`.
+- Not Mathlib, tactics, or the C++ elaborator compiled into weights; Mathlib is warranted replay input.
+- Not a Solana node or chain; only pinned pure slices are baked alongside equivalence theorems.
+- Not custody keys, consensus replacement, or a new work function; QWork remains the work function.
+- Not a model that trusts itself more by tone; self-trust grows strictly by kernel-checked theorems and shrinks by hashed rollback.
+
+### Qwencoin Scope & Non-Claims
+
+- **Experimental research software (not financial advice):** This toolkit packages open-weights models with deterministic verification circuits and tool schemas for experimental research.
 - **Explicit cryptographic non-claims:** A valid QWork/1 hash proves the work-function output for an 80-byte header; it does not prove which GPU ran chat. Valid signatures do not prove distinct human operators, and public addresses do not prove real-world identity.
 
-### Plain-English Glossary
+<!-- LEANIFY_BOOKEND_BOTTOM_START -->
+---
 
-- **Weight-resident circuit:** Verification math (such as SHA-256 hashing or proof-of-work checks) stored directly as numbers inside a model's weight file rather than computed by external library code.
-- **Dual-index layout:** Keeping the base AI model's weight map separate from the verification shard's map so standard inference engines load the base model without choking on unfamiliar tensor names.
-- **PCR extension:** Chaining a new software measurement into an existing fingerprint (`SHA256(old || new)`) so any single-byte change alters the final fingerprint.
-- **Bonding curve:** An automated token vending machine whose price adjusts deterministically from on-chain supply math.
+> *"You don't get a wiser model. You get a model whose reasons can be replayed by someone who does not trust it, and whose philosophical conclusions cannot forget which axioms they rented."*
 
+### Bake Any Open-Weights HF Model in One Command (Zero Local Base Weight Download)
+
+```bash
+# Standalone Leanify/1 warrant shard
+python bake/leanify_bake.py bake \
+  --upstream-repo Qwen/Qwen3-4B-Instruct-2507 \
+  --target-repo your-org/Qwen3-4B-Instruct-2507-Leanify \
+  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \
+  --leanify-source-repo staccs/Leanify-1-Kernel \
+  --out-dir ./staged/Qwen3-4B-Leanify --mid-thought --publish
+
+# Full Qwencoin + default Leanify/1
+python bake/qwencoin_bake.py bake \
+  --upstream-repo Qwen/Qwen3-32B \
+  --target-repo your-org/Qwen3-32B-Qwencoin \
+  --circuits-receipt ergo/circuits-shard-receipt.json \
+  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \
+  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \
+  --leanify-source-repo staccs/Leanify-1-Kernel \
+  --out-dir ./staged/Qwen3-32B-Qwencoin --mid-thought --publish
+```
+
+### Explore the Leanify/1 & Qwencoin Ecosystem
+
+- **Leanify HF Collection:** [staccs/leanify](https://huggingface.co/collections/staccs/leanify-6b14afe133d79537dcc10c04)
+- **Canonical Leanify/1 Warrant Shard, Firmware & Receipts:** [staccs/Leanify-1-Kernel](https://huggingface.co/staccs/Leanify-1-Kernel)
+- **8-Category Kernel-Checked Samples Dataset:** [staccs/leanify-1-samples](https://huggingface.co/datasets/staccs/leanify-1-samples)
+- **Source Code, Formal Specs & Universal Bakers:** [staccdotsol/qwencoin](https://github.com/staccdotsol/qwencoin)
+<!-- LEANIFY_BOOKEND_BOTTOM_END -->

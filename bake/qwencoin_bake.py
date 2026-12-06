@@ -60,10 +60,80 @@ HEADER_DATA_ALIGNMENT = 64  # 64-byte AVX-512 alignment for all 72 QWork INT16 m
 
 CIRCUITS_SHARD_NAME = "model-qwencoin-circuits.safetensors"
 CIRCUITS_INDEX_NAME = "qwencoin-circuits.safetensors.index.json"
+LEANIFY_SHARD_NAME = "model-leanify-circuits.safetensors"
+LEANIFY_INDEX_NAME = "leanify-circuits.safetensors.index.json"
+LEANIFY_RECEIPT_NAME = "leanify-shard-receipt.json"
 MERGED_INDEX_NAME = "model.merged.safetensors.index.json"
 BASE_INDEX_NAME = "model.safetensors.index.json"
 CIRCUITS_RECEIPT_NAME = "circuits-shard-receipt.json"
 BAKE_MANIFEST_NAME = "QWENCOIN-BAKE-MANIFEST.json"
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+try:
+    from leanify.rails.spec import (
+        LEAN_GITHASH,
+        LEAN_VERSION,
+        LEANIFY_CLAIM_CHANNEL_PREFACE,
+        LEANIFY_NON_CLAIMS,
+        LEANIFY_TOOL,
+        LKB_VERSION,
+        NANODA_VERSION,
+    )
+except ImportError:
+    LEAN_GITHASH = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
+    LEAN_VERSION = "v4.36.0"
+    NANODA_VERSION = "0.4.17"
+    LKB_VERSION = 2
+    LEANIFY_TOOL = {
+        "type": "function",
+        "function": {
+            "name": "leanify",
+            "description": (
+                "Check a Lean 4 export 3.1.0 declaration (NDJSON or hex-encoded LKB v2) or run a "
+                "resident pure step on the compiled Lean 4 kernel. Returns kernel verdict lines "
+                "(derived[], derived[S], admitted[S], reject(rule, idx), selected[S], or search_exhausted)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fragment": {
+                        "type": "string",
+                        "description": "Lean 4 export 3.1.0 NDJSON fragment or hex-encoded LKB v2 span to check.",
+                    },
+                    "mode": {
+                        "type": "string",
+                        "description": "Optional kernel mode: check (default), canonical, search, tactic, elab, select, or env_check.",
+                    },
+                    "fuel": {
+                        "type": "integer",
+                        "description": "Optional deterministic fuel bound for search, tactic, elab, select, or env_check.",
+                    },
+                },
+                "required": ["fragment"],
+            },
+        },
+    }
+    LEANIFY_CLAIM_CHANNEL_PREFACE = (
+        "LEANIFY CLAIM CHANNEL (MANDATORY): One claim channel governs math, logic, rules, and philosophy. "
+        "Free prose is never a verdict; trust starts only at a kernel verdict token from leanify "
+        "(derived[] or derived[S]). derived[S] keeps axiom set S attached -- dropping S in later tokens is "
+        "a broken trace. admitted[S] is debt, not self-trust. reject(rule, idx) and search_exhausted are "
+        "never premises; on reject, repair the term or withdraw the step. Any guarded tool call (spending, "
+        "custody signing, vote gossip, position acts, or protocol claims) requires a matching prior derived "
+        "verdict in the same stream whose canonical print matches byte-for-byte."
+    )
+    LEANIFY_NON_CLAIMS = (
+        "Not a model that finds proofs it could not already propose (except within the pinned fuel-bounded search fragment).",
+        "Not a check of English, and not a neural classifier of whether a sentence was philosophy.",
+        "Not a decision procedure for which philosophical axioms are the right ones; axioms stay printed on derived[S].",
+        "Not Mathlib, tactics, or the C++ elaborator compiled into weights; Mathlib is warranted replay input.",
+        "Not a Solana node or chain; only pinned pure slices are baked alongside equivalence theorems.",
+        "Not custody keys, consensus replacement, or a new work function; QWork remains the work function.",
+        "Not a model that trusts itself more by tone; self-trust grows strictly by kernel-checked theorems and shrinks by hashed rollback.",
+    )
 
 GGML_TO_ST = {
     0: ("F32", 4),
@@ -130,29 +200,30 @@ BIRTH_IMAGE_MID_THOUGHT_PREFACE = (
 )
 
 UNIVERSE_MID_THOUGHT_PREFACE = f"{AICHAT_MID_THOUGHT_PREFACE} {BIRTH_IMAGE_MID_THOUGHT_PREFACE}"
+UNIVERSE_WITH_LEANIFY_PREFACE = f"{UNIVERSE_MID_THOUGHT_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}"
 
-# Default preface enforces active mid-thought grounding across ALL aichat.fyi + birth-image + weight-circuit tools
-QWENCOIN_PREFACE = UNIVERSE_MID_THOUGHT_PREFACE
+# Default preface enforces active mid-thought grounding across ALL aichat.fyi + birth-image + Leanify + weight-circuit tools
+QWENCOIN_PREFACE = UNIVERSE_WITH_LEANIFY_PREFACE
 
 MID_THOUGHT_DIRECTIVES: dict[str, str] = {
     "ergo": (
         "Mid-thought framing (Ergo): inside your reasoning block (<ctrl1>...<ctrl2>), invoke read-only "
-        "aichat.fyi, birth-image (`birth_pcr_extend`, `birth_verify_attestation`, `birth_*_read`), and "
+        "aichat.fyi, birth-image (`birth_pcr_extend`, `birth_verify_attestation`, `birth_*_read`), `leanify`, and "
         "weight-resident circuit tools via <ctrl3>{\"name\":...,\"arguments\":...}<ctrl4> "
         "before emitting your final grounded answer."
     ),
     "qwen_hermes": (
         "Mid-thought framing (Qwen/Inkling): inside <think>...</think>, invoke read-only aichat.fyi, "
-        "birth-image (`birth_pcr_extend`, `birth_verify_attestation`, `birth_*_read`), and weight-resident "
+        "birth-image (`birth_pcr_extend`, `birth_verify_attestation`, `birth_*_read`), `leanify`, and weight-resident "
         "circuit tools via <tool_call>...</tool_call> and read <tool_response>...</tool_response> "
         "before emitting your final grounded answer."
     ),
     "llama_mistral": (
-        "Mid-thought framing (Llama/Mistral): invoke read-only aichat.fyi, birth-image, and weight-resident "
+        "Mid-thought framing (Llama/Mistral): invoke read-only aichat.fyi, birth-image, `leanify`, and weight-resident "
         "circuit tools before emitting your final grounded answer."
     ),
     "generic_openai": (
-        "Mid-thought framing: invoke read-only aichat.fyi, birth-image, and weight-resident circuit tools "
+        "Mid-thought framing: invoke read-only aichat.fyi, birth-image, `leanify`, and weight-resident circuit tools "
         "during reasoning before emitting your final grounded answer."
     ),
 }
@@ -320,6 +391,10 @@ FUN_TOOLS = [
 
 CORE_32_TOOLS: list[dict[str, Any]] = (
     [SHA256_TOOL, QWORK_EVAL_TOOL] + NODE_TOOLS + EXTRA_TOOLS + FUN_TOOLS
+)
+
+CORE_33_TOOLS: list[dict[str, Any]] = (
+    [SHA256_TOOL, LEANIFY_TOOL, QWORK_EVAL_TOOL] + NODE_TOOLS + EXTRA_TOOLS + FUN_TOOLS
 )
 
 
@@ -745,10 +820,12 @@ BIRTH_IMAGE_EXTRA_TOOLS: list[dict[str, Any]] = [
     ),
 ]
 
-ALL_QWENCOIN_TOOLS: list[dict[str, Any]] = AICHAT_50_TOOLS + BIRTH_IMAGE_EXTRA_TOOLS
+UNIVERSE_60_TOOLS: list[dict[str, Any]] = AICHAT_50_TOOLS + BIRTH_IMAGE_EXTRA_TOOLS
+# Default Qwencoin Universe catalog includes Leanify (`leanify` right after `sha256`): 61 tools total.
+ALL_QWENCOIN_TOOLS: list[dict[str, Any]] = CORE_33_TOOLS + AICHAT_FYI_EXTRA_TOOLS + BIRTH_IMAGE_EXTRA_TOOLS
 
 
-def load_tools_from_rails_py(tools_py: Path) -> list[dict[str, Any]]:
+def load_tools_from_rails_py(tools_py: Path, *, include_leanify: bool = True) -> list[dict[str, Any]]:
     """Safely extract `TOOLS`, `EXTRA`, and `FUN` from a local `rails/tools.py` via AST (OS-independent)."""
     src_root = tools_py.resolve().parent.parent
     textspec_py = src_root / "hashformer" / "textspec.py"
@@ -763,7 +840,7 @@ def load_tools_from_rails_py(tools_py: Path) -> list[dict[str, Any]]:
                         sha256_tool = ast.literal_eval(node.value)
 
     tools_tree = ast.parse(tools_py.read_text(encoding="utf-8"), filename=str(tools_py))
-    env: dict[str, Any] = {"SHA256_TOOL": sha256_tool}
+    env: dict[str, Any] = {"SHA256_TOOL": sha256_tool, "LEANIFY_TOOL": LEANIFY_TOOL}
     keep_names = {"fn", "TOOLS", "EXTRA", "FUN"}
     selected: list[ast.stmt] = []
     for node in tools_tree.body:
@@ -776,12 +853,9 @@ def load_tools_from_rails_py(tools_py: Path) -> list[dict[str, Any]]:
     mod = ast.Module(body=selected, type_ignores=[])
     exec(compile(mod, str(tools_py), "exec"), env)
 
-    return (
-        [env["TOOLS"][0], QWORK_EVAL_TOOL]
-        + list(env["TOOLS"][1:])
-        + list(env["EXTRA"])
-        + list(env["FUN"])
-    )
+    rest_tools = [t for t in env["TOOLS"][1:] if t["function"]["name"] != "leanify"]
+    head = [env["TOOLS"][0], LEANIFY_TOOL, QWORK_EVAL_TOOL] if include_leanify else [env["TOOLS"][0], QWORK_EVAL_TOOL]
+    return head + rest_tools + list(env["EXTRA"]) + list(env["FUN"])
 
 
 def _normalize_tool_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -934,7 +1008,7 @@ def scan_dir_for_hygiene(directory: Path, active_token: str = "") -> dict[str, l
 def is_base_weight_shard(rfilename: str) -> bool:
     if rfilename == "model.safetensors":
         return True
-    if rfilename == CIRCUITS_SHARD_NAME:
+    if rfilename in (CIRCUITS_SHARD_NAME, LEANIFY_SHARD_NAME):
         return False
     return bool(re.fullmatch(r"model-\d{5}-of-\d{5}\.safetensors", rfilename))
 
@@ -1967,31 +2041,74 @@ def build_base_index_from_safetensors_header(header: dict[str, Any], shard_filen
     }
 
 
-def build_merged_index(base_index: dict[str, Any], circuits_index: dict[str, Any]) -> dict[str, Any]:
+def build_merged_index(
+    base_index: dict[str, Any],
+    circuits_index: dict[str, Any],
+    leanify_index: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     base_wm = dict(base_index["weight_map"])
     circ_wm = dict(circuits_index["weight_map"])
     overlap = set(base_wm.keys()) & set(circ_wm.keys())
     _require(not overlap, f"Tensor name collision between base model and Qwencoin circuits: {sorted(overlap)[:5]}")
+    lean_wm = dict(leanify_index["weight_map"]) if leanify_index is not None else {}
+    if lean_wm:
+        overlap_bl = set(base_wm.keys()) & set(lean_wm.keys())
+        _require(not overlap_bl, f"Tensor name collision between base model and Leanify circuits: {sorted(overlap_bl)[:5]}")
+        overlap_cl = set(circ_wm.keys()) & set(lean_wm.keys())
+        _require(not overlap_cl, f"Tensor name collision between Qwencoin and Leanify circuits: {sorted(overlap_cl)[:5]}")
     merged_wm: dict[str, str] = {}
     merged_wm.update(base_wm)
     merged_wm.update(circ_wm)
+    if lean_wm:
+        merged_wm.update(lean_wm)
     base_size = int(base_index.get("metadata", {}).get("total_size", 0))
     circ_size = int(circuits_index["metadata"]["total_size"])
+    lean_size = int(leanify_index["metadata"]["total_size"]) if leanify_index is not None else 0
+    meta: dict[str, Any] = {
+        "total_size": base_size + circ_size + lean_size,
+        "base_total_size": base_size,
+        "circuits_total_size": circ_size,
+        "base_tensors": len(base_wm),
+        "circuits_tensors": len(circ_wm),
+        "total_tensors": len(merged_wm),
+        "note": (
+            "Unified inspection index combining base model weights, Qwencoin circuit weights"
+            + (", and Leanify warrant shard weights" if lean_wm else "")
+            + ". Stock vLLM/SGLang/Transformers read `model.safetensors.index.json` instead."
+        ),
+    }
+    if lean_wm:
+        meta["leanify_total_size"] = lean_size
+        meta["leanify_tensors"] = len(lean_wm)
     return {
-        "metadata": {
-            "total_size": base_size + circ_size,
-            "base_total_size": base_size,
-            "circuits_total_size": circ_size,
-            "base_tensors": len(base_wm),
-            "circuits_tensors": len(circ_wm),
-            "total_tensors": len(merged_wm),
-            "note": (
-                "Unified inspection index combining base model weights and Qwencoin circuit weights. "
-                "Stock vLLM/SGLang/Transformers read `model.safetensors.index.json` instead."
-            ),
-        },
+        "metadata": meta,
         "weight_map": merged_wm,
     }
+
+
+def _try_load_leanify_receipt(
+    receipt_path: Path | None,
+    shard_path: Path | None,
+) -> dict[str, Any] | None:
+    """Resolve optional/default Leanify shard receipt (explicit receipt, shard, or repo default receipt)."""
+    if receipt_path is not None:
+        _require(receipt_path.is_file(), f"Leanify receipt not found: {receipt_path}")
+        return json.loads(receipt_path.read_text(encoding="utf-8"))
+    if shard_path is not None:
+        _require(shard_path.is_file(), f"Leanify shard not found: {shard_path}")
+        from leanify.chip.shard import validate_leanify_shard
+
+        return validate_leanify_shard(shard_path, expected_sha256=None)
+    default_rec = REPO_ROOT / "leanify" / "receipts" / "bake" / LEANIFY_RECEIPT_NAME
+    if default_rec.is_file():
+        return json.loads(default_rec.read_text(encoding="utf-8"))
+    return None
+
+
+def build_leanify_index(leanify_receipt: dict[str, Any]) -> dict[str, Any]:
+    from leanify.chip.shard import build_leanify_index as _build_idx
+
+    return _build_idx(leanify_receipt)
 
 
 def fetch_remote_safetensors_header(repo_id: str, filename: str = "model.safetensors", revision: str = "main", token: str | None = None) -> dict[str, Any]:
@@ -2041,6 +2158,9 @@ def build_baked_config(
     template_result: dict[str, Any],
     mode: str,
     include_merged_index: bool,
+    *,
+    include_leanify: bool = True,
+    leanify_receipt: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     cfg = json.loads(json.dumps(upstream_config))
     base_shards = sorted(set(base_index["weight_map"].values())) if base_index else []
@@ -2055,7 +2175,7 @@ def build_baked_config(
     dtypes = ["F32", "I32", "I16"] + (["U64", "U8"] if aichat_count else [])
     qw_block: dict[str, Any] = {
         "schema_version": "1.0",
-        "baker": "qwencoin-universal-baker/1.2",
+        "baker": "qwencoin-universal-baker/1.3",
         "distribution_mode": mode,
         "loader_mode": "dual-index-strict-safe",
         "upstream_repo": upstream_repo,
@@ -2066,6 +2186,13 @@ def build_baked_config(
         "base_tensors_count": len(base_index["weight_map"]) if base_index else 0,
         "circuits_shard": receipt.get("shard_filename", CIRCUITS_SHARD_NAME),
         "circuits_index": CIRCUITS_INDEX_NAME,
+        "leanify_included": bool(include_leanify),
+        "leanify_shard": (
+            leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME)
+            if (include_leanify and leanify_receipt is not None)
+            else None
+        ),
+        "leanify_index": LEANIFY_INDEX_NAME if (include_leanify and leanify_receipt is not None) else None,
         "merged_index": MERGED_INDEX_NAME if (include_merged_index and base_index is not None) else None,
         "circuits_shard_bytes": int(receipt["shard_bytes"]),
         "circuits_shard_sha256": str(receipt["shard_sha256"]),
@@ -2086,7 +2213,112 @@ def build_baked_config(
         "mid_thought_enabled": bool(dialect_info.get("mid_thought_enabled", True)) if template_result.get("baked") else False,
     }
     cfg["qwencoin"] = qw_block
+    if include_leanify:
+        fw = (leanify_receipt or {}).get("firmware") or {}
+        cfg["leanify"] = {
+            "schema_version": "1.0",
+            "baker": "qwencoin-universal-baker/1.3",
+            "loader_mode": "dual-index-strict-safe",
+            "leanify_shard": (leanify_receipt or {}).get("shard_filename", LEANIFY_SHARD_NAME) if leanify_receipt else None,
+            "leanify_index": LEANIFY_INDEX_NAME if leanify_receipt else None,
+            "merged_index": MERGED_INDEX_NAME if (include_merged_index and base_index is not None) else None,
+            "leanify_shard_bytes": int(leanify_receipt["shard_bytes"]) if leanify_receipt else None,
+            "leanify_shard_sha256": str(leanify_receipt["shard_sha256"]) if leanify_receipt else None,
+            "leanify_tensor_bytes": int(leanify_receipt["tensor_bytes"]) if leanify_receipt else None,
+            "leanify_tensor_count": int(leanify_receipt["tensor_count"]) if leanify_receipt else 0,
+            "chip_tensor_count": int(leanify_receipt["chip_tensor_count"]) if leanify_receipt else 0,
+            "fw_tensor_count": int(leanify_receipt["fw_tensor_count"]) if leanify_receipt else 0,
+            "firmware_filename": fw.get("filename"),
+            "firmware_sha256": fw.get("elf_sha256"),
+            "firmware_drom_dynamic": bool(fw.get("drom_dynamic", False)),
+            "pins_table_sha256": (leanify_receipt or {}).get("pins_table_sha256"),
+            "lkb_version": int((leanify_receipt or {}).get("lkb_version", LKB_VERSION)),
+            "lean_version": str((leanify_receipt or {}).get("lean_version", LEAN_VERSION)),
+            "lean_githash": str((leanify_receipt or {}).get("lean_githash", LEAN_GITHASH)),
+            "nanoda_version": str((leanify_receipt or {}).get("nanoda_version", NANODA_VERSION)),
+            "circuit_stats": (leanify_receipt or {}).get("circuit_stats"),
+            "memory_map": (leanify_receipt or {}).get("memory_map"),
+            "claim_channel_baked": bool(template_result.get("baked")),
+        }
     return cfg
+
+
+QWENCOIN_BOOKEND_TOP_START = "<!-- QWENCOIN_BOOKEND_TOP_START -->"
+QWENCOIN_BOOKEND_TOP_END = "<!-- QWENCOIN_BOOKEND_TOP_END -->"
+QWENCOIN_BOOKEND_BOTTOM_START = "<!-- QWENCOIN_BOOKEND_BOTTOM_START -->"
+QWENCOIN_BOOKEND_BOTTOM_END = "<!-- QWENCOIN_BOOKEND_BOTTOM_END -->"
+
+URL_LEANIFY_COLLECTION = "https://huggingface.co/collections/staccs/leanify-6b14afe133d79537dcc10c04"
+URL_LEANIFY_KERNEL = "https://huggingface.co/staccs/Leanify-1-Kernel"
+URL_LEANIFY_SAMPLES = "https://huggingface.co/datasets/staccs/leanify-1-samples"
+URL_QWENCOIN_GITHUB = "https://github.com/staccdotsol/qwencoin"
+
+
+def build_qwencoin_marketing_top_bookend(
+    *,
+    upstream_repo: str | None = None,
+    include_leanify: bool = True,
+) -> str:
+    """Build the top pure-marketing-collateral hero bookend for Qwencoin (+ default Leanify/1) HF cards."""
+    base_ref = f"[{upstream_repo}](https://huggingface.co/{upstream_repo})" if upstream_repo else "any open-weights Hugging Face model"
+    if include_leanify:
+        return f"""{QWENCOIN_BOOKEND_TOP_START}
+> **A notary inside the forward pass, plus weight-resident SHA-256 and QWork/1 consensus.**
+> **The model proposes. The shard disposes.**
+> **Self-trust becomes a token, not a tone. The non-claims are the product.**
+
+Built alongside unmodified {base_ref} (`0` base bits modified, strict-loader-safe for stock vLLM, SGLang, and Transformers). Qwencoin's consensus circuits (`SHA-256`, `QWork/1`) and the **Leanify/1** Lean 4 warrant shard ship by default in exact power-of-two / integer side shards: zero fine-tuning, zero learned verifier weights.
+
+| Product Capability | What Ships in the Weights & Stream |
+|---|---|
+| **Quoted assistants** | A chat you can cite, because a citation is a kernel verdict (`derived[]` or `derived[S]`), never a fluent paragraph. Prose, however confident, is never a premise. |
+| **Axiom packages** | Math, logic, policy, and philosophical theories enter as named, hashed axiom sets. `derived[S]` keeps `S` on the label; dropping `S` later in the stream is a broken trace. |
+| **Actions with the judgment attached** | Spending, custody signing, vote gossip, and game-theoretic position acts require a matching prior `derived` warrant in the same stream. The shard holds no keys; the node refuses to move without the warrant. |
+| **Insurance-grade split** | The proposer is an ordinary open-weights LLM. The checker is a compiled Lean 4 kernel (`v4.36.0` + `nanoda 0.4.17`) alongside bit-exact weight-resident `SHA-256` & `QWork/1`. **You insure the warrant, not the personality.** |
+
+*The metric is fewer held claims. The demo is a model withdrawing a step it would have kept.*
+{QWENCOIN_BOOKEND_TOP_END}"""
+    return f"""{QWENCOIN_BOOKEND_TOP_START}
+> **Weight-resident SHA-256 & QWork/1 consensus circuits: zero base-weight drift, strict-loader-safe everywhere.**
+
+Built alongside unmodified {base_ref} (`0` base bits modified). Ships unquantized `SHA-256` predicate-step tensors and 64-byte-aligned `QWork/1` INT16 matrices in a dual-index side shard so stock vLLM, SGLang, and Transformers load the base model cleanly while consensus math executes bit-exactly from weights.
+{QWENCOIN_BOOKEND_TOP_END}"""
+
+
+def build_qwencoin_marketing_bottom_bookend(*, include_leanify: bool = True) -> str:
+    """Build the bottom pure-marketing-collateral CTA & ecosystem footer bookend."""
+    quote = (
+        '> *"You don\'t get a wiser model. You get a model whose reasons can be replayed by someone who does not trust it, and whose philosophical conclusions cannot forget which axioms they rented."*\n\n'
+        if include_leanify
+        else ""
+    )
+    leanify_flags = (
+        "  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \\\n"
+        "  --leanify-source-repo staccs/Leanify-1-Kernel \\\n"
+        if include_leanify
+        else "  --no-leanify \\\n"
+    )
+    return f"""{QWENCOIN_BOOKEND_BOTTOM_START}
+---
+
+{quote}### Bake Any Open-Weights HF Model in Under 60 Seconds (Zero Local Base Weight Download)
+
+```bash
+python bake/qwencoin_bake.py bake \\
+  --upstream-repo Qwen/Qwen3-32B \\
+  --target-repo your-org/Qwen3-32B-Qwencoin \\
+  --circuits-receipt ergo/circuits-shard-receipt.json \\
+  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \\
+{leanify_flags}  --out-dir ./staged/Qwen3-32B-Qwencoin --mid-thought --publish
+```
+
+### Explore the Leanify/1 & Qwencoin Ecosystem
+
+- **Leanify HF Collection:** [staccs/leanify]({URL_LEANIFY_COLLECTION})
+- **Canonical Leanify/1 Warrant Shard & Receipts:** [staccs/Leanify-1-Kernel]({URL_LEANIFY_KERNEL})
+- **8-Category Kernel-Checked Samples Dataset:** [staccs/leanify-1-samples]({URL_LEANIFY_SAMPLES})
+- **Source Code, Formal Specs & Universal Bakers:** [staccdotsol/qwencoin]({URL_QWENCOIN_GITHUB})
+{QWENCOIN_BOOKEND_BOTTOM_END}"""
 
 
 def build_model_card(
@@ -2102,6 +2334,9 @@ def build_model_card(
     preserved_licenses: list[dict[str, Any]],
     qualification_receipt: dict[str, Any] | None,
     mode: str,
+    *,
+    include_leanify: bool = True,
+    leanify_receipt: dict[str, Any] | None = None,
 ) -> str:
     """Generate a strictly honest, license-compliant Hugging Face model card (`README.md`)."""
     # Build YAML frontmatter preserving upstream license and metadata
@@ -2141,7 +2376,10 @@ def build_model_card(
         tags.extend(up_tags)
     elif isinstance(up_tags, str) and up_tags:
         tags.append(up_tags)
-    for t in ("qwencoin", "sha256", "qwork", "weight-resident-circuits"):
+    extra_tags = ("qwencoin", "sha256", "qwork", "weight-resident-circuits") + (
+        ("leanify", "lean4", "warrant-shard") if include_leanify else ()
+    )
+    for t in extra_tags:
         if t not in tags:
             tags.append(t)
     fm_lines.append("tags:")
@@ -2161,7 +2399,12 @@ def build_model_card(
     base_shards = len(set(base_index["weight_map"].values())) if base_index else 0
     base_tensors = len(base_index["weight_map"]) if base_index else 0
     base_bytes = int(base_index.get("metadata", {}).get("total_size", 0)) if base_index else 0
-    total_tensors = len(merged_index["weight_map"]) if merged_index else (base_tensors + int(receipt["tensor_count"]))
+    lean_tensor_count = int(leanify_receipt["tensor_count"]) if (include_leanify and leanify_receipt) else 0
+    total_tensors = (
+        len(merged_index["weight_map"])
+        if merged_index
+        else (base_tensors + int(receipt["tensor_count"]) + lean_tensor_count)
+    )
 
     shard_sha = str(receipt["shard_sha256"])
     shard_bytes = int(receipt["shard_bytes"])
@@ -2179,9 +2422,10 @@ def build_model_card(
 
     dialect_info = template_result.get("dialect_info") or {}
     if template_result.get("baked"):
+        lean_note = " + Leanify/1 claim-channel (`leanify`)" if include_leanify else ""
         tmpl_desc = (
             f"Baked (`{dialect_info.get('dialect')}` / `{dialect_info.get('subdialect')}`, "
-            f"`{dialect_info.get('baked_tool_count', len(ALL_QWENCOIN_TOOLS))}` Qwencoin + aichat.fyi + birth-image tools, "
+            f"`{dialect_info.get('baked_tool_count', len(ALL_QWENCOIN_TOOLS))}` Qwencoin + aichat.fyi + birth-image{lean_note} tools, "
             f"active mid-thought grounding, syntax `{dialect_info.get('tool_call_syntax')}`, "
             f"explicit `tools` 100% stock-identical)"
         )
@@ -2207,18 +2451,61 @@ def build_model_card(
 - **Receipt file:** `{BAKE_MANIFEST_NAME}` + `{CIRCUITS_RECEIPT_NAME}`
 """
 
+    leanify_table_rows = ""
+    leanify_index_bullet = ""
+    leanify_section = ""
+    loader_layout_indexes = f"`{BASE_INDEX_NAME}` + `{CIRCUITS_INDEX_NAME}`"
+    if include_leanify:
+        nc_bullets = "\n".join(f"- {nc}" for nc in LEANIFY_NON_CLAIMS)
+        if leanify_receipt is not None:
+            l_sha = str(leanify_receipt["shard_sha256"])
+            l_size = _format_mib(int(leanify_receipt["shard_bytes"]))
+            l_fw = leanify_receipt.get("firmware") or {}
+            l_stats = leanify_receipt.get("circuit_stats") or {}
+            loader_layout_indexes = f"`{BASE_INDEX_NAME}` + `{CIRCUITS_INDEX_NAME}` + `{LEANIFY_INDEX_NAME}`"
+            leanify_table_rows = (
+                f"\n| Leanify Warrant Shard | `{leanify_receipt.get('shard_filename', LEANIFY_SHARD_NAME)}` "
+                f"({l_size}, `{lean_tensor_count}` tensors: `{leanify_receipt.get('chip_tensor_count')}` `leanify.chip.*` BF16 + "
+                f"`{leanify_receipt.get('fw_tensor_count')}` `leanify.fw.*` U32/U8; "
+                f"`{l_stats.get('layers', 17)}`L/{l_stats.get('dims', 2679)}`D/{l_stats.get('heads', 195)}`H/{l_stats.get('ram_kb', 128)}`KB RAM) |"
+                f"\n| Leanify Shard SHA-256 | `{l_sha}` (fw `{l_fw.get('filename', 'n/a')}` `sha256:{str(l_fw.get('elf_sha256', 'n/a'))[:16]}...`, Lean `{leanify_receipt.get('lean_githash', LEAN_GITHASH)[:12]}`, nanoda `{leanify_receipt.get('nanoda_version', NANODA_VERSION)}`) |"
+            )
+            leanify_index_bullet = (
+                f"\n3. `{LEANIFY_INDEX_NAME}`: standard safetensors index mapping all `{lean_tensor_count}` "
+                f"Leanify/1 RV32 chip & kernel firmware tensors (`leanify.chip.*`, `leanify.fw.*`) to `{LEANIFY_SHARD_NAME}`."
+            )
+        leanify_section = f"""
+## Leanify/1 Warrant Shard & Non-Claims
+
+Leanify/1 ships **by default** alongside Qwencoin's SHA-256 and QWork/1 circuits. One claim channel governs math, logic, rules, and philosophy: free prose is never a verdict; trust starts only at a kernel verdict token from `leanify` (`derived[]` or `derived[S]`), and `derived[S]` keeps axiom set `S` attached. The demo is a model withdrawing a step it would have kept.
+
+**Explicit Leanify/1 Non-Claims:**
+{nc_bullets}
+"""
+
     sha_note = f" (commit `{upstream_sha}`)" if upstream_sha else ""
     base_weight_desc = (
-        f"`{base_tensors}` tensors across `{base_shards}` shard(s) ({_format_size(base_bytes)}, untouched — 0 bits modified)"
+        f"`{base_tensors}` tensors across `{base_shards}` shard(s) ({_format_size(base_bytes)}, untouched: 0 bits modified)"
         if base_index
         else "Upstream safetensors weights untouched (0 bits modified)"
     )
+
+    merged_idx_num = "4" if leanify_index_bullet else "3"
+    cfg_num = "5" if leanify_index_bullet else "4"
+    cfg_desc = '`config.json`: preserves every upstream field verbatim and adds top-level `"qwencoin"`' + (
+        ' and `"leanify"` descriptor blocks.' if include_leanify else ' descriptor block.'
+    )
+
+    top_bookend = build_qwencoin_marketing_top_bookend(upstream_repo=upstream_repo, include_leanify=include_leanify)
+    bottom_bookend = build_qwencoin_marketing_bottom_bookend(include_leanify=include_leanify)
 
     return f"""{yaml_frontmatter}
 
 # {target_repo}
 
-Weight-resident **Qwencoin** consensus circuits baked alongside [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} using `qwencoin-universal-baker`.
+{top_bookend}
+
+Weight-resident **Qwencoin** consensus circuits{' and **Leanify/1** Lean 4 warrant shard' if include_leanify else ''} baked alongside [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} using `qwencoin-universal-baker`.
 
 ## Architecture & Packaging
 
@@ -2230,22 +2517,22 @@ Weight-resident **Qwencoin** consensus circuits baked alongside [{upstream_repo}
 | Base Weight Precision | `{quant_method}` |
 | Base Model Weights | {base_weight_desc} |
 | Qwencoin Circuit Shard | `{receipt.get('shard_filename', CIRCUITS_SHARD_NAME)}` ({shard_size_str}, `{circ_tensor_count}` unquantized tensors: {circ_breakdown}) |
-| Circuit Shard SHA-256 | `{shard_sha}` |
+| Circuit Shard SHA-256 | `{shard_sha}` |{leanify_table_rows}
 | Unified Tensor Count | `{total_tensors}` tensors (`{MERGED_INDEX_NAME if merged_index else CIRCUITS_INDEX_NAME}`) |
-| Loader Layout | `dual-index-strict-safe` (`{BASE_INDEX_NAME}` + `{CIRCUITS_INDEX_NAME}`) |
+| Loader Layout | `dual-index-strict-safe` ({loader_layout_indexes}) |
 | Distribution Mode | `{mode}` |
 | Chat Template | {tmpl_desc} |
 | Upstream License | {lic_lines} |
 
 ## Loader-Safe Dual-Index Layout
 
-Quantizing SHA-256 predicate-step weights or QWork/1 INT16 matrices into low-bit formats breaks bit-exact consensus. Instead, this repository keeps every upstream base tensor bit-identical and ships the unquantized circuit shard (`{CIRCUITS_SHARD_NAME}`) alongside a strict-loader-safe dual-index layout:
+Quantizing SHA-256 predicate-step weights or QWork/1 INT16 matrices into low-bit formats breaks bit-exact consensus. Instead, this repository keeps every upstream base tensor bit-identical and ships the unquantized circuit shard (`{CIRCUITS_SHARD_NAME}`){f' plus `{LEANIFY_SHARD_NAME}`' if (include_leanify and leanify_receipt) else ''} alongside a strict-loader-safe dual-index layout:
 
-1. `{BASE_INDEX_NAME}` — strictly scoped to upstream base weights only, so stock **vLLM**, **SGLang**, and **Transformers** load the base model with zero unexpected-key errors.
-2. `{CIRCUITS_INDEX_NAME}` — standard safetensors index mapping all `{circ_tensor_count}` consensus circuit tensors ({circ_breakdown}) to `{CIRCUITS_SHARD_NAME}`.
-3. `{MERGED_INDEX_NAME}` — unified inspection index combining base + circuit weight maps (zero tensor name collisions).
-4. `config.json` — preserves every upstream field verbatim and adds a top-level `"qwencoin"` descriptor block.
-{qual_section}
+1. `{BASE_INDEX_NAME}`: strictly scoped to upstream base weights only, so stock **vLLM**, **SGLang**, and **Transformers** load the base model with zero unexpected-key errors.
+2. `{CIRCUITS_INDEX_NAME}`: standard safetensors index mapping all `{circ_tensor_count}` consensus circuit tensors ({circ_breakdown}) to `{CIRCUITS_SHARD_NAME}`.{leanify_index_bullet}
+{merged_idx_num}. `{MERGED_INDEX_NAME}`: unified inspection index combining base + circuit{' + Leanify' if (include_leanify and leanify_receipt) else ''} weight maps (zero tensor name collisions).
+{cfg_num}. {cfg_desc}
+{qual_section}{leanify_section}
 ## Verification Scope (Honesty Boundary & Non-Claims)
 
 - **Verified locally:** Canonical `model-qwencoin-circuits.safetensors` (`sha256:{shard_sha}`), exact byte-for-byte `qwork.bin` reconstruction (`sha256:{EXPECTED_QWORK_SHA256}`), canonical `sha256-plan.gguf` lineage (`sha256:{EXPECTED_PLAN_SHA256}`), dual-index tensor disjointness, chat template baking & explicit-`tools` stock parity (zero `minja`-unsafe `\\uXXXX` escapes), and verbatim upstream license preservation.
@@ -2255,6 +2542,8 @@ Quantizing SHA-256 predicate-step weights or QWork/1 INT16 matrices into low-bit
 ## License
 
 Upstream license terms are preserved verbatim in this repository ({lic_lines}). All rights and acceptable-use restrictions of the upstream model license apply.
+
+{bottom_bookend}
 """
 
 
@@ -2379,10 +2668,15 @@ def bake_repo(
     single_shard_header_path: Path | None = None,
     qualification_receipt_path: Path | None = None,
     tools: list[dict[str, Any]] | None = None,
-    preface: str = QWENCOIN_PREFACE,
+    preface: str | None = None,
     dialect: str = "auto",
     include_mid_thought: bool = False,
     include_merged_index: bool = True,
+    include_leanify: bool = True,
+    leanify_receipt_path: Path | None = None,
+    leanify_shard_path: Path | None = None,
+    leanify_source_repo: str | None = None,
+    leanify_source_rev: str = "main",
     mode: str = "full",
     extra_files: dict[str, Path] | None = None,
     publish: bool = False,
@@ -2391,9 +2685,14 @@ def bake_repo(
     token_file: Path | None = None,
     private: bool = False,
 ) -> dict[str, Any]:
-    """Generate all Qwencoin-baked repository artifacts locally and optionally publish via HF CommitOperationCopy."""
+    """Generate all Qwencoin (+ default Leanify/1) repository artifacts locally and optionally publish via HF CommitOperationCopy."""
     _require(upstream_dir is not None or upstream_repo is not None, "Provide --upstream-dir or --upstream-repo")
     _require(mode in ("full", "overlay"), f"Unsupported mode: {mode}")
+
+    if tools is None:
+        tools = ALL_QWENCOIN_TOOLS if include_leanify else UNIVERSE_60_TOOLS
+    if preface is None:
+        preface = QWENCOIN_PREFACE if include_leanify else UNIVERSE_MID_THOUGHT_PREFACE
 
     token = _load_hf_token(token_file) if (publish or upstream_repo is not None) else None
     remote_inventory: dict[str, Any] | None = None
@@ -2417,6 +2716,9 @@ def bake_repo(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     receipt = load_circuits_receipt(circuits_receipt_path, circuits_shard_path)
+    leanify_receipt: dict[str, Any] | None = (
+        _try_load_leanify_receipt(leanify_receipt_path, leanify_shard_path) if include_leanify else None
+    )
 
     # 1. Load upstream config.json
     cfg_path = src_dir / "config.json"
@@ -2425,6 +2727,11 @@ def bake_repo(
 
     # 2. Load or synthesize strict base `model.safetensors.index.json`
     warnings: list[str] = []
+    if include_leanify and leanify_receipt is None:
+        warnings.append(
+            "Leanify is enabled by default but no leanify-shard-receipt.json / --leanify-shard was found; "
+            "template and config carry Leanify claim-channel metadata without side-shard index."
+        )
     base_index: dict[str, Any] | None = None
     base_index_source = "none"
     upstream_index_path = src_dir / BASE_INDEX_NAME
@@ -2460,15 +2767,26 @@ def bake_repo(
             "model.safetensors header; pass --single-shard-header to synthesize a strict loader-safe base index."
         )
 
-    # 3. Emit `qwencoin-circuits.safetensors.index.json` + optional `model.merged.safetensors.index.json`
+    # 3. Emit `qwencoin-circuits.safetensors.index.json`, optional `leanify-circuits.safetensors.index.json`,
+    #    and optional collision-checked `model.merged.safetensors.index.json`
     circuits_index = build_circuits_index(receipt)
     (out_dir / CIRCUITS_INDEX_NAME).write_text(
         json.dumps(circuits_index, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
 
+    leanify_index: dict[str, Any] | None = None
+    if include_leanify and leanify_receipt is not None:
+        leanify_index = build_leanify_index(leanify_receipt)
+        (out_dir / LEANIFY_INDEX_NAME).write_text(
+            json.dumps(leanify_index, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+        (out_dir / LEANIFY_RECEIPT_NAME).write_text(
+            json.dumps(leanify_receipt, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+
     merged_index: dict[str, Any] | None = None
     if include_merged_index and base_index is not None:
-        merged_index = build_merged_index(base_index, circuits_index)
+        merged_index = build_merged_index(base_index, circuits_index, leanify_index=leanify_index)
         (out_dir / MERGED_INDEX_NAME).write_text(
             json.dumps(merged_index, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
@@ -2488,7 +2806,7 @@ def bake_repo(
             f"Upstream template contains llama.cpp minja-unsafe escapes in Jinja tags: {minja_hits[:5]}"
         )
 
-    # 5. Write additive `config.json` with `"qwencoin"` descriptor
+    # 5. Write additive `config.json` with `"qwencoin"` (+ default `"leanify"`) descriptors
     baked_cfg = build_baked_config(
         upstream_config=upstream_config,
         upstream_repo=effective_upstream_repo,
@@ -2498,6 +2816,8 @@ def bake_repo(
         template_result=template_result,
         mode=mode,
         include_merged_index=include_merged_index,
+        include_leanify=include_leanify,
+        leanify_receipt=leanify_receipt,
     )
     (out_dir / "config.json").write_text(
         json.dumps(baked_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
@@ -2560,6 +2880,8 @@ def bake_repo(
         preserved_licenses=preserved_licenses,
         qualification_receipt=qual_receipt,
         mode=mode,
+        include_leanify=include_leanify,
+        leanify_receipt=leanify_receipt,
     )
     (out_dir / "README.md").write_text(readme_text, encoding="utf-8", newline="\n")
 
@@ -2647,12 +2969,36 @@ def bake_repo(
             }
         )
 
+    # Plan default Leanify shard delivery (server-side copy from leanify_source_repo OR local upload)
+    if include_leanify and leanify_receipt is not None:
+        l_shard_name = str(leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME))
+        if leanify_source_repo:
+            copy_ops_plan.append(
+                {
+                    "path_in_repo": l_shard_name,
+                    "src_repo_id": leanify_source_repo,
+                    "src_path_in_repo": l_shard_name,
+                    "src_revision": leanify_source_rev,
+                    "is_lfs": True,
+                    "bytes": int(leanify_receipt["shard_bytes"]),
+                    "has_xet_hash": True,
+                }
+            )
+        elif leanify_shard_path is not None and leanify_shard_path.is_file():
+            add_ops_plan.append(
+                {
+                    "path_in_repo": l_shard_name,
+                    "bytes": leanify_shard_path.stat().st_size,
+                    "source": "local_leanify_shard",
+                }
+            )
+
     # 9. Pre-flight hygiene check across ALL staged text files
     hygiene_failures = scan_dir_for_hygiene(out_dir, active_token=token or "")
 
     manifest: dict[str, Any] = {
         "schema_version": "1.0",
-        "baker": "qwencoin-universal-baker/1.0",
+        "baker": "qwencoin-universal-baker/1.3",
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "target_repo": target_repo,
         "upstream_repo": effective_upstream_repo,
@@ -2665,6 +3011,14 @@ def bake_repo(
         "circuits_shard": receipt.get("shard_filename", CIRCUITS_SHARD_NAME),
         "circuits_shard_sha256": receipt["shard_sha256"],
         "circuits_tensor_count": int(receipt["tensor_count"]),
+        "leanify_included": bool(include_leanify),
+        "leanify_shard": (
+            leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME)
+            if (include_leanify and leanify_receipt is not None)
+            else None
+        ),
+        "leanify_shard_sha256": leanify_receipt["shard_sha256"] if (include_leanify and leanify_receipt is not None) else None,
+        "leanify_tensor_count": int(leanify_receipt["tensor_count"]) if (include_leanify and leanify_receipt is not None) else 0,
         "merged_index_generated": merged_index is not None,
         "template_baking": template_result,
         "preserved_licenses": preserved_licenses,
@@ -2712,6 +3066,9 @@ def bake_repo(
             if aop["source"] == "local_circuits_shard":
                 assert circuits_shard_path is not None
                 operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(circuits_shard_path)))
+            elif aop["source"] == "local_leanify_shard":
+                assert leanify_shard_path is not None
+                operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(leanify_shard_path)))
             else:
                 operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(out_dir / repo_path)))
         operations.append(
@@ -2723,8 +3080,8 @@ def bake_repo(
             repo_type="model",
             operations=operations,
             commit_message=(
-                f"Bake Qwencoin circuits into {effective_upstream_repo}@{(upstream_sha or 'main')[:10]} "
-                f"({mode} mode, dual-index strict-safe)"
+                f"Bake Qwencoin{' + Leanify/1' if include_leanify else ''} circuits into "
+                f"{effective_upstream_repo}@{(upstream_sha or 'main')[:10]} ({mode} mode, dual-index strict-safe)"
             ),
         )
         manifest["publish_executed"] = True
@@ -2800,8 +3157,9 @@ def _cmd_bake_shard(args: argparse.Namespace) -> int:
 
 def _resolve_cli_tools_and_preface(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
     profile = getattr(args, "tool_profile", "universe60")
+    include_leanify = not bool(getattr(args, "no_leanify", False))
     if args.rails_tools is not None:
-        core = load_tools_from_rails_py(args.rails_tools)
+        core = load_tools_from_rails_py(args.rails_tools, include_leanify=include_leanify)
         if profile == "core32":
             base = core
         elif profile == "aichat50":
@@ -2810,17 +3168,21 @@ def _resolve_cli_tools_and_preface(args: argparse.Namespace) -> tuple[list[dict[
             base = core + AICHAT_FYI_EXTRA_TOOLS + BIRTH_IMAGE_EXTRA_TOOLS
     else:
         if profile == "core32":
-            base = CORE_32_TOOLS
+            base = CORE_33_TOOLS if include_leanify else CORE_32_TOOLS
         elif profile == "aichat50":
-            base = AICHAT_50_TOOLS
+            base = (CORE_33_TOOLS + AICHAT_FYI_EXTRA_TOOLS) if include_leanify else AICHAT_50_TOOLS
         else:
-            base = ALL_QWENCOIN_TOOLS
+            base = ALL_QWENCOIN_TOOLS if include_leanify else UNIVERSE_60_TOOLS
     if profile == "core32":
-        preface = CORE_QWENCOIN_PREFACE
+        preface = f"{CORE_QWENCOIN_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}" if include_leanify else CORE_QWENCOIN_PREFACE
     elif profile == "aichat50":
-        preface = AICHAT_MID_THOUGHT_PREFACE
+        preface = (
+            f"{AICHAT_MID_THOUGHT_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}"
+            if include_leanify
+            else AICHAT_MID_THOUGHT_PREFACE
+        )
     else:
-        preface = UNIVERSE_MID_THOUGHT_PREFACE
+        preface = QWENCOIN_PREFACE if include_leanify else UNIVERSE_MID_THOUGHT_PREFACE
     if getattr(args, "extra_tools_catalog", None) is not None:
         extra = load_extra_tools_catalog(args.extra_tools_catalog, catalog_key=getattr(args, "catalog_key", None))
         base = merge_tool_catalogs(base, extra)
@@ -2924,6 +3286,11 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
         dialect=args.dialect,
         include_mid_thought=bool(getattr(args, "mid_thought", False)),
         include_merged_index=not args.no_merged_index,
+        include_leanify=not bool(getattr(args, "no_leanify", False)),
+        leanify_receipt_path=getattr(args, "leanify_receipt", None),
+        leanify_shard_path=getattr(args, "leanify_shard", None),
+        leanify_source_repo=getattr(args, "leanify_source_repo", None),
+        leanify_source_rev=getattr(args, "leanify_source_rev", "main"),
         mode=args.mode,
         extra_files=_parse_extra_files(args.extra_file),
         publish=bool(args.publish),
@@ -3002,6 +3369,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tmpl.add_argument("--extra-tools-catalog", type=Path, default=None, help="Optional extra tool catalog JSON (e.g. AICHAT-FYI-ACTION-CATALOG.json or BIRTH-IMAGE-ACTION-CATALOG.json)")
     p_tmpl.add_argument("--catalog-key", default=None, help="Optional JSON key inside --extra-tools-catalog (e.g. atomic_tools)")
     p_tmpl.add_argument("--mid-thought", action="store_true", help="Append dialect-specific mid-thought syntax hint to preface")
+    p_tmpl.add_argument("--no-leanify", action="store_true", help="Opt out of default Leanify/1 tool + claim-channel preface injection")
     p_tmpl.add_argument("--detect-only", action="store_true", help="Only print detected template dialect JSON")
     p_tmpl.set_defaults(func=_cmd_bake_template)
 
@@ -3014,6 +3382,11 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--out-dir", type=Path, required=True, help="Local staging output directory")
         p.add_argument("--circuits-receipt", type=Path, default=None, help="Path to circuits-shard-receipt.json")
         p.add_argument("--circuits-shard", type=Path, default=None, help="Path to model-qwencoin-circuits.safetensors")
+        p.add_argument("--leanify-receipt", type=Path, default=None, help="Path to leanify-shard-receipt.json (default: auto-discover repo receipt)")
+        p.add_argument("--leanify-shard", type=Path, default=None, help="Path to model-leanify-circuits.safetensors")
+        p.add_argument("--leanify-source-repo", default=None, help="Reuse model-leanify-circuits.safetensors via server-side copy from this HF repo")
+        p.add_argument("--leanify-source-rev", default="main", help="Revision of --leanify-source-repo (default: main)")
+        p.add_argument("--no-leanify", action="store_true", help="Opt out of default Leanify/1 warrant shard, tool, preface, and index")
         p.add_argument("--single-shard-header", type=Path, default=None, help="Optional safetensors header JSON for single-shard offline repos")
         p.add_argument("--qualification-receipt", type=Path, default=None, help="Optional qualification receipt JSON to embed & cite")
         p.add_argument("--tool-profile", choices=["universe60", "aichat50", "core32"], default="universe60", help="Default universe60 (60 tools: 32 core + 18 aichat.fyi + 10 birth-image = 261 atomic actions + mid-thought), aichat50, or core32")

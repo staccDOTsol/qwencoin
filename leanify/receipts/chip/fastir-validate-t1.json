@@ -1,0 +1,36 @@
+{
+ "validate": [
+  {
+   "case": "prefix",
+   "tokens": 3000,
+   "identical": true,
+   "predictions_ok": true
+  },
+  {
+   "case": "prefix in 3 pieces (carry)",
+   "tokens": 3000,
+   "identical": true,
+   "predictions_ok": true
+  },
+  {
+   "case": "snapshot after 89088 records",
+   "tokens": 1500,
+   "identical": true,
+   "predictions_ok": true
+  },
+  {
+   "case": "snapshot after 179781 records",
+   "tokens": 1500,
+   "identical": true,
+   "predictions_ok": true
+  },
+  {
+   "case": "snapshot after 217001 records",
+   "tokens": 1500,
+   "identical": true,
+   "predictions_ok": true
+  }
+ ],
+ "all_identical": true,
+ "all_predictions_ok": true
+}

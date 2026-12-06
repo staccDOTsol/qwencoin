@@ -1,0 +1,266 @@
+{
+  "schema": "leanify-tor-seed-verification/1",
+  "spec_refs": [
+    "leanify/spec/05-channels.md",
+    "leanify/spec/06-transport-types-and-directive.md"
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "tor_binary_installed": false,
+    "verification_mode": "real_local_tcp_controlport_and_socks5h"
+  },
+  "unittest": {
+    "suite": "tests/test_tor_seed.py",
+    "tests_run": 7,
+    "passed": 7,
+    "failed": 0,
+    "errors": 0,
+    "cases": [
+      "tests.test_tor_seed.TorOnionSeedTests.test_01_controlport_cookie_auth_persistent_v3_key_and_restart",
+      "tests.test_tor_seed.TorOnionSeedTests.test_02_controlport_password_auth_and_rejection",
+      "tests.test_tor_seed.TorOnionSeedTests.test_03_socks5h_proxy_roundtrip_and_clearnet_refusal",
+      "tests.test_tor_seed.TorOnionSeedTests.test_04_signed_descriptor_forgery_and_unsigned",
+      "tests.test_tor_seed.TorOnionSeedTests.test_05_qwencoind_tor_args_and_net_py_wiring",
+      "tests.test_tor_seed.TorOnionSeedTests.test_06_spec05_spec06_games_and_rails_certificate_matrix",
+      "tests.test_tor_seed.TorOnionSeedTests.test_07_cli_subcommands_seed_sh_and_runpod_bootstrap"
+    ]
+  },
+  "checks": {
+    "compileall_tools_tests": true,
+    "bash_syntax_tools_seed_sh": true,
+    "spec05_all_9_channels_verified": true,
+    "certificate_matrix_passed": 10,
+    "offline_blob_transport_regression": "pass",
+    "paid_pods_started": 0
+  },
+  "qwencoind_tor_default_flags": [
+    "-proxy=127.0.0.1:9050",
+    "-onion=127.0.0.1:9050",
+    "-onlynet=onion",
+    "-listenonion=1",
+    "-torcontrol=127.0.0.1:9051",
+    "-dnsseed=0",
+    "-discover=0"
+  ],
+  "spec05_channels": {
+    "mempool": {
+      "transport": "tor",
+      "games_kind": "tx_gossip",
+      "verdict": "ACCEPT"
+    },
+    "block_relay": {
+      "transport": "tor",
+      "games_kind": "block_relay",
+      "verdict": "ACCEPT"
+    },
+    "addr_gossip": {
+      "transport": "clearnet",
+      "games_kind": "addr_gossip",
+      "verdict": "ACCEPT"
+    },
+    "graph_inscription": {
+      "transport": "tor",
+      "games_kind": "graph_inscription",
+      "verdict": "ACCEPT"
+    },
+    "relay_queue": {
+      "transport": "tor",
+      "games_kind": "relay_queue",
+      "verdict": "ACCEPT"
+    },
+    "mailbox_room": {
+      "transport": "tor",
+      "games_kind": "mailbox_room",
+      "verdict": "ACCEPT"
+    },
+    "spot_book": {
+      "transport": "tor",
+      "games_kind": "spot_book",
+      "verdict": "ACCEPT"
+    },
+    "perps_book": {
+      "transport": "tor",
+      "games_kind": "perps_book",
+      "verdict": "ACCEPT"
+    },
+    "chain": {
+      "transport": "tor",
+      "games_kind": "chain",
+      "verdict": "ACCEPT"
+    }
+  },
+  "certificate_matrix": [
+    {
+      "case": "onion_seed_on_tor",
+      "channel": "block_relay",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": true,
+      "actual_ok": true,
+      "verdict": "ACCEPT",
+      "games_ok": true,
+      "rails_gate_allowed": true,
+      "errors": [],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "clearnet_seed_labeled_tor_rejected",
+      "channel": "block_relay",
+      "endpoint": "157.157.221.29:56877",
+      "declared_transport": "tor",
+      "expected_ok": false,
+      "actual_ok": false,
+      "verdict": "REJECT",
+      "games_ok": false,
+      "rails_gate_allowed": false,
+      "errors": [
+        "clearnet_move_must_write_clearnet",
+        "clearnet move/seed (157.157.221.29:56877) must write transport='clearnet', got 'tor'",
+        "clearnet_endpoint_must_write_clearnet"
+      ],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "clearnet_seed_labeled_clearnet_accepted",
+      "channel": "block_relay",
+      "endpoint": "157.157.221.29:56877",
+      "declared_transport": "clearnet",
+      "expected_ok": true,
+      "actual_ok": true,
+      "verdict": "ACCEPT",
+      "games_ok": true,
+      "rails_gate_allowed": true,
+      "errors": [],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "omitted_transport_unspecified_rejected",
+      "channel": "graph_inscription",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "unspecified",
+      "expected_ok": false,
+      "actual_ok": false,
+      "verdict": "REJECT",
+      "games_ok": false,
+      "rails_gate_allowed": false,
+      "errors": [
+        "transport_unspecified_not_tor",
+        "channel transport is unspecified (omitting transport is 'unspecified', never 'tor')"
+      ],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "addr_gossip_on_tor_rejected",
+      "channel": "addr_gossip",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": false,
+      "actual_ok": false,
+      "verdict": "REJECT",
+      "games_ok": false,
+      "rails_gate_allowed": false,
+      "errors": [
+        "clearnet_move_must_write_clearnet",
+        "clearnet move/seed (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733) must write transport='clearnet', got 'tor'"
+      ],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "addr_gossip_on_clearnet_accepted",
+      "channel": "addr_gossip",
+      "endpoint": "157.157.221.29:56877",
+      "declared_transport": "clearnet",
+      "expected_ok": true,
+      "actual_ok": true,
+      "verdict": "ACCEPT",
+      "games_ok": true,
+      "rails_gate_allowed": true,
+      "errors": [],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "mailbox_room_unlinked_default_accepted",
+      "channel": "mailbox_room",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": true,
+      "actual_ok": true,
+      "verdict": "ACCEPT",
+      "games_ok": true,
+      "rails_gate_allowed": true,
+      "errors": [],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "relay_queue_queued_as_exercise_rejected",
+      "channel": "relay_queue",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": false,
+      "actual_ok": false,
+      "verdict": "REJECT",
+      "games_ok": false,
+      "rails_gate_allowed": false,
+      "errors": [
+        "queued_is_not_inscribed",
+        "broken trace: queued relay statement is not inscribed"
+      ],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "mempool_as_exercise_rejected",
+      "channel": "mempool",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": false,
+      "actual_ok": false,
+      "verdict": "REJECT",
+      "games_ok": false,
+      "rails_gate_allowed": false,
+      "errors": [
+        "mempool_is_not_spent",
+        "broken trace: mempool transaction is not a confirmed spend"
+      ],
+      "mailbox_wallet_linked": false
+    },
+    {
+      "case": "mailbox_room_explicit_wallet_collapse_accepted",
+      "channel": "mailbox_room",
+      "endpoint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:8733",
+      "declared_transport": "tor",
+      "expected_ok": true,
+      "actual_ok": true,
+      "verdict": "ACCEPT",
+      "games_ok": true,
+      "rails_gate_allowed": true,
+      "errors": [],
+      "mailbox_wallet_linked": true
+    }
+  ],
+  "files": {
+    "tools/tor_seed.py": {
+      "bytes": 67025,
+      "sha256": "92120a5c3e4a50400b33cfe0b9dae78cd6883d38836cea7141e44aade1e55751"
+    },
+    "tools/net.py": {
+      "bytes": 46416,
+      "sha256": "ec64ba924359e816b618dcdfdb49908145936cf0249a06e7a4f7bca217303d94"
+    },
+    "tools/seed.sh": {
+      "bytes": 5620,
+      "sha256": "9507be8833de9cdc67bd49028f67e669dabf0959b59f163fadc50fe70da6a9db"
+    },
+    "tools/runpod.py": {
+      "bytes": 46341,
+      "sha256": "ed83d992368d14e718c07a52532443e9d4468c15baee9d36857236f5e99a74b2"
+    },
+    "tests/test_tor_seed.py": {
+      "bytes": 38625,
+      "sha256": "90f0a4b0b9ef73e61f2622c53838463687a1560e78b16124315ca458dff77028"
+    },
+    "ONION_SEEDS": {
+      "bytes": 720,
+      "sha256": "d026480d0c7077edbe8b11d3d96ced35a37dbd8497954c0c00d862fdb7f5a499"
+    }
+  }
+}

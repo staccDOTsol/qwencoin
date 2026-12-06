@@ -1,0 +1,199 @@
+{
+ "report": {
+  "export": "/root/leanify-work/solana/lean-build/Sbpf.ndjson",
+  "full_export_lk": "decls=3188 derived=3185 admitted=3 rejected=0",
+  "cases": 21,
+  "agree": 21,
+  "lk_rejects": 19,
+  "nanoda_rejects": 19,
+  "disagreements": []
+ },
+ "rows": [
+  {
+   "case": "original",
+   "lk": false,
+   "nanoda": false,
+   "lk_first": null
+  },
+  {
+   "case": "inductive #161639: rec 0 rules 0<->1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "2385 Std.Format.FlattenBehavior reject(rec_rule,e144073)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "def 15170: type of 13912",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "2397 instReprUInt64 reject(def_type_mismatch,e144345)",
+   "nanoda_tail": [
+    "assertion failed: self.def_eq(u, v)"
+   ]
+  },
+  {
+   "case": "expr 20709: sort level 24",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "610 Trans reject(app_type_mismatch,-)",
+   "nanoda_tail": [
+    "assertion failed: self.def_eq(u, v)"
+   ]
+  },
+  {
+   "case": "inductive #1889: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "66 Std.LawfulOrderBEq reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 171366: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 171382 duplicates expr 171366: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "thm 19639: value of 11619",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "2814 Bool.eq_and_self reject(thm_type_mismatch,e93306)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "inductive #16035: numIndices+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "379 Array reject(ind_metadata,e87)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "inductive #487: k flipped",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "14 NatPow reject(rec_metadata,e371)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "thm 17073: value of 13515",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "2605 instLinearOrderPackageUInt8._proof_8 reject(thm_type_mismatch,e123468)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "thm 9982: value of 18978",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: line 89714: reference to a record not yet in the stream",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #73759: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "1321 Int reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 1849: sort level 35",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: line 2372: reference to a record not yet in the stream",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #31649: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "776 LawfulBEq reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 324: sort level 1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 324 duplicates expr 61: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "expr 139158: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 139165 duplicates expr 139158: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #18922: rec 0 rules 0<->1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "463 Lean.Name reject(rec_rule,e15385)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 139166: natVal+1",
+   "lk": false,
+   "nanoda": false,
+   "lk_first": null,
+   "nanoda_tail": [
+    "]"
+   ]
+  },
+  {
+   "case": "expr 241705: natVal+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "2904 _private.Sbpf.0.Leanify.Solana.Sbpf.bswap32_eq._proof_1_11 reject(resource,-)",
+   "nanoda_tail": [
+    "fatal runtime error: stack overflow, aborting"
+   ]
+  },
+  {
+   "case": "inductive #23055: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "556 Subtype reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 139092: natVal+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 139408 duplicates expr 139092: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  }
+ ]
+}

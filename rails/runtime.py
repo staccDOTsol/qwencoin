@@ -36,6 +36,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from rails.tools import Node, parse_calls  # noqa: E402
 
+GUARDED_TOOLS = frozenset({
+    "wallet_send", "ord_send", "ord_inscribe", "draw",
+    "graph_bond", "graph_vouch", "graph_unvouch", "graph_post", "graph_tip", "graph_audit", "graph_leave",
+    "fun_mine", "fun_send", "fun_launch",
+    "place_order", "cancel_order",
+})
+
 
 @dataclass
 class Turn:
@@ -47,11 +54,15 @@ class Turn:
     chip_tokens: int = 0
     seconds: float = 0.0
     stopped: str = ""  # why the turn ended, if not by the model's own <|im_end|>
+    verdicts: list = field(default_factory=list)  # parsed Leanify kernel verdict dicts from this turn
+    ledger_head: str = ""  # head hash of the Leanify verdict ledger after this turn
+    trace_violations: list = field(default_factory=list)  # claim-channel / warrant violations caught this turn
 
 
 class Session:
     def __init__(self, model_dir, node: Node | None = None, device: str | None = None, dtype: str | None = None,
-                 echo=None, temperature: float = 0.0, top_p: float = 0.9, seed: int | None = None) -> None:
+                 echo=None, temperature: float = 0.0, top_p: float = 0.9, seed: int | None = None,
+                 warrant_mode: bool | None = None) -> None:
         from transformers import AutoModelForCausalLM, AutoTokenizer
         from transformers.utils import logging
 
@@ -61,8 +72,21 @@ class Session:
         self.node, self.echo = node, echo or (lambda s: None)
         self.tok = AutoTokenizer.from_pretrained(model_dir)
         self.model = AutoModelForCausalLM.from_pretrained(model_dir, dtype=dt).to(self.dev).eval()
-        info = json.loads((Path(model_dir) / "hashformer.json").read_text())
-        self.vq = info["chip_token_offset"]
+        offsets = []
+        for meta_name in ("hashformer.json", "leanify.json"):
+            mp = Path(model_dir) / meta_name
+            if mp.exists():
+                info = json.loads(mp.read_text())
+                if "chip_token_offset" in info:
+                    offsets.append(int(info["chip_token_offset"]))
+        if not offsets:
+            raise FileNotFoundError(f"neither hashformer.json nor leanify.json found in {model_dir}")
+        self.vq = min(offsets)
+        self.warrant_mode = (
+            bool(warrant_mode)
+            if warrant_mode is not None
+            else (bool(node.warrant_mode) if node is not None else False)
+        )
         ids = self.tok.convert_tokens_to_ids
         self.tcc, self.im_end = ids("</tool_call>"), ids("<|im_end|>")
         self.stops = {self.im_end, ids("<|endoftext|>")}
@@ -143,16 +167,81 @@ class Session:
         self.turns = 0
         return self._run(Turn(messages[-1]["content"]), self._feed(self._enc(full[cut:]), wording=prose), max_new, max_calls, t0, prose)
 
+    def _record_verdicts(self, turn: Turn, name: str, resp: str, source: str, channel, ledger) -> None:
+        """Ingest verdicts emitted by a ``leanify`` call (either in-stream weights or node executor)."""
+        if name != "leanify":
+            return
+        if source == "node":
+            try:
+                data = json.loads(resp)
+            except (ValueError, TypeError):
+                data = None
+            if isinstance(data, dict) and isinstance(data.get("verdicts"), list):
+                turn.verdicts.extend(data["verdicts"])
+                if data.get("ledger_head"):
+                    turn.ledger_head = str(data["ledger_head"])
+                return
+        from leanify.rails.channel import parse_verdict_lines
+        from leanify.rails.ledger import LedgerError
+        parsed = parse_verdict_lines(resp)
+        for v in parsed:
+            channel.ingest_verdict(v)
+            if v.kind == "derived" and ledger is not None:
+                try:
+                    ledger.extend(v)
+                except LedgerError as e:
+                    turn.trace_violations.append({"code": "ledger_rejected", "message": str(e), "verdict": v.to_dict()})
+            turn.verdicts.append(v.to_dict())
+        if ledger is not None:
+            turn.ledger_head = ledger.head_hash
+
+    def _check_guarded_call(self, turn: Turn, name: str, args: dict, channel) -> str | None:
+        """Enforce prior derived warrant on guarded tool calls when warrant mode or justification is active."""
+        if name not in GUARDED_TOOLS:
+            return None
+        warrant_on = getattr(self, "warrant_mode", False) or (self.node is not None and getattr(self.node, "warrant_mode", False))
+        pw = getattr(self.node, "pending_warrant", None) if self.node is not None else None
+        if not warrant_on and pw is None:
+            return None
+        from leanify.rails.channel import TraceViolation
+        if pw is not None:
+            # Node._spending will run full custody/reliance check; also verify stream channel here if reliance dict
+            if isinstance(pw, dict) and "signed_bytes" not in pw:
+                try:
+                    channel.verify_reliance(
+                        name=pw.get("name"),
+                        sentence=pw.get("sentence") or pw.get("justification"),
+                        warrant_hash=pw.get("warrant_hash"),
+                        claimed_axioms=pw.get("claimed_axioms"),
+                        claimed_pure=bool(pw.get("claimed_pure", False)),
+                    )
+                except TraceViolation as e:
+                    turn.trace_violations.append({"tool": name, "code": e.code, "message": e.message, "detail": e.detail})
+                    return json.dumps({"error": f"warrant refused for {name}: {e}"})
+            return None
+        if not channel.trusted:
+            msg = f"warrant required for guarded call {name!r}: no prior derived verdict in this stream"
+            turn.trace_violations.append({"tool": name, "code": "missing_warrant", "message": msg})
+            return json.dumps({"error": msg})
+        return None
+
     def _run(self, turn: Turn, pred: int, max_new: int, max_calls: int, t0: float, prose: bool = True) -> Turn:
         seg, after_call, chips = [], False, 0  # seg: the text tokens since the last tool response
+        chip_tool = "sha256"  # active circuit-owned tool ("sha256" or "leanify")
         # Where the stream is: 0 the model's prose, 1 inside a function call (its name, its amounts and addresses),
-        # 2 inside the text or picture a call publishes, 3 the circuit's answer to a sha256 call. A temperature applies in 0 and 2.
+        # 2 inside the text or picture a call publishes, 3 the circuit's answer to a sha256/leanify call. A temperature applies in 0 and 2.
         mode, tail, in_think = 0, "", False
+        if self.node is not None:
+            channel, ledger = self.node.ensure_leanify()
+        else:
+            from leanify.rails.channel import ClaimChannel
+            channel, ledger = ClaimChannel(), None
 
         def flush_chips():
             nonlocal chips
             if chips:
-                self.echo(f"[{chips} tokens of SHA-256, computed by the weights]")
+                label = "leanify" if chip_tool == "leanify" else "SHA-256"
+                self.echo(f"[{chips} tokens of {label}, computed by the weights]")
                 turn.text += f"[{chips} chip tokens]"
                 chips = 0
 
@@ -161,6 +250,7 @@ class Session:
                                  self.tok.decode(seg), re.S):
                 name, args = parse_calls(m.group(0))[-1]
                 turn.calls.append((name, args, m.group(1), "weights"))
+                self._record_verdicts(turn, name, m.group(1), "weights", channel, ledger)
 
         run = [None, 0]  # the last token and how many times in a row it has come
         while turn.new_tokens < max_new:
@@ -169,7 +259,10 @@ class Session:
             if run[1] >= 48 and t < self.vq:  # a small model stuck on one token: nothing more comes of this turn
                 turn.stopped = "one token 48 times in a row"
                 break
-            if t >= self.vq:  # the circuit owns the stream
+            if t >= self.vq:  # the circuit owns the stream (sha256 or leanify)
+                if chips == 0:
+                    seen_calls = parse_calls(self.tok.decode(seg))
+                    chip_tool = seen_calls[-1][0] if seen_calls else "sha256"
                 chips += 1
                 turn.chip_tokens += 1
                 turn.new_tokens += 1
@@ -184,8 +277,13 @@ class Session:
                 if len(turn.calls) >= max_calls:
                     turn.stopped = f"more than {max_calls} calls"
                     break
-                resp = self.node.call(name, args) if self.node else json.dumps({"error": "this model is not attached to a node"})
+                refused_resp = self._check_guarded_call(turn, name, args, channel)
+                if refused_resp is not None:
+                    resp = refused_resp
+                else:
+                    resp = self.node.call(name, args) if self.node else json.dumps({"error": "this model is not attached to a node"})
                 turn.calls.append((name, args, resp, "node"))
+                self._record_verdicts(turn, name, resp, "node", channel, ledger)
                 if in_think:
                     # True mid-thought tool execution: inject tool response directly inside the live <think> stream
                     # so the model keeps thinking with its fresh .onion / magnet / oracle quote in hand!
@@ -227,6 +325,8 @@ class Session:
             turn.stopped = f"{max_new} tokens without an end"
         flush_chips()
         harvest()
+        if ledger is not None and not turn.ledger_head:
+            turn.ledger_head = ledger.head_hash
         turn.answer = self.tok.decode(seg).split("</think>")[-1].split("</tool_response>")[-1].strip()
         turn.seconds = time.time() - t0
         self.turns += 1

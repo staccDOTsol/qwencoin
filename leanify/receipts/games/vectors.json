@@ -1,0 +1,120 @@
+{
+  "total_vectors": 756,
+  "python_ref_checked": 756,
+  "native_c_checked": 756,
+  "lean_checked": 756,
+  "qemu_rv32_checked": 80,
+  "wrong": 0,
+  "mismatches": [],
+  "overflow_tests": {
+    "input_overflow_rejected": true,
+    "input_overflow_verdict": "REJECT(overflow)",
+    "arith_overflow_rejected": true,
+    "arith_overflow_verdict": "REJECT(overflow)",
+    "gauss_overflow_rejected": true,
+    "gauss_overflow_verdict": "REJECT(overflow)",
+    "all_ok": true
+  },
+  "position_certificate_tests": {
+    "cases": 12,
+    "wrong": 0,
+    "details": [
+      {
+        "name": "valid_live_tor",
+        "ok": true,
+        "got_ok": true,
+        "errors": []
+      },
+      {
+        "name": "omitted_transport_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "transport_unspecified_not_tor"
+        ]
+      },
+      {
+        "name": "public_seed_claiming_tor_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "clearnet_move_must_write_clearnet"
+        ]
+      },
+      {
+        "name": "public_seed_clearnet_accepted",
+        "ok": true,
+        "got_ok": true,
+        "errors": []
+      },
+      {
+        "name": "missing_collapse_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "missing_identity_collapse"
+        ]
+      },
+      {
+        "name": "queued_as_inscribed_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "queued_is_not_inscribed"
+        ]
+      },
+      {
+        "name": "mempool_as_spent_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "mempool_is_not_spent"
+        ]
+      },
+      {
+        "name": "hold_as_spend_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "hold_is_not_spend"
+        ]
+      },
+      {
+        "name": "valid_closing_open_trick",
+        "ok": true,
+        "got_ok": true,
+        "errors": []
+      },
+      {
+        "name": "decaying_clock_locked_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "decaying_clock_locked_hold_only"
+        ]
+      },
+      {
+        "name": "conflicting_trick_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "conflicting_trick_already_exercised"
+        ]
+      },
+      {
+        "name": "empty_menu_rejected",
+        "ok": true,
+        "got_ok": false,
+        "errors": [
+          "finite_menu_required"
+        ]
+      }
+    ]
+  },
+  "dynamic_drom_ref_machine": {
+    "tested": 5,
+    "wrong": 0
+  },
+  "all_passed": true,
+  "secs": 38.75
+}

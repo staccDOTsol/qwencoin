@@ -313,6 +313,7 @@ static void verdict(u32 d, int ok, const char *rule, u32 at) {
 int lk_run(const lk_config *c) {
   lk_zero((u32 *)&K, (u32)(sizeof K / 4));
   K.flags = c->flags;
+  if (c->mode != LKM_CHECK) K.flags |= LKF_QUIET;
   K.fuel = c->fuel;
   if (load(c) < 0) {
     out_s("lkb: malformed or does not fit\n");
@@ -404,6 +405,12 @@ int lk_run(const lk_config *c) {
       verdict(d, 0, "mutual_incomplete", NONE);
       nrej++;
     }
+  if (c->mode == LKM_CANONICAL) return run_canonical_mode(c, first, end, nrej);
+  if (c->mode == LKM_ELAB) return run_elab_mode(c);
+  if (c->mode == LKM_SEARCH) return run_search_mode(c);
+  if (c->mode == LKM_TACTIC) return run_tactic_mode(c);
+  if (c->mode == LKM_SELECT) return run_select_mode(c);
+  if (c->mode == LKM_ENV_CHECK) return run_env_check_mode(c, first, end, nrej);
   out_s("decls=");
   out_u(nder + nadm + nrej);
   out_s(" derived=");

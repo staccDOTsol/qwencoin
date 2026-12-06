@@ -1,0 +1,42 @@
+{
+  "hygiene": {
+    "ok": true,
+    "findings": {
+      "Permitted.lean": [],
+      "ValidVote.lean": []
+    }
+  },
+  "full_modules": {
+    "ok": true,
+    "modules": {
+      "Permitted": {
+        "own_decls": 116,
+        "lkb_bytes": 3310292,
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "forbidden_axioms": [],
+        "lk_rc": 0,
+        "lk_summary": "decls=1761 derived=1758 admitted=3 rejected=0",
+        "nanoda_rejects": false,
+        "ok": true
+      },
+      "ValidVote": {
+        "own_decls": 108,
+        "lkb_bytes": 2845820,
+        "axioms": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "forbidden_axioms": [],
+        "lk_rc": 0,
+        "lk_summary": "decls=1771 derived=1768 admitted=3 rejected=0",
+        "nanoda_rejects": false,
+        "ok": true
+      }
+    }
+  }
+}

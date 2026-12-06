@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import net  # noqa: E402
 
 from hashformer.textspec import TOOL as SHA256_TOOL  # noqa: E402
+from leanify.rails.spec import LEANIFY_TOOL  # noqa: E402
 
 FEE_RATE = "2"  # sat/vB the node pays for what the model sends
 MAX_OUT = 2400  # characters of a tool response (a small model's context is not a block explorer)
@@ -43,6 +44,7 @@ def fn(name: str, description: str, /, **params) -> dict:
 
 TOOLS = [
     SHA256_TOOL,
+    LEANIFY_TOOL,
     fn("chain_status", "Height, tip, difficulty and peers of this node's chain."),
     fn("chain_block", "A block: time, transactions, work value.", block=("string", "height or hash")),
     fn("chain_tx", "A transaction: confirmations and outputs.", txid=("string", "transaction id")),
@@ -176,6 +178,7 @@ TOOLS.extend(EXCHANGE_TOOLS)
 NAMES[:] = [t["function"]["name"] for t in TOOLS]
 MIND_MIDTHOUGHT_NAMES = (
     "sha256",
+    "leanify",
     "onion_rotate", "host_file", "fetch_file", "onion_send", "transport_status",
     "oracle_price", "market_ticker", "order_book", "chain_status",
 )
@@ -317,6 +320,13 @@ class Node:
         # SessionWriteBudget; the loop opens a new one when the last has run its time): publish then admits every
         # post through it, with the work it asks for, and settles the place once the post is sent
         self.budget = None
+        # Leanify/1 claim channel, hash-linked verdict ledger, and warrant enforcement state (lazily initialized)
+        self.claim_channel = None
+        self.ledger = None
+        self.warrant_mode = os.environ.get("LEANIFY_WARRANT_MODE", "0").strip().lower() in ("1", "true", "yes")
+        self.pending_warrant = None
+        self.leanify_shard = None
+        self.leanify_elf = None
 
     # ------------------------------------------------------------------ the interface
     def call(self, name: str, args: dict) -> str:
@@ -333,10 +343,79 @@ class Node:
             r = {"error": said[:300]}
         return fit(r)
 
+    def ensure_leanify(self):
+        """Lazily initialize the node's Leanify/1 claim channel and hash-linked verdict ledger."""
+        if self.claim_channel is None:
+            from leanify.rails.channel import ClaimChannel
+            self.claim_channel = ClaimChannel()
+        if self.ledger is None:
+            from leanify.rails.ledger import VerdictLedger
+            fw_p = Path(self.leanify_elf) if self.leanify_elf else None
+            self.ledger = VerdictLedger(firmware_path=fw_p)
+        return self.claim_channel, self.ledger
+
+    def gate_custody(self, **kwargs):
+        """Run the Leanify/1 custody gate (BIP340 trace + permitted(payload) trace + warrant hash in signed bytes)."""
+        from leanify.rails.gates import check_custody_gate
+        ch = self.claim_channel
+        if "channel" not in kwargs and ch is not None:
+            kwargs["channel"] = ch
+        return check_custody_gate(**kwargs)
+
+    def gate_vote(self, vote: dict, **kwargs):
+        """Run the Leanify/1 vote gate: refuse to gossip any vote without a derived valid_vote."""
+        from leanify.rails.gates import check_vote_gate
+        ch = self.claim_channel
+        if "channel" not in kwargs and ch is not None:
+            kwargs["channel"] = ch
+        return check_vote_gate(vote=vote, **kwargs)
+
+    def gate_position(self, certificate: dict, **kwargs):
+        """Run the Leanify/1 position gate: require (channel, collapse, intensity) and honest transport."""
+        from leanify.rails.gates import check_position_gate
+        return check_position_gate(certificate, **kwargs)
+
+    def _enforce_warrant(self, name: str, what: str, warrant=None) -> None:
+        w = warrant if warrant is not None else self.pending_warrant
+        if not self.warrant_mode and w is None:
+            return
+        if w is None:
+            raise Refused(f"warrant required for {name} ({what}): run leanify first to obtain a derived verdict")
+        if not isinstance(w, dict):
+            raise Refused(f"invalid warrant for {name}: expected dict")
+        if "signed_bytes" in w:
+            res = self.gate_custody(
+                signed_bytes=w["signed_bytes"],
+                warrant_hash=w.get("warrant_hash", ""),
+                pubkey_hex=w.get("pubkey_hex"),
+                sig_hex=w.get("sig_hex"),
+                msg32_hex=w.get("msg32_hex"),
+                payload=w.get("payload"),
+                sig_trace_ok=w.get("sig_trace_ok"),
+                permitted_trace_ok=w.get("permitted_trace_ok"),
+                use_custody_module=w.get("use_custody_module", True),
+            )
+            if not res.allowed:
+                raise Refused(f"custody gate refused {name}: {res.reason}")
+            return
+        from leanify.rails.channel import TraceViolation
+        ch, _ = self.ensure_leanify()
+        try:
+            ch.verify_reliance(
+                name=w.get("name"),
+                sentence=w.get("sentence") or w.get("justification"),
+                warrant_hash=w.get("warrant_hash"),
+                claimed_axioms=w.get("claimed_axioms"),
+                claimed_pure=bool(w.get("claimed_pure", False)),
+            )
+        except TraceViolation as e:
+            raise Refused(f"warrant refused for {name}: {e}")
+
     @contextmanager
-    def _spending(self, name: str, what: str, sats: int | None, lock: bool = True):
-        """Around anything that moves coins: approval first, then the node's lock (the node's own
-        agent spends from the same wallet); what was sent or locked is counted once it is done."""
+    def _spending(self, name: str, what: str, sats: int | None, lock: bool = True, warrant=None):
+        """Around anything that moves coins: warrant/custody gate + approval first, then the node's lock
+        (the node's own agent spends from the same wallet); what was sent or locked is counted once it is done."""
+        self._enforce_warrant(name, what, warrant=warrant)
         if not self.approve(name, what, sats):
             raise Refused(f"not approved: {what}")
         if lock:
@@ -352,7 +431,7 @@ class Node:
             raise Refused(f"{a!r} is not an address of this chain")
         return a
 
-    # ------------------------------------------------------------------ sha256, where the stream did not answer
+    # ------------------------------------------------------------------ sha256 & leanify, where the stream did not answer
     def t_sha256(self, hex: str):
         from hashformer import executor as X
         s = "".join(hex.split())
@@ -362,6 +441,50 @@ class Node:
         except ValueError:
             raise Refused("hex must be hex digits, two per byte")
         return X.sha256(data).hex()  # the compiled circuit, run by the node's executor
+
+    def t_leanify(self, fragment: str, mode: str = "check", fuel: int = 0):
+        from leanify.rails.channel import canonical_print_from_export, parse_verdict_lines
+        from leanify.rails.gates import execute_leanify_fragment
+        from leanify.rails.ledger import LedgerError
+        ch, led = self.ensure_leanify()
+        try:
+            res = execute_leanify_fragment(
+                fragment,
+                mode=mode or "check",
+                fuel=int(fuel or 0),
+                shard_path=self.leanify_shard,
+                elf_path=self.leanify_elf,
+            )
+        except ValueError as e:
+            raise Refused(f"invalid leanify fragment: {e}")
+        out_text = str(res.get("output") or "")
+        cmap = {}
+        ndjson_text = res.get("ndjson_text")
+        if ndjson_text:
+            try:
+                cmap = canonical_print_from_export(ndjson_text)
+            except Exception:
+                cmap = {}
+        parsed = ch.ingest_output(out_text, canonical_map=cmap)
+        ledger_errors = []
+        for v in parsed:
+            if v.kind == "derived":
+                try:
+                    led.extend(v, lkb_bytes=res.get("lkb_bytes"), fuel=int(fuel or 256))
+                except LedgerError as e:
+                    ledger_errors.append(str(e))
+        return {
+            "ok": bool(res.get("ok", False)) and not ledger_errors,
+            "mode": mode or "check",
+            "backend": res.get("backend", "native_lk"),
+            "verdicts": [v.to_dict() for v in parsed],
+            "ledger_head": led.head_hash,
+            "trusted_count": len(ch.trusted),
+            "debt_count": len(ch.debt),
+            "rejected_count": len(ch.rejected),
+            **({"ledger_errors": ledger_errors} if ledger_errors else {}),
+            "output": out_text.strip(),
+        }
 
     # ------------------------------------------------------------------ the chain
     def t_chain_status(self):

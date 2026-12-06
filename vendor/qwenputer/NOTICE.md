@@ -5,13 +5,19 @@ Divyansh Agrawal, MIT license (`LICENSE` in this folder). They come from commit 
 directory `experimental/riscv/chipformer`. Leanify uses them to compile its resident Lean kernel
 (`leanify/fw`) into the RV32IM+Zba machine that runs inside stock Qwen3.5 layers.
 
-Only the modules the chip build, its reference machine, the IR evaluator and the HF emitter
-import are copied:
+Only the modules required for the RV32 chip build, its reference machine, the IR evaluator,
+the HF emitter, standalone/merged Qwen3.5 execution, and the rv1 merge/bridge/mute layout
+are copied:
 
 - `dsl/graph.py`
-- `q35/ir.py`, `q35/prims.py`, `q35/emit.py` and `q35/tiny.py`
+- `q35/ir.py`, `q35/prims.py`, `q35/emit.py`, `q35/tiny.py`, `q35/merge.py`, `q35/mute.py`,
+  and `q35/bridge.py` (upstream CHIP-8 bridge reference; RV32 uses `rv/bridge.py`)
 - `rv/spec.py`, `rv/ref.py`, `rv/asm.py`, `rv/elf.py`, `rv/core.py`, `rv/tiny.py`,
-  `rv/firmware.py` and `rv/fastexec.py`
+  `rv/firmware.py`, `rv/fastexec.py`, `rv/hf.py`, `rv/merge.py`, `rv/bridge.py`,
+  and `rv/chat.py`
+
+All RV32 runtime, emitter, and rv1 merge modules (`chipformer.rv.{hf,merge,bridge,chat,tiny,firmware}`
+and `chipformer.q35.{emit,merge,mute}`) import cleanly under `leanify.chip.modules()`.
 
 ## Local change
 

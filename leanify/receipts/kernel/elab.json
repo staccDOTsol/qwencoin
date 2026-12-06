@@ -1,0 +1,97 @@
+{
+  "spec": "spec/02-pure-steps.md \u00a74 (elab_step)",
+  "cases": [
+    {
+      "name": "id_nat",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "id_prop",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "id_type",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "const_nat_bool",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "comp_succ",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_implicit",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_notation",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_refl_nat",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "eq_refl_expected",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "list_cons",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "option_some",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "prod_mk",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "nat_add_app",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "and_intro_imp",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "or_inl_imp",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "let_expr",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "lam_inferred",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    },
+    {
+      "name": "univ_poly_id",
+      "matches_lean_v4_36_0": true,
+      "verdict": "derived[]"
+    }
+  ],
+  "total": 18,
+  "matches_pinned_lean": 18
+}

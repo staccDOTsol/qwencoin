@@ -5,4 +5,8 @@
 #include "lk_ind.inc"
 #include "lk_load.inc"
 #include "lk_pin.inc"
+#include "lk_canon.inc"
+#include "lk_elab.inc"
+#include "lk_search.inc"
+#include "lk_select.inc"
 #include "lk_main.inc"

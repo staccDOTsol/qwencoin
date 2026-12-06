@@ -264,5 +264,8 @@ static u32 whnf_core(u32 e, int cheap);
 static int def_eq(u32 a, u32 b);
 static int alpha_eq(u32 a, u32 b);
 static void put_name(u32 n);
+static u32 dname(u32 d);
+static void put_axset(u32 d);
+static void new_gen(void);
 
 #endif

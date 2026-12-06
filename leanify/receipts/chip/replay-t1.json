@@ -1,0 +1,23 @@
+{
+ "firmware": "t1.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 5514052,
+ "exit": 0,
+ "fault": null,
+ "chunks": 56,
+ "tokens": 10633834,
+ "positions_checked": 10633778,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 8266.0,
+ "output": "0 mp derived[]\n1 Eq derived[]\n2 Nat derived[]\n3 outParam derived[]\n4 HAdd derived[]\n5 HAdd.hAdd derived[]\n6 Add derived[]\n7 Add.add derived[]\n8 instHAdd derived[]\n9 PUnit derived[]\n10 PProd derived[]\n11 Nat.below derived[]\n12 Nat.brecOn.go derived[]\n13 Nat.brecOn derived[]\n14 Nat.casesOn derived[]\n15 Nat.add.match_1 derived[]\n16 Nat.add._f derived[]\n17 Nat.add derived[]\n18 instAddNat derived[]\n19 OfNat derived[]\n20 OfNat.ofNat derived[]\n21 instOfNatNat derived[]\n22 rfl derived[]\n23 two_two derived[]\n24 Permitted admitted[Permitted]\n25 perm_mono derived[Permitted]\ndecls=26 derived=25 admitted=1 rejected=0\n"
+}

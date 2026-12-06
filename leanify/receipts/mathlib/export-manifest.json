@@ -1,0 +1,134 @@
+{
+  "mathlib_commit": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "mathlib_tag": "v4.36.0",
+  "lean_version": "4.36.0",
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "export_format": "3.1.0",
+  "module_count": 8713,
+  "decl_count": 721845,
+  "const_count": 739178,
+  "kind_counts": {
+    "def": 187271,
+    "thm": 524582,
+    "inductive": 7129,
+    "opaque": 2855,
+    "axiom": 4,
+    "quot": 4
+  },
+  "overlap_pin_checks": 1059999,
+  "overlap_pin_mismatches": 0,
+  "parts": [
+    {
+      "part_id": 0,
+      "export_bytes": 6011250106,
+      "export_lines": 106888263,
+      "decl_count": 666423,
+      "expr_count": 102168521,
+      "export_sha256": "d6425ce99512ef8512959ace8a647b447afe7ea6950b8bb81850f9e78f9611c3"
+    },
+    {
+      "part_id": 1,
+      "export_bytes": 2894807052,
+      "export_lines": 52265975,
+      "decl_count": 283523,
+      "expr_count": 50153530,
+      "export_sha256": "c70c8eb0c8e02ddb93ac7c3c6d4da3946665acc6940a90586817c680073b0b89"
+    },
+    {
+      "part_id": 2,
+      "export_bytes": 2715929108,
+      "export_lines": 48999251,
+      "decl_count": 276936,
+      "expr_count": 46932379,
+      "export_sha256": "0e899431979d7ca135bf758ea97a6176f86cb160d51ecca0e4668d92c9f9c36a"
+    },
+    {
+      "part_id": 3,
+      "export_bytes": 2691059504,
+      "export_lines": 48542130,
+      "decl_count": 273203,
+      "expr_count": 46514616,
+      "export_sha256": "a4f27717fb45abed1c3081ebb3da155b2ae3a282b95fe1e75e49633ed2b4ef45"
+    },
+    {
+      "part_id": 4,
+      "export_bytes": 2776794207,
+      "export_lines": 50092553,
+      "decl_count": 281759,
+      "expr_count": 47987403,
+      "export_sha256": "ea35c03832348bd651d057bbdf90aaed471da65a093d623eb06bdcf61fa5ea03"
+    }
+  ],
+  "name_count": 11094003,
+  "level_count": 155881,
+  "expr_count": 293756449,
+  "export_bytes": 17089839977,
+  "export_lines": 306788172,
+  "export_sha256": "e5e4209d949d13f18949d74ee06a14cc59144a7140bb728dd5be6958489cf26f",
+  "merkle_root": "3f5c0ccdf02d56bcb609cd077fd0e054af03a0a2dd6edc4907e8790d04ad6e43",
+  "merkle_levels": 21,
+  "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+  "warrant_preimage": {
+    "format": "leanify-mathlib-warrant-v1",
+    "mathlib_commit": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+    "mathlib_tag": "v4.36.0",
+    "lean_version": "4.36.0",
+    "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+    "export_format": "3.1.0",
+    "part_count": 5,
+    "part_sha256s": [
+      "d6425ce99512ef8512959ace8a647b447afe7ea6950b8bb81850f9e78f9611c3",
+      "c70c8eb0c8e02ddb93ac7c3c6d4da3946665acc6940a90586817c680073b0b89",
+      "0e899431979d7ca135bf758ea97a6176f86cb160d51ecca0e4668d92c9f9c36a",
+      "a4f27717fb45abed1c3081ebb3da155b2ae3a282b95fe1e75e49633ed2b4ef45",
+      "ea35c03832348bd651d057bbdf90aaed471da65a093d623eb06bdcf61fa5ea03"
+    ],
+    "export_bytes": 17089839977,
+    "export_lines": 306788172,
+    "module_count": 8713,
+    "decl_count": 721845,
+    "const_count": 739178,
+    "export_sha256": "e5e4209d949d13f18949d74ee06a14cc59144a7140bb728dd5be6958489cf26f",
+    "merkle_root": "3f5c0ccdf02d56bcb609cd077fd0e054af03a0a2dd6edc4907e8790d04ad6e43"
+  },
+  "sha_crosscheck": {
+    "export_firmware_sha256_eq_hashlib": true,
+    "export_prefix_4096b_circuit_sha256": "537cd7670f11871db805ae759c78c0dfd59aaa1e876e387b0c18acd704f77f05",
+    "export_prefix_4096b_circuit_eq_hashlib": true,
+    "warrant_h_circuit_sha256": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+    "warrant_h_circuit_eq_hashlib": true,
+    "merkle_sample_proofs_verified": [
+      {
+        "leaf_idx": 0,
+        "decl": "ADEInequality.A",
+        "depth": 20,
+        "verified": true
+      },
+      {
+        "leaf_idx": 180461,
+        "decl": "Filter.EventuallySubset.countable_iUnion",
+        "depth": 20,
+        "verified": true
+      },
+      {
+        "leaf_idx": 360922,
+        "decl": "Module.Free.chooseBasis",
+        "depth": 20,
+        "verified": true
+      },
+      {
+        "leaf_idx": 541383,
+        "decl": "TopologicalSpace.Opens.inclusion'",
+        "depth": 20,
+        "verified": true
+      },
+      {
+        "leaf_idx": 721844,
+        "decl": "\u03c9CPO.str",
+        "depth": 20,
+        "verified": true
+      }
+    ],
+    "resident_circuit_tokens": 125947
+  }
+}

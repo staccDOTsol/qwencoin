@@ -1,0 +1,23 @@
+{
+ "firmware": "sbpf_trace.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 31041,
+ "exit": 0,
+ "fault": null,
+ "chunks": 2,
+ "tokens": 62787,
+ "positions_checked": 62785,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 437.5,
+ "output": "sbpf sha256=3edb9b9c570f7aeb2493b84c212ac1b95d1a8de4fe957c12cd5ffe2003cab42f st=0 err=0 ret=0000000000000000 regs=feedface123456780000000400000008deadbeefcafebabe000000000000133700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002 mem=0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbe\n"
+}

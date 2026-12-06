@@ -1,0 +1,23 @@
+{
+ "firmware": "vec5_reject.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 226746,
+ "exit": 1,
+ "fault": null,
+ "chunks": 5,
+ "tokens": 417040,
+ "positions_checked": 417035,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 2671.6,
+ "output": "bip340: REJECT(pk_curve) 07cc9edc989aef16897a3f5ef8aba3f4897c42bebe756376b0ae1c446fad9bfe\n"
+}

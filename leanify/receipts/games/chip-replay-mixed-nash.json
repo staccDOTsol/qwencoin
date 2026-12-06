@@ -1,0 +1,23 @@
+{
+ "firmware": "mp_mixed_nash.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 59934,
+ "exit": 0,
+ "fault": null,
+ "chunks": 4,
+ "tokens": 84921,
+ "positions_checked": 84917,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 287.2,
+ "output": "hash=529b68f39a8e199817c9de6b4879202e8a992d1e17092d7022a65d0c4cb870f1\nverdict=ACCEPT\n"
+}

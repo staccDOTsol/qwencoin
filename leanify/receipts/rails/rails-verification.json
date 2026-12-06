@@ -1,0 +1,31 @@
+{
+  "compileall_ok": true,
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "lean_version": "v4.36.0",
+  "ledger_replay_ok": true,
+  "nanoda_version": "0.4.17",
+  "peer_modules_integrated": {
+    "leanify.canonical": true,
+    "leanify.chip.exec_chip": true,
+    "leanify.custody": true,
+    "leanify.games": true,
+    "leanify.steps": true
+  },
+  "samples_categories": [
+    "admitted_debt",
+    "axiom_selection",
+    "derived_axioms",
+    "derived_pure",
+    "positions_transport",
+    "reject_withdraw",
+    "search_exhausted",
+    "warrant_gate"
+  ],
+  "samples_count": 14,
+  "unittest_ok": true,
+  "unittest_summary": [
+    "Ran 23 tests in 113.504s",
+    "",
+    "OK"
+  ]
+}

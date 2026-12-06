@@ -1,0 +1,38 @@
+{
+  "pd_pure_nash.elf": {
+    "text_and_rodata_bytes": 16913,
+    "data_bytes": 0,
+    "bss_bytes": 20496,
+    "stack_bytes": 16384,
+    "ram_total_bytes": 36880,
+    "rom_budget_bytes": 262144,
+    "ram_budget_bytes": 131072,
+    "fits_rom": true,
+    "fits_ram": true,
+    "sha256": "b78655a4b1804998656e6a5c906d81c9bdcb09e1d89954e80dce7a4583c78aa6"
+  },
+  "mp_mixed_nash.elf": {
+    "text_and_rodata_bytes": 16959,
+    "data_bytes": 0,
+    "bss_bytes": 20496,
+    "stack_bytes": 16384,
+    "ram_total_bytes": 36880,
+    "rom_budget_bytes": 262144,
+    "ram_budget_bytes": 131072,
+    "fits_rom": true,
+    "fits_ram": true,
+    "sha256": "69073344f49f27ce1b9fea5b5f8fe28ddef8b710d597b4043d946ceaa7181fd9"
+  },
+  "nash_dyn.elf": {
+    "text_and_rodata_bytes": 16872,
+    "data_bytes": 0,
+    "bss_bytes": 20496,
+    "stack_bytes": 16384,
+    "ram_total_bytes": 36880,
+    "rom_budget_bytes": 262144,
+    "ram_budget_bytes": 131072,
+    "fits_rom": true,
+    "fits_ram": true,
+    "sha256": "1caa86b19d5a08f69d251e165cf7a280b2e366f8a9000c88206dd60ad75ff42a"
+  }
+}

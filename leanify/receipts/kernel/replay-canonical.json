@@ -1,0 +1,23 @@
+{
+ "firmware": "tiny_canonical.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 39299,
+ "exit": 0,
+ "fault": null,
+ "chunks": 4,
+ "tokens": 60201,
+ "positions_checked": 60197,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 240.0,
+ "output": "sentence_eq thm_id derived[] match sha256=a68568e419b462a07f3fed4f520aa7bcaa95bbd6c6c8be3c9b3873d5ff45558f\n"
+}

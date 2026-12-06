@@ -11,6 +11,22 @@
 #define LKF_PRINT_PINS 2u  /* print the pin digest of every declaration */
 #define LKF_QUIET 4u       /* print the summary line only */
 
+/* operating modes (lk_config.mode) */
+enum {
+  LKM_CHECK = 0,     /* default: check declarations in LKB */
+  LKM_CANONICAL = 1, /* §2: canonical(type) printer and byte-equality sentence checker */
+  LKM_SEARCH = 2,    /* §1: deterministic proof search search_step(agenda, goal, fuel) */
+  LKM_TACTIC = 3,    /* §4: tactic_step script execution + kernel check */
+  LKM_ELAB = 4,      /* §4: elab_step pinned surface elaborator + kernel check */
+  LKM_SELECT = 5,    /* §3: select_axioms (candidates, charter, preference, intersection) */
+  LKM_ENV_CHECK = 6, /* §7: environment contradiction check (search to False within fuel) */
+};
+
+/* Dynamic DROM extended header magic ('LKDM' little-endian):
+ * [LKDM, mode, flags, fuel_lo, lkb_words, aux_len, lkb_words..., aux_bytes...]
+ * If DROM[0] != LK_DROM_MAGIC, DROM is read as [lkb_words, lkb_words...] in default mode. */
+#define LK_DROM_MAGIC 0x4D444B4Cu
+
 typedef struct {
   const uint32_t *lkb; /* the LKB file, 4-byte aligned */
   uint32_t lkb_words;
@@ -22,6 +38,9 @@ typedef struct {
   uint32_t flags;
   uint32_t first, count; /* check declarations [first, first+count); count 0 = to the end */
   uint64_t fuel;         /* reduction steps per declaration, 0 = unbounded */
+  uint32_t mode;         /* LKM_* (0 = default declaration check) */
+  const uint8_t *aux;    /* optional auxiliary bytes (sentence, search/tactic/elab/select spec) */
+  uint32_t aux_len;      /* length of aux in bytes */
 } lk_config;
 
 /* Returns the number of rejected declarations, or -1 if the LKB itself is malformed. */

@@ -1,0 +1,1 @@
+qwencoin: there is no node build for macos-x86_64 (https://github.com/staccDOTsol/qwencoin-core/releases has them for linux-aarch64, macos-arm64, macos-x86_64; linux-x86_64 is in the project). The project: https://huggingface.co/staccs/qwencoin

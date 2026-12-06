@@ -398,6 +398,7 @@ def spawn(name, *args):
 
 GENESIS = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"  # this chain (kernel/chainparams.cpp)
 STAMP = RUN / "tooling.stamp"  # which files the running helpers were started from
+UP_DONE = RUN / "up.done"  # `up` got to its end; an `up` that stopped half-way leaves none (stale() then says so)
 
 
 def tooling(web: bool = True) -> str:
@@ -430,10 +431,14 @@ def tooling(web: bool = True) -> str:
 
 
 def stale() -> bool:
-    """Helpers are running, and from other files than the ones here now."""
+    """Helpers are running, and from other files than the ones here now; or the last `up` stopped half-way. After
+    `stop-helpers` and an `up` that failed, nothing runs and nothing is compared: a rented pod, which looks here every
+    ten minutes, would never start its miner, ord and pages again (on 6 Dec the public pages stayed down that way)."""
     running = any(alive(f.stem) for f in PIDS.glob("*.pid")) if PIDS.exists() else False
     stamp = (STAMP.read_text().split() if STAMP.exists() else []) or [""]
-    return running and stamp[0] != tooling(stamp[1] == "web" if len(stamp) > 1 else True)  # (a stamp without the word: an earlier version's)
+    if running and stamp[0] != tooling(stamp[1] == "web" if len(stamp) > 1 else True):  # (a stamp without the word: an earlier version's)
+        return True
+    return STAMP.exists() and not UP_DONE.exists() and not STOP.exists()  # `down` (STOP) is meant; a half-way `up` is not
 
 
 def set_aside_other_chain(say):
@@ -457,10 +462,16 @@ def up(n):
     set_aside_other_chain(say)
     PIDS.mkdir(parents=True, exist_ok=True)
     STOP.unlink(missing_ok=True)
+    UP_DONE.unlink(missing_ok=True)
     net.refresh_seeds()  # an installed copy: the project's public nodes as they are now (a rented one moves)
     if not any(alive(f.stem) for f in PIDS.glob("*.pid")):  # every helper below starts from the files as they are now
         web = os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0")
         STAMP.write_text(f"{tooling(web)} {'web' if web else 'noweb'}\n")
+    if os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0"):  # ord's explorer and the graph as a read-only site (tools/web.py)
+        # first: the pages answer without a node or an ord (and say so), so nothing below (a node that will not start, an
+        # index being built again for up to an hour, the hashfun site) keeps the site down
+        spawn("web", "web")
+        say(f"web: http://{os.environ.get('QWEN_WEB_BIND', '127.0.0.1')}:{os.environ['QWEN_WEB_PORT']}/  (the explorer, the graph; run/web.log)")
     say(f"starting {n} qwencoind (datadirs in {RUN})")
     net.up(n)
     say("nodes answer; heights", [net.cli(i, "getblockcount") for i in range(1, n + 1)])
@@ -496,13 +507,11 @@ def up(n):
         fun.up()
         spawn("fun", "fun", fun.node())
         say(f"fun: node {fun.node()} follows {fun.site() or 'the launch files in launches/'} (run/fun.log)")
-    if os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0"):  # ord's explorer and the graph as a read-only site (tools/web.py)
-        spawn("web", "web")
-        say(f"web: http://{os.environ.get('QWEN_WEB_BIND', '127.0.0.1')}:{os.environ['QWEN_WEB_PORT']}/  (the explorer, the graph; run/web.log)")
     g = net.cli(1, "getblockhash", 0)
     assert g == GENESIS, f"the node's genesis is {g}"
     print(f"{n} nodes up: p2p ports {[net.port(i) for i in range(1, n + 1)]}, each with its ord, miner and agent; "
           f"genesis {g}, work table {net.QWORK}", flush=True)
+    UP_DONE.write_text(time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
 
 
 FLUSH_EVERY = int(os.environ.get("QWEN_FLUSH_EVERY", "600"))  # seconds between a node's writes of its chain state to disk

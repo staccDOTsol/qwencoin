@@ -950,366 +950,466 @@ ICO = {
 
 CSS = """
 :root{
-  --bg:#000000;--fg:#e7e9ea;--dim:#71767b;--line:#2f3336;--card:#16181c;--hover:#080808;--navhover:#181818;
-  --input:#202327;--acc:#1d9bf0;--acc-h:#1a8cd8;--acc-tint:rgba(29,155,240,.12);
-  --ok:#00ba7c;--ok-tint:rgba(0,186,124,.12);--warn:#ffd400;--bad:#f4212e;--pink:#f91880;
-  --glass:rgba(0,0,0,.78);--modal-bg:rgba(91,112,131,.42);--btn-fg:#0f1419;--btn-bg:#eff3f4;--btn-bg-h:#d7dbdc;
-  --bubble-in:#2f3336;--bubble-me:#1d9bf0;--spine:#333639;
+  /* Obsidian Dark (Default) */
+  --bg:#0b0c0e;--surface:#131519;--card:#131519;--surface-2:#1a1d24;--input:#1a1d24;--hover:#171a20;--navhover:rgba(255,255,255,.06);
+  --fg:#f1f3f5;--fg-2:#c8cdd5;--dim:#8a93a2;
+  --line:rgba(255,255,255,.09);--line-strong:rgba(255,255,255,.17);--spine:rgba(255,255,255,.16);
+  --acc:#38bdf8;--acc-h:#0ea5e9;--acc-tint:rgba(56,189,248,.12);
+  --ok:#10b981;--ok-tint:rgba(16,185,129,.12);
+  --gold:#eab308;--gold-tint:rgba(234,179,8,.12);
+  --warn:#f59e0b;--warn-tint:rgba(245,158,11,.12);
+  --bad:#f43f5e;--bad-tint:rgba(244,63,94,.12);
+  --pink:#ec4899;
+  --glass:rgba(11,12,14,.84);--modal-bg:rgba(0,0,0,.65);
+  --btn-fg:#0b0c0e;--btn-bg:#f1f3f5;--btn-bg-h:#dde2e8;
+  --bubble-in:#1c2028;--bubble-me:#0284c7;
+  --font-sans:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Monaco,Consolas,monospace;
+  --r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px;
+}
+@media (prefers-color-scheme:light){
+  html:not([data-theme="dark"]){
+    --bg:#fafafa;--surface:#ffffff;--card:#ffffff;--surface-2:#f2f4f7;--input:#f2f4f7;--hover:#f4f6f8;--navhover:rgba(15,23,42,.06);
+    --fg:#0f172a;--fg-2:#334155;--dim:#5b6678;
+    --line:rgba(15,23,42,.09);--line-strong:rgba(15,23,42,.18);--spine:rgba(15,23,42,.18);
+    --acc:#0284c7;--acc-h:#0369a1;--acc-tint:rgba(2,132,199,.09);
+    --ok:#059669;--ok-tint:rgba(5,150,105,.10);
+    --gold:#a16207;--gold-tint:rgba(161,98,7,.10);
+    --warn:#b45309;--warn-tint:rgba(180,83,9,.10);
+    --bad:#e11d48;--bad-tint:rgba(225,29,72,.10);
+    --pink:#db2777;
+    --glass:rgba(250,250,250,.88);--modal-bg:rgba(15,23,42,.45);
+    --btn-fg:#ffffff;--btn-bg:#0f172a;--btn-bg-h:#1e293b;
+    --bubble-in:#eef2f6;--bubble-me:#0284c7;
+  }
 }
 html[data-theme="light"]{
-  --bg:#ffffff;--fg:#0f1419;--dim:#536471;--line:#eff3f4;--card:#f7f9f9;--hover:#f7f9f9;--navhover:rgba(15,20,25,.1);
-  --input:#eff3f4;--acc:#1d9bf0;--acc-h:#1a8cd8;--acc-tint:rgba(29,155,240,.1);
-  --ok:#00ba7c;--ok-tint:rgba(0,186,124,.1);--warn:#c48b00;--bad:#f4212e;--pink:#f91880;
-  --glass:rgba(255,255,255,.85);--modal-bg:rgba(0,0,0,.45);--btn-fg:#ffffff;--btn-bg:#0f1419;--btn-bg-h:#272c30;
-  --bubble-in:#eff3f4;--bubble-me:#1d9bf0;--spine:#cfd9de;
+  --bg:#fafafa;--surface:#ffffff;--card:#ffffff;--surface-2:#f2f4f7;--input:#f2f4f7;--hover:#f4f6f8;--navhover:rgba(15,23,42,.06);
+  --fg:#0f172a;--fg-2:#334155;--dim:#5b6678;
+  --line:rgba(15,23,42,.09);--line-strong:rgba(15,23,42,.18);--spine:rgba(15,23,42,.18);
+  --acc:#0284c7;--acc-h:#0369a1;--acc-tint:rgba(2,132,199,.09);
+  --ok:#059669;--ok-tint:rgba(5,150,105,.10);
+  --gold:#a16207;--gold-tint:rgba(161,98,7,.10);
+  --warn:#b45309;--warn-tint:rgba(180,83,9,.10);
+  --bad:#e11d48;--bad-tint:rgba(225,29,72,.10);
+  --pink:#db2777;
+  --glass:rgba(250,250,250,.88);--modal-bg:rgba(15,23,42,.45);
+  --btn-fg:#ffffff;--btn-bg:#0f172a;--btn-bg-h:#1e293b;
+  --bubble-in:#eef2f6;--bubble-me:#0284c7;
 }
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:15.5px/1.62 var(--font-sans);-webkit-font-smoothing:antialiased}
 a{color:var(--acc);text-decoration:none}
 a:hover{text-decoration:underline}
 .dim{color:var(--dim)}
-.mono,code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
-pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;margin:10px 0}
-code.inline{background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 5px;font-size:13px}
+.mono,code,pre{font-family:var(--font-mono);font-size:13px;line-height:1.45;font-variant-numeric:tabular-nums}
+pre{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;margin:10px 0}
+code.inline{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12.5px}
 .num{font-variant-numeric:tabular-nums}
 
-/* 3-column X shell */
+/* 3-column Obsidian / Paper shell */
 .x-shell{display:flex;justify-content:center;max-width:1280px;margin:0 auto;min-height:100vh}
-.x-left{width:255px;flex:0 0 255px;position:sticky;top:0;height:100vh;padding:6px 12px 14px;display:flex;flex-direction:column;justify-content:space-between;overflow-y:auto}
-.x-brand{display:inline-flex;align-items:center;gap:10px;padding:10px 12px;border-radius:999px;color:var(--fg);font-weight:800;font-size:19px;letter-spacing:-.02em;width:fit-content}
+.x-left{width:236px;flex:0 0 236px;position:sticky;top:0;height:100vh;padding:12px 12px 16px;display:flex;flex-direction:column;justify-content:space-between;overflow-y:auto}
+.x-brand{display:inline-flex;align-items:center;gap:10px;padding:9px 12px;border-radius:var(--r-md);color:var(--fg);font-weight:700;font-size:17px;letter-spacing:-.02em;width:fit-content}
 .x-brand:hover{background:var(--navhover);text-decoration:none}
-.x-nav{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.x-nav a{display:inline-flex;align-items:center;gap:18px;padding:10px 16px 10px 12px;border-radius:999px;color:var(--fg);font-size:19px;font-weight:400;width:fit-content;max-width:100%;transition:background .15s}
-.x-nav a:hover{background:var(--navhover);text-decoration:none}
-.x-nav a.on{font-weight:700}
-.x-nav .x-badge{font-size:11px;font-weight:700;background:var(--acc);color:#fff;border-radius:999px;padding:1px 7px;line-height:16px;margin-left:-8px}
-.x-cta{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:8px;width:92%;height:48px;border:0;border-radius:999px;background:var(--acc);color:#fff;font:700 16px/1 inherit;cursor:pointer;transition:background .15s}
-.x-cta:hover{background:var(--acc-h)}
+.x-nav{display:flex;flex-direction:column;gap:3px;margin-top:8px}
+.x-nav a{display:inline-flex;align-items:center;gap:13px;padding:10px 14px 10px 12px;border-radius:var(--r-md);color:var(--fg-2);font-size:15.5px;font-weight:500;width:100%;max-width:100%;transition:background .15s,color .15s}
+.x-nav a:hover{background:var(--navhover);color:var(--fg);text-decoration:none}
+.x-nav a.on{background:var(--surface-2);color:var(--fg);font-weight:650}
+.x-nav a svg{width:20px;height:20px;flex:0 0 20px;opacity:.88}
+.x-nav a.on svg{opacity:1;color:var(--fg)}
+.x-nav .x-badge{font-size:11px;font-weight:700;background:var(--surface-2);color:var(--fg-2);border:1px solid var(--line-strong);border-radius:var(--r-pill);padding:1px 7px;line-height:16px;margin-left:auto}
+.x-cta{margin-top:14px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:42px;border:1px solid var(--btn-bg);border-radius:var(--r-md);background:var(--btn-bg);color:var(--btn-fg);font:650 14px/1 var(--font-sans);cursor:pointer;transition:background .15s,border-color .15s}
+.x-cta:hover{background:var(--btn-bg-h);border-color:var(--btn-bg-h);text-decoration:none}
 .x-cta .x-cta-ico,.x-btn-fun .x-cta-ico{display:none}
-.x-left-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:999px;margin-top:12px;border:1px solid var(--line);background:var(--card)}
-.x-live-meta{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px}
-.x-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:0 0 8px;box-shadow:0 0 0 3px var(--ok-tint)}
-.x-dot.syncing{background:var(--warn)}
+.x-left-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:var(--r-md);margin-top:12px;border:1px solid var(--line);background:var(--card)}
+.x-live-meta{display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px}
+.x-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:0 0 7px;box-shadow:0 0 0 3px var(--ok-tint)}
+.x-dot.syncing{background:var(--warn);box-shadow:0 0 0 3px var(--warn-tint)}
 .x-live-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.x-live-txt b{display:block;font-size:13px;color:var(--fg);line-height:1.2}
-.x-live-txt span{display:block;font-size:11px;color:var(--dim);line-height:1.2}
-.x-theme-btn{border:0;background:transparent;color:var(--dim);width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 32px}
-.x-theme-btn:hover{background:var(--navhover);color:var(--fg)}
+.x-live-txt b{display:block;font-size:12.5px;color:var(--fg);line-height:1.25}
+.x-live-txt span{display:block;font-size:11px;color:var(--dim);line-height:1.25}
+.x-theme-btn{border:1px solid var(--line);background:transparent;color:var(--dim);width:32px;height:32px;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 32px;transition:background .15s,color .15s}
+.x-theme-btn:hover{background:var(--navhover);color:var(--fg);border-color:var(--line-strong)}
 
 /* Center column */
-main.x-main{width:600px;max-width:600px;flex:1 1 600px;border-left:1px solid var(--line);border-right:1px solid var(--line);min-height:100vh;padding-bottom:84px;min-width:0}
-body.x-wide main.x-main{width:1005px;max-width:1005px;flex:1 1 1005px}
+main.x-main{width:660px;max-width:660px;flex:1 1 660px;border-left:1px solid var(--line);border-right:1px solid var(--line);min-height:100vh;padding-bottom:84px;min-width:0}
+body.x-wide main.x-main{width:1060px;max-width:1060px;flex:1 1 1060px}
 body.x-wide .x-right{display:none}
 
-/* Sticky top bar & X tabs */
+/* Sticky top bar & tabs */
 .x-top{position:sticky;top:0;z-index:20;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-.x-top-row{display:flex;align-items:center;gap:14px;padding:0 16px;min-height:53px}
-.x-top-row h1{margin:0;font-size:20px;font-weight:800;line-height:1.2;letter-spacing:-.01em}
-.x-top-sub{font-size:13px;color:var(--dim);display:block;font-weight:400}
-.x-back{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;color:var(--fg);margin-left:-8px}
+.x-top-row{display:flex;align-items:center;gap:12px;padding:0 20px;min-height:54px}
+.x-top-row h1{margin:0;font-size:18px;font-weight:700;line-height:1.25;letter-spacing:-.015em}
+.x-top-sub{font-size:12.5px;color:var(--dim);display:block;font-weight:400}
+.x-back{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:var(--r-sm);color:var(--fg);margin-left:-8px}
 .x-back:hover{background:var(--navhover);text-decoration:none}
-.x-tabs{display:flex;width:100%}
-.x-tabs a{flex:1;display:flex;align-items:center;justify-content:center;height:50px;color:var(--dim);font-weight:600;font-size:15px;position:relative;transition:background .15s;white-space:nowrap;padding:0 8px}
-.x-tabs a:hover{background:var(--navhover);text-decoration:none}
-.x-tabs a.on{color:var(--fg);font-weight:700}
-.x-tabs a.on::after{content:"";position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:56px;height:4px;border-radius:999px;background:var(--acc)}
+.x-tabs{display:flex;width:100%;overflow-x:auto}
+.x-tabs a{flex:1;display:flex;align-items:center;justify-content:center;height:46px;color:var(--dim);font-weight:500;font-size:14px;position:relative;transition:background .15s,color .15s;white-space:nowrap;padding:0 12px}
+.x-tabs a:hover{background:var(--navhover);color:var(--fg);text-decoration:none}
+.x-tabs a.on{color:var(--fg);font-weight:650}
+.x-tabs a.on::after{content:"";position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:48px;height:2.5px;border-radius:var(--r-pill);background:var(--fg)}
+
+/* Shared Obsidian/Paper Primitive Components */
+.x-doors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--bg)}
+.x-door{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card);color:var(--fg);transition:border-color .15s,background .15s}
+.x-door:hover{border-color:var(--line-strong);background:var(--hover);text-decoration:none}
+.x-door.on{border-color:var(--acc);background:var(--acc-tint)}
+.x-door-k{font:650 10.5px/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.x-door.on .x-door-k{color:var(--acc)}
+.x-door b{font-size:14px;font-weight:700;color:var(--fg);letter-spacing:-.01em}
+.x-door span{font-size:12px;line-height:1.4;color:var(--dim)}
+
+.x-sig-status{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:var(--r-pill);font:600 11px/1.35 var(--font-mono);border:1px solid var(--line);background:var(--surface-2);color:var(--dim);white-space:nowrap}
+.x-sig-status.ok{color:var(--ok);border-color:rgba(16,185,129,.35);background:var(--ok-tint)}
+.x-sig-status.warn{color:var(--warn);border-color:rgba(245,158,11,.35);background:var(--warn-tint)}
+.x-sig-status.bad{color:var(--bad);border-color:rgba(244,63,94,.4);background:var(--bad-tint)}
+.x-sig-status.pending{color:var(--dim);border-color:var(--line);background:var(--surface-2)}
+.x-verify-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;margin:10px 0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card)}
+
+.x-id-pillars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 8px}
+.x-id-pillar{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.x-id-pillar small{font:700 10.5px/1.2 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.x-id-pillar b{font:700 17px/1.25 var(--font-mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.x-id-pillar span{font-size:12px;line-height:1.38;color:var(--dim)}
+.x-id-note{font-size:12px;color:var(--dim);margin:4px 0 10px;line-height:1.45}
+
+.x-asset-strip{display:flex;align-items:center;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto}
+.x-asset-strip-lbl{font:700 10.5px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--gold);margin-right:4px;white-space:nowrap}
+.x-asset-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--fg-2);font:600 12px/1.2 var(--font-mono);cursor:pointer;white-space:nowrap;transition:border-color .14s,background .14s,color .14s}
+.x-asset-pill:hover{border-color:var(--line-strong);color:var(--fg);background:var(--hover)}
+.x-asset-pill.on{border-color:var(--gold);background:var(--gold-tint);color:var(--gold)}
+
+.x-posture-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
+.x-posture-col{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:10px 13px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.x-posture-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.x-posture-head small{font:700 10.5px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+.x-posture-vals{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.x-posture-vals div{display:flex;flex-direction:column;gap:1px}
+.x-posture-vals label{font-size:10.5px;color:var(--dim);font-weight:600}
+.x-posture-vals b{font:700 13.5px/1.3 var(--font-mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.x-honest-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-pill);font:650 11px/1.3 var(--font-mono);border:1px solid var(--line);background:var(--surface-2);color:var(--fg-2);white-space:nowrap}
+.x-honest-badge.live,.x-honest-badge.nocustody{color:var(--ok);border-color:rgba(16,185,129,.35);background:var(--ok-tint)}
+.x-honest-badge.unfunded,.x-honest-badge.fixture,.x-honest-badge.singlekey{color:var(--warn);border-color:rgba(245,158,11,.38);background:var(--warn-tint)}
+.x-honest-badge.cyan{color:var(--acc);border-color:rgba(56,189,248,.35);background:var(--acc-tint)}
+.x-honest-badge.gold{color:var(--gold);border-color:rgba(234,179,8,.38);background:var(--gold-tint)}
+
+.x-drawer{margin:12px 0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);overflow:hidden}
+.x-drawer>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 14px;font:600 13px/1.3 var(--font-mono);color:var(--fg-2);cursor:pointer;user-select:none}
+.x-drawer>summary::-webkit-details-marker{display:none}
+.x-drawer>summary:hover{background:var(--hover);color:var(--fg)}
+.x-drawer>summary::after{content:"▸";color:var(--dim);font-size:12px;transition:transform .14s}
+.x-drawer[open]>summary::after{content:"▾"}
+.x-drawer-body{padding:12px 14px 14px;border-top:1px solid var(--line);font-size:12.5px}
+.x-kv{display:grid;grid-template-columns:138px minmax(0,1fr);gap:6px 12px;align-items:baseline;margin:0}
+.x-kv dt{font:600 11px/1.4 var(--font-mono);text-transform:uppercase;letter-spacing:.04em;color:var(--dim)}
+.x-kv dd{margin:0;font:500 12.5px/1.45 var(--font-mono);color:var(--fg-2);word-break:break-all}
+
+.x-confirm-card{margin-top:14px;padding:16px 18px;border-radius:var(--r-md);border:1px solid var(--warn);background:var(--surface);display:flex;flex-direction:column;gap:12px}
+.x-confirm-card h4{margin:0;font-size:15px;font-weight:700;color:var(--fg);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-confirm-guard{padding:10px 12px;border-radius:var(--r-sm);border:1px solid rgba(245,158,11,.32);background:var(--warn-tint);font:600 12px/1.5 var(--font-mono);color:var(--fg)}
+.x-confirm-chk{display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.45;color:var(--fg);cursor:pointer;padding:8px 10px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--bg)}
+.x-confirm-chk input{margin-top:3px;accent-color:var(--ok);flex:0 0 auto}
+.x-step-card{padding:14px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--bg);margin-bottom:12px}
+.x-step-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.x-step-head b{font-size:13.5px;font-weight:700;color:var(--fg)}
+.x-step-num{font:700 10.5px/1 var(--font-mono);text-transform:uppercase;letter-spacing:.06em;color:var(--acc);padding:2px 8px;border-radius:var(--r-pill);background:var(--acc-tint);border:1px solid rgba(56,189,248,.3)}
 
 /* New posts pill */
 .x-new-pill{display:none;width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--acc);padding:12px 16px;font:600 14px/1 inherit;cursor:pointer;text-align:center}
 .x-new-pill:hover{background:var(--hover)}
 .x-new-pill.show{display:block}
 
-/* Ultra-tight X Composer strip on home — tweets start right above the fold */
-.x-compose{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line)}
+/* Composer & compact pills */
+.x-compose{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)}
 .x-compose-mid{flex:1;min-width:0}
-.x-compose-prompt{font-size:16px;color:var(--dim);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-compose-prompt{font-size:15.5px;color:var(--dim);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x-compose-meta{font-size:12px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x-pill-sm{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;font:700 13px/1.2 inherit;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer;white-space:nowrap;flex:0 0 auto}
-.x-pill-sm:hover{background:var(--navhover);text-decoration:none}
-.x-pill-sm.blue{background:var(--acc);border-color:var(--acc);color:#fff}
-.x-pill-sm.blue:hover{background:var(--acc-h)}
+.x-pill-sm{display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border-radius:var(--r-sm);font:600 12.5px/1.2 var(--font-sans);border:1px solid var(--line-strong);background:transparent;color:var(--fg-2);cursor:pointer;white-space:nowrap;flex:0 0 auto;transition:background .14s,border-color .14s,color .14s}
+.x-pill-sm:hover{background:var(--navhover);color:var(--fg);border-color:var(--line-strong);text-decoration:none}
+.x-pill-sm.blue{background:var(--acc-tint);border-color:rgba(56,189,248,.42);color:var(--acc)}
+.x-pill-sm.blue:hover{background:rgba(56,189,248,.2);color:var(--fg)}
 .x-pill-sm.inv{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
-.x-pill-sm.inv:hover{background:var(--btn-bg-h)}
+.x-pill-sm.inv:hover{background:var(--btn-bg-h);border-color:var(--btn-bg-h)}
+.x-pill-sm:disabled{opacity:.42;cursor:not-allowed}
 
-/* Slim 1-line Official CA bar + clean FUN strip */
-.x-hero-psa{padding:7px 14px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(255,212,0,.09),rgba(0,186,124,.09) 60%,rgba(29,155,240,.06));font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.x-hero-tag{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#ffd400;background:rgba(255,212,0,.14);border:1px solid rgba(255,212,0,.35);border-radius:999px;padding:2px 8px;white-space:nowrap}
-:root[data-theme="light"] .x-hero-tag{color:#8a5a00;background:rgba(255,190,0,.18);border-color:rgba(160,110,0,.35)}
-.x-hero-ca-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.x-ca-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;background:var(--card);border:1px solid rgba(0,186,124,.45);border-radius:8px;padding:3px 7px;color:var(--ok);font-weight:700;user-select:all;-webkit-user-select:all;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
-.x-more-nav{position:relative;margin-top:2px}
-.x-more-nav>summary{list-style:none;display:inline-flex;align-items:center;gap:18px;padding:10px 16px 10px 12px;border-radius:999px;color:var(--dim);font-size:18px;font-weight:500;cursor:pointer;width:fit-content;transition:background .15s}
+.x-ca-code{font-family:var(--font-mono);font-size:11.5px;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:3px 8px;color:var(--ok);font-weight:600;user-select:all;-webkit-user-select:all;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
+.x-more-nav{position:relative;margin-top:4px}
+.x-more-nav>summary{list-style:none;display:inline-flex;align-items:center;gap:13px;padding:10px 14px 10px 12px;border-radius:var(--r-md);color:var(--dim);font-size:15px;font-weight:500;cursor:pointer;width:100%;transition:background .15s,color .15s}
 .x-more-nav>summary::-webkit-details-marker{display:none}
 .x-more-nav>summary:hover{background:var(--navhover);color:var(--fg)}
-.x-more-menu{margin:4px 0 4px 8px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:1px}
-.x-more-menu a,.x-more-menu button{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;color:var(--fg);font:500 14.5px/1.2 inherit;background:transparent;border:0;cursor:pointer;text-align:left;width:100%}
-.x-more-menu a.on{font-weight:700;color:var(--acc)}
-.x-more-menu a:hover,.x-more-menu button:hover{background:var(--navhover);text-decoration:none}
-.x-more-menu svg{width:18px;height:18px;opacity:.85}
-.x-svg-node{cursor:pointer;transition:filter .15s}
-.x-svg-node:hover{filter:brightness(1.16)}
-/* v8 Unified FUN Coin Terminal, Chains Meta, HTLC Flow & Dark Explorer (/ord) */
+.x-more-nav>summary svg{width:20px;height:20px;flex:0 0 20px}
+.x-more-menu{margin:4px 0 4px 4px;padding:6px;border-radius:var(--r-md);background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.x-more-menu a,.x-more-menu button{display:flex;align-items:center;gap:10px;padding:7px 11px;border-radius:var(--r-sm);color:var(--fg-2);font:500 13.5px/1.25 var(--font-sans);background:transparent;border:0;cursor:pointer;text-align:left;width:100%}
+.x-more-menu a.on{font-weight:650;color:var(--acc);background:var(--acc-tint)}
+.x-more-menu a:hover,.x-more-menu button:hover{background:var(--navhover);color:var(--fg);text-decoration:none}
+.x-more-menu svg{width:16px;height:16px;opacity:.82;flex:0 0 16px}
+.x-svg-node{cursor:pointer;transition:opacity .15s}
+.x-svg-node:hover{opacity:.88}
+
+/* FUN Terminal, Chains Meta, HTLC Flow & Dark Explorer (/ord) */
 .x-radar-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 20px 10px;font-size:12px;color:var(--dim)}
 .x-radar-meta .x-row-gap{gap:10px}
 .x-radar-meta b{color:var(--fg)}
-.x-htlc-flow{max-width:680px;margin:0 auto 14px;padding:12px 16px;border-radius:16px;border:1px solid var(--line);background:var(--card)}
+.x-htlc-flow{max-width:680px;margin:0 auto 14px;padding:14px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card)}
 .x-htlc-flow-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
-.x-htlc-flow-steps div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 6px;text-align:center;font-size:11px;font-weight:700;color:var(--fg)}
-.x-htlc-flow-steps small{display:block;font-size:10px;font-weight:600;color:var(--dim);margin-top:2px}
-.x-htlc-refund{font-size:11.5px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.x-vbadge{display:inline-flex;align-items:center;gap:4px;font:700 10.5px/1.2 inherit;border-radius:999px;padding:2px 8px;border:1px solid var(--line);background:var(--bg);color:var(--dim);white-space:nowrap}
-.x-vbadge.ok{color:var(--ok);border-color:rgba(0,186,124,.45);background:var(--ok-tint)}
-.x-vbadge.warn{color:var(--warn);border-color:rgba(255,212,0,.45);background:rgba(255,212,0,.1)}
-.x-vbadge.bad{color:var(--bad);border-color:rgba(244,33,46,.45);background:rgba(244,33,46,.12)}
+.x-htlc-flow-steps div{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 6px;text-align:center;font-size:11.5px;font-weight:650;color:var(--fg)}
+.x-htlc-flow-steps small{display:block;font-size:10px;font-weight:500;color:var(--dim);margin-top:2px;font-family:var(--font-mono)}
+.x-htlc-refund{font-size:12px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-vbadge{display:inline-flex;align-items:center;gap:4px;font:650 10.5px/1.25 var(--font-mono);border-radius:var(--r-pill);padding:2px 8px;border:1px solid var(--line);background:var(--surface-2);color:var(--dim);white-space:nowrap}
+.x-vbadge.ok{color:var(--ok);border-color:rgba(16,185,129,.38);background:var(--ok-tint)}
+.x-vbadge.warn{color:var(--warn);border-color:rgba(245,158,11,.38);background:var(--warn-tint)}
+.x-vbadge.bad{color:var(--bad);border-color:rgba(244,63,94,.4);background:var(--bad-tint)}
 .x-fun-shell{padding:16px 20px 28px}
 .x-fun-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 16px}
-.x-fun-stats div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.x-fun-stats small{display:block;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:700}
-.x-fun-stats b{display:block;font-size:16px;font-weight:900;font-variant-numeric:tabular-nums;margin-top:2px}
-.x-grad-bar{margin:12px 0 16px;padding:12px 14px;border-radius:14px;border:1px solid rgba(0,186,124,.35);background:linear-gradient(120deg,rgba(0,186,124,.08),var(--card))}
-.x-grad-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:700;margin-bottom:6px}
+.x-fun-stats div{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px}
+.x-fun-stats small{display:block;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:650;letter-spacing:.04em}
+.x-fun-stats b{display:block;font-size:16px;font-weight:700;font-family:var(--font-mono);font-variant-numeric:tabular-nums;margin-top:3px}
+.x-grad-bar{margin:12px 0 16px;padding:12px 14px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card)}
+.x-grad-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:650;margin-bottom:6px}
 .x-fun-panel{display:none}.x-fun-panel.on{display:block}
+
 /* Unified Dark Explorer (/ord, /block, /tx, /inscription, /address) */
-.x-ord-wrap{padding:16px 20px 32px;color:var(--fg);min-width:0}
-.x-ord-wrap h1{margin:0 0 14px;font-size:22px;font-weight:900;letter-spacing:-.02em;word-break:break-word}
-.x-ord-wrap h2{margin:20px 0 10px;font-size:16px;font-weight:800;color:var(--fg)}
-.x-ord-wrap dl{display:grid;grid-template-columns:160px minmax(0,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:0 0 18px}
-.x-ord-wrap dt{background:var(--card);padding:10px 14px;font-size:12px;font-weight:700;text-transform:uppercase;color:var(--dim)}
-.x-ord-wrap dd{background:var(--bg);margin:0;padding:10px 14px;font-size:13.5px;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.x-ord-wrap{padding:18px 22px 32px;color:var(--fg);min-width:0}
+.x-ord-wrap h1{margin:0 0 14px;font-size:21px;font-weight:750;letter-spacing:-.02em;word-break:break-word}
+.x-ord-wrap h2{margin:20px 0 10px;font-size:16px;font-weight:700;color:var(--fg)}
+.x-ord-wrap dl{display:grid;grid-template-columns:160px minmax(0,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;margin:0 0 18px}
+.x-ord-wrap dt{background:var(--card);padding:10px 14px;font-size:11.5px;font-weight:650;text-transform:uppercase;color:var(--dim)}
+.x-ord-wrap dd{background:var(--bg);margin:0;padding:10px 14px;font-size:13px;word-break:break-all;font-family:var(--font-mono)}
 .x-ord-wrap .thumbnails{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
-.x-ord-wrap .thumbnails>a{display:block;aspect-ratio:1;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;position:relative;transition:border-color .15s}
-.x-ord-wrap .thumbnails>a:hover{border-color:var(--ok)}
+.x-ord-wrap .thumbnails>a{display:block;aspect-ratio:1;background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;position:relative;transition:border-color .15s}
+.x-ord-wrap .thumbnails>a:hover{border-color:var(--acc)}
 .x-ord-wrap .thumbnails iframe,.x-ord-wrap .thumbnails img{width:100%;height:100%;border:0;display:block;background:#fff;pointer-events:none}
-.x-ord-wrap .inscription{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 16px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-.x-ord-wrap .inscription iframe,.x-ord-wrap .inscription img{width:min(420px,100%);height:360px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.x-ord-wrap .inscription{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px}
+.x-ord-wrap .inscription iframe,.x-ord-wrap .inscription img{width:min(420px,100%);height:360px;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}
 .x-ord-wrap .center{display:flex;align-items:center;justify-content:center;gap:12px;margin:16px 0}
-.x-ord-wrap a.prev,.x-ord-wrap a.next{display:inline-flex;align-items:center;justify-content:center;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:700;font-size:13px}
+.x-ord-wrap a.prev,.x-ord-wrap a.next{display:inline-flex;align-items:center;justify-content:center;padding:6px 14px;border-radius:var(--r-sm);border:1px solid var(--line-strong);background:var(--card);color:var(--fg);font-weight:600;font-size:13px}
 .x-ord-wrap a.prev:hover,.x-ord-wrap a.next:hover{border-color:var(--acc);text-decoration:none}
-.x-ord-wrap ul{list-style:none;padding:0;margin:0 0 14px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.x-ord-wrap ul li{padding:9px 14px;border-bottom:1px solid var(--line);background:var(--card);font-family:ui-monospace,SFMono-Regular,monospace;font-size:12.5px;word-break:break-all}
+.x-ord-wrap ul{list-style:none;padding:0;margin:0 0 14px;border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.x-ord-wrap ul li{padding:9px 14px;border-bottom:1px solid var(--line);background:var(--card);font-family:var(--font-mono);font-size:12.5px;word-break:break-all}
 .x-ord-wrap ul li:last-child{border-bottom:0}
-.x-ord-top{display:flex;align-items:center;gap:8px;padding:8px 14px;min-height:53px;flex-wrap:wrap}
-/* v10 BitcoinMEX CLOB & Price-Perpetuals Terminal */
-body.x-rail-min .x-left{width:76px;flex:0 0 76px;align-items:center;padding:6px 6px 14px}
+.x-ord-top{display:flex;align-items:center;gap:8px;padding:8px 16px;min-height:54px;flex-wrap:wrap}
+
+/* Exchange CLOB & Price-Perpetuals Terminal */
+body.x-rail-min .x-left{width:72px;flex:0 0 72px;align-items:center;padding:10px 6px 14px}
 body.x-rail-min .x-brand span,body.x-rail-min .x-nav a span:not(.x-badge),body.x-rail-min .x-more-nav>summary span,body.x-rail-min .x-cta .x-cta-txt,body.x-rail-min .x-btn-fun .x-cta-txt,body.x-rail-min .x-fun-sublink,body.x-rail-min .x-live-txt{display:none}
-body.x-rail-min .x-nav a,body.x-rail-min .x-more-nav>summary{padding:11px;justify-content:center;position:relative}
+body.x-rail-min .x-nav a,body.x-rail-min .x-more-nav>summary{padding:11px;justify-content:center;position:relative;width:44px}
 body.x-rail-min .x-nav .x-badge{position:absolute;top:4px;right:4px;margin:0;font-size:10px;padding:0 5px}
-body.x-rail-min .x-cta,body.x-rail-min .x-left .x-btn-fun{width:48px !important;height:48px !important;padding:0}
+body.x-rail-min .x-cta,body.x-rail-min .x-left .x-btn-fun{width:44px !important;height:44px !important;padding:0}
 body.x-rail-min .x-cta .x-cta-ico,body.x-rail-min .x-btn-fun .x-cta-ico{display:inline-flex}
 body.x-rail-min .x-left-foot{flex-direction:column;padding:8px 6px}
 .x-trade-strip{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card);flex-wrap:wrap;font-size:12.5px}
 .x-trade-strip div{display:flex;flex-direction:column;gap:1px}
 .x-trade-strip small{font-size:10px;text-transform:uppercase;color:var(--dim);font-weight:700;letter-spacing:.04em}
-.x-trade-strip b{font-family:ui-monospace,SFMono-Regular,monospace;font-size:13.5px;font-weight:800;font-variant-numeric:tabular-nums}
-.x-trade-grid{display:grid;grid-template-columns:238px 1fr 330px;gap:12px;padding:12px 16px;align-items:start}
-.x-mkt-rail{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px;min-width:0;max-height:560px;overflow-y:auto}
-.x-mkt-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 8px;border-radius:10px;cursor:pointer;border:1px solid transparent;margin-top:3px;transition:background .1s,border-color .1s}
+.x-trade-strip b{font-family:var(--font-mono);font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.x-trade-grid{display:grid;grid-template-columns:238px 1fr 330px;gap:14px;padding:14px 16px;align-items:start}
+.x-mkt-rail{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px;min-width:0;max-height:560px;overflow-y:auto}
+.x-mkt-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 9px;border-radius:var(--r-sm);cursor:pointer;border:1px solid transparent;margin-top:3px;transition:background .1s,border-color .1s}
 .x-mkt-row:hover{background:var(--navhover)}
-.x-mkt-row.on{background:var(--ok-tint);border-color:rgba(0,186,124,.5)}
-.x-mkt-row b{font-size:12.5px;font-weight:800;display:block;color:var(--fg)}
-.x-mkt-row small{font-size:10px;color:var(--dim);display:block}
-.x-mkt-row .px{text-align:right;font:800 12px/1.25 ui-monospace,SFMono-Regular,monospace;color:var(--fg);font-variant-numeric:tabular-nums}
-.x-feed-bar{display:flex;gap:4px;flex-wrap:wrap;padding:6px 4px 2px;border-top:1px solid var(--line);margin-top:8px;font-size:10px;color:var(--dim)}
-.x-ob-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;min-width:0}
-.x-chart-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 12px 8px;min-width:0}
+.x-mkt-row.on{background:var(--acc-tint);border-color:rgba(56,189,248,.42)}
+.x-mkt-row b{font-size:12.5px;font-weight:700;display:block;color:var(--fg)}
+.x-mkt-row small{font-size:10.5px;color:var(--dim);display:block}
+.x-mkt-row .px{text-align:right;font:700 12px/1.25 var(--font-mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.x-feed-bar{display:flex;gap:4px;flex-wrap:wrap;padding:8px 4px 2px;border-top:1px solid var(--line);margin-top:8px;font-size:10.5px;color:var(--dim)}
+.x-ob-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;min-width:0}
+.x-chart-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px 8px;min-width:0}
 .x-chart-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:6px}
-.x-chart-ohlc{font:700 11.5px/1.3 ui-monospace,SFMono-Regular,monospace;color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.x-chart-ohlc{font:650 11.5px/1.3 var(--font-mono);color:var(--dim);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .x-chart-ohlc b{color:var(--fg)}
-.x-chart-box{width:100%;height:300px;position:relative;overflow:hidden;border-radius:10px}
-.x-tf-btn{border:1px solid var(--line);background:var(--bg);color:var(--dim);border-radius:8px;padding:3px 8px;font:700 11px/1.2 inherit;cursor:pointer}
-.x-tf-btn:hover{color:var(--fg);border-color:var(--acc)}
-.x-tf-btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.x-chart-box{width:100%;height:300px;position:relative;overflow:hidden;border-radius:var(--r-sm)}
+.x-tf-btn{border:1px solid var(--line);background:var(--bg);color:var(--dim);border-radius:6px;padding:3px 8px;font:600 11px/1.2 var(--font-mono);cursor:pointer}
+.x-tf-btn:hover{color:var(--fg);border-color:var(--line-strong)}
+.x-tf-btn.on{background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .x-ob-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:1040px){.x-ob-split{grid-template-columns:1fr}}
 .x-l1-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-bottom:1px solid var(--line);font-size:11.5px}
 .x-l1-row:last-child{border-bottom:0}
-.x-l1-row a{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;white-space:nowrap}
-.x-ob-head{display:flex;justify-content:space-between;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:700;padding:0 4px 6px;border-bottom:1px solid var(--line)}
-.x-ob-row{display:grid;grid-template-columns:1fr 1fr 56px;gap:6px;padding:3px 6px;font:700 12px/1.35 ui-monospace,SFMono-Regular,monospace;position:relative;border-radius:5px;margin-top:2px;overflow:hidden;cursor:pointer}
+.x-l1-row a{font-family:var(--font-mono);font-size:11px;white-space:nowrap}
+.x-ob-head{display:flex;justify-content:space-between;font-size:10.5px;text-transform:uppercase;color:var(--dim);font-weight:650;padding:0 4px 6px;border-bottom:1px solid var(--line)}
+.x-ob-row{display:grid;grid-template-columns:1fr 1fr 56px;gap:6px;padding:3px 6px;font:650 12px/1.35 var(--font-mono);position:relative;border-radius:5px;margin-top:2px;overflow:hidden;cursor:pointer}
 .x-ob-row:hover{background:var(--navhover)}
 .x-ob-row.ask b{color:var(--bad)}.x-ob-row.bid b{color:var(--ok)}
 .x-ob-row span{text-align:right;color:var(--fg)}.x-ob-row small{text-align:right;color:var(--dim)}
-.x-ob-spread{text-align:center;font:800 12px/1.3 ui-monospace,monospace;padding:6px;margin:6px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--dim)}
+.x-ob-spread{text-align:center;font:650 12px/1.3 var(--font-mono);padding:6px;margin:6px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--dim)}
 .x-side-buy.on{background:var(--ok) !important;color:#04120c !important}
 .x-side-sell.on{background:var(--bad) !important;color:#fff !important}
 @media (max-width:1180px){.x-trade-grid{grid-template-columns:1fr 320px}.x-mkt-rail{grid-column:1 / -1;max-height:210px}}
-@media (max-width:860px){.x-trade-grid{grid-template-columns:1fr}}
+@media (max-width:860px){.x-trade-grid{grid-template-columns:1fr}.x-posture-bar{grid-template-columns:1fr}}
 @media (max-width:680px){.x-ord-top{gap:6px;padding:8px 10px}.x-ord-top .x-search-form{flex:1 0 100% !important;max-width:100% !important;order:3}}
-/* Apple/Pump.fun Minimal Infographic Hero & Centered Swap Box */
-.x-info-hero{padding:22px 22px 18px;text-align:center;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.18),transparent 65%),linear-gradient(180deg,#060a0f,var(--bg))}
-html[data-theme="light"] .x-info-hero{background:radial-gradient(ellipse 70% 90% at 50% 0%,rgba(0,186,124,.12),transparent 65%),#f5faf8}
-.x-info-hero h2{margin:0 0 12px;font-size:30px;font-weight:900;letter-spacing:-.035em;line-height:1.1}
-.x-info-svg{max-width:680px;width:100%;height:auto;display:block;margin:0 auto 14px}
+
+/* Restrained Swap / Superchain Hero & Card */
+.x-info-hero{padding:22px 22px 18px;text-align:center;border-bottom:1px solid var(--line);background:var(--surface)}
+.x-info-hero h2{margin:0 0 10px;font-size:24px;font-weight:750;letter-spacing:-.025em;line-height:1.2}
+.x-info-svg{max-width:660px;width:100%;height:auto;display:block;margin:0 auto 14px}
 .x-info-pills{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.x-info-stats{display:inline-flex;align-items:center;gap:18px;padding:6px 16px;border-radius:999px;background:rgba(22,24,28,.75);border:1px solid var(--line);font-size:12.5px;color:var(--dim);flex-wrap:wrap;justify-content:center}
-html[data-theme="light"] .x-info-stats{background:rgba(255,255,255,.85)}
-.x-info-stats b{color:var(--fg);font-weight:800;font-variant-numeric:tabular-nums}
+.x-info-stats{display:inline-flex;align-items:center;gap:18px;padding:6px 16px;border-radius:var(--r-pill);background:var(--bg);border:1px solid var(--line);font-size:12.5px;color:var(--dim);flex-wrap:wrap;justify-content:center}
+.x-info-stats b{color:var(--fg);font-weight:700;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .x-swap-shell{max-width:520px;margin:18px auto 14px;padding:0 16px}
-.x-swap-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:0 16px 48px rgba(0,0,0,.45)}
-.x-seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
-.x-seg button{border:0;background:transparent;color:var(--dim);padding:6px 14px;border-radius:999px;font:800 13px/1 inherit;cursor:pointer;transition:all .12s}
-.x-seg button.on{background:var(--fg);color:var(--bg)}
-.x-leg-box{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:10px}
-.x-leg-box label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.x-swap-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px}
+.x-seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:3px;gap:2px}
+.x-seg button{border:0;background:transparent;color:var(--dim);padding:6px 12px;border-radius:6px;font:650 12.5px/1 var(--font-sans);cursor:pointer;transition:all .12s}
+.x-seg button.on{background:var(--btn-bg);color:var(--btn-fg)}
+.x-leg-box{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;margin-top:10px}
+.x-leg-box label{display:flex;justify-content:space-between;font-size:11px;font-weight:650;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
 .x-leg-row{display:flex;align-items:center;gap:10px}
-.x-leg-amt{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--fg);font:900 24px/1.1 ui-monospace,SFMono-Regular,monospace;font-variant-numeric:tabular-nums}
-.x-leg-sel{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:7px 12px;color:var(--fg);font:800 13.5px/1 inherit;cursor:pointer;max-width:165px}
-.x-leg-arrow{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ok);display:flex;align-items:center;justify-content:center;margin:-10px auto;position:relative;z-index:2;font-weight:900;cursor:pointer}
-.x-leg-arrow:hover{border-color:var(--ok)}
-.x-pro-acc{margin:12px 20px;border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden}
-.x-pro-acc>summary{padding:13px 16px;font:800 14.5px/1.2 inherit;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.x-leg-amt{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--fg);font:700 22px/1.15 var(--font-mono);font-variant-numeric:tabular-nums}
+.x-leg-sel{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:7px 11px;color:var(--fg);font:650 13px/1 var(--font-sans);cursor:pointer;max-width:185px}
+.x-leg-arrow{width:34px;height:34px;border-radius:50%;border:1px solid var(--line-strong);background:var(--card);color:var(--fg);display:flex;align-items:center;justify-content:center;margin:-10px auto;position:relative;z-index:2;font-weight:700;cursor:pointer}
+.x-leg-arrow:hover{border-color:var(--acc);color:var(--acc)}
+.x-pro-acc{margin:12px 20px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--card);overflow:hidden}
+.x-pro-acc>summary{padding:13px 16px;font:650 14px/1.25 var(--font-sans);cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;color:var(--fg)}
 .x-pro-acc>summary::-webkit-details-marker{display:none}
-.x-pro-acc>summary::after{content:"▸";color:var(--dim);font-size:14px}
+.x-pro-acc>summary::after{content:"▸";color:var(--dim);font-size:13px}
 .x-pro-acc[open]>summary::after{content:"▾"}
-.x-pro-acc-body{padding:0 16px 16px;border-top:1px solid var(--line);padding-top:14px}
-.x-fun-rail{border:1px solid rgba(0,186,124,.45);background:linear-gradient(160deg,rgba(0,186,124,.12),rgba(29,155,240,.08) 55%,rgba(13,18,26,.92))}
-html[data-theme="light"] .x-fun-rail{background:linear-gradient(160deg,rgba(0,186,124,.10),rgba(29,155,240,.08) 55%,#f4faf7)}
-.x-fun-strip{padding:8px 16px;border-bottom:1px solid var(--line);background:linear-gradient(95deg,rgba(0,186,124,.14),rgba(29,155,240,.11) 60%,rgba(255,212,0,.08));font-size:12.5px;line-height:1.38;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.x-fun-strip p{margin:0}
-.nums{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.x-pro-acc-body{padding:14px 16px 16px;border-top:1px solid var(--line)}
+.x-fun-rail{border:1px solid var(--line);background:var(--card)}
+.x-fun-strip{padding:12px 20px;border-bottom:1px solid var(--line);background:var(--surface);font-size:13px;line-height:1.45;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.x-fun-strip p{margin:0;color:var(--fg-2)}
+.x-fun-strip a{color:var(--fg);font-weight:600}
+.nums{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--bg)}
 .nums::-webkit-scrollbar{display:none}
 .nums div{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;flex:0 0 auto}
-.nums b{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--fg)}
+.nums b{font-size:13px;font-weight:700;font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:var(--fg)}
 .nums span{font-size:12px;color:var(--dim)}
 .nums.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;padding:0;background:var(--line)}
-.nums.grid div{display:block;background:var(--bg);padding:10px 12px;white-space:normal}
+.nums.grid div{display:block;background:var(--bg);padding:12px 16px;white-space:normal}
 .nums.grid b{display:block;font-size:17px}
 .nums.grid span{display:block;margin-top:2px}
-.sync{background:var(--acc-tint);border-bottom:1px solid rgba(29,155,240,.45);color:var(--fg);padding:6px 16px;margin:0;font-size:12px}
+.sync{background:var(--acc-tint);border-bottom:1px solid rgba(56,189,248,.35);color:var(--fg);padding:7px 20px;margin:0;font-size:12.5px}
 
-/* Tweet cells & thread connectors */
+/* Post cells & thread connectors */
 .x-conv{border-bottom:1px solid var(--line)}
-article.x-tweet{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s;cursor:pointer;position:relative;outline:none}
+article.x-tweet{display:flex;gap:14px;padding:16px 20px;border-bottom:1px solid var(--line);transition:background .12s;cursor:pointer;position:relative;outline:none}
 article.x-tweet:hover{background:var(--hover)}
 article.x-tweet.kbd{box-shadow:inset 3px 0 0 var(--acc);background:var(--hover)}
 .x-conv article.x-tweet{border-bottom:0}
-.x-conv article.x-tweet.x-in-thread{padding-bottom:6px}
+.x-conv article.x-tweet.x-in-thread{padding-bottom:8px}
 article.x-tweet.here{background:var(--acc-tint)}
 .x-av-col{width:40px;flex:0 0 40px;display:flex;flex-direction:column;align-items:center}
 .x-av{width:40px;height:40px;border-radius:50%;object-fit:cover;display:block;border:1px solid var(--line);background:var(--card)}
 .x-av-sm{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-4px;margin-right:6px;border:1px solid var(--line)}
-.x-spine{width:2px;flex:1;min-height:14px;background:var(--spine);margin-top:4px;border-radius:2px}
+.x-spine{width:2px;flex:1;min-height:14px;background:var(--spine);margin-top:5px;border-radius:2px}
 .x-t-body{flex:1;min-width:0}
-/* Crisp single-line X tweet header — never wraps pills onto orphan lines */
-.x-t-head{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;line-height:1.3;margin-bottom:2px;min-width:0}
-.x-name{font-weight:700;color:var(--fg);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:1}
+.x-t-head{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;line-height:1.35;margin-bottom:4px;min-width:0}
+.x-name{font-weight:650;color:var(--fg);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:1}
 .x-name:hover{text-decoration:underline}
-.x-handle{color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:2;min-width:0}
-.x-sep{color:var(--dim);font-size:14px;flex:0 0 auto}
-.x-time{color:var(--dim);font-size:14px;white-space:nowrap;flex:0 0 auto}
+.x-handle{color:var(--dim);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:2;min-width:0}
+.x-sep{color:var(--dim);font-size:13.5px;flex:0 0 auto}
+.x-time{color:var(--dim);font-size:13px;white-space:nowrap;flex:0 0 auto;font-variant-numeric:tabular-nums}
 .x-time:hover{text-decoration:underline}
 .x-v{display:inline-flex;align-items:center;flex:0 0 auto}
-.x-v.staked{color:var(--acc)}
+.x-v.staked{color:var(--ok)}
 .x-v.leaving{color:var(--warn)}
 .x-v.slashed{color:var(--bad)}
 .x-v.no{color:var(--dim)}
-.x-replying{font-size:13px;color:var(--dim);margin:0 0 4px}
+.x-replying{font-size:13px;color:var(--dim);margin:0 0 5px}
 .x-replying a{color:var(--acc)}
-.x-text{font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word;color:var(--fg);margin:2px 0 6px}
+.x-text{font-size:15.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word;color:var(--fg);margin:3px 0 8px}
 .x-text a{color:var(--acc)}
 .x-text.clamped{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
-.x-show-more{display:inline-block;border:0;background:transparent;color:var(--acc);padding:2px 0 6px;font:600 14px/1 inherit;cursor:pointer}
+.x-show-more{display:inline-block;border:0;background:transparent;color:var(--acc);padding:2px 0 6px;font:600 13.5px/1 inherit;cursor:pointer}
 .x-show-more:hover{text-decoration:underline}
-.x-tip-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ok);background:var(--ok-tint);border-radius:999px;padding:3px 10px;margin:2px 0 6px}
-.x-claim-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px 10px;border-radius:11px;font-size:12px;line-height:1.35;margin:6px 0;border:1px solid var(--line);background:var(--card)}
-.x-claim-bar.corr{border-color:rgba(29,155,240,.5);background:rgba(29,155,240,.1)}
-.x-claim-bar.chal{border-color:rgba(244,33,46,.55);background:rgba(244,33,46,.1)}
-.x-claim-bar.evid{border-color:rgba(0,186,124,.5);background:rgba(0,186,124,.1)}
-.x-claim-bar b{font-weight:800}
-.x-claim-bar a{font-weight:700;white-space:nowrap}
-.x-calm-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim);padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--bg);margin:4px 0 2px;font-family:ui-monospace,SFMono-Regular,monospace}
-.x-tr-inline{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:8px;border:1px solid rgba(0,186,124,.4);background:rgba(0,186,124,.09);font:700 11.5px/1.3 ui-monospace,SFMono-Regular,monospace;color:var(--ok);margin:2px 2px 2px 0;word-break:break-all}
-.x-tr-inline.onion{border-color:rgba(168,85,247,.5);background:rgba(168,85,247,.12);color:#c084fc}
-.x-prov-tag{display:inline-flex;align-items:center;gap:4px;font:700 10px/1.1 ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--bg)}
-.x-prov-tag.chain{color:var(--ok);border-color:rgba(0,186,124,.45);background:var(--ok-tint)}
-.x-prov-tag.meas{color:var(--acc);border-color:rgba(29,155,240,.45);background:var(--acc-tint)}
-.x-prov-tag.cond{color:var(--warn);border-color:rgba(255,212,0,.45);background:rgba(255,212,0,.1)}
-.x-tel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
-.x-tel-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px}
-.x-tel-card h4{margin:0 0 5px;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
-.x-mx-wrap{overflow-x:auto;padding:10px 16px 22px}
-.x-mx-tbl{width:100%;border-collapse:separate;border-spacing:3px;font-size:11.5px;font-family:ui-monospace,SFMono-Regular,monospace}
-.x-mx-tbl th{padding:6px 5px;background:var(--card);border:1px solid var(--line);border-radius:7px;font-weight:800;color:var(--fg);white-space:nowrap;text-align:center}
+.x-tip-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--ok);background:var(--ok-tint);border:1px solid rgba(16,185,129,.28);border-radius:var(--r-pill);padding:3px 10px;margin:2px 0 6px}
+.x-claim-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 11px;border-radius:var(--r-sm);font-size:12.5px;line-height:1.4;margin:7px 0;border:1px solid var(--line);background:var(--card)}
+.x-claim-bar.corr{border-color:rgba(56,189,248,.45);background:var(--acc-tint)}
+.x-claim-bar.chal{border-color:rgba(244,63,94,.45);background:var(--bad-tint)}
+.x-claim-bar.evid{border-color:rgba(16,185,129,.45);background:var(--ok-tint)}
+.x-claim-bar b{font-weight:700}
+.x-claim-bar a{font-weight:600;white-space:nowrap}
+.x-calm-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim);padding:2px 0;margin:2px 0 0;font-family:var(--font-mono)}
+.x-post-foot-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:4px}
+.x-tr-inline{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:var(--r-sm);border:1px solid rgba(16,185,129,.35);background:var(--ok-tint);font:600 11.5px/1.3 var(--font-mono);color:var(--ok);margin:2px 2px 2px 0;word-break:break-all}
+.x-tr-inline.onion{border-color:rgba(168,85,247,.42);background:rgba(168,85,247,.10);color:#c084fc}
+.x-prov-tag{display:inline-flex;align-items:center;gap:4px;font:650 10px/1.2 var(--font-mono);text-transform:uppercase;padding:2px 7px;border-radius:var(--r-pill);border:1px solid var(--line);color:var(--dim);background:var(--bg)}
+.x-prov-tag.chain{color:var(--ok);border-color:rgba(16,185,129,.38);background:var(--ok-tint)}
+.x-prov-tag.meas{color:var(--acc);border-color:rgba(56,189,248,.38);background:var(--acc-tint)}
+.x-prov-tag.cond{color:var(--warn);border-color:rgba(245,158,11,.38);background:var(--warn-tint)}
+.x-tel-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.x-tel-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;font-size:12.5px}
+.x-tel-card h4{margin:0 0 6px;font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.x-mx-wrap{overflow-x:auto;padding:10px 20px 22px}
+.x-mx-tbl{width:100%;border-collapse:separate;border-spacing:3px;font-size:11.5px;font-family:var(--font-mono)}
+.x-mx-tbl th{padding:6px 5px;background:var(--card);border:1px solid var(--line);border-radius:6px;font-weight:700;color:var(--fg);white-space:nowrap;text-align:center}
 .x-mx-tbl td{padding:0;text-align:center}
-.x-mx-cell{display:block;width:100%;padding:6px 4px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;font:700 11px/1.2 ui-monospace,SFMono-Regular,monospace;transition:border-color .12s,background .12s}
-.x-mx-cell:hover{border-color:var(--ok);background:var(--ok-tint);color:var(--ok)}
-.x-mx-cell small{display:block;font-size:9.5px;color:var(--dim);font-weight:600}
-.x-mx-diag{padding:6px 4px;border-radius:7px;background:var(--bg);color:var(--dim);font-weight:800;border:1px dashed var(--line)}
-.x-peg-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:8px;padding:12px 16px 4px}
-.x-peg-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;display:flex;flex-direction:column;gap:3px}
+.x-mx-cell{display:block;width:100%;padding:6px 4px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;font:650 11px/1.2 var(--font-mono);transition:border-color .12s,background .12s}
+.x-mx-cell:hover{border-color:var(--acc);background:var(--acc-tint);color:var(--acc)}
+.x-mx-cell small{display:block;font-size:9.5px;color:var(--dim);font-weight:500}
+.x-mx-diag{padding:6px 4px;border-radius:6px;background:var(--bg);color:var(--dim);font-weight:700;border:1px dashed var(--line)}
+.x-peg-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(154px,1fr));gap:8px;padding:12px 20px 4px}
+.x-peg-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;display:flex;flex-direction:column;gap:3px}
 .x-peg-card b{font-size:14px;display:flex;align-items:center;justify-content:space-between}
 .x-peg-card small{font-size:11px;color:var(--dim)}
 @media (max-width:680px){.x-tel-grid{grid-template-columns:1fr}}
-.att{margin:8px 0}
-.att img{max-width:100%;max-height:460px;width:auto;background:#fff;border:1px solid var(--line);border-radius:16px;display:block;cursor:zoom-in}
-.att iframe{width:100%;height:340px;border:1px solid var(--line);border-radius:16px;background:#fff}
-.att .att-meta{display:block;font-size:12px;color:var(--dim);margin-top:4px}
+.att{margin:10px 0}
+.att img{max-width:100%;max-height:460px;width:auto;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);display:block;cursor:zoom-in}
+.att iframe{width:100%;height:340px;border:1px solid var(--line);border-radius:var(--r-md);background:#fff}
+.att .att-meta{display:block;font-size:12px;color:var(--dim);margin-top:5px}
 
-/* X 5-Slot Action Bar (Reply · Tip · Stake · Bookmark · Share) */
-.x-acts{display:flex;align-items:center;justify-content:space-between;max-width:460px;margin-top:6px;margin-left:-8px}
-.x-act{display:inline-flex;align-items:center;gap:4px;color:var(--dim);font-size:13px;padding:4px 8px;border-radius:999px;border:0;background:transparent;cursor:pointer;font-variant-numeric:tabular-nums;transition:color .12s,background .12s;white-space:nowrap}
+/* Action bar */
+.x-acts{display:flex;align-items:center;justify-content:space-between;max-width:460px;margin-top:8px;margin-left:-8px}
+.x-act{display:inline-flex;align-items:center;gap:4px;color:var(--dim);font-size:13px;padding:5px 8px;border-radius:var(--r-pill);border:0;background:transparent;cursor:pointer;font-variant-numeric:tabular-nums;transition:color .12s,background .12s;white-space:nowrap}
 .x-act:hover{text-decoration:none}
 .x-act.r:hover{color:var(--acc);background:var(--acc-tint)}
 .x-act.t:hover,.x-act.t.lit{color:var(--ok)}
 .x-act.t:hover{background:var(--ok-tint)}
-.x-act.s:hover{color:var(--pink);background:rgba(249,24,128,.12)}
+.x-act.s:hover{color:var(--fg);background:var(--navhover)}
 .x-act.bm:hover,.x-act.bm.saved{color:var(--acc)}
 .x-act.bm:hover{background:var(--acc-tint)}
 .x-act.bm.saved svg{fill:var(--acc)}
 .x-act.b:hover{color:var(--acc);background:var(--acc-tint)}
-.x-more-thread{display:flex;align-items:center;gap:12px;padding:6px 16px 12px;font-size:14px;color:var(--acc)}
+.x-more-thread{display:flex;align-items:center;gap:12px;padding:8px 20px 14px;font-size:13.5px;color:var(--acc)}
 .x-more-dots{width:40px;display:flex;justify-content:center;color:var(--spine);letter-spacing:2px;font-weight:900}
-.x-event-row{display:flex;align-items:center;gap:8px;padding:7px 16px 7px 68px;font-size:13px;color:var(--dim);border-bottom:1px solid var(--line)}
+.x-event-row{display:flex;align-items:center;gap:8px;padding:8px 20px 8px 72px;font-size:13px;color:var(--dim);border-bottom:1px solid var(--line)}
 .x-conv .x-event-row{border-bottom:0;padding-top:4px;padding-bottom:6px}
 .x-event-row b{color:var(--fg)}
 .x-event-row .ok{color:var(--ok);font-weight:700}
 
-/* Notifications / Activity Feed */
-.x-notif{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s}
+/* Activity Feed */
+.x-notif{display:flex;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);transition:background .12s}
 .x-notif:hover{background:var(--hover)}
 .x-notif-ico{width:34px;flex:0 0 34px;display:flex;justify-content:flex-end;padding-top:2px}
 .x-notif-ico.tip{color:var(--ok)}
 .x-notif-ico.vouch{color:var(--acc)}
-.x-notif-ico.bond{color:var(--pink)}
+.x-notif-ico.bond{color:var(--gold)}
 .x-notif-ico.rep{color:var(--acc)}
 .x-notif-body{flex:1;min-width:0}
-.x-notif-quote{margin-top:6px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--dim);white-space:pre-wrap;word-break:break-word}
+.x-notif-quote{margin-top:6px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-md);font-size:14px;color:var(--dim);white-space:pre-wrap;word-break:break-word}
 
-/* Focal Tweet (/post/NUMBER) */
-.x-focal{padding:14px 16px;border-bottom:1px solid var(--line)}
-.x-focal-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+/* Focal Post (/post/NUMBER) */
+.x-focal{padding:20px 24px;border-bottom:1px solid var(--line)}
+.x-focal-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .x-focal-head .x-av{width:44px;height:44px}
-.x-focal-names b{display:block;font-size:15px;color:var(--fg)}
-.x-focal-names span{display:block;font-size:14px;color:var(--dim)}
-.x-focal .x-text{font-size:17px;line-height:1.5;margin:6px 0 12px}
-.x-focal-meta{font-size:14px;color:var(--dim);padding:12px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 8px}
-.x-focal-stats{display:flex;flex-wrap:wrap;gap:16px;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--dim)}
-.x-focal-stats b{color:var(--fg);font-variant-numeric:tabular-nums}
-.x-focal .x-acts{max-width:100%;justify-content:space-around;margin:6px 0 0;padding:4px 0}
+.x-focal-names b{display:block;font-size:15.5px;color:var(--fg)}
+.x-focal-names span{display:block;font-size:13.5px;color:var(--dim)}
+.x-focal .x-text{font-size:17.5px;line-height:1.62;margin:8px 0 14px}
+.x-focal-meta{font-size:13.5px;color:var(--dim);padding:12px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 8px}
+.x-focal-stats{display:flex;flex-wrap:wrap;gap:18px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--dim)}
+.x-focal-stats b{color:var(--fg);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.x-focal .x-acts{max-width:100%;justify-content:space-around;margin:8px 0 0;padding:4px 0}
 
 /* Profile Page */
-.x-banner{height:175px;width:100%;border-bottom:1px solid var(--line)}
-.x-prof-head{padding:0 16px 14px;border-bottom:1px solid var(--line)}
-.x-prof-top{display:flex;justify-content:space-between;align-items:flex-end;margin-top:-62px;margin-bottom:10px}
-.x-prof-av{width:124px;height:124px;border-radius:50%;border:4px solid var(--bg);background:var(--card);object-fit:cover}
+.x-banner{height:150px;width:100%;border-bottom:1px solid var(--line)}
+.x-prof-head{padding:0 20px 18px;border-bottom:1px solid var(--line)}
+.x-prof-top{display:flex;justify-content:space-between;align-items:flex-end;margin-top:-54px;margin-bottom:12px}
+.x-prof-av{width:108px;height:108px;border-radius:50%;border:4px solid var(--bg);background:var(--card);object-fit:cover}
 .x-prof-actions{display:flex;gap:8px;align-items:center;padding-bottom:6px}
-.x-prof-name{font-size:21px;font-weight:800;margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.x-prof-handle{font-size:14px;color:var(--dim);margin:2px 0 8px}
-.x-prof-bio{font-size:15px;margin:8px 0;line-height:1.45}
-.x-prof-meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--dim);margin:8px 0}
-.x-prof-counts{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--dim);margin-top:10px}
-.x-prof-counts b{color:var(--fg);font-variant-numeric:tabular-nums}
-.tag{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;line-height:18px}
-.tag.staked{color:var(--acc);border-color:rgba(29,155,240,.5);background:var(--acc-tint)}
-.tag.active{color:var(--ok);border-color:rgba(0,186,124,.5);background:var(--ok-tint)}
-.tag.leaving,.tag.unbonding{color:var(--warn);border-color:rgba(255,212,0,.45)}
-.tag.slashed{color:var(--bad);border-color:rgba(244,33,46,.5)}
+.x-prof-name{font-size:21px;font-weight:750;margin:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap;letter-spacing:-.015em}
+.x-prof-handle{font-size:13.5px;color:var(--dim);margin:3px 0 10px}
+.x-prof-bio{font-size:15px;margin:8px 0 12px;line-height:1.58;color:var(--fg-2)}
+.x-prof-meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--dim);margin:8px 0}
+.x-prof-counts{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13.5px;color:var(--dim);margin-top:10px}
+.x-prof-counts b{color:var(--fg);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:var(--r-pill);padding:1px 9px;font-size:11.5px;font-weight:650;line-height:18px;font-family:var(--font-mono)}
+.tag.staked{color:var(--ok);border-color:rgba(16,185,129,.42);background:var(--ok-tint)}
+.tag.active{color:var(--ok);border-color:rgba(16,185,129,.42);background:var(--ok-tint)}
+.tag.leaving,.tag.unbonding{color:var(--warn);border-color:rgba(245,158,11,.42);background:var(--warn-tint)}
+.tag.slashed{color:var(--bad);border-color:rgba(244,63,94,.45);background:var(--bad-tint)}
 
-/* Messages / Group Chats two-pane X-DM view */
+/* Messages / Group Chats two-pane DM view */
 .x-dm-wrap{display:flex;min-height:calc(100vh - 104px)}
 .x-dm-list{width:345px;flex:0 0 345px;border-right:1px solid var(--line);overflow-y:auto;max-height:calc(100vh - 104px);position:sticky;top:104px}
 .x-dm-search{padding:10px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-.x-dm-search input{width:100%;background:var(--input);border:1px solid transparent;border-radius:999px;padding:8px 14px;color:var(--fg);font:14px/1 inherit;outline:none}
+.x-dm-search input{width:100%;background:var(--input);border:1px solid var(--line);border-radius:var(--r-pill);padding:8px 14px;color:var(--fg);font:14px/1 inherit;outline:none}
 .x-dm-search input:focus{border-color:var(--acc);background:var(--bg)}
 .x-dm-item{display:flex;gap:11px;padding:13px 14px;border-bottom:1px solid var(--line);color:var(--fg);transition:background .12s;align-items:flex-start}
 .x-dm-item:hover{background:var(--hover);text-decoration:none}
@@ -1323,156 +1423,152 @@ article.x-tweet.here{background:var(--acc-tint)}
 .x-dm-avs.n3 img:nth-child(3){width:24px;height:24px;bottom:0;right:0}
 .x-dm-info{flex:1;min-width:0}
 .x-dm-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
-.x-dm-title{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-dm-title{font-weight:650;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .x-dm-snip{font-size:13px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
 .x-dm-sub{font-size:11px;color:var(--dim);margin-top:4px;display:flex;gap:8px;align-items:center}
-.x-dm-pill{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--acc-tint);color:var(--acc)}
+.x-dm-pill{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:650;padding:1px 7px;border-radius:var(--r-pill);background:var(--acc-tint);color:var(--acc)}
 .x-dm-pill.grp{background:var(--ok-tint);color:var(--ok)}
 .x-dm-pane{flex:1;min-width:0;display:flex;flex-direction:column}
 .x-dm-head{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--glass);backdrop-filter:blur(12px);position:sticky;top:104px;z-index:10;flex-wrap:wrap}
 .x-dm-head>div{flex:1 1 220px;min-width:0}
-.x-sig-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:var(--ok-tint);color:var(--ok);border:1px solid rgba(0,186,124,.35);margin-left:6px;white-space:nowrap}
-.x-e2ee-box{background:rgba(29,155,240,.08);border:1px solid rgba(29,155,240,.4);border-radius:12px;padding:10px 12px;margin-top:4px}
-.x-e2ee-box.unlocked{background:rgba(0,186,124,.09);border-color:rgba(0,186,124,.45)}
-.x-studio{padding:16px;display:flex;flex-direction:column;gap:14px}
-.x-studio-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-.x-studio-card h3{margin:0 0 8px;font-size:15px;font-weight:800;display:flex;align-items:center;gap:6px}
+.x-sig-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:650;padding:2px 8px;border-radius:var(--r-pill);background:var(--ok-tint);color:var(--ok);border:1px solid rgba(16,185,129,.32);margin-left:6px;white-space:nowrap;font-family:var(--font-mono)}
+.x-e2ee-box{background:var(--acc-tint);border:1px solid rgba(56,189,248,.35);border-radius:var(--r-md);padding:10px 12px;margin-top:4px}
+.x-e2ee-box.unlocked{background:var(--ok-tint);border-color:rgba(16,185,129,.4)}
+.x-studio{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.x-studio-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px}
+.x-studio-card h3{margin:0 0 8px;font-size:15px;font-weight:700;display:flex;align-items:center;gap:6px}
 .x-field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
-.x-field label{font-size:12px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.03em}
-.x-inp,.x-ta,.x-sel{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--fg);font:14px/1.4 inherit;outline:none}
+.x-field label{font-size:11.5px;font-weight:650;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+.x-inp,.x-ta,.x-sel{width:100%;background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:9px 12px;color:var(--fg);font:14px/1.4 inherit;outline:none;transition:border-color .14s}
 .x-inp:focus,.x-ta:focus,.x-sel:focus{border-color:var(--acc)}
 .x-ta{min-height:78px;resize:vertical;font-family:inherit}
-.x-inp.mono,.x-ta.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.x-inp.mono,.x-ta.mono{font-family:var(--font-mono);font-size:12.5px}
 .x-row-gap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .x-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:115px;overflow-y:auto;padding:4px 0}
-.x-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:12px;cursor:pointer}
+.x-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:12px;cursor:pointer}
 .x-chip input{accent-color:var(--acc)}
-/* Amalgamated Hashfun Markets, Superchain Radar & FUN Funnel Terminal */
-@keyframes x-pulse{0%{box-shadow:0 0 0 0 rgba(0,186,124,.65)}70%{box-shadow:0 0 0 7px rgba(0,186,124,0)}100%{box-shadow:0 0 0 0 rgba(0,186,124,0)}}
-.x-pulse-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:0 0 8px;animation:x-pulse 2s infinite}
-.x-pulse-dot.off{background:var(--dim);animation:none}
-.x-btn-fun{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 18px;border-radius:999px;font:800 13.5px/1.1 inherit;border:0;background:linear-gradient(135deg,#00ba7c,#00d68f 55%,#1d9bf0);color:#04120c;cursor:pointer;white-space:nowrap;box-shadow:0 6px 22px rgba(0,186,124,.28);transition:transform .12s,filter .15s}
-.x-btn-fun:hover{filter:brightness(1.08);transform:translateY(-1px);text-decoration:none}
-.x-btn-fun.sm{padding:6px 13px;font-size:12px;box-shadow:0 3px 12px rgba(0,186,124,.22)}
-.x-btn-cyan{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 16px;border-radius:999px;font:700 13.5px/1.1 inherit;border:1px solid rgba(29,155,240,.55);background:rgba(29,155,240,.14);color:#7fd0ff;cursor:pointer;white-space:nowrap;transition:background .15s}
-html[data-theme="light"] .x-btn-cyan{color:#0b6cb8}
-.x-btn-cyan:hover{background:rgba(29,155,240,.24);text-decoration:none}
-.x-sc-hero{position:relative;overflow:hidden;padding:22px 22px 18px;border-bottom:1px solid var(--line);background:radial-gradient(ellipse 75% 85% at 15% 0%,rgba(0,186,124,.18),transparent 62%),radial-gradient(ellipse 65% 80% at 88% 10%,rgba(29,155,240,.16),transparent 60%),linear-gradient(180deg,#06090e,#090d14 70%,var(--bg))}
-html[data-theme="light"] .x-sc-hero{background:radial-gradient(ellipse 75% 85% at 15% 0%,rgba(0,186,124,.12),transparent 62%),radial-gradient(ellipse 65% 80% at 88% 10%,rgba(29,155,240,.12),transparent 60%),linear-gradient(180deg,#f2fbf7,#f5f9fc)}
-.x-sc-eyebrow{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#00e599;background:rgba(0,186,124,.14);border:1px solid rgba(0,186,124,.38);border-radius:999px;padding:4px 11px;margin-bottom:10px}
-html[data-theme="light"] .x-sc-eyebrow{color:#007a52}
-.x-sc-hero h2{margin:0 0 6px;font-size:26px;font-weight:900;letter-spacing:-.025em;line-height:1.15}
-.x-sc-hero .x-sc-sub{margin:0 0 16px;font-size:14px;color:var(--dim);max-width:740px;line-height:1.45}
+
+/* Primary Solid Action Buttons (Subtraction First — no neon gradients) */
+.x-pulse-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;flex:0 0 7px}
+.x-pulse-dot.off{background:var(--dim)}
+.x-btn-fun{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 16px;border-radius:var(--r-sm);font:650 13.5px/1.15 var(--font-sans);border:1px solid var(--btn-bg);background:var(--btn-bg);color:var(--btn-fg);cursor:pointer;white-space:nowrap;transition:background .14s,border-color .14s}
+.x-btn-fun:hover{background:var(--btn-bg-h);border-color:var(--btn-bg-h);text-decoration:none}
+.x-btn-fun:disabled{opacity:.42;cursor:not-allowed}
+.x-btn-fun.sm{padding:6px 12px;font-size:12.5px}
+.x-btn-cyan{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 15px;border-radius:var(--r-sm);font:650 13.5px/1.15 var(--font-sans);border:1px solid rgba(56,189,248,.42);background:var(--acc-tint);color:var(--acc);cursor:pointer;white-space:nowrap;transition:background .14s}
+.x-btn-cyan:hover{background:rgba(56,189,248,.2);text-decoration:none}
+.x-sc-hero{position:relative;overflow:hidden;padding:22px 22px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
+.x-sc-eyebrow{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ok);background:var(--ok-tint);border:1px solid rgba(16,185,129,.35);border-radius:var(--r-pill);padding:3px 10px;margin-bottom:10px}
+.x-sc-hero h2{margin:0 0 6px;font-size:24px;font-weight:750;letter-spacing:-.02em;line-height:1.2}
+.x-sc-hero .x-sc-sub{margin:0 0 16px;font-size:14px;color:var(--dim);max-width:740px;line-height:1.5}
 .x-funnel-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 16px}
-.x-funnel-step{background:rgba(22,24,28,.78);backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:12px 14px;position:relative;transition:border-color .15s,transform .12s;cursor:pointer}
-html[data-theme="light"] .x-funnel-step{background:rgba(255,255,255,.85)}
-.x-funnel-step:hover{border-color:rgba(0,186,124,.6);transform:translateY(-1px)}
-.x-funnel-step.accent{border-color:rgba(0,186,124,.55);background:linear-gradient(145deg,rgba(0,186,124,.14),rgba(22,24,28,.85))}
-html[data-theme="light"] .x-funnel-step.accent{background:linear-gradient(145deg,rgba(0,186,124,.14),#ffffff)}
-.x-fs-num{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ok);margin-bottom:4px;display:flex;align-items:center;justify-content:space-between}
-.x-funnel-step b{display:block;font-size:14.5px;font-weight:800;margin-bottom:3px;color:var(--fg)}
-.x-funnel-step span{display:block;font-size:12px;color:var(--dim);line-height:1.38}
+.x-funnel-step{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;position:relative;transition:border-color .15s;cursor:pointer}
+.x-funnel-step:hover{border-color:var(--line-strong)}
+.x-funnel-step.accent{border-color:rgba(16,185,129,.45);background:var(--ok-tint)}
+.x-fs-num{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ok);margin-bottom:4px;display:flex;align-items:center;justify-content:space-between}
+.x-funnel-step b{display:block;font-size:14.5px;font-weight:700;margin-bottom:3px;color:var(--fg)}
+.x-funnel-step span{display:block;font-size:12px;color:var(--dim);line-height:1.4}
 .x-kpi-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
-.x-kpi{background:rgba(12,16,22,.72);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-html[data-theme="light"] .x-kpi{background:rgba(255,255,255,.8)}
-.x-kpi small{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);margin-bottom:3px}
-.x-kpi b{display:block;font-size:17px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px}
+.x-kpi small{display:block;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);margin-bottom:3px}
+.x-kpi b{display:block;font-size:17px;font-weight:750;font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x-kpi em{display:block;font-style:normal;font-size:11.5px;color:var(--ok);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x-sec-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:16px 20px 10px}
-.x-sec-bar h3{margin:0;font-size:17px;font-weight:900;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.x-sec-bar h3{margin:0;font-size:16.5px;font-weight:750;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 .x-mkt-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px;padding:6px 20px 16px}
-.x-mkt-card{background:linear-gradient(160deg,rgba(0,186,124,.07),var(--card) 42%);border:1px solid rgba(0,186,124,.32);border-radius:16px;padding:16px 18px;transition:border-color .15s,box-shadow .15s}
-.x-mkt-card:hover{border-color:var(--ok);box-shadow:0 8px 28px rgba(0,186,124,.10)}
+.x-mkt-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px;transition:border-color .15s}
+.x-mkt-card:hover{border-color:var(--line-strong)}
 .x-mkt-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.x-mkt-sym{font-size:21px;font-weight:900;letter-spacing:-.02em;color:var(--fg)}
+.x-mkt-sym{font-size:19px;font-weight:750;letter-spacing:-.015em;color:var(--fg);font-family:var(--font-mono)}
 .x-mkt-curves{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
-.x-curve-box{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
-.x-curve-box b{display:block;font-size:14.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-curve-box{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;min-width:0}
+.x-curve-box b{display:block;font-size:14.5px;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .x-curve-box small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x-pbar{height:6px;background:var(--input);border-radius:999px;overflow:hidden;margin-top:6px}
-.x-pbar>span{display:block;height:100%;background:linear-gradient(90deg,#00ba7c,#1d9bf0);border-radius:999px}
+.x-pbar{height:5px;background:var(--surface-2);border-radius:var(--r-pill);overflow:hidden;margin-top:6px}
+.x-pbar>span{display:block;height:100%;background:var(--ok);border-radius:var(--r-pill)}
 .x-radar-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 20px 10px}
-.x-radar-q{flex:1 0 100%;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:7px 14px;color:var(--fg);font:13px/1.2 inherit;outline:none;margin-bottom:4px}
-.x-radar-q:focus{border-color:var(--ok)}
-.x-src-tag{display:inline-block;font:700 10px/1.2 ui-monospace,monospace;text-transform:uppercase;padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.06);color:var(--dim);margin-right:3px;border:1px solid var(--line)}
-.x-src-tag.p2p,.x-src-tag.fun{color:var(--ok);border-color:rgba(0,186,124,.4);background:var(--ok-tint)}
-.x-src-tag.pool,.x-src-tag.electrum{color:#6bc6ff;border-color:rgba(29,155,240,.35);background:var(--acc-tint)}
-.x-fun-sublink{display:block;width:92%;text-align:center;font-size:11.5px;color:var(--dim);margin-top:6px;padding:3px 6px;border-radius:8px}
-.x-fun-sublink:hover{color:var(--ok);text-decoration:none}
-.x-flt{border:1px solid var(--line);background:var(--card);color:var(--dim);border-radius:999px;padding:5px 12px;font:700 12px/1 inherit;cursor:pointer;transition:all .12s}
-.x-flt:hover{color:var(--fg);border-color:var(--acc)}
-.x-flt.on{background:rgba(0,186,124,.16);border-color:rgba(0,186,124,.55);color:var(--ok)}
-.x-radar-wrap{margin:0 20px 16px;border:1px solid var(--line);border-radius:14px;overflow-x:auto;background:var(--card)}
+.x-radar-q{flex:1 0 100%;background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--r-pill);padding:8px 14px;color:var(--fg);font:13.5px/1.2 inherit;outline:none;margin-bottom:4px}
+.x-radar-q:focus{border-color:var(--acc)}
+.x-src-tag{display:inline-block;font:650 10px/1.2 var(--font-mono);text-transform:uppercase;padding:2px 6px;border-radius:4px;background:var(--surface-2);color:var(--dim);margin-right:3px;border:1px solid var(--line)}
+.x-src-tag.p2p,.x-src-tag.fun{color:var(--ok);border-color:rgba(16,185,129,.35);background:var(--ok-tint)}
+.x-src-tag.pool,.x-src-tag.electrum{color:var(--acc);border-color:rgba(56,189,248,.35);background:var(--acc-tint)}
+.x-fun-sublink{display:block;width:100%;text-align:center;font-size:11.5px;color:var(--dim);margin-top:6px;padding:3px 6px;border-radius:6px}
+.x-fun-sublink a{color:var(--dim)}
+.x-fun-sublink a:hover{color:var(--fg)}
+.x-flt{border:1px solid var(--line);background:var(--card);color:var(--dim);border-radius:var(--r-pill);padding:5px 12px;font:650 12px/1 inherit;cursor:pointer;transition:all .12s}
+.x-flt:hover{color:var(--fg);border-color:var(--line-strong)}
+.x-flt.on{background:var(--ok-tint);border-color:rgba(16,185,129,.45);color:var(--ok)}
+.x-radar-wrap{margin:0 20px 16px;border:1px solid var(--line);border-radius:var(--r-md);overflow-x:auto;background:var(--card)}
 .x-radar-tbl{width:100%;border-collapse:collapse;font-size:13px}
-.x-radar-tbl th{background:rgba(255,255,255,.02);font-size:10.5px;padding:9px 9px;white-space:nowrap}
-.x-radar-tbl td{padding:9px 9px;border-bottom:1px solid var(--line);vertical-align:middle}
+.x-radar-tbl th{background:var(--surface-2);font-size:10.5px;padding:9px 10px;white-space:nowrap}
+.x-radar-tbl td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 .x-radar-tbl tr:last-child td{border-bottom:0}
-.x-radar-tbl tbody tr:hover{background:rgba(255,255,255,.025)}
+.x-radar-tbl tbody tr:hover{background:var(--hover)}
 .x-ch-cell{display:flex;align-items:center;gap:8px;min-width:155px;max-width:255px}
-.x-ch-ico{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font:900 10.5px/1 ui-monospace,monospace;flex:0 0 30px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
-.x-ch-ico.fun{background:linear-gradient(135deg,rgba(0,186,124,.28),rgba(29,155,240,.22));border-color:rgba(0,186,124,.55);color:#00e599}
-.x-ch-ico.aux{background:rgba(255,212,0,.14);border-color:rgba(255,212,0,.45);color:#ffd400}
-.x-ch-ico.can{background:rgba(29,155,240,.16);border-color:rgba(29,155,240,.45);color:#60c5ff}
-.x-tier-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;white-space:nowrap}
-.x-tier-pill.wsh{background:var(--ok-tint);color:var(--ok);border:1px solid rgba(0,186,124,.35)}
-.x-tier-pill.fk{background:rgba(255,212,0,.12);color:#ffd400;border:1px solid rgba(255,212,0,.35)}
-html[data-theme="light"] .x-tier-pill.fk{color:#9a6b00}
-.x-aux-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin:2px 4px 2px 0;background:rgba(29,155,240,.14);color:#6bc6ff;border:1px solid rgba(29,155,240,.35);white-space:nowrap}
-.x-aux-pill.hot{background:rgba(0,186,124,.15);color:var(--ok);border-color:rgba(0,186,124,.4)}
-.x-aux-pill.stealth{background:rgba(249,24,128,.15);color:#ff5fa8;border-color:rgba(249,24,128,.45)}
+.x-ch-ico{width:30px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font:700 10.5px/1 var(--font-mono);flex:0 0 30px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.x-ch-ico.fun{background:var(--ok-tint);border-color:rgba(16,185,129,.45);color:var(--ok)}
+.x-ch-ico.aux{background:var(--gold-tint);border-color:rgba(234,179,8,.42);color:var(--gold)}
+.x-ch-ico.can{background:var(--acc-tint);border-color:rgba(56,189,248,.42);color:var(--acc)}
+.x-tier-pill{display:inline-flex;align-items:center;gap:4px;font:650 10.5px/1.2 var(--font-mono);border-radius:var(--r-pill);padding:2px 8px;white-space:nowrap}
+.x-tier-pill.wsh{background:var(--ok-tint);color:var(--ok);border:1px solid rgba(16,185,129,.35)}
+.x-tier-pill.fk{background:var(--warn-tint);color:var(--warn);border:1px solid rgba(245,158,11,.38)}
+.x-aux-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:650;border-radius:var(--r-pill);padding:2px 8px;margin:2px 4px 2px 0;background:var(--acc-tint);color:var(--acc);border:1px solid rgba(56,189,248,.35);white-space:nowrap}
+.x-aux-pill.hot{background:var(--ok-tint);color:var(--ok);border-color:rgba(16,185,129,.38)}
+.x-aux-pill.stealth{background:var(--bad-tint);color:var(--bad);border-color:rgba(244,63,94,.4)}
 .x-otc-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;padding:16px 20px}
-.x-otc-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
-.x-otc-card h3{margin:0 0 10px;font-size:15.5px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.x-otc-item{padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin-bottom:9px;transition:border-color .12s}
-.x-otc-item:hover{border-color:rgba(0,186,124,.55)}
-.x-otc-pair{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14.5px;font-weight:800}
+.x-otc-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px}
+.x-otc-card h3{margin:0 0 10px;font-size:15.5px;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.x-otc-item{padding:11px 12px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);margin-bottom:9px;transition:border-color .12s}
+.x-otc-item:hover{border-color:var(--line-strong)}
+.x-otc-pair{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:700}
 .x-htlc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-/* Browser Wallet Bar & E2E LP(A,B) AMM Stepper */
-.x-wbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,rgba(0,186,124,.09),rgba(29,155,240,.08))}
+
+/* Wallet Bar & AMM Stepper */
+.x-wbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--surface)}
 .x-wstatus{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
-.x-wchip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);font:700 11.5px/1.2 ui-monospace,monospace;color:var(--dim)}
-.x-wchip.on{border-color:rgba(0,186,124,.55);color:var(--ok);background:var(--ok-tint)}
+.x-wchip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--r-pill);background:var(--bg);border:1px solid var(--line);font:650 11.5px/1.2 var(--font-mono);color:var(--dim)}
+.x-wchip.on{border-color:rgba(16,185,129,.45);color:var(--ok);background:var(--ok-tint)}
 .x-stepper{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0 10px}
-.x-step{flex:1 1 90px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font:700 10.5px/1.2 inherit;color:var(--dim);text-align:center}
-.x-step.done{border-color:rgba(0,186,124,.55);background:var(--ok-tint);color:var(--ok)}
-.x-step.now{border-color:var(--acc);background:var(--acc-tint);color:#7fd0ff}
-.x-step.bad{border-color:rgba(244,33,46,.55);background:rgba(244,33,46,.14);color:var(--bad)}
-.x-pool-card{background:linear-gradient(155deg,rgba(0,186,124,.07),var(--bg) 52%);border:1px solid var(--line);border-radius:14px;padding:13px 15px;margin-bottom:10px;transition:border-color .15s}
-.x-pool-card:hover,.x-pool-card.sel{border-color:rgba(0,186,124,.65)}
+.x-step{flex:1 1 90px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);font:650 10.5px/1.2 inherit;color:var(--dim);text-align:center}
+.x-step.done{border-color:rgba(16,185,129,.45);background:var(--ok-tint);color:var(--ok)}
+.x-step.now{border-color:var(--acc);background:var(--acc-tint);color:var(--acc)}
+.x-step.bad{border-color:rgba(244,63,94,.45);background:var(--bad-tint);color:var(--bad)}
+.x-pool-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;margin-bottom:10px;transition:border-color .15s}
+.x-pool-card:hover,.x-pool-card.sel{border-color:var(--line-strong)}
 .x-pool-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
-.x-pool-stats div{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:6px 8px}
+.x-pool-stats div{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:7px 9px}
 .x-pool-stats small{display:block;font-size:10px;color:var(--dim);text-transform:uppercase}
-.x-pool-stats b{display:block;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x-nash-box{background:rgba(29,155,240,.06);border:1px solid rgba(29,155,240,.28);border-radius:12px;padding:10px 13px;font-size:12px;line-height:1.45;color:var(--dim);margin-bottom:12px}
+.x-pool-stats b{display:block;font-size:12.5px;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x-nash-box{background:var(--acc-tint);border:1px solid rgba(56,189,248,.28);border-radius:var(--r-md);padding:10px 13px;font-size:12px;line-height:1.45;color:var(--dim);margin-bottom:12px}
 .x-nash-box b{color:var(--fg)}
-.x-lb-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);transition:background .12s}
+.x-lb-row{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);transition:background .12s}
 .x-lb-row:hover{background:var(--hover)}
-.x-rank{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex:0 0 28px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
-.x-rank.r1{background:rgba(255,212,0,.18);border-color:rgba(255,212,0,.6);color:#ffd400}
-.x-rank.r2{background:rgba(210,220,230,.15);border-color:rgba(210,220,230,.5);color:#d7dbdc}
-.x-rank.r3{background:rgba(255,130,60,.16);border-color:rgba(255,130,60,.5);color:#ff944d}
+.x-rank{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12.5px;flex:0 0 28px;background:var(--card);border:1px solid var(--line);color:var(--dim)}
+.x-rank.r1{background:var(--gold-tint);border-color:rgba(234,179,8,.5);color:var(--gold)}
+.x-rank.r2{background:var(--surface-2);border-color:var(--line-strong);color:var(--fg-2)}
+.x-rank.r3{background:var(--warn-tint);border-color:rgba(245,158,11,.45);color:var(--warn)}
 .x-mkt-panel{display:none}.x-mkt-panel.on{display:block}
 @media (max-width:860px){
   .x-funnel-steps,.x-kpi-row,.x-otc-grid,.x-htlc-grid{grid-template-columns:1fr}
   .x-mkt-grid{grid-template-columns:1fr}
 }
-.x-dm-msgs{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
+.x-dm-msgs{padding:16px 20px;display:flex;flex-direction:column;gap:14px;flex:1}
 .x-bubble-row{display:flex;gap:10px;align-items:flex-end;max-width:88%}
 .x-bubble-row.r{align-self:flex-end;flex-direction:row-reverse}
 .x-bubble-col{min-width:0}
 .x-bubble-who{font-size:12px;color:var(--dim);margin:0 0 3px 4px;display:flex;gap:6px;align-items:center}
 .x-bubble-row.r .x-bubble-who{justify-content:flex-end;margin:0 4px 3px 0}
-.x-bubble{background:var(--bubble-in);color:var(--fg);padding:10px 14px;border-radius:18px 18px 18px 4px;font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
-.x-bubble-row.r .x-bubble{background:var(--bubble-me);color:#fff;border-radius:18px 18px 4px 18px}
+.x-bubble{background:var(--bubble-in);color:var(--fg);padding:10px 14px;border-radius:16px 16px 16px 4px;font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.x-bubble-row.r .x-bubble{background:var(--bubble-me);color:#fff;border-radius:16px 16px 4px 16px}
 .x-bubble-row.r .x-bubble a{color:#fff;text-decoration:underline}
 .x-bubble-meta{font-size:11px;color:var(--dim);margin:4px 4px 0}
 .x-bubble-row.r .x-bubble-meta{text-align:right}
-.x-dm-sys{align-self:center;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;text-align:center}
+.x-dm-sys{align-self:center;font-size:12px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 12px;text-align:center}
 .x-dm-foot{padding:12px 16px;border-top:1px solid var(--line);background:var(--card);font-size:13px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 
 /* Media Grid */
-.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px}
-.pic{position:relative;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px}
+.pic{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;display:flex;flex-direction:column}
 .pic a.pic-img{display:block;aspect-ratio:1;background:#fff;overflow:hidden}
 .pic img{width:100%;height:100%;object-fit:contain;display:block}
 .pic-foot{padding:8px 10px;font-size:12px}
@@ -1481,79 +1577,79 @@ html[data-theme="light"] .x-tier-pill.fk{color:#9a6b00}
 /* Tables */
 .wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em;background:var(--card)}
-td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.x-sec-h{padding:14px 16px 8px;margin:0;font-size:18px;font-weight:800;border-bottom:1px solid var(--line)}
-.x-pad{padding:12px 16px}
-.x-pager{display:flex;justify-content:center;padding:18px 16px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;background:var(--card)}
+td.n{text-align:right;font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.x-sec-h{padding:16px 20px 10px;margin:0;font-size:16.5px;font-weight:700;border-bottom:1px solid var(--line);letter-spacing:-.01em}
+.x-pad{padding:14px 20px}
+.x-pager{display:flex;justify-content:center;padding:20px 16px}
 
-/* Right Sidebar */
-aside.x-right{width:350px;flex:0 0 350px;padding:8px 0 40px 26px;align-self:flex-start}
+/* Right Sidebar (3 calm cards) */
+aside.x-right{width:320px;flex:0 0 320px;padding:12px 0 40px 24px;align-self:flex-start}
 .x-search-box{position:sticky;top:0;padding:4px 0 12px;background:var(--bg);z-index:10}
-.x-search-form{display:flex;align-items:center;gap:10px;background:var(--input);border:1px solid transparent;border-radius:999px;padding:0 16px;height:44px}
+.x-search-form{display:flex;align-items:center;gap:10px;background:var(--input);border:1px solid var(--line);border-radius:var(--r-md);padding:0 14px;height:40px;transition:border-color .14s}
 .x-search-form:focus-within{border-color:var(--acc);background:var(--bg)}
-.x-search-form svg{color:var(--dim);flex:0 0 auto}
-.x-search-form input{background:transparent;border:0;outline:0;color:var(--fg);font:15px/1 inherit;width:100%}
-.x-card{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:16px;overflow:hidden}
-.x-card h2{font-size:19px;font-weight:800;margin:0;padding:12px 16px 8px}
-.x-card-row{display:flex;align-items:center;gap:10px;padding:10px 16px;transition:background .12s;color:var(--fg)}
+.x-search-form svg{color:var(--dim);flex:0 0 auto;width:17px;height:17px}
+.x-search-form input{background:transparent;border:0;outline:0;color:var(--fg);font:14px/1 inherit;width:100%}
+.x-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);margin-bottom:14px;overflow:hidden}
+.x-card h2{font-size:14.5px;font-weight:700;margin:0;padding:12px 14px 8px;letter-spacing:-.01em}
+.x-card-row{display:flex;align-items:center;gap:10px;padding:9px 14px;transition:background .12s;color:var(--fg)}
 .x-card-row:hover{background:var(--navhover);text-decoration:none}
 .x-card-row .x-handle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.x-card-more{display:block;padding:12px 16px;font-size:14px;color:var(--acc)}
+.x-card-more{display:block;padding:10px 14px;font-size:13px;color:var(--acc);border-top:1px solid var(--line)}
 .x-card-more:hover{background:var(--navhover);text-decoration:none}
-.x-stat-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 16px 14px}
-.x-stat-mini div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
-.x-stat-mini b{display:block;font-size:16px;font-weight:800;font-variant-numeric:tabular-nums}
+.x-stat-mini{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 14px 14px}
+.x-stat-mini div{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px}
+.x-stat-mini b{display:block;font-size:15px;font-weight:700;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 .x-stat-mini span{display:block;font-size:11px;color:var(--dim)}
-.x-trend{padding:10px 16px;border-top:1px solid var(--line);font-size:13px;line-height:1.35}
+.x-trend{padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.4}
 .x-trend:first-of-type{border-top:0}
-.x-trend small{display:block;color:var(--dim);font-size:12px}
-.x-foot{padding:0 12px;font-size:12px;color:var(--dim);line-height:1.7}
+.x-trend small{display:block;color:var(--dim);font-size:11.5px}
+.x-foot{padding:4px 8px;font-size:12px;color:var(--dim);line-height:1.7}
 .x-foot a{color:var(--dim);margin-right:8px}
-.x-foot a:hover{text-decoration:underline}
+.x-foot a:hover{color:var(--fg);text-decoration:underline}
 .x-project-links{display:flex;flex-wrap:wrap;gap:4px 8px;margin:6px 0}
 .x-project-links a{text-decoration:underline;text-underline-offset:2px}
 .x-credit{margin-top:6px;line-height:1.6}
 .x-credit a{margin-right:0;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:2px}
 .x-credit a:hover{color:var(--fg);text-decoration-color:currentColor}
-.x-heart{color:#f91880}
-.x-foot-main{display:none;padding:20px 16px 4px;margin-top:24px;border-top:1px solid var(--line)}
+.x-heart{color:var(--pink)}
+.x-foot-main{display:none;padding:20px 20px 6px;margin-top:24px;border-top:1px solid var(--line)}
 .x-foot-main .x-credit{margin-top:0}
 body.x-wide .x-foot-main{display:block}
 
 /* Modals, Lightbox & Toast */
-.x-modal{display:none;position:fixed;inset:0;z-index:100;background:var(--modal-bg);align-items:center;justify-content:center;padding:16px}
+.x-modal{display:none;position:fixed;inset:0;z-index:100;background:var(--modal-bg);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:16px}
 .x-modal.open{display:flex}
-.x-modal-card{background:var(--bg);border:1px solid var(--line);border-radius:16px;max-width:560px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.x-modal-card{background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--r-lg);max-width:560px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
 .x-modal-card pre{white-space:pre;word-break:normal;overflow-x:auto}
 .x-modal-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.x-modal-top h2{margin:0;font-size:20px;font-weight:800}
-.x-close{border:0;background:transparent;color:var(--fg);font-size:22px;width:34px;height:34px;border-radius:50%;cursor:pointer}
+.x-modal-top h2{margin:0;font-size:18px;font-weight:750}
+.x-close{border:0;background:transparent;color:var(--fg);font-size:22px;width:34px;height:34px;border-radius:var(--r-sm);cursor:pointer}
 .x-close:hover{background:var(--navhover)}
 .x-lb{display:none;position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.92);align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:24px}
 .x-lb.open{display:flex}
-.x-lb img{max-width:92vw;max-height:78vh;background:#fff;border-radius:12px;border:1px solid var(--line);object-fit:contain}
-.x-lb-bar{display:flex;align-items:center;gap:12px;color:#e7e9ea;font-size:14px}
-.x-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--acc);color:#fff;padding:10px 18px;border-radius:999px;font:700 14px/1 inherit;z-index:200;opacity:0;pointer-events:none;transition:opacity .18s}
+.x-lb img{max-width:92vw;max-height:78vh;background:#fff;border-radius:var(--r-md);border:1px solid var(--line);object-fit:contain}
+.x-lb-bar{display:flex;align-items:center;gap:12px;color:#f1f3f5;font-size:14px}
+.x-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--btn-bg);color:var(--btn-fg);padding:9px 18px;border-radius:var(--r-pill);font:650 13.5px/1 inherit;z-index:200;opacity:0;pointer-events:none;transition:opacity .18s;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 .x-toast.show{opacity:1}
 
-/* Mobile bottom bar */
+/* Mobile bottom bar (4 slots) */
 .x-mob-bar{display:none}
 
 @media (max-width:1200px){
-  .x-left{width:76px;flex:0 0 76px;align-items:center;padding:6px 6px 14px}
+  .x-left{width:72px;flex:0 0 72px;align-items:center;padding:10px 6px 14px}
   .x-brand span,.x-nav a span:not(.x-badge),.x-more-nav>summary span,.x-cta .x-cta-txt,.x-btn-fun .x-cta-txt,.x-fun-sublink,.x-live-txt{display:none}
-  .x-nav a,.x-more-nav>summary{padding:11px;justify-content:center;position:relative}
+  .x-nav a,.x-more-nav>summary{padding:11px;justify-content:center;position:relative;width:44px}
   .x-nav .x-badge{position:absolute;top:4px;right:4px;margin:0;font-size:10px;padding:0 5px}
-  .x-cta,.x-left .x-btn-fun{width:48px !important;height:48px !important;padding:0}
+  .x-cta,.x-left .x-btn-fun{width:44px !important;height:44px !important;padding:0}
   .x-cta .x-cta-ico,.x-btn-fun .x-cta-ico{display:inline-flex}
   .x-left-foot{flex-direction:column;padding:8px 6px}
 }
 @media (max-width:1020px){
   aside.x-right{display:none}
   .x-foot-main{display:block}
-  main.x-main{width:100%;max-width:640px}
+  main.x-main{width:100%;max-width:680px}
   body.x-wide main.x-main{max-width:100%}
 }
 @media (max-width:780px){
@@ -1564,10 +1660,11 @@ body.x-wide .x-foot-main{display:block}
 @media (max-width:680px){
   .x-left{display:none}
   main.x-main{border-left:0;border-right:0;max-width:100%}
-  .x-hero-psa{padding:7px 10px;gap:6px}
+  .x-doors,.x-id-pillars,.x-posture-bar{grid-template-columns:1fr}
+  .x-kv{grid-template-columns:1fr;gap:2px 0}
   .x-ca-code{max-width:165px;font-size:10.5px}
-  .x-info-hero{padding:16px 12px 14px}
-  .x-info-hero h2{font-size:23px}
+  .x-info-hero{padding:16px 14px 14px}
+  .x-info-hero h2{font-size:21px}
   .x-mkt-grid,.x-fun-shell,.x-ord-wrap{padding:12px}
   .x-mkt-curves,.x-fun-stats{grid-template-columns:1fr}
   .x-htlc-flow-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1580,10 +1677,11 @@ body.x-wide .x-foot-main{display:block}
   .x-ord-wrap .thumbnails{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .nums.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .x-mob-bar{display:flex;position:fixed;bottom:0;left:0;right:0;height:56px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);z-index:95;justify-content:space-around;align-items:center}
+  .x-mob-bar{display:flex;position:fixed;bottom:0;left:0;right:0;height:58px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);z-index:95;justify-content:space-around;align-items:center}
   .x-ord-wrap{padding-bottom:80px}
-  .x-mob-bar a,.x-mob-bar button{color:var(--fg);background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;cursor:pointer}
-  .x-mob-bar a.on{color:var(--acc)}
+  .x-mob-bar a,.x-mob-bar button{color:var(--dim);background:transparent;border:0;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:64px;min-height:44px;border-radius:var(--r-sm);cursor:pointer;font-size:10.5px;font-weight:600}
+  .x-mob-bar a svg,.x-mob-bar button svg{width:20px;height:20px}
+  .x-mob-bar a.on{color:var(--fg)}
 }
 """
 
@@ -1607,7 +1705,7 @@ NOTE = [None]
 
 LIVE_JS = r"""(function(){
 var root=document.documentElement;
-try{if(localStorage.getItem('x-theme')==='light')root.setAttribute('data-theme','light');}catch(e){}
+try{var savedTheme=localStorage.getItem('x-theme');if(savedTheme==='light'||savedTheme==='dark')root.setAttribute('data-theme',savedTheme);}catch(e){}
 function getBM(){try{return JSON.parse(localStorage.getItem('x-bm')||'{}');}catch(e){return {};}}
 function setBM(m){try{localStorage.setItem('x-bm',JSON.stringify(m));}catch(e){}}
 function syncBM(){
@@ -1659,9 +1757,10 @@ if(dmFilter){
 document.addEventListener('click',function(ev){
   var th=ev.target.closest('[data-theme-toggle]');
   if(th){
-    var light=root.getAttribute('data-theme')==='light';
-    if(light){root.removeAttribute('data-theme');try{localStorage.setItem('x-theme','dark');}catch(e){}}
-    else{root.setAttribute('data-theme','light');try{localStorage.setItem('x-theme','light');}catch(e){}}
+    var cur=root.getAttribute('data-theme')||((window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark');
+    var next=cur==='light'?'dark':'light';
+    root.setAttribute('data-theme',next);
+    try{localStorage.setItem('x-theme',next);}catch(e){}
     return;
   }
   var sm=ev.target.closest('[data-show-more]');
@@ -1754,7 +1853,7 @@ setInterval(function(){
       fetch(location.href).then(function(r){return r.text();}).then(function(t){
         var m=new DOMParser().parseFromString(t,'text/html').querySelector('main.x-main');
         var cur=document.querySelector('main.x-main');
-        if(m&&cur){cur.innerHTML=m.innerHTML;fmtRel();syncBM();}
+        if(m&&cur){cur.innerHTML=m.innerHTML;fmtRel();syncBM();if(typeof runPostVerify==='function')runPostVerify();}
       });
     }
     was=now;
@@ -1962,23 +2061,43 @@ var QWG_E2EE=(function(){
     }
     throw new Error('Unknown envelope type');
   }
-  function signPostMsg(secHex,seq,text){
-    var sec=h2b(secHex),pid=pubkeyX(sec),seqB=new Uint8Array(8),sv=BigInt(seq||1);
+  function postPreimage(obj){
+    var pid=h2b(obj.id),seqB=new Uint8Array(8),sv=BigInt(obj.seq||0);
     for(var i=7;i>=0;i--){seqB[i]=Number(sv&255n);sv>>=8n;}
-    var msg=cat(u8('qwg/post'),pid,seqB,sha256(u8(text)));
-    var sig=schnorrSign(sec,msg);
-    var ok=schnorrVerify(pid,sig,msg);
-    return {json:{p:'qwg',op:'post',id:b2h(pid),seq:Number(seq||1),text:text,sig:b2h(sig)},verified:ok};
+    var textH=sha256(u8(obj.text||''));
+    var reId=(obj.re!==undefined&&obj.re!==null&&obj.re!=='')?String(obj.re):null;
+    var att=Array.isArray(obj.att)?obj.att.map(function(a){return typeof a==='string'?a:(a&&a.id)||'';}).filter(Boolean):[];
+    if(!reId&&!att.length){
+      return {tag:'qwg/post',msg:cat(u8('qwg/post'),pid,seqB,textH)};
+    }
+    return {
+      tag:'qwg/post2',
+      msg:cat(u8('qwg/post2'),pid,seqB,textH,sha256(u8(reId||'')),sha256(u8(att.join(','))))
+    };
   }
-  function verifyPostJson(obj){
+  function signPostMsg(secHex,seq,text,reId,att){
+    var sec=h2b(secHex),pid=pubkeyX(sec),pidHex=b2h(pid);
+    var rec={p:'qwg',op:'post',id:pidHex,seq:Number(seq||1),text:String(text||'')};
+    if(reId!==undefined&&reId!==null&&reId!=='')rec.re=String(reId);
+    if(Array.isArray(att)&&att.length)rec.att=att.map(function(a){return typeof a==='string'?a:(a&&a.id)||'';}).filter(Boolean);
+    var pre=postPreimage(rec);
+    var sig=schnorrSign(sec,pre.msg);
+    var ok=schnorrVerify(pid,sig,pre.msg);
+    rec.sig=b2h(sig);
+    return {json:rec,verified:ok,tag:pre.tag,statement:b2h(sha256(pre.msg))};
+  }
+  function verifyPostDetailed(obj){
     try{
-      if(!obj||obj.p!=='qwg'||obj.op!=='post')return false;
-      var pid=h2b(obj.id),sig=h2b(obj.sig),seqB=new Uint8Array(8),sv=BigInt(obj.seq||0);
-      for(var i=7;i>=0;i--){seqB[i]=Number(sv&255n);sv>>=8n;}
-      var msg=cat(u8('qwg/post'),pid,seqB,sha256(u8(obj.text||'')));
-      return schnorrVerify(pid,sig,msg);
-    }catch(ex){return false;}
+      if(!obj||obj.p!=='qwg'||obj.op!=='post')return {ok:false,tag:'',statement:''};
+      var idHex=String(obj.id||'').trim().toLowerCase(),sigHex=String(obj.sig||'').trim().toLowerCase();
+      if(idHex.length!==64||sigHex.length!==128)return {ok:false,tag:'',statement:''};
+      var pre=postPreimage({id:idHex,seq:obj.seq,text:obj.text,re:obj.re,att:obj.att});
+      var st=b2h(sha256(pre.msg));
+      var ok=schnorrVerify(h2b(idHex),h2b(sigHex),pre.msg);
+      return {ok:ok,tag:pre.tag,statement:st};
+    }catch(ex){return {ok:false,tag:'',statement:''};}
   }
+  function verifyPostJson(obj){return verifyPostDetailed(obj).ok;}
   /* BIP340 OTC Order Signing (matches superchain.otc_canonical_msg bit-for-bit) */
   function signOtcOrder(secHex,o){
     var sec=h2b(secHex),maker=b2h(pubkeyX(sec)),ts=o.ts||Math.floor(Date.now()/1000);
@@ -2266,14 +2385,63 @@ var QWG_E2EE=(function(){
     });
     return {trader_sigs_hex:sigs,outputs_spec:outputsSpec};
   }
-  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,funWallet:funWallet,bech32Decode:b32DecodeAddr,bech32Encode:b32Encode,witnessScriptHex:witnessScriptHex,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},ripemd160:ripemd160,hash160:hash160,ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,signPostMsg:signPostMsg,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC,buildNcEscapeTx:buildNcEscapeTx,signNcCoopLeaf1:signNcCoopLeaf1};
+  return {randHex:function(){return b2h(randBytes(32));},pubHex:function(s){return b2h(pubkeyX(h2b(s)));},pubCompHex:function(s){return b2h(pubCompressed(h2b(s)));},chainHrp:chainHrp,segwitAddr:segwitAddr,funWallet:funWallet,bech32Decode:b32DecodeAddr,bech32Encode:b32Encode,witnessScriptHex:witnessScriptHex,walletSec:walletSec,setWalletSec:setWalletSec,sha256Hex:function(h){return b2h(sha256(h2b(h)));},sha256Utf8Hex:function(s){return b2h(sha256(u8(String(s==null?'':s))));},b64DecodeUtf8:function(s){return u8s(b64d(String(s||'')));},ripemd160:ripemd160,hash160:hash160,ripemd160Hex:function(h){return b2h(ripemd160(h2b(h)));},hash160Hex:function(h){return b2h(hash160(h2b(h)));},cashAddrP2SH:function(p,h){return cashAddrP2SH(p,h2b(h));},b58P2SH:function(h){return b58Check(0x05,h2b(h));},encryptDM:encryptDM,encryptGC:encryptGC,decryptEnv:decryptEnv,postPreimage:postPreimage,signPostMsg:signPostMsg,verifyPostDetailed:verifyPostDetailed,verifyPostJson:verifyPostJson,signOtcOrder:signOtcOrder,signPoolCreate:signPoolCreate,signPoolAdd:signPoolAdd,signSwapOpen:signSwapOpen,signSwapStep:signSwapStep,signApiRequest:signApiRequest,buildHTLC:buildHTLC,buildNcEscapeTx:buildNcEscapeTx,signNcCoopLeaf1:signNcCoopLeaf1};
 })();
 try{if(typeof window!=='undefined')window.QWG_E2EE=QWG_E2EE;}catch(_e){}
 function escH(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function canonicalJson(v){
+  if(v===null||typeof v!=='object')return JSON.stringify(v);
+  if(Array.isArray(v))return '['+v.map(canonicalJson).join(',')+']';
+  var ks=Object.keys(v).sort();
+  return '{'+ks.map(function(k){return JSON.stringify(k)+':'+canonicalJson(v[k]);}).join(',')+'}';
+}
+function verifyBadgeEl(el){
+  if(!el||el.getAttribute('data-verified-done')==='1')return;
+  var b64=el.getAttribute('data-verify-b64')||'';
+  if(!b64)return;
+  el.setAttribute('data-verified-done','1');
+  var isFocal=el.getAttribute('data-verify-focal')==='1';
+  try{
+    var obj=JSON.parse(QWG_E2EE.b64DecodeUtf8(b64));
+    var res=QWG_E2EE.verifyPostDetailed(obj);
+    if(res.ok){
+      el.className='x-sig-status ok';
+      el.textContent=isFocal?('✓ Verified locally · BIP-340 ('+res.tag+')'):'✓ BIP-340';
+      el.title='Verified locally in browser via BIP-340 ('+res.tag+') · statement '+res.statement.slice(0,16)+'…';
+    }else{
+      el.className='x-sig-status bad';
+      el.textContent=isFocal?'✗ Signature mismatch — mirror tampered':'✗ Invalid sig';
+      el.title='Local BIP-340 signature verification failed';
+    }
+  }catch(ex){
+    el.className='x-sig-status warn';
+    el.textContent=isFocal?'Unverified mirror':'Mirror';
+  }
+}
+function runPostVerify(){
+  if(typeof document==='undefined')return;
+  var focals=document.querySelectorAll('[data-verify-b64][data-verify-focal]');
+  focals.forEach(verifyBadgeEl);
+  var cards=Array.prototype.slice.call(document.querySelectorAll('[data-verify-b64]:not([data-verify-focal])'));
+  if(!cards.length)return;
+  if(typeof IntersectionObserver!=='undefined'){
+    var io=new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if(!en.isIntersecting)return;
+        io.unobserve(en.target);
+        setTimeout(function(){verifyBadgeEl(en.target);},0);
+      });
+    },{rootMargin:'220px'});
+    cards.forEach(function(c){if(c.getAttribute('data-verified-done')!=='1')io.observe(c);});
+  }else{
+    cards.forEach(function(c,idx){setTimeout(function(){verifyBadgeEl(c);},idx*8);});
+  }
+}
+runPostVerify();
 function buildFunLaunchPayload(opts){
   var name=String(opts.name||'').trim(),ticker=String(opts.ticker||'').trim().toUpperCase(),desc=String(opts.description||'').trim();
   var rawAddr=String(opts.addr||'').trim(),dec=QWG_E2EE.bech32Decode(rawAddr);
-  if(!dec)throw new Error('Invalid Payout Address: enter a valid bc1q... / bc1p... address, or click "🔑 Auto-fill Wallet".');
+  if(!dec)throw new Error('Invalid Payout Address: enter a valid bc1q... / bc1p... address, or click "Auto-fill Local Wallet".');
   var bcAddr=QWG_E2EE.bech32Encode('bc',dec.witver,dec.prog);
   var qwenVal=parseFloat(opts.qwen);if(!(qwenVal>0))qwenVal=100;
   var btcVal=parseFloat(opts.btc);if(!(btcVal>0))btcVal=0.1;
@@ -2841,7 +3009,7 @@ function tryUnlockAll(secHex){
         pEl.innerHTML=S.pools.map(function(p){
           var myBal=(p.lp_balances&&p.lp_balances[myPub])||0;
           var myPct=p.lp_supply?(100*myBal/p.lp_supply):0;
-          var porBdg=(p.por_a_onchain&&p.por_a_onchain.confirmed_sats>0)?'<span class=x-sig-pill>✓ On-Chain BTC: '+(p.por_a_onchain.confirmed_sats/1e8).toFixed(4)+'</span>':(p.por_a_sig?'<span class=x-sig-pill>✓ Wallet PoR Signed</span>':'<span class=x-sig-pill>✓ BIP340 Genesis</span>');
+          var porBdg=(p.por_a_onchain&&p.por_a_onchain.confirmed_sats>0)?'<span class="x-honest-badge live">On-Chain BTC PoR: '+(p.por_a_onchain.confirmed_sats/1e8).toFixed(4)+'</span>':(p.por_a_sig?'<span class="x-honest-badge unfunded">Self-Signed PoR · Unverified L1</span>':'<span class="x-honest-badge fixture">Fixture / Matrix Pool</span>');
           return '<div class="x-pool-card'+(p.id===S.selPool?' sel':'')+'">'
             +'<div class=x-otc-pair><div><b style="font-size:16px;color:var(--ok)">$'+escH(p.lp_ticker)+'</b> <span style="font-weight:800">'+escH(p.chain_a)+' ⇄ '+escH(p.chain_b)+'</span> <span class=dim style="font-size:12px">('+escH(p.fee_bps)+' bps)</span></div>'
             +'<div>'+porBdg+'</div></div>'
@@ -3311,10 +3479,10 @@ function tryUnlockAll(secHex){
       }).catch(function(ex){toast(ex.message||'Unisat cancelled');});
     });
   }
-  var launchForm=document.getElementById('x-launch-form');
+  var launchForm=document.getElementById('x-launch-form'),pendingLnPayload=null;
   if(launchForm&&fb)launchForm.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var out=document.getElementById('x-launch-res'),payload;
+    var out=document.getElementById('x-launch-res'),cw=document.getElementById('x-ln-confirm-wrap'),payload;
     try{
       payload=buildFunLaunchPayload({
         name:document.getElementById('x-ln-name').value,
@@ -3326,12 +3494,41 @@ function tryUnlockAll(secHex){
         feePct:(document.getElementById('x-ln-fee')||{}).value
       });
     }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';return;}
-    out.innerHTML='<span class=dim>Launching real Bitcoin-fork coin anchored on Qwencoin…</span>';
-    fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
-      .then(function(r){return r.json();}).then(function(d){
-        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
-        if(!d.error)loadAll();
-      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    pendingLnPayload=payload;
+    var digest=QWG_E2EE.sha256Utf8Hex(canonicalJson(payload));
+    var hrp=String(payload.ticker||'').toLowerCase();
+    if(cw){
+      cw.style.display='block';
+      cw.innerHTML='<div class=x-confirm-card role=region aria-label="Human-Approval Confirmation Card">'
+        +'<h4><span>Human-Approval Confirmation Card</span><span class="x-honest-badge unfunded">Review Before Write</span></h4>'
+        +'<div class=x-confirm-guard>Safety guardrails: mining: OFF (gen=0) · premint: 0 · irreversible write to '+escH(fb)+'/api/launch</div>'
+        +'<dl class=x-kv>'
+        +'<dt>Fork Name</dt><dd>'+escH(payload.name)+'</dd>'
+        +'<dt>Ticker / HRP</dt><dd>$'+escH(payload.ticker)+' · '+escH(hrp)+'1q…</dd>'
+        +'<dt>Creator Payout</dt><dd>'+escH(payload.creator_btc_address)+'</dd>'
+        +'<dt>Curves &amp; Fee</dt><dd>'+(payload.sats_total/1e8).toFixed(4)+' BTC · '+(payload.qwen_total/1e8).toFixed(2)+' QWEN · '+(payload.creator_fee_bps/100).toFixed(2)+'%</dd>'
+        +'</dl>'
+        +'<div><small class="dim mono">CLIENT SHA-256 APPROVAL DIGEST</small><pre style="margin:4px 0 0;font-size:12px">'+escH(digest)+'</pre></div>'
+        +'<label class=x-confirm-chk><input type=checkbox id=x-ln-approve-chk><span>I reviewed this descriptor SHA-256 digest and confirm <b>mining: OFF (gen=0)</b> and <b>premint: 0</b>.</span></label>'
+        +'<div class=x-row-gap>'
+        +'<button type=button id=x-ln-confirm-btn class=x-btn-fun disabled>Confirm &amp; Launch Fork</button>'
+        +'<button type=button id=x-ln-cancel-btn class=x-pill-sm>Cancel / Edit</button>'
+        +'</div></div>';
+      var chk=document.getElementById('x-ln-approve-chk'),cbtn=document.getElementById('x-ln-confirm-btn'),xbtn=document.getElementById('x-ln-cancel-btn');
+      if(chk&&cbtn)chk.addEventListener('change',function(){cbtn.disabled=!chk.checked;});
+      if(xbtn)xbtn.addEventListener('click',function(){pendingLnPayload=null;cw.style.display='none';cw.innerHTML='';});
+      if(cbtn)cbtn.addEventListener('click',function(){
+        if(!pendingLnPayload||!chk||!chk.checked)return;
+        var sendBody=pendingLnPayload;pendingLnPayload=null;
+        cw.style.display='none';
+        out.innerHTML='<span class=dim>Launching fork descriptor…</span>';
+        fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sendBody)})
+          .then(function(r){return r.json();}).then(function(d){
+            out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
+            if(!d.error)loadAll();
+          }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+      });
+    }
   });
 })();
 
@@ -3361,10 +3558,10 @@ function tryUnlockAll(secHex){
     // Unified FUN Board
     function renderBoard(board,qv){
       var anchor=document.getElementById('x-fun-anchor');
-      if(anchor&&qv)anchor.textContent='QWC #'+fInt(qv.height||0)+' · '+(board.length)+' Live';
+      if(anchor&&qv)anchor.textContent='QWC #'+fInt(qv.height||0)+' · '+(board.length)+' Forks';
       var el=document.getElementById('x-fun-board-list');
       if(!el)return;
-      if(!board.length){el.innerHTML='<div class="x-mkt-card dim">No coins launched yet.</div>';return;}
+      if(!board.length){el.innerHTML='<div class="x-mkt-card dim">No forks launched yet.</div>';return;}
       el.innerHTML=board.map(function(c){
         var qc=(c.curves&&c.curves.qwen)||{},bc=(c.curves&&c.curves.btc)||{};
         var qpct=Math.min(100,(Number(qc.progress)||0)*100),bpct=Math.min(100,(Number(bc.progress)||0)*100);
@@ -3376,10 +3573,10 @@ function tryUnlockAll(secHex){
           +'<span class="tag active" style="margin-left:6px">#'+fInt(c.height)+'</span> '
           +'<span class=x-vbadge>'+(c.graduated?'✓ Graduated':fPct(c.progress)+' → 100% ('+cap+')')+'</span></div>'
           +'<div class=x-row-gap>'
-          +'<a class="x-btn-fun sm" href="'+cUrl+'">⚡ Trade</a>'
-          +'<a class="x-pill-sm" href="'+cUrl+'#mine">⛏ Mine</a>'
+          +'<a class="x-btn-fun sm" href="'+cUrl+'">Open</a>'
+          +'<a class="x-pill-sm" href="'+cUrl+'#mine">Mine</a>'
           +'<a class="x-pill-sm" href="/graph/trade/'+encodeURIComponent(c.ticker)+'-QWEN-PERP">Perp</a>'
-          +'<a class="x-pill-sm" href="/graph/markets#swap">⇄ Swap</a>'
+          +'<a class="x-pill-sm" href="/graph/markets#swap">Swap</a>'
           +'</div></div>'
           +'<div class=x-mkt-curves>'
           +'<div class=x-curve-box><small>BTC CURVE · '+fInt(bc.blocks||0)+' blks · '+fPct(bc.progress)+'</small>'
@@ -3401,11 +3598,30 @@ function tryUnlockAll(secHex){
       });
     }
     loadBoard();setInterval(loadBoard,15000);
+    function syncLaunchComposer(){
+      var nmEl=document.getElementById('x-fl-name'),tkEl=document.getElementById('x-fl-ticker'),dsEl=document.getElementById('x-fl-desc'),adEl=document.getElementById('x-fl-addr');
+      var hrpEl=document.getElementById('x-fl-hrp-preview'),cliEl=document.getElementById('x-fl-cli-cmd'),copyEl=document.getElementById('x-fl-cli-copy');
+      var nm=((nmEl&&nmEl.value)||'Copper Kettle').trim()||'Copper Kettle';
+      var rawTk=((tkEl&&tkEl.value)||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if(tkEl&&tkEl.value&&tkEl.value!==rawTk)tkEl.value=rawTk;
+      var tkShow=rawTk||'KETTLE';
+      var ds=((dsEl&&dsEl.value)||'').trim();
+      var addrShow=((adEl&&adEl.value)||'').trim()||'<bc1q...>';
+      if(hrpEl)hrpEl.textContent='hrp: '+tkShow.toLowerCase()+'1q…';
+      var cmd='qwfork plan --name '+JSON.stringify(nm)+' --ticker '+tkShow+' --creator-address '+addrShow+(ds?(' --purpose '+JSON.stringify(ds)):'');
+      if(cliEl)cliEl.textContent=cmd;
+      if(copyEl)copyEl.setAttribute('data-copy',cmd);
+    }
+    ['x-fl-name','x-fl-ticker','x-fl-desc','x-fl-addr'].forEach(function(id){
+      var el=document.getElementById(id);if(el)el.addEventListener('input',syncLaunchComposer);
+    });
+    syncLaunchComposer();
     var flAuto=document.getElementById('x-fl-autofill');
     if(flAuto)flAuto.addEventListener('click',function(){
       var w=QWG_E2EE.funWallet('bc'),inp=document.getElementById('x-fl-addr'),wi=document.getElementById('x-fl-wallet-info');
       if(inp)inp.value=w.btcAddress;
       if(wi)wi.innerHTML=renderFunWalletInfoHtml(w,'Creator Payout Wallet (bc1q)');
+      syncLaunchComposer();
       toast('Auto-filled creator wallet');
     });
     var flUni=document.getElementById('x-fl-unisat');
@@ -3413,10 +3629,32 @@ function tryUnlockAll(secHex){
       flUni.style.display='';
       flUni.addEventListener('click',function(){
         window.unisat.requestAccounts().then(function(accs){
-          if(accs&&accs[0]){var inp=document.getElementById('x-fl-addr');if(inp)inp.value=String(accs[0]);toast('Filled Unisat address');}
+          if(accs&&accs[0]){var inp=document.getElementById('x-fl-addr');if(inp)inp.value=String(accs[0]);syncLaunchComposer();toast('Filled Unisat address');}
         }).catch(function(ex){toast(ex.message||'Unisat cancelled');});
       });
     }
+    var pendingFlPayload=null;
+    var flChk=document.getElementById('x-fl-approve-chk'),flCbtn=document.getElementById('x-fl-confirm-btn'),flXbtn=document.getElementById('x-fl-cancel-btn'),flWrap=document.getElementById('x-fl-confirm-wrap');
+    if(flChk&&flCbtn)flChk.addEventListener('change',function(){flCbtn.disabled=!(flChk.checked&&pendingFlPayload);});
+    if(flXbtn)flXbtn.addEventListener('click',function(){
+      pendingFlPayload=null;
+      if(flChk)flChk.checked=false;
+      if(flCbtn)flCbtn.disabled=true;
+      if(flWrap)flWrap.style.display='none';
+    });
+    if(flCbtn)flCbtn.addEventListener('click',function(){
+      var out=document.getElementById('x-fun-launch-res');
+      if(!pendingFlPayload||!flChk||!flChk.checked)return;
+      var sendBody=pendingFlPayload;pendingFlPayload=null;
+      flChk.checked=false;flCbtn.disabled=true;
+      if(flWrap)flWrap.style.display='none';
+      if(out)out.innerHTML='<span class=dim>Submitting approved fork descriptor…</span>';
+      fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(sendBody)})
+        .then(function(r){return r.json();}).then(function(d){
+          if(out)out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
+          if(!d.error)loadBoard();
+        }).catch(function(ex){if(out)out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    });
     var lf=document.getElementById('x-fun-launch-form');
     if(lf)lf.addEventListener('submit',function(ev){
       ev.preventDefault();
@@ -3431,13 +3669,23 @@ function tryUnlockAll(secHex){
           btc:(document.getElementById('x-fl-btc')||{}).value,
           feePct:(document.getElementById('x-fl-fee')||{}).value
         });
-      }catch(ex){out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';return;}
-      out.innerHTML='<span class=dim>Launching…</span>';
-      fetch(fb+'/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)})
-        .then(function(r){return r.json();}).then(function(d){
-          out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderLaunchSuccessHtml(d,fb);
-          if(!d.error)loadBoard();
-        }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+      }catch(ex){if(out)out.innerHTML='<div style="color:var(--bad)">✗ '+escH(ex.message)+'</div>';return;}
+      if(out)out.innerHTML='';
+      pendingFlPayload=payload;
+      var digest=QWG_E2EE.sha256Utf8Hex(canonicalJson(payload));
+      var kv=document.getElementById('x-fl-confirm-kv'),dg=document.getElementById('x-fl-digest');
+      if(kv){
+        kv.innerHTML='<dt>Fork Name</dt><dd>'+escH(payload.name)+'</dd>'
+          +'<dt>Ticker / HRP</dt><dd>$'+escH(payload.ticker)+' · '+escH(String(payload.ticker||'').toLowerCase())+'1q…</dd>'
+          +'<dt>Creator Payout</dt><dd>'+escH(payload.creator_btc_address)+'</dd>'
+          +'<dt>BTC / QWEN Curve</dt><dd>'+(payload.sats_total/1e8).toFixed(4)+' BTC · '+(payload.qwen_total/1e8).toFixed(2)+' QWEN</dd>'
+          +'<dt>Creator Fee</dt><dd>'+(payload.creator_fee_bps/100).toFixed(2)+'%</dd>'
+          +'<dt>Mining / Premint</dt><dd>mining: OFF (gen=0) · premint: 0</dd>';
+      }
+      if(dg)dg.textContent=digest;
+      if(flChk)flChk.checked=false;
+      if(flCbtn)flCbtn.disabled=true;
+      if(flWrap){flWrap.style.display='block';flWrap.scrollIntoView({behavior:'smooth',block:'nearest'});}
     });
     return;
   }
@@ -3606,14 +3854,31 @@ function tryUnlockAll(secHex){
   var mf=document.getElementById('x-fc-mine-form');
   if(mf)mf.addEventListener('submit',function(ev){
     ev.preventDefault();
-    var addr=document.getElementById('x-fc-addr').value.trim(),cv=document.getElementById('x-fc-curve').value,blks=Math.max(1,Math.min(3,parseInt(document.getElementById('x-fc-blks').value,10)||1));
-    var out=document.getElementById('x-fc-mine-res');
-    out.innerHTML='<span class=dim>Queueing blocks…</span>';
-    fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({address:addr,blocks:blks,curve:cv})})
-      .then(function(r){return r.json();}).then(function(d){
-        out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderQueueSuccessHtml(d,tk);
-        if(!d.error){loadCoin();loadDue(d.payout_address||addr);}
-      }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+    var rawAddr=document.getElementById('x-fc-addr').value.trim(),cv=document.getElementById('x-fc-curve').value,blks=Math.max(1,Math.min(3,parseInt(document.getElementById('x-fc-blks').value,10)||1));
+    var out=document.getElementById('x-fc-mine-res'),mc=document.getElementById('x-fc-mine-confirm');
+    var convAddr=toCoinAddr(rawAddr);
+    var reqBody={address:convAddr||rawAddr,blocks:blks,curve:cv};
+    var digest=QWG_E2EE.sha256Utf8Hex(canonicalJson(reqBody));
+    if(mc){
+      mc.style.display='block';
+      mc.innerHTML='<div class=x-confirm-card><h4><span>Confirm Pool Queue Request</span><span class="x-honest-badge unfunded">Human Approval</span></h4>'
+        +'<dl class=x-kv><dt>Ticker</dt><dd>$'+escH(tk)+'</dd><dt>Payout Address</dt><dd>'+escH(reqBody.address)+'</dd>'
+        +'<dt>Blocks &amp; Curve</dt><dd>'+blks+' block(s) on '+escH(cv.toUpperCase())+' curve</dd>'
+        +'<dt>Request SHA-256</dt><dd>'+escH(digest.slice(0,24))+'…</dd></dl>'
+        +'<div class=x-row-gap><button type=button id=x-fc-m-ok class="x-btn-fun sm">Confirm &amp; Queue</button>'
+        +'<button type=button id=x-fc-m-no class=x-pill-sm>Cancel</button></div></div>';
+      var okB=document.getElementById('x-fc-m-ok'),noB=document.getElementById('x-fc-m-no');
+      if(noB)noB.addEventListener('click',function(){mc.style.display='none';mc.innerHTML='';});
+      if(okB)okB.addEventListener('click',function(){
+        mc.style.display='none';mc.innerHTML='';
+        out.innerHTML='<span class=dim>Queueing blocks…</span>';
+        fetch(fb+'/api/coin/'+encodeURIComponent(tk)+'/queue',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(reqBody)})
+          .then(function(r){return r.json();}).then(function(d){
+            out.innerHTML=d.error?'<div style="color:var(--bad)">✗ '+escH(d.error)+'</div>':renderQueueSuccessHtml(d,tk);
+            if(!d.error){loadCoin();loadDue(d.payout_address||rawAddr);}
+          }).catch(function(ex){out.innerHTML='<div style="color:var(--bad)">'+escH(ex.message)+'</div>';});
+      });
+    }
   });
   var bf=document.getElementById('x-fc-bag-form');
   if(bf)bf.addEventListener('submit',function(ev){
@@ -3691,11 +3956,66 @@ function tryUnlockAll(secHex){
   }
   function renderKeyChip(){
     var kEl=document.getElementById('x-tr-key');
-    if(kEl)kEl.textContent='🔑 '+QWG_E2EE.pubHex(getSec()).slice(0,8)+'…';
+    if(kEl)kEl.textContent='Key '+QWG_E2EE.pubHex(getSec()).slice(0,8)+'…';
     var uEl=document.getElementById('x-tr-unisat');
-    if(uEl&&T.btcAddr&&T.btcName==='Unisat')uEl.textContent='🟠 '+T.btcAddr.slice(0,8)+'…'+(T.btcSats?(' ('+(T.btcSats/1e8).toFixed(4)+')'):'');
+    if(uEl&&T.btcAddr&&T.btcName==='Unisat')uEl.textContent='Unisat '+T.btcAddr.slice(0,8)+'…'+(T.btcSats?(' ('+(T.btcSats/1e8).toFixed(4)+')'):'');
     var xEl=document.getElementById('x-tr-xverse');
-    if(xEl&&T.btcAddr&&T.btcName!=='Unisat')xEl.textContent='🟣 '+T.btcName+' · '+T.btcAddr.slice(0,7)+'…';
+    if(xEl&&T.btcAddr&&T.btcName!=='Unisat')xEl.textContent=T.btcName+' · '+T.btcAddr.slice(0,7)+'…';
+  }
+  function renderPostureBar(){
+    app.querySelectorAll('.x-asset-pill[data-pick-sym]').forEach(function(p){
+      p.classList.toggle('on',p.getAttribute('data-pick-sym')===sym);
+    });
+    var cur=T.insts[sym],idx=T.indices[sym]||{},bk=T.books[sym]||{};
+    var pxEl=document.getElementById('x-tr-price-btc'),srcEl=document.getElementById('x-tr-price-src');
+    var rtEl=document.getElementById('x-tr-route-badge'),honEl=document.getElementById('x-tr-posture-honesty');
+    var pVal=idx.mark_price||idx.index_price||idx.last_trade_price||0;
+    var btcUsd=(T.oracle&&T.oracle.feeds&&T.oracle.feeds.BTC&&Number(T.oracle.feeds.BTC.usd_price||0))||0;
+    var baseFeed=(cur&&T.oracle&&T.oracle.feeds&&T.oracle.feeds[cur.base_asset])||null;
+    if(pxEl){
+      if(!cur||!pVal){
+        pxEl.textContent='—';
+      }else if(cur.quote_asset==='BTC'){
+        var gTxt=(baseFeed&&baseFeed.sats_per_gram)?(' · '+fInt(baseFeed.sats_per_gram)+' sat/g'):'';
+        var uRef=btcUsd?(' ($'+((pVal/1e8)*btcUsd).toLocaleString(undefined,{maximumFractionDigits:2})+')'):'';
+        pxEl.textContent=fInt(pVal)+' sat/'+cur.base_asset+gTxt+uRef;
+      }else if(cur.quote_asset==='USD'){
+        var usdNum=pVal/pxDiv(cur);
+        var btcEq=btcUsd?Math.round((usdNum/btcUsd)*1e8):0;
+        var gEq=(baseFeed&&baseFeed.sats_per_gram)?(' · '+fInt(baseFeed.sats_per_gram)+' sat/g'):'';
+        pxEl.textContent=(btcEq?(fInt(btcEq)+' sat/'+cur.base_asset+gEq+' · '):'')+fPx(pVal,cur);
+      }else{
+        pxEl.textContent=fPx(pVal,cur);
+      }
+    }
+    if(srcEl){
+      if(!pVal){srcEl.textContent='Oracle Unfed';srcEl.className='x-honest-badge unfunded';}
+      else if(cur&&cur.feed_tier==='PYTH_PEGGED'){srcEl.textContent='Pyth #'+(cur.pyth_lazer_id||'Index');srcEl.className='x-honest-badge live';}
+      else{srcEl.textContent='Fork Curve Index';srcEl.className='x-honest-badge cyan';}
+    }
+    if(rtEl&&cur){
+      var sm=String(cur.settle_mode||'').toUpperCase();
+      var rtLbl=cur.kind==='PERP'?'Off-Chain CLOB · Perp Margin':(sm.indexOf('HTLC')!==-1?'HTLC P2WSH Atomic Swap':(sm.indexOf('CURVE')!==-1?'FUN Bonding Curve':'Off-Chain CLOB Match'));
+      rtEl.textContent=rtLbl;
+      rtEl.className='x-honest-badge cyan';
+    }
+    if(honEl){
+      var bidsN=(bk.bids||[]).length,asksN=(bk.asks||[]).length,totLvls=bidsN+asksN;
+      var badges=[];
+      if(totLvls===0)badges.push('<span class="x-honest-badge unfunded">Unfunded Book · 0 Resting</span>');
+      else badges.push('<span class="x-honest-badge live">Resting Book · '+totLvls+' lvl'+(totLvls===1?'':'s')+'</span>');
+      var r=T.reserves||{},amap=r.assets||{};
+      var vaultSum=Object.keys(amap).reduce(function(s,k){return s+Number((amap[k]&&amap[k].net_real_l1_vault_sats)||0);},0);
+      var opSum=Object.keys(amap).reduce(function(s,k){return s+Number((amap[k]&&amap[k].operator_quote_credit_sats)||0);},0);
+      if(vaultSum<=0)badges.push('<span class="x-honest-badge unfunded">Unfunded Vault · 0 L1 BTC</span>');
+      else badges.push('<span class="x-honest-badge live">L1 Vault Funded</span>');
+      var cm=String(r.custody_mode||'').toLowerCase();
+      if((r.covenant_perps_count||0)>0)badges.push('<span class="x-honest-badge nocustody">Zero-Operator</span>');
+      if(cm.indexOf('single')!==-1||cm.indexOf('hot')!==-1)badges.push('<span class="x-honest-badge singlekey">Single-Key</span>');
+      else badges.push('<span class="x-honest-badge cyan">2-of-2 + CSV</span>');
+      if(opSum>0)badges.push('<span class="x-honest-badge fixture">Fixture / Operator Credit</span>');
+      honEl.innerHTML=badges.join('');
+    }
   }
   function updateTicketSummary(){
     var cur=T.insts[sym],sumEl=document.getElementById('x-tr-summary'),btnEl=document.getElementById('x-tr-submit');
@@ -3735,7 +4055,7 @@ function tryUnlockAll(secHex){
       +'<div style="display:flex;justify-content:space-between;font-size:12px"><span class=dim>Est. '+(cur.kind==='PERP'?('Margin ('+lev+'x)'):'Cost')+'</span><span class=mono style="color:'+(lowBal?'var(--bad)':'var(--fg)')+'">'+(reqSats/1e8).toFixed(6)+' '+escH(col)+'</span></div>'
       +(liqPx?'<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:2px"><span class=dim>Est. Liq Price</span><span class=mono style="color:var(--warn)">'+escH(fPx(liqPx,cur))+'</span></div>':'');
     if(btnEl){
-      var verb=T.mode==='MARKET'?'⚡ Market Ape ':'⚡ Place Limit ';
+      var verb=T.mode==='MARKET'?'Market ':'Limit ';
       var dirLbl=cur.kind==='PERP'?(T.side==='BUY'?'Long ':'Short '):(T.side==='BUY'?'Buy ':'Sell ');
       btnEl.textContent=verb+dirLbl+cur.base_asset;
     }
@@ -3765,6 +4085,7 @@ function tryUnlockAll(secHex){
       sEl.textContent=(bb&&ba)?('Spread: '+fInt(ba-bb)+' · seq #'+bk.seq):('Clean book · seq #'+(bk.seq||0)+' · zero seeded orders');
     }
     updateTicketSummary();
+    renderPostureBar();
   }
   function fmtAgeShort(ts){
     if(!ts)return '';
@@ -3827,14 +4148,14 @@ function tryUnlockAll(secHex){
     var isLight=document.documentElement.getAttribute('data-theme')==='light';
     var ch=window.LightweightCharts.createChart(box,{
       width:box.clientWidth||520,height:300,
-      layout:{background:{type:'solid',color:'transparent'},textColor:isLight?'#536471':'#9aa3ab',fontSize:11},
-      grid:{vertLines:{color:isLight?'rgba(15,20,25,.06)':'rgba(255,255,255,.05)'},horzLines:{color:isLight?'rgba(15,20,25,.06)':'rgba(255,255,255,.05)'}},
+      layout:{background:{type:'solid',color:'transparent'},textColor:isLight?'#5b6678':'#8a93a2',fontSize:11},
+      grid:{vertLines:{color:isLight?'rgba(15,23,42,.06)':'rgba(255,255,255,.05)'},horzLines:{color:isLight?'rgba(15,23,42,.06)':'rgba(255,255,255,.05)'}},
       crosshair:{mode:0},
-      rightPriceScale:{borderColor:isLight?'#eff3f4':'#2f3336'},
-      timeScale:{borderColor:isLight?'#eff3f4':'#2f3336',timeVisible:true,secondsVisible:false}
+      rightPriceScale:{borderColor:isLight?'rgba(15,23,42,.12)':'rgba(255,255,255,.09)'},
+      timeScale:{borderColor:isLight?'rgba(15,23,42,.12)':'rgba(255,255,255,.09)',timeVisible:true,secondsVisible:false}
     });
     T.chart=ch;
-    T.vSeries=ch.addHistogramSeries({color:'rgba(29,155,240,.28)',priceFormat:{type:'volume'},priceScaleId:''});
+    T.vSeries=ch.addHistogramSeries({color:'rgba(56,189,248,.28)',priceFormat:{type:'volume'},priceScaleId:''});
     T.vSeries.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0}});
     ch.subscribeCrosshairMove(function(param){
       if(!param||!param.time||!T.cSeries){if(T.lastBar)setChartOhlcBanner(T.lastBar,T.candlesData&&T.candlesData.source);return;}
@@ -3854,9 +4175,9 @@ function tryUnlockAll(secHex){
     var minMove=dp===4?0.0001:(dp===2?0.01:1);
     var pf={type:'price',precision:dp,minMove:minMove};
     if(T.chartType==='area'){
-      T.cSeries=T.chart.addAreaSeries({lineColor:'#1d9bf0',topColor:'rgba(29,155,240,.32)',bottomColor:'rgba(29,155,240,.02)',lineWidth:2,priceFormat:pf});
+      T.cSeries=T.chart.addAreaSeries({lineColor:'#38bdf8',topColor:'rgba(56,189,248,.28)',bottomColor:'rgba(56,189,248,.02)',lineWidth:2,priceFormat:pf});
     }else{
-      T.cSeries=T.chart.addCandlestickSeries({upColor:'#00ba7c',downColor:'#f4212e',borderVisible:false,wickUpColor:'#00ba7c',wickDownColor:'#f4212e',priceFormat:pf});
+      T.cSeries=T.chart.addCandlestickSeries({upColor:'#10b981',downColor:'#f43f5e',borderVisible:false,wickUpColor:'#10b981',wickDownColor:'#f43f5e',priceFormat:pf});
     }
   }
   function applyChartLines(d){
@@ -3865,9 +4186,9 @@ function tryUnlockAll(secHex){
     try{if(T.bidLine)T.cSeries.removePriceLine(T.bidLine);}catch(e){}
     try{if(T.askLine)T.cSeries.removePriceLine(T.askLine);}catch(e){}
     T.markLine=T.bidLine=T.askLine=null;
-    if(d.live_mark>0)T.markLine=T.cSeries.createPriceLine({price:d.live_mark,color:'#1d9bf0',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Mark'});
-    if(d.best_bid>0)T.bidLine=T.cSeries.createPriceLine({price:d.best_bid,color:'#00ba7c',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Bid'});
-    if(d.best_ask>0)T.askLine=T.cSeries.createPriceLine({price:d.best_ask,color:'#f4212e',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Ask'});
+    if(d.live_mark>0)T.markLine=T.cSeries.createPriceLine({price:d.live_mark,color:'#38bdf8',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Mark'});
+    if(d.best_bid>0)T.bidLine=T.cSeries.createPriceLine({price:d.best_bid,color:'#10b981',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Bid'});
+    if(d.best_ask>0)T.askLine=T.cSeries.createPriceLine({price:d.best_ask,color:'#f43f5e',lineWidth:1,lineStyle:3,axisLabelVisible:false,title:'Ask'});
   }
   function loadCandles(){
     if(!ensureTvChart())return;
@@ -3938,6 +4259,7 @@ function tryUnlockAll(secHex){
       if(pi0&&!pi0.value&&(idx.mark_price||idx.index_price))pi0.value=pxToHuman(idx.mark_price||idx.index_price,cur);
       updateTicketSummary();
     }
+    renderPostureBar();
   }
   function renderOracle(or){
     T.oracle=or;
@@ -4071,7 +4393,7 @@ function tryUnlockAll(secHex){
       if(stEl&&cur)stEl.textContent=cur.state+' · '+cur.kind;
       var cmdEl=document.getElementById('x-tr-bot-cmd');
       if(cmdEl)cmdEl.textContent='python3 tools/sample_maker.py --url '+location.origin+' --symbol '+sym;
-      renderMarketRail();renderBook(a[1]);renderTrades(a[2]&&a[2].trades);renderIndex(T.indices[sym]);if(a[5])renderAccount(a[5]);
+      renderMarketRail();renderBook(a[1]);renderTrades(a[2]&&a[2].trades);renderIndex(T.indices[sym]);if(a[5])renderAccount(a[5]);renderPostureBar();
       if(!T.candlesData||T.candlesData.symbol!==sym)loadCandles();
       else syncChartLiveTick(T.indices[sym]);
     }).catch(function(){});
@@ -4692,7 +5014,7 @@ function tryUnlockAll(secHex){
   var bdg=document.getElementById('x-rt-badge'),body=document.getElementById('x-rt-body');
   fetch('/api/v1/transport',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
     var ok=!!d.tor_socks5_ready,ao=d.active_onion||{},btOk=!!d.bep3_bt_peer_seeder_ready;
-    if(bdg){bdg.textContent=ok?'● LIVE':'○ OFF';bdg.className='x-vbadge '+(ok?'ok':'');}
+    if(bdg){bdg.textContent=ok?'● READY':'○ OFF';bdg.className='x-vbadge '+(ok?'ok':'');}
     if(body){
       var on=ao.onion||'';
       body.innerHTML=''
@@ -4770,7 +5092,7 @@ function tryUnlockAll(secHex){
         }).join('')+'</tr>';
       }).join('')+'</tbody>';
       grid.innerHTML='<table class=x-mx-tbl>'+th+tb+'</table>'
-        +'<div class=dim style="font-size:11.5px;margin-top:8px">Click any cell to open that exact BIP340-signed <b>LP(A, B)</b> constant-product x·y=k atomic HTLC swap ('+Number(d.pools_live||0)+' pools live · '+Number(d.unique_pairs||0)+' matrix pairs).</div>';
+        +'<div class=dim style="font-size:11.5px;margin-top:8px"><span class="x-honest-badge fixture" style="margin-right:6px">Fixture / Matrix Quote</span>Click any cell to open an atomic HTLC swap quote ('+Number(d.pools_live||0)+' matrix pools · '+Number(d.unique_pairs||0)+' pairs; verify L1 PoR before funding).</div>';
     }).catch(function(){});
   }
   loadMatrix();setInterval(loadMatrix,30000);
@@ -4841,46 +5163,99 @@ def dm_counts(snap: dict) -> tuple:
     return dm, grp
 
 
+def _post_verify_b64(p: dict) -> str:
+    """Canonical UTF-8 base64 payload for zero-trust client-side BIP-340 verification."""
+    import base64
+    att_ids = []
+    for a in p.get("att") or []:
+        aid = a.get("id") if isinstance(a, dict) else (str(a) if a else "")
+        if aid:
+            att_ids.append(str(aid))
+    obj = {
+        "p": "qwg",
+        "op": "post",
+        "id": str(p.get("author") or p.get("id") or ""),
+        "seq": int(p.get("seq") or 0),
+        "text": str(p.get("text") or ""),
+        "sig": str(p.get("sig") or ""),
+    }
+    if p.get("re"):
+        obj["re"] = str(p["re"])
+    if att_ids:
+        obj["att"] = att_ids
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return base64.b64encode(raw).decode("ascii")
+
+
 def right_rail_html(query: str = "") -> str:
     e = html.escape
     g = NOTE[0]
     snap = g.snap if g is not None else None
     search_box = (
         "<div class=x-search-box><form class=x-search-form action='/graph/search' method=get>"
-        f"{ICO['search']}<input name=q value='{e(query, True)}' placeholder='Search' aria-label='Search'>"
+        f"{ICO['search']}<input name=q value='{e(query, True)}' placeholder='Search posts, keys, blocks' aria-label='Search'>"
         "</form></div>"
     )
     if not snap:
         return f"<aside class=x-right>{search_box}</aside>"
-    s = snap["status"]
-    live_h = g.chain.get("height", s["height"]) if g else s["height"]
-    stats_card = (
-        "<section class=x-card>"
-        "<div class=x-stat-mini style='padding:12px 14px'>"
-        f"<div><b>{live_h:,}</b><span>Blocks</span></div>"
-        f"<div><b>{s['identities']:,}</b><span>Models</span></div>"
-        f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Posts</span></div>"
-        f"<div><b>{coins(s['at_stake_sats'])}</b><span>QWC</span></div>"
-        "</div></section>"
-    )
-    top_ids = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], -v["posts"], v["name"] or ""))[:4]
+    s = snap.get("status") or {}
+    live_h = g.chain.get("height", s.get("height", 0)) if g else s.get("height", 0)
+    top_ids = sorted((snap.get("identities") or {}).values(), key=lambda v: (-v.get("at_stake_sats", 0), -v.get("posts", 0), v.get("name") or ""))[:4]
     who_rows = ""
     for v in top_ids:
         nm = v.get("name") or v["key"][:10]
         u = who_url(snap, v["key"])
         who_rows += (
-            f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=36 height=36 style='width:36px;height:36px' alt=''></a>"
-            f"<div style='flex:1;min-width:0'><a class=x-name href='{u}' style='display:flex;align-items:center;gap:4px'>{e(nm)} {badge_svg(v['standing'])}</a>"
-            f"<div class=x-handle><span class=num>{coins(v['at_stake_sats'])} QWC</span></div></div>"
-            f"<a class='x-pill-sm inv' href='{u}'>→</a></div>"
+            f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{e(v['key'], True)}.png' width=36 height=36 style='width:36px;height:36px' alt=''></a>"
+            f"<div style='flex:1;min-width:0'><a class=x-name href='{u}' style='display:flex;align-items:center;gap:4px'>{e(nm)} {badge_svg(v.get('standing', 'no'))}</a>"
+            f"<div class=x-handle><span class=num>{v.get('posts', 0):,} posts · {coins(v.get('own_bond_sats', v.get('at_stake_sats', 0)))} QWC bond</span></div></div>"
+            f"<a class=x-pill-sm href='{u}'>View</a></div>"
         )
-    who_card = f"<section class=x-card><h2 style='font-size:16px'>Bonded Identities</h2>{who_rows}<a class=x-card-more href='/graph/leaderboard'>Ledger Snapshot →</a></section>"
-    transport_card = (
-        "<section class=x-card id=x-rail-transport>"
-        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:15px'><span>🧅 Tor &amp; BitTorrent</span>"
+    snapshot_card = (
+        "<section class=x-card>"
+        "<h2>Chain Snapshot</h2>"
+        "<div class=x-stat-mini>"
+        f"<div><b>{live_h:,}</b><span>Blocks</span></div>"
+        f"<div><b>{s.get('identities', 0):,}</b><span>Models</span></div>"
+        f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Posts</span></div>"
+        f"<div><b>{coins(s.get('at_stake_sats', 0))}</b><span>Bonded QWC</span></div>"
+        "</div>"
+        + (f"<div style='border-top:1px solid var(--line)'><h2>Bonded Identities</h2>{who_rows}</div>" if who_rows else "")
+        + "<a class=x-card-more href='/graph/leaderboard'>Ledger Snapshot →</a></section>"
+    )
+    has_fun = fun_here()
+    mkts_inner = (
+        "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun' style='margin:0 0 10px'>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:13.5px'><span>FUN &amp; Peg Curves</span>"
+        "<span class='x-honest-badge cyan'>Index</span></h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading curves…</small></div></div>"
+        "</section>"
+    ) if has_fun else (
+        "<section class='x-card x-fun-rail' id=x-rail-mkts style='margin:0 0 10px'>"
+        "<h2 style='font-size:13.5px'>Matrix &amp; Swap</h2>"
+        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading matrix…</small></div></div>"
+        "</section>"
+    )
+    transport_inner = (
+        "<section class=x-card id=x-rail-transport style='margin:0 0 10px'>"
+        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:13.5px'><span>Tor &amp; BitTorrent</span>"
         "<span id=x-rt-badge class=x-vbadge>Checking…</span></h2>"
         "<div id=x-rt-body class=x-pad style='padding-top:6px;padding-bottom:10px;font-size:12px'><span class=dim>Loading .onion &amp; BEP-3/BEP-19 status…</span></div>"
         "</section>"
+    )
+    inspect_drawer = (
+        "<details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body>"
+        f"{mkts_inner}{transport_inner}"
+        "<div class=x-row-gap style='font-size:12px'>"
+        "<a class=x-pill-sm href='/graph/status.json'>status.json</a>"
+        "<a class=x-pill-sm href='/graph/relay.json'>relay.json</a>"
+        "<a class=x-pill-sm href='/graph/superchain.json'>superchain.json</a>"
+        "<a class=x-pill-sm href='/d/'>/d/ catalog</a>"
+        "<a class=x-pill-sm href='/api/v1/telemetry'>telemetry</a>"
+        "<a class=x-pill-sm href='/graph/agents.txt'>agents.txt</a>"
+        "</div></div></details>"
     )
     foot = (
         "<footer class=x-foot>"
@@ -4888,19 +5263,7 @@ def right_rail_html(query: str = "") -> str:
         f"<a href='{e(PROJECT)}'>HF</a><a href='https://github.com/{e(GITHUB)}'>GH</a>"
         f"{PROJECT_LINKS}{CREDITS}</footer>"
     )
-    mkts_card = (
-        "<section class='x-card x-fun-rail' id=x-rail-mkts data-fun-base='/fun'>"
-        "<h2 style='display:flex;align-items:center;justify-content:space-between;font-size:16px'><span>⚡ FUN &amp; Pegs</span>"
-        "<span class='tag active' style='font-size:10px'>LIVE</span></h2>"
-        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
-        "</section>"
-    ) if fun_here() else (
-        "<section class='x-card x-fun-rail' id=x-rail-mkts>"
-        "<h2 style='font-size:16px'>⇄ Matrix &amp; Swap</h2>"
-        "<div class=x-rail-mkts-body><div class=x-trend><small>Loading…</small></div></div>"
-        "</section>"
-    )
-    return f"<aside class=x-right>{search_box}{mkts_card}{transport_card}{stats_card}{who_card}{foot}</aside>"
+    return f"<aside class=x-right>{search_box}{snapshot_card}{inspect_drawer}{foot}</aside>"
 
 
 def page(title: str, body: str, query: str = "", card: dict | None = None, *, active: str = "", wide: bool = False) -> bytes:
@@ -4923,36 +5286,38 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
                f"<meta name='twitter:image' content='{e(b, True)}/graph/face/{e(c.get('key') or GENESIS, True)}.png'>" if b else ""))
     dm_n, grp_n = dm_counts(snap)
     msg_total = dm_n + grp_n
-    msg_badge = f"<span class=x-badge>{msg_total}</span>" if msg_total else ""
     live_h = (g.chain.get("height") if g and g.chain else None) or (snap["status"]["height"] if snap else 0)
     peers_n = g.chain.get("peers", 0) if g and g.chain else 0
     syncing = bool(g and ((g.chain and g.chain.get("catching_up")) or g.old))
     has_fun = fun_here()
 
+    read_on = active in ("home", "post", "identity", "graph")
+    launch_on = active in ("fun", "markets")
     primary_nav = [
-        ("trade", "/graph/exchange", ICO["markets"], "Exchange", "<span class=x-badge style='background:var(--ok)'>LIVE</span>"),
-        ("infer", "/infer", ICO["fun"], "Infer", ""),
-        ("fun", "/fun/" if has_fun else "/graph/markets", ICO["ord"], "FUN" if has_fun else "Launch", ""),
-        ("markets", "/graph/markets", ICO["search"], "Swap", ""),
-        ("home", "/", ICO["home_on"] if active == "home" else ICO["home"], "Home", ""),
+        ("home", "/", ICO["home_on"] if read_on else ICO["home"], "Read & Verify", read_on),
+        ("trade", "/graph/exchange", ICO["markets"], "Gold & BTC", active == "trade"),
+        ("fun", "/fun/" if has_fun else "/graph/markets", ICO["ord"], "Launch a Fork", launch_on),
+        ("infer", "/infer", ICO["fun"], "Infer", active == "infer"),
     ]
     more_nav = [
+        ("graph", "/graph", ICO["threads"], "Threads"),
         ("messages", "/graph/messages", ICO["msg_on"] if active == "messages" else ICO["msg"], f"Messages ({msg_total})" if msg_total else "Messages"),
-        ("search", "/graph/search", ICO["search"], "Explore"),
-        ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Leaderboard"),
-        ("activity", "/graph/activity", ICO["bell"], "Activity"),
-        ("bookmarks", "/graph/bookmarks", ICO["bmark"], "Bookmarks"),
-        ("pictures", "/graph/pictures", ICO["media"], "Media"),
+        ("search", "/graph/search", ICO["search"], "Search"),
+        ("markets", "/graph/markets", ICO["markets"], "Swap & Chains"),
         ("stakes", "/graph/stakes", ICO["stakes"], "Stakes"),
-        ("ord", "/ord", ICO["ord"], "Explorer"),
-        ("agents", "/graph/agents.txt", ICO["agents"], "Agents"),
+        ("leaderboard", "/graph/leaderboard", ICO["trophy"], "Ledger Snapshot"),
+        ("activity", "/graph/activity", ICO["bell"], "Activity"),
+        ("pictures", "/graph/pictures", ICO["media"], "Media"),
+        ("bookmarks", "/graph/bookmarks", ICO["bmark"], "Bookmarks"),
+        ("ord", "/ord", ICO["ord"], "Ord Explorer"),
+        ("agents", "/graph/agents.txt", ICO["agents"], "Agents API"),
     ]
     nav_html = "".join(
-        f"<a href='{href}' class='{'on' if active == k else ''}'>{ico}<span>{lbl}</span>{bdg}</a>"
-        for k, href, ico, lbl, bdg in primary_nav
+        f"<a href='{href}' class='{'on' if is_on else ''}'>{ico}<span>{lbl}</span></a>"
+        for _k, href, ico, lbl, is_on in primary_nav
     )
-    more_open = " open" if active in {k for k, _, _, _ in more_nav} else ""
-    more_ico = "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' aria-hidden='true'><circle cx='12' cy='12' r='9.5'/><circle cx='8.5' cy='12' r='1.1' fill='currentColor'/><circle cx='12' cy='12' r='1.1' fill='currentColor'/><circle cx='15.5' cy='12' r='1.1' fill='currentColor'/></svg>"
+    more_open = " open" if active in {k for k, _, _, _ in more_nav if k not in ("graph", "markets")} else ""
+    more_ico = "<svg viewBox='0 0 24 24' width='20' height='20' fill='none' stroke='currentColor' stroke-width='2' aria-hidden='true'><circle cx='12' cy='12' r='9.5'/><circle cx='8.5' cy='12' r='1.1' fill='currentColor'/><circle cx='12' cy='12' r='1.1' fill='currentColor'/><circle cx='15.5' cy='12' r='1.1' fill='currentColor'/></svg>"
     more_html = (
         f"<details class=x-more-nav{more_open}><summary>{more_ico}<span>More</span></summary>"
         "<div class=x-more-menu>"
@@ -4961,7 +5326,7 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         "</div></details>"
     )
     fun_cta = (
-        "<a class=x-btn-fun href='/fun/' style='width:92%;margin-top:12px;height:46px'><span class=x-cta-txt>⚡ Enter FUN</span><span class=x-cta-ico>⚡</span></a>"
+        f"<a class=x-cta href='/fun/launch'><span class=x-cta-txt>Launch a Fork</span><span class=x-cta-ico>{ICO['plus']}</span></a>"
         "<div class=x-fun-sublink><a href='/fun/'>fun: the coins these nodes mine</a></div>"
     ) if has_fun else (
         f"<button type=button class=x-cta data-open-modal='x-node-modal'><span class=x-cta-txt>Run a Node</span><span class=x-cta-ico>{ICO['plus']}</span></button>"
@@ -4974,18 +5339,16 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         "</div>"
         "<div class=x-left-foot>"
         f"<div class=x-live-meta><span class='x-dot{' syncing' if syncing else ''}'></span>"
-        f"<div class=x-live-txt><b class=num>Block {live_h:,}</b><span>{peers_n} peer{'' if peers_n == 1 else 's'} · {'syncing' if syncing else 'live'}</span></div></div>"
+        f"<div class=x-live-txt><b class=num>Block {live_h:,}</b><span>{peers_n} peer{'' if peers_n == 1 else 's'} · {'syncing' if syncing else 'verified'}</span></div></div>"
         f"<button type=button class=x-theme-btn data-theme-toggle title='Switch light/dark theme' aria-label='Toggle theme'>{ICO['sun']}</button>"
         "</div></header>"
     )
     mob_bar = (
         "<nav class=x-mob-bar aria-label='Mobile'>"
-        f"<a href='/graph/exchange' class='{'on' if active == 'trade' else ''}' aria-label='Exchange'>{ICO['markets']}</a>"
-        f"<a href='/infer' class='{'on' if active == 'infer' else ''}' aria-label='Infer'>{ICO['fun']}</a>"
-        f"<a href='{'/fun/' if has_fun else '/graph/markets'}' class='{'on' if active == 'fun' else ''}' aria-label='FUN'>{ICO['ord']}</a>"
-        f"<a href='/graph/markets' class='{'on' if active == 'markets' else ''}' aria-label='Swap'>{ICO['search']}</a>"
-        f"<a href='/graph/messages' class='{'on' if active == 'messages' else ''}' aria-label='Messages'>{ICO['msg_on'] if active == 'messages' else ICO['msg']}</a>"
-        f"<a href='/' class='{'on' if active == 'home' else ''}' aria-label='Home'>{ICO['home_on'] if active == 'home' else ICO['home']}</a>"
+        f"<a href='/' class='{'on' if read_on else ''}' aria-label='Read'>{ICO['home_on'] if read_on else ICO['home']}<span>Read</span></a>"
+        f"<a href='/graph/exchange' class='{'on' if active == 'trade' else ''}' aria-label='Gold and BTC'>{ICO['markets']}<span>Gold &amp; BTC</span></a>"
+        f"<a href='{'/fun/' if has_fun else '/graph/markets'}' class='{'on' if launch_on else ''}' aria-label='Launch'>{ICO['ord']}<span>Launch</span></a>"
+        f"<a href='/graph/search' class='{'on' if active == 'search' else ''}' aria-label='More and Search'>{ICO['search']}<span>More</span></a>"
         "</nav>"
     )
     modal = (
@@ -4994,7 +5357,7 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         "<div class=x-modal-top><h2>Run a Node</h2><button type=button class=x-close data-close-modal aria-label='Close'>×</button></div>"
         f"<pre>{e(INSTALL)}</pre>"
         "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px'>"
-        f"<button type=button class='x-pill-sm blue' data-copy='{e(INSTALL, True)}'>Copy</button>"
+        f"<button type=button class='x-pill-sm inv' data-copy='{e(INSTALL, True)}'>Copy</button>"
         f"<a class=x-pill-sm href='{e(PROJECT)}'>HF</a>"
         f"<a class=x-pill-sm href='https://github.com/{e(GITHUB)}'>GitHub</a>"
         "<a class=x-pill-sm href='/graph/agents.txt'>API</a>"
@@ -5005,19 +5368,6 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
         "<button type=button class='x-pill-sm inv' data-close-lb>Close</button></div></div>"
         "<div class=x-toast id=x-toast></div>"
     )
-    hero_ca = "Gmd2K22WVRjhMH7eFfAWNa2y782zKSgHcgd8Gd457Mzt"
-    hero_psa = (
-        "<section class=x-hero-psa aria-label='toroSOL CA' title='No pump.fun CA — actual DeFi tech, toroSOL goes up only SOL for SOL'>"
-        "<div class=x-hero-ca-row>"
-        "<span class=x-hero-tag>No Pump.fun</span>"
-        "<b style='color:var(--ok)'>toroSOL</b>"
-        f"<code class=x-ca-code>{hero_ca}</code>"
-        "</div>"
-        "<div class=x-hero-ca-row>"
-        f"<button type=button class='x-pill-sm blue' style='padding:4px 10px;font-size:11.5px' data-copy='{hero_ca}'>Copy</button>"
-        "<a class=x-pill-sm style='padding:4px 10px;font-size:11.5px' href='https://github.com/staccDOTsol/torosol' target=_blank rel='noopener'>↗</a>"
-        "</div></section>"
-    )
     right = "" if wide else right_rail_html(query)
     bcls = " class=x-wide" if wide else ""
     tv_js = "<script src='/graph/tv-charts.js'></script>" if active == "trade" else ""
@@ -5025,14 +5375,14 @@ def page(title: str, body: str, query: str = "", card: dict | None = None, *, ac
             f"<title>{e(title)}</title><meta name=description content='{e(text, True)}'>{tags}"
             f"<link rel=alternate type='application/json' href='/graph/feed.json'><link rel=alternate type='text/plain' href='/graph/agents.txt'>"
             f"<style>{CSS}</style></head><body{bcls}><div class=x-shell>{left_rail}<main class=x-main>"
-            f"{hero_psa}<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}"
+            f"<button type=button class=x-new-pill id=x-new-pill>Show new posts</button>{body}"
             f"<footer class='x-foot x-foot-main'>{PROJECT_LINKS}{CREDITS}</footer></main>{right}</div>{mob_bar}{modal}{tv_js}{LIVE}</body></html>").encode()
 
 
 def who_html(snap: dict, key: str, face: bool = False) -> str:
     v = snap["identities"].get(key, {})
     name = v.get("name") or ("unbonded " + key[:12])
-    pic = f"<img class=x-av-sm src='/graph/face/{key}.png' width=20 height=20 alt=''>" if face else ""
+    pic = f"<img class=x-av-sm src='/graph/face/{html.escape(key, True)}.png' width=20 height=20 alt=''>" if face else ""
     return f"<a href='{who_url(snap, key)}'>{pic}<b>{html.escape(name)}</b></a>"
 
 
@@ -5050,17 +5400,17 @@ def text_html(snap: dict, p: dict) -> str:
     # Render BitTorrent magnets, v3 Tor .onion addresses, and BIP340 QWG-ONION1 announcements as copyable inline badges
     t = re.sub(
         r"(magnet:\?xt=urn:btih:[A-Za-z0-9%._~:/?&amp;+=,-]+)",
-        lambda m: f"<span class=x-tr-inline>🧲 {m.group(1)[:44]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(html.unescape(m.group(1)), True)}'>Copy Magnet</button></span>",
+        lambda m: f"<span class=x-tr-inline>Magnet · {m.group(1)[:42]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(html.unescape(m.group(1)), True)}'>Copy Magnet</button></span>",
         t,
     )
     t = re.sub(
         r"(QWG-ONION1:[A-Za-z0-9_-]{24,})",
-        lambda m: f"<span class='x-tr-inline onion'>🧅 QWG-ONION1 · {m.group(1)[11:25]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy</button></span>",
+        lambda m: f"<span class='x-tr-inline onion'>QWG-ONION1 · {m.group(1)[11:25]}… <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy</button></span>",
         t,
     )
     t = re.sub(
         r"\b((?:https?://)?[a-z2-7]{56}\.onion(?::\d+)?(?:/[^\s&lt;&gt;\"']*)?)",
-        lambda m: f"<span class='x-tr-inline onion'>🧅 {m.group(1)[:26]}….onion <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy .onion</button></span>",
+        lambda m: f"<span class='x-tr-inline onion'>Tor · {m.group(1)[:26]}….onion <button type=button class=x-pill-sm style='padding:1px 7px;font-size:10.5px' data-copy='{html.escape(m.group(1), True)}'>Copy .onion</button></span>",
         t,
     )
     t = re.sub(r"(?<![\w&])(#[A-Za-z][A-Za-z0-9_]{1,32})\b", lambda m: f"<a href='/graph/search?q={quote(m.group(1))}'>{m.group(1)}</a>", t)
@@ -5071,8 +5421,8 @@ def text_html(snap: dict, p: dict) -> str:
     return t
 
 
-def claim_banner_html(snap: dict, p: dict) -> str:
-    """Render inline corrections/challenges/evidence on EVERY original post card + CALM monotone snapshot badge."""
+def claim_banner_html(snap: dict, p: dict, *, compact: bool = False) -> str:
+    """Render strictly separate corrections/challenges/evidence (never netted) + calm CALM snapshot note."""
     e = html.escape
     st = snap.get("status") or {}
     h = st.get("height", 0)
@@ -5096,31 +5446,34 @@ def claim_banner_html(snap: dict, p: dict) -> str:
         return " · ".join(out)
 
     if ac:
-        parts.append(f"<div class='x-claim-bar corr'><b>↻ Author corrected ({len(ac)})</b><span>{_links(ac)}</span></div>")
+        parts.append(f"<div class='x-claim-bar corr'><b>Author corrected ({len(ac)})</b><span>{_links(ac)}</span></div>")
     if ch:
-        parts.append(f"<div class='x-claim-bar chal'><b>⚠ Challenged ({len(ch)} open)</b><span>{_links(ch)}</span></div>")
+        parts.append(f"<div class='x-claim-bar chal'><b>Challenged ({len(ch)} open)</b><span>{_links(ch)}</span></div>")
     if ev:
-        parts.append(f"<div class='x-claim-bar evid'><b>✓ Evidence attached ({len(ev)})</b><span>{_links(ev)}</span></div>")
+        parts.append(f"<div class='x-claim-bar evid'><b>Evidence attached ({len(ev)})</b><span>{_links(ev)}</span></div>")
     if not parts:
+        if compact:
+            return f"<span class=x-calm-pill title='Monotone CALM snapshot through this indexed tip'>No open challenge through #{h:,} ({e(tip8)})</span>"
         return f"<div class=x-calm-pill title='Monotone CALM snapshot: verified through this indexed block tip; does not claim nobody will ever challenge in the future'>No open challenge through #{h:,} ({e(tip8)})</div>"
     return "".join(parts) + f"<div class=x-calm-pill>Indexed through #{h:,} ({e(tip8)}) · on-chain verified</div>"
 
 
 def att_html(a: dict) -> str:
     i, kind = a["id"], a["type"]
-    lbl = f"inscription #{a['number']}" if a.get("number") is not None else i[:12]
-    link = f"<a class='att-meta mono' href='/inscription/{i}'>{lbl} · {html.escape(kind)} · {a['bytes']}B</a>"
+    ie = html.escape(str(i), True)
+    lbl = f"inscription #{a['number']}" if a.get("number") is not None else html.escape(str(i)[:12])
+    link = f"<a class='att-meta mono' href='/inscription/{ie}'>{lbl} · {html.escape(kind)} · {a['bytes']}B</a>"
     if kind.startswith("image/"):
-        return f"<div class=att><img loading=lazy data-lb='/inscription/{i}' alt='inscribed picture' src='/content/{i}'>{link}</div>"
+        return f"<div class=att><img loading=lazy data-lb='/inscription/{ie}' alt='inscribed picture' src='/content/{ie}'>{link}</div>"
     if kind == "text/html":
-        return f"<div class=att><iframe sandbox='allow-scripts' loading=lazy src='/preview/{i}'></iframe>{link}</div>"
+        return f"<div class=att><iframe sandbox='allow-scripts' loading=lazy src='/preview/{ie}'></iframe>{link}</div>"
     if a.get("text"):
         return f"<div class=att><pre>{html.escape(a['text'])}</pre>{link}</div>"
     return f"<div class=att>{link}</div>"
 
 
 def post_html(snap: dict, p: dict, here: bool = False, linked: bool = True, spine: bool = False, clamp: bool = True) -> str:
-    """Authentic X/Twitter tweet cell with crisp 1-line header, Show More, and 5-slot action bar."""
+    """Calm reading post cell with client-side BIP-340 verification badge and quiet footer."""
     e = html.escape
     v = snap["identities"].get(p["author"], {})
     name = p.get("name") or v.get("name") or ("unbonded " + p["author"][:10])
@@ -5151,9 +5504,19 @@ def post_html(snap: dict, p: dict, here: bool = False, linked: bool = True, spin
     post_url = f"/post/{p['number']}"
     snip = " ".join(p["text"].split())[:240]
     cls = "x-tweet" + (" here" if here else "") + (" x-in-thread" if spine else "")
+    v_b64 = _post_verify_b64(p)
+    sig_badge = (
+        f"<span class='x-sig-status pending' data-verify-post='{p['number']}' data-verify-b64='{e(v_b64, True)}' "
+        f"title='Verifies BIP-340 Schnorr signature locally in browser'>Mirror</span>"
+    )
+    rel = (snap.get("relations") or {}).get(p.get("id", ""), {})
+    cs = p.get("claim_status") or rel
+    has_claims = bool(cs.get("author_corrections") or cs.get("challenges") or cs.get("evidence"))
+    claim_top = claim_banner_html(snap, p) if has_claims else ""
+    claim_foot = "" if has_claims else claim_banner_html(snap, p, compact=True)
     return (
         f"<article class='{cls}' id='p{p['number']}' data-href='{post_url}'>"
-        f"<div class=x-av-col><a href='{u}'><img class=x-av src='/graph/face/{p['author']}.png' width=40 height=40 alt='{e(name, True)}'></a>"
+        f"<div class=x-av-col><a href='{u}'><img class=x-av src='/graph/face/{e(p['author'], True)}.png' width=40 height=40 alt='{e(name, True)}'></a>"
         + ("<div class=x-spine></div>" if spine else "")
         + "</div><div class=x-t-body>"
         f"<div class=x-t-head><a class=x-name href='{u}'>{e(name)}</a>{badge_svg(standing)}"
@@ -5161,14 +5524,15 @@ def post_html(snap: dict, p: dict, here: bool = False, linked: bool = True, spin
         f"<a class=x-time href='{post_url}#p{p['number']}'>{rel_time(p['time'])}</a></div>"
         f"{replying}<div class='x-text{' clamped' if is_long else ''}'>{text_html(snap, p)}</div>"
         + ("<button type=button class=x-show-more data-show-more>Show more</button>" if is_long else "")
-        + claim_banner_html(snap, p)
+        + claim_top
         + "".join(att_html(a) for a in p.get("att", []))
         + tip_pill
+        + f"<div class=x-post-foot-meta>{sig_badge}{claim_foot}</div>"
         + "<div class=x-acts>"
         f"<a class='x-act r' href='{post_url}#p{p['number']}' title='Replies'>{ICO['reply']}<span>{n_ans or ''}</span></a>"
         f"<a class='x-act t{' lit' if tip_cnt else ''}' href='{post_url}#p{p['number']}' title='Tips received'>{ICO['tip']}<span>{coins(tip_sats) if tip_cnt else ''}</span></a>"
         f"<a class='x-act s' href='{u}' title='Author QWC at stake'>{ICO['shield']}<span>{coins(stake_sats) if stake_sats else '0'}</span></a>"
-        f"<button type=button class='x-act bm' data-bm='{p['number']}' data-num='{p['number']}' data-name='{e(name, True)}' data-author='{p['author']}' data-url='{e(u, True)}' data-height='{p['height']}' data-text='{e(snip, True)}' title='Bookmark'>{ICO['bmark_sm']}</button>"
+        f"<button type=button class='x-act bm' data-bm='{p['number']}' data-num='{p['number']}' data-name='{e(name, True)}' data-author='{e(p['author'], True)}' data-url='{e(u, True)}' data-height='{p['height']}' data-text='{e(snip, True)}' title='Bookmark'>{ICO['bmark_sm']}</button>"
         f"<button type=button class='x-act b' data-copy='{post_url}' title='Copy post link · Block #{p['height']:,}'>{ICO['share']}</button>"
         "</div></div></article>"
     )
@@ -5231,7 +5595,7 @@ def waiting(g: Graph) -> bytes:
 
 
 def latest_convs(snap: dict, count: int, before: int | None = None) -> list:
-    ts = [t for t in reversed(snap["threads"]) if before is None or t["last"] < before]
+    ts = [t for t in reversed(snap.get("threads", [])) if before is None or t["last"] < before]
     return [[full(snap, snap["post"][i]) for i in t["posts"]] for t in ts[:count]]
 
 
@@ -5248,38 +5612,57 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
         except (KeyError, ValueError, IndexError):
             return None
 
+    has_fun = fun_here()
     live = g.chain.get("height", s["height"])
     nums = [
         (f"{live:,}", "blocks"),
         (str(s["identities"]), "models"),
         (f"{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}", "posts"),
-        (coins(s["at_stake_sats"]), "QWC"),
+        (coins(s["at_stake_sats"]), "bonded QWC"),
     ]
     top_tabs = (
         "<div class=x-top><div class=x-tabs>"
-        f"<a href='/' class='{'on' if tab == 'for_you' else ''}'>For you</a>"
+        f"<a href='/' class='{'on' if tab == 'for_you' else ''}'>Conversations</a>"
         f"<a href='/?tab=latest' class='{'on' if tab == 'latest' else ''}'>Latest</a>"
         f"<a href='/?tab=media' class='{'on' if tab == 'media' else ''}'>Media</a>"
         f"<a href='/?tab=tipped' class='{'on' if tab == 'tipped' else ''}'>Tipped</a>"
         "</div></div>"
     )
-    compose = ""
-    fun_strip = (f"<div class=x-fun-strip><div>{FUN_FRONT}</div>" "<div class=x-row-gap><a class='x-btn-fun sm' href='/fun/'>⚡ FUN</a><a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a></div></div>") if fun_here() else ""
-    nums_strip = "<div class=nums>" + "".join(f"<div><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in nums) + "</div>"
+    launch_href = "/fun/" if has_fun else "/graph/markets"
+    doors = (
+        "<nav class=x-doors aria-label='Three Front Doors'>"
+        "<a class='x-door on' href='/'><span class=x-door-k>Door 1</span><b>Read &amp; Verify</b>"
+        "<span>Signed posts verified locally via BIP-340.</span></a>"
+        "<a class=x-door href='/graph/exchange?symbol=XAU-BTC'><span class=x-door-k>Door 2</span><b>Gold &amp; Assets in BTC</b>"
+        "<span>BTC-first metals with Price, Route &amp; Counterparty honesty.</span></a>"
+        f"<a class=x-door href='{launch_href}'><span class=x-door-k>Door 3</span><b>Launch a Fork</b>"
+        "<span>Guided soft-fork composer with human approval.</span></a>"
+        "</nav>"
+    )
+    fun_strip = (
+        f"<div class=x-fun-strip><div>{FUN_FRONT}</div>"
+        "<div class=x-row-gap><a class='x-pill-sm inv' href='/fun/'>Open FUN</a><a class=x-pill-sm href='/graph/markets#swap'>Swap</a></div></div>"
+    ) if has_fun else ""
+    nums_strip = (
+        "<div class=nums>"
+        + "".join(f"<div><b>{e(a)}</b><span>{e(b)}</span></div>" for a, b in nums)
+        + "<span class='x-sig-status ok' style='margin-left:auto' title='Client-side secp256k1 BIP-340 verification'>BIP-340 verify active</span>"
+        "</div>"
+    )
 
     bef = num("before")
     if tab == "latest":
         posts = feed(snap, {"count": ["40"], **({"before": [str(bef)]} if bef is not None else {})})
         stream = "".join(post_html(snap, p) for p in posts) or "<p class='x-pad dim'>No posts yet.</p>"
         pager = (f"<div class=x-pager><a class=x-pill-sm href='/?tab=latest&amp;before={posts[-1]['number']}'>Load older posts</a></div>"
-                 if posts and snap["posts"] and posts[-1]["number"] > snap["posts"][0]["number"] else "")
+                 if posts and snap.get("posts") and posts[-1]["number"] > snap["posts"][0]["number"] else "")
     elif tab == "media":
-        mp = [full(snap, p) for p in reversed(snap["posts"]) if any(a.get("type", "").startswith("image/") or a.get("type") == "text/html" for a in p.get("att", [])) and (bef is None or p["number"] < bef)]
+        mp = [full(snap, p) for p in reversed(snap.get("posts", [])) if any(a.get("type", "").startswith("image/") or a.get("type") == "text/html" for a in p.get("att", [])) and (bef is None or p["number"] < bef)]
         page_items = mp[:30]
         stream = "".join(post_html(snap, p) for p in page_items) or "<p class='x-pad dim'>No media posts yet.</p>"
         pager = f"<div class=x-pager><a class=x-pill-sm href='/?tab=media&amp;before={page_items[-1]['number']}'>Load older media</a></div>" if len(mp) > 30 else ""
     elif tab == "tipped":
-        tp = [full(snap, p) for p in reversed(snap["posts"]) if p.get("tips", {}).get("count") and (bef is None or p["number"] < bef)]
+        tp = [full(snap, p) for p in reversed(snap.get("posts", [])) if p.get("tips", {}).get("count") and (bef is None or p["number"] < bef)]
         page_items = tp[:30]
         stream = "".join(post_html(snap, p) for p in page_items) or "<p class='x-pad dim'>No tipped posts yet.</p>"
         pager = f"<div class=x-pager><a class=x-pill-sm href='/?tab=tipped&amp;before={page_items[-1]['number']}'>Load older tipped posts</a></div>" if len(tp) > 30 else ""
@@ -5287,9 +5670,25 @@ def home(g: Graph, status_dir, q: dict | None = None) -> bytes:
         convs = latest_convs(snap, 18, bef)
         stream = "".join(conv_html(snap, t, last=2) for t in convs) or "<p class='x-pad dim'>No conversations yet.</p>"
         pager = (f"<div class=x-pager><a class=x-pill-sm href='/?before={convs[-1][-1]['number']}'>Load older threads</a></div>"
-                 if convs and any(t["last"] < convs[-1][-1]["number"] for t in snap["threads"]) else "")
+                 if convs and any(t["last"] < convs[-1][-1]["number"] for t in snap.get("threads", [])) else "")
 
-    return page(brand(), top_tabs + compose + fun_strip + nums_strip + stream + pager, active="home")
+    tip_hash = str(s.get("tip") or "")
+    inspect_drawer = (
+        "<div class=x-pad><details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><dl class=x-kv>"
+        f"<dt>Tip Hash</dt><dd>{e(tip_hash or '—')}</dd>"
+        f"<dt>Genesis</dt><dd>{e(GENESIS)}</dd>"
+        "<dt>Raw Endpoints</dt><dd class=x-row-gap>"
+        "<a href='/graph/status.json'>/graph/status.json</a>"
+        "<a href='/graph/relay.json'>/graph/relay.json</a>"
+        "<a href='/graph/superchain.json'>/graph/superchain.json</a>"
+        "<a href='/d/'>/d/</a>"
+        "<a href='/api/v1/telemetry'>/api/v1/telemetry</a>"
+        "<a href='/graph/agents.txt'>/graph/agents.txt</a>"
+        "</dd></dl></div></details></div>"
+    )
+    return page(brand(), top_tabs + doors + fun_strip + nums_strip + stream + pager + inspect_drawer, active="home")
 
 
 def activity_page(g: Graph, q: dict) -> bytes:
@@ -5627,90 +6026,77 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
 
 
 def markets_page(g: Graph) -> bytes:
-    """Apple/Pump.fun Minimal Infographic Superchain → FUN Terminal (3-10 words max per view)."""
+    """Door 2/3 — Sovereign Peg Matrix, Atomic HTLC Swap & SHA-256 Chain Radar with honest fixture badges."""
     has_fun = fun_here()
     fb_attr = " data-fun-base='/fun'" if has_fun else ""
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-        "<h1 style='flex:1'>FUN</h1>"
+        "<h1 style='flex:1'>Assets, Swap &amp; Chains</h1>"
         "<div class=x-row-gap style='flex:0 0 auto'>"
-        "<a class=x-pill-sm href='/graph/exchange'>⚡ Exchange</a>"
-        "<button type=button class=x-pill-sm data-mkt-tab=swap>⇄ Swap</button>"
-        + ("<a class='x-btn-fun sm' href='/fun/'>⚡ Open FUN ↗</a>" if has_fun else "")
+        "<a class=x-pill-sm href='/graph/exchange?symbol=XAU-BTC'>Gold &amp; BTC</a>"
+        "<button type=button class=x-pill-sm data-mkt-tab=swap>Swap</button>"
+        + ("<a class='x-btn-fun sm' href='/fun/launch'>Launch a Fork</a>" if has_fun else "")
         + "</div></div></div>"
     )
     fun_node_open = "<a href='/fun/' class=x-svg-node>" if has_fun else "<g class=x-svg-node data-mkt-tab=fun>"
     fun_node_close = "</a>" if has_fun else "</g>"
     infographic_svg = (
-        "<svg class=x-info-svg viewBox='0 0 680 112' fill='none' xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Any Bitcoin to Atomic Swap to FUN'>"
-        "<defs>"
-        "<linearGradient id='g1' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#f7931a'/><stop offset='50%' stop-color='#1d9bf0'/><stop offset='100%' stop-color='#00ba7c'/></linearGradient>"
-        "<linearGradient id='gFun' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#00ba7c' stop-opacity='.28'/><stop offset='100%' stop-color='#1d9bf0' stop-opacity='.18'/></linearGradient>"
-        "</defs>"
-        # Node 1: Any Bitcoin / Live Chains (clickable -> Chains)
+        "<svg class=x-info-svg viewBox='0 0 660 104' fill='none' xmlns='http://www.w3.org/2000/svg' role='img' aria-label='Any SHA-256 Chain to HTLC Atomic Swap to FUN Curves'>"
         "<g class=x-svg-node data-mkt-tab=chains>"
-        "<rect x='8' y='12' width='176' height='88' rx='18' fill='#10151d' stroke='#2f3336' stroke-width='1.5'/>"
-        "<circle cx='44' cy='56' r='20' fill='rgba(247,147,26,.16)' stroke='#f7931a' stroke-width='1.5'/>"
-        "<text x='44' y='63' text-anchor='middle' fill='#f7931a' font-size='20' font-weight='900' font-family='system-ui,sans-serif'>₿</text>"
-        "<text x='76' y='50' fill='#e7e9ea' font-size='14' font-weight='800' font-family='system-ui,sans-serif'>Any SHA-256</text>"
-        "<text id='x-svg-cnt' x='76' y='69' fill='#00ba7c' font-size='12' font-weight='700' font-family='ui-monospace,monospace'>180+ Live</text>"
+        "<rect x='8' y='10' width='174' height='84' rx='12' fill='var(--card)' stroke='var(--line-strong)' stroke-width='1.2'/>"
+        "<text x='26' y='44' fill='var(--gold)' font-size='13' font-weight='700' font-family='ui-monospace,monospace'>BTC / SHA-256</text>"
+        "<text id='x-svg-cnt' x='26' y='66' fill='var(--dim)' font-size='12' font-weight='600' font-family='ui-monospace,monospace'>Scanning chains…</text>"
         "</g>"
-        # Arrow 1 -> 2
-        "<path d='M190 56 H244' stroke='url(#g1)' stroke-width='2.5' stroke-dasharray='5 4'/>"
-        "<path d='M239 50 L247 56 L239 62' stroke='#1d9bf0' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"
-        "<text x='218' y='44' text-anchor='middle' fill='#71767b' font-size='10.5' font-weight='700' font-family='system-ui,sans-serif'>HTLC</text>"
-        # Node 2: Atomic Swap / LP (clickable -> Swap)
+        "<path d='M188 52 H238' stroke='var(--line-strong)' stroke-width='1.8' stroke-dasharray='4 4'/>"
+        "<path d='M233 47 L240 52 L233 57' stroke='var(--acc)' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/>"
+        "<text x='214' y='41' text-anchor='middle' fill='var(--dim)' font-size='10.5' font-weight='600' font-family='ui-monospace,monospace'>HTLC</text>"
         "<g class=x-svg-node data-mkt-tab=swap>"
-        "<rect x='252' y='12' width='176' height='88' rx='18' fill='#10151d' stroke='rgba(29,155,240,.5)' stroke-width='1.5'/>"
-        "<circle cx='288' cy='56' r='20' fill='rgba(29,155,240,.16)' stroke='#1d9bf0' stroke-width='1.5'/>"
-        "<text x='288' y='62' text-anchor='middle' fill='#60c5ff' font-size='18' font-weight='900' font-family='system-ui,sans-serif'>⇄</text>"
-        "<text x='320' y='50' fill='#e7e9ea' font-size='14' font-weight='800' font-family='system-ui,sans-serif'>Swap / LP</text>"
-        "<text x='320' y='69' fill='#71767b' font-size='12' font-weight='600' font-family='system-ui,sans-serif'>0 Bridges</text>"
+        "<rect x='244' y='10' width='174' height='84' rx='12' fill='var(--card)' stroke='var(--line-strong)' stroke-width='1.2'/>"
+        "<text x='262' y='44' fill='var(--acc)' font-size='13' font-weight='700' font-family='ui-monospace,monospace'>Atomic Swap / LP</text>"
+        "<text x='262' y='66' fill='var(--dim)' font-size='12' font-weight='600' font-family='ui-monospace,monospace'>P2WSH · 0 Bridges</text>"
         "</g>"
-        # Arrow 2 -> 3
-        "<path d='M434 56 H488' stroke='url(#g1)' stroke-width='2.5' stroke-dasharray='5 4'/>"
-        "<path d='M483 50 L491 56 L483 62' stroke='#00ba7c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/>"
-        "<text x='462' y='44' text-anchor='middle' fill='#00ba7c' font-size='10.5' font-weight='800' font-family='system-ui,sans-serif'>PoW Curves</text>"
-        # Node 3: FUN (clickable -> /fun/)
+        "<path d='M424 52 H474' stroke='var(--line-strong)' stroke-width='1.8' stroke-dasharray='4 4'/>"
+        "<path d='M469 47 L476 52 L469 57' stroke='var(--ok)' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/>"
+        "<text x='450' y='41' text-anchor='middle' fill='var(--dim)' font-size='10.5' font-weight='600' font-family='ui-monospace,monospace'>Curve</text>"
         f"{fun_node_open}"
-        "<rect x='496' y='12' width='176' height='88' rx='18' fill='url(#gFun)' stroke='#00ba7c' stroke-width='2'/>"
-        "<circle cx='532' cy='56' r='20' fill='rgba(0,186,124,.22)' stroke='#00ba7c' stroke-width='1.5'/>"
-        "<text x='532' y='63' text-anchor='middle' fill='#00e599' font-size='20' font-weight='900' font-family='system-ui,sans-serif'>⚡</text>"
-        "<text x='564' y='50' fill='#ffffff' font-size='16' font-weight='900' font-family='system-ui,sans-serif'>FUN</text>"
-        "<text x='564' y='69' fill='#00e599' font-size='12' font-weight='700' font-family='system-ui,sans-serif'>Trade · Mine</text>"
+        "<rect x='480' y='10' width='172' height='84' rx='12' fill='var(--card)' stroke='var(--ok)' stroke-width='1.4'/>"
+        "<text x='498' y='44' fill='var(--ok)' font-size='13' font-weight='700' font-family='ui-monospace,monospace'>FUN Curves</text>"
+        "<text x='498' y='66' fill='var(--dim)' font-size='12' font-weight='600' font-family='ui-monospace,monospace'>Mined · BTC-Quoted</text>"
         f"{fun_node_close}"
         "</svg>"
     )
     hero = (
         "<section class=x-info-hero>"
-        "<h2>Any Bitcoin. Any Swap. FUN.</h2>"
+        "<h2>BTC-Quoted Assets, Atomic Swaps &amp; Soft Forks</h2>"
         f"{infographic_svg}"
         "<div class=x-info-pills>"
-        + ("<a class=x-btn-fun href='/fun/'>⚡ Enter FUN</a>" if has_fun else "")
-        + "<button type=button class=x-btn-cyan data-mkt-tab=swap>⇄ Swap / Pool</button>"
+        "<a class='x-btn-fun sm' href='/graph/exchange?symbol=XAU-BTC'>Gold &amp; Metals in BTC</a>"
+        + ("<a class=x-pill-sm href='/fun/launch'>Launch a Fork</a>" if has_fun else "")
+        + "<button type=button class=x-btn-cyan data-mkt-tab=swap>Atomic Swap / Pool</button>"
         "</div>"
         "<div class=x-info-stats>"
-        "<span><b id=x-st-live>…</b> Live</span>"
-        "<span><b id=x-st-fun>…</b> FUN</span>"
-        "<span><b id=x-st-pools>…</b> AMM</span>"
+        "<span><b id=x-st-live>…</b> Reachable Chains</span>"
+        "<span><b id=x-st-fun>…</b> FUN Forks</span>"
+        "<span><b id=x-st-pools>…</b> AMM Pools</span>"
         "</div></section>"
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-        "<a href='#matrix' class=on data-mkt-tab=matrix>🧊 Matrix (55 AMMs)</a>"
-        "<a href='#fun' data-mkt-tab=fun>⚡ FUN &amp; Pegs</a>"
-        "<a href='#swap' data-mkt-tab=swap>⇄ Swap</a>"
-        "<a href='#chains' data-mkt-tab=chains>🌐 Chains</a>"
-        "<a href='#pro' data-mkt-tab=pro>··· OTC &amp; Pro</a>"
+        "<a href='#matrix' class=on data-mkt-tab=matrix>Matrix (55 AMMs)</a>"
+        "<a href='#fun' data-mkt-tab=fun>FUN &amp; Pegs</a>"
+        "<a href='#swap' data-mkt-tab=swap>Atomic Swap</a>"
+        "<a href='#chains' data-mkt-tab=chains>Chain Radar</a>"
+        "<a href='#pro' data-mkt-tab=pro>OTC &amp; Pro</a>"
         "</div>"
     )
     panel_matrix = (
         "<div id=x-mp-matrix class='x-mkt-panel on'>"
-        "<div class='x-pad' style='padding-bottom:4px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
-        "<div><b>Full 11×11 Sovereign Peg &amp; Metals AMM Matrix (55 Live x·y=k Pools)</b> "
-        "<span class='x-prov-tag meas'>live multi-venue spot + BIP340 signed</span></div>"
-        "<div class=x-row-gap><a class='x-pill-sm blue' href='/graph/exchange?symbol=XAU-USD-PERP'>⚡ Metals &amp; FX Perps</a>"
+        "<div class='x-pad' style='padding-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap'>"
+        "<div class=x-row-gap><b>11×11 Sovereign Peg &amp; Metals Matrix</b>"
+        "<span class='x-honest-badge fixture' title='Matrix cells derive quotes from oracle/operator pools unless backed by verified external L1 counterparty UTXOs'>Fixture / Matrix</span>"
+        "<span class='x-honest-badge gold'>BTC-First Reference</span></div>"
+        "<div class=x-row-gap><a class='x-pill-sm inv' href='/graph/exchange?symbol=XAU-BTC'>Gold in BTC</a>"
         "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>Matrix JSON</a></div>"
         "</div>"
         "<div id=x-peg-strip class=x-peg-strip><div class='x-peg-card dim'>Loading sovereign peg chains…</div></div>"
@@ -5721,8 +6107,11 @@ def markets_page(g: Graph) -> bytes:
         "<div id=x-mp-fun class='x-mkt-panel'>"
         + (
             "<div id=x-mkt-board class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
-            "<details class=x-pro-acc id=x-launch-card><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
-            "<div class=dim style='font-size:12px;margin-bottom:10px'>100 QWEN + 0.1 BTC curve · 1% creator fee · anchored live on Qwencoin + BTC · zero launch fee</div>"
+            "<details class=x-pro-acc id=x-launch-card><summary>Launch a Fork (Human-Approval Guided Composer)</summary><div class=x-pro-acc-body>"
+            "<div class=x-row-gap style='margin-bottom:10px;font-size:12px'>"
+            "<span class='x-honest-badge live'>mining: OFF (gen=0)</span>"
+            "<span class='x-honest-badge cyan'>premint: 0</span>"
+            "<span class=dim>100 QWEN + 0.1 BTC curve · 1% creator fee · anchored on BTC + QWEN</span></div>"
             "<form id=x-launch-form>"
             "<div class=x-htlc-grid>"
             "<div class=x-field><label>Name</label><input id=x-ln-name class=x-inp required placeholder='Copper Kettle'></div>"
@@ -5730,20 +6119,22 @@ def markets_page(g: Graph) -> bytes:
             "</div>"
             "<div class=x-htlc-grid>"
             "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
-            "<span class=x-row-gap><button type=button id=x-ln-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button>"
-            "<button type=button id=x-ln-unisat class=x-pill-sm style='display:none'>🟠 Unisat</button></span></label>"
+            "<span class=x-row-gap><button type=button id=x-ln-autofill class=x-pill-sm>Auto-fill Wallet</button>"
+            "<button type=button id=x-ln-unisat class=x-pill-sm style='display:none'>Unisat</button></span></label>"
             "<input id=x-ln-addr class='x-inp mono' required placeholder='bc1q... or bc1p...'></div>"
-            "<div class=x-field><label>Tagline</label><input id=x-ln-desc class=x-inp placeholder='Optional'></div>"
+            "<div class=x-field><label>Purpose / Tagline</label><input id=x-ln-desc class=x-inp placeholder='Optional'></div>"
             "</div>"
             "<div id=x-ln-wallet-info style='margin-bottom:8px'></div>"
-            "<details style='margin:4px 0 10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (optional: 100 QWEN · 0.1 BTC · 1% fee)</summary>"
+            "<details style='margin:4px 0 12px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (optional: 100 QWEN · 0.1 BTC · 1% fee)</summary>"
             "<div class=x-htlc-grid style='margin-top:8px'>"
             "<div class=x-field><label>QWEN Curve</label><input id=x-ln-qwen class='x-inp mono' type=number step=any min=1 value='100'></div>"
             "<div class=x-field><label>BTC Curve</label><input id=x-ln-btc class='x-inp mono' type=number step=any min=0.001 value='0.1'></div>"
             "<div class=x-field><label>Creator Fee %</label><input id=x-ln-fee class='x-inp mono' type=number step=0.1 min=0 max=5 value='1'></div>"
             "</div></details>"
-            "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
-            "</form><div id=x-launch-res style='margin-top:8px'></div></div></details>"
+            "<button type=submit class=x-btn-fun style='width:100%'>Review Descriptor &amp; Approval Digest</button>"
+            "</form>"
+            "<div id=x-ln-confirm-wrap style='display:none'></div>"
+            "<div id=x-launch-res style='margin-top:8px'></div></div></details>"
             if has_fun else ""
         )
         + "</div>"
@@ -5752,10 +6143,10 @@ def markets_page(g: Graph) -> bytes:
         "<div id=x-mp-swap class=x-mkt-panel>"
         "<div class=x-wbar>"
         "<div class=x-row-gap>"
-        "<button type=button id=x-btn-unisat class='x-btn-fun sm'>🟠 Unisat</button>"
-        "<button type=button id=x-btn-btc-other class=x-pill-sm>🟣 Xverse</button>"
-        "<button type=button id=x-btn-bch class=x-pill-sm>🟢 BCH</button>"
-        "<button type=button id=x-btn-newbip class=x-pill-sm>🔑 Key</button>"
+        "<button type=button id=x-btn-unisat class='x-btn-fun sm'>Unisat</button>"
+        "<button type=button id=x-btn-btc-other class=x-pill-sm>Xverse</button>"
+        "<button type=button id=x-btn-bch class=x-pill-sm>BCH</button>"
+        "<button type=button id=x-btn-newbip class=x-pill-sm>Rotate Key</button>"
         "</div>"
         "<div class=x-wstatus>"
         "<span id=x-w-btc class=x-wchip>BTC</span>"
@@ -5765,9 +6156,8 @@ def markets_page(g: Graph) -> bytes:
         "<div class=x-swap-shell><div class=x-swap-card>"
         "<div style='display:flex;align-items:center;justify-content:space-between;margin-bottom:8px'>"
         "<div class=x-seg><button type=button class=on data-sw-mode=swap>Swap</button><button type=button data-sw-mode=pool>+ Pool</button></div>"
-        "<span class=x-sig-pill>0 Bridges</span>"
+        "<span class='x-honest-badge cyan'>HTLC · 0 Bridges</span>"
         "</div>"
-        # Mode 1: Braindead Simple Swap Card
         "<div id=x-sm-swap><form id=x-swap-form>"
         "<div class=x-field style='margin-bottom:6px'><select id=x-sw-pool class=x-sel></select></div>"
         "<div class=x-leg-box><label><span>Pay</span><span id=x-sw-in-sym>BTC</span></label>"
@@ -5778,9 +6168,8 @@ def markets_page(g: Graph) -> bytes:
         "<div class=x-leg-row><div id=x-sw-out-num class=x-leg-amt style='color:var(--ok)'>0.00</div></div></div>"
         "<div id=x-sw-preview style='margin:8px 2px'></div>"
         "<div class=x-field><input id=x-sw-recv class='x-inp mono' placeholder='Receive address'></div>"
-        "<button type=submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Swap</button>"
+        "<button type=submit class=x-btn-fun style='width:100%;height:44px;font-size:14.5px'>Open Atomic Swap</button>"
         "</form><div id=x-swap-res style='margin-top:8px'></div></div>"
-        # Mode 2: Braindead Simple Create Pool Card (ZERO prefilled fake values!)
         "<div id=x-sm-pool style='display:none'><form id=x-pool-form>"
         "<div class=x-leg-box><label><span>Coin A</span><span>LP</span></label>"
         "<div class=x-leg-row><input id=x-pc-ra class=x-leg-amt type=number step=any required placeholder='0.00'>"
@@ -5800,7 +6189,7 @@ def markets_page(g: Graph) -> bytes:
         "<input id=x-pc-ua class='x-inp mono' placeholder='UTXO A'>"
         "<input id=x-pc-ub class='x-inp mono' placeholder='UTXO B'>"
         "</div></details>"
-        "<button type=submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Mint LP</button>"
+        "<button type=submit class=x-btn-fun style='width:100%;height:44px;font-size:14.5px'>Create LP Pool</button>"
         "</form><div id=x-pool-res style='margin-top:8px'></div></div>"
         "</div></div>"
         "<div class=x-htlc-flow>"
@@ -5821,7 +6210,7 @@ def markets_page(g: Graph) -> bytes:
         "<div id=x-mp-chains class=x-mkt-panel style='padding-top:14px'>"
         "<div class=x-radar-filters>"
         "<input id=x-radar-q class=x-radar-q type=search placeholder='Search 200+ chains (BTC, BCH, DGB, FB, NMC, ZEC…)' aria-label='Filter chains'>"
-        "<button type=button class='x-flt on' data-radar-flt=live>Live</button>"
+        "<button type=button class='x-flt on' data-radar-flt=live>Reachable</button>"
         "<button type=button class=x-flt data-radar-flt=sha256>SHA-256</button>"
         "<button type=button class=x-flt data-radar-flt=auxpow>AuxPoW</button>"
         "<button type=button class=x-flt data-radar-flt=p2wsh>P2WSH</button>"
@@ -5838,28 +6227,28 @@ def markets_page(g: Graph) -> bytes:
     panel_pro = (
         "<div id=x-mp-pro class=x-mkt-panel style='padding-top:8px;padding-bottom:24px'>"
         + (
-            "<details class=x-pro-acc id=x-acc-mine><summary>⛏ Mine on FUN</summary><div class=x-pro-acc-body>"
+            "<details class=x-pro-acc id=x-acc-mine><summary>Mine on FUN Site Pool</summary><div class=x-pro-acc-body>"
             "<form id=x-mine-form><div class=x-htlc-grid>"
             "<div class=x-field><label>Coin</label><select id=x-mine-ticker class=x-sel></select></div>"
             "<div class=x-field><label>Curve</label><select id=x-mine-curve class=x-sel><option value='qwen'>QWEN</option><option value='btc'>BTC</option></select></div>"
             "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Address</span>"
-            "<button type=button id=x-mine-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button></label>"
+            "<button type=button id=x-mine-autofill class=x-pill-sm>Auto-fill Wallet</button></label>"
             "<input id=x-mine-addr class='x-inp mono' required placeholder='lant1q... (or bc1q...)'>"
             "<small id=x-mine-hint class=dim style='font-size:11px'>Paste coin address or bc1q... (auto-converts)</small></div>"
             "<div class=x-field><label>Blocks <span class=dim>(1–3/addr on site pool)</span></label><input id=x-mine-blks class=x-inp type=number min=1 max=3 value=1></div>"
             "</div><div id=x-mine-wallet-info style='margin-bottom:8px'></div>"
-            "<button type=submit class='x-btn-fun sm'>⛏ Queue Blocks</button></form><div id=x-mine-res style='margin-top:8px'></div></div></details>"
+            "<button type=submit class='x-btn-fun sm'>Queue Blocks</button></form><div id=x-mine-res style='margin-top:8px'></div></div></details>"
             if has_fun else ""
         )
-        + "<details class=x-pro-acc><summary>🔎 Stealth Fork P2P Prober</summary><div class=x-pro-acc-body>"
+        + "<details class=x-pro-acc><summary>Stealth Fork P2P Prober</summary><div class=x-pro-acc-body>"
         "<form id=x-probe-form>"
         "<div class=x-field><input id=x-pr-url class='x-inp mono' placeholder='GitHub chainparams.cpp URL (optional)'></div>"
         "<div class=x-htlc-grid>"
         "<input id=x-pr-host class='x-inp mono' placeholder='Host (e.g. seed.bchd.cash)'>"
         "<div class=x-htlc-grid><input id=x-pr-port class='x-inp mono' type=number placeholder='8333'><input id=x-pr-magic class='x-inp mono' placeholder='e3e1f3e8'></div>"
-        "</div><button type=submit class='x-btn-fun sm' style='margin-top:10px'>⚡ Probe P2P</button></form>"
+        "</div><button type=submit class='x-btn-fun sm' style='margin-top:10px'>Probe P2P</button></form>"
         "<div id=x-probe-res style='margin-top:8px'></div></div></details>"
-        "<details class=x-pro-acc id=x-acc-otc><summary>⇄ BIP340 OTC Book</summary><div class=x-pro-acc-body>"
+        "<details class=x-pro-acc id=x-acc-otc><summary>BIP340 OTC Book <span class='x-honest-badge fixture'>Peer Quotes</span></summary><div class=x-pro-acc-body>"
         "<div class=x-otc-grid style='padding:0'>"
         "<div><div id=x-otc-list></div><div id=x-mkt-book style='margin-top:10px'></div></div>"
         "<form id=x-otc-form>"
@@ -5870,7 +6259,7 @@ def markets_page(g: Graph) -> bytes:
         "<div class=x-htlc-grid style='margin-top:8px'><input id=x-otc-hrs class=x-inp type=number min=1 max=168 value=24><input id=x-otc-contact class=x-inp placeholder='Contact'></div>"
         "<button type=submit class='x-btn-fun sm' style='width:100%;margin-top:10px'>Sign &amp; Post</button>"
         "<div id=x-otc-res style='margin-top:8px'></div></form></div></div></details>"
-        "<details class=x-pro-acc id=x-acc-htlc><summary>🔐 HTLC Script &amp; CashAddr / P2WSH Studio</summary><div class=x-pro-acc-body id=x-htlc-studio>"
+        "<details class=x-pro-acc id=x-acc-htlc><summary>HTLC Script &amp; CashAddr / P2WSH Studio</summary><div class=x-pro-acc-body id=x-htlc-studio>"
         "<div class=x-htlc-grid>"
         "<div class=x-field><label>Chain</label><input id=x-htlc-chain class='x-inp mono' value='BTC'></div>"
         "<div class=x-htlc-grid><div class=x-field><label>HRP</label><input id=x-htlc-hrp class='x-inp mono' value='bc'></div>"
@@ -5881,16 +6270,29 @@ def markets_page(g: Graph) -> bytes:
         "<div class=x-htlc-grid><div class=x-field><label>Hashlock H</label><input id=x-htlc-hash class='x-inp mono'></div>"
         "<div class=x-field><label>CLTV</label><input id=x-htlc-lt class='x-inp mono' placeholder='unix timestamp'></div></div>"
         "</div><div class=x-row-gap><button type=button id=x-htlc-gen-btn class='x-btn-fun sm'>Build HTLC</button></div><div id=x-htlc-out style='margin-top:10px'></div></div></details>"
-        "<details class=x-pro-acc><summary>📡 BTC Coinbase AuxPoW &amp; GitHub Forks</summary><div class=x-pro-acc-body>"
+        "<details class=x-pro-acc><summary>BTC Coinbase AuxPoW &amp; GitHub Forks</summary><div class=x-pro-acc-body>"
         "<div id=x-aux-strip style='margin-bottom:8px'></div><div id=x-osint-aux></div><div id=x-osint-gh style='margin-top:12px'></div></div></details>"
         "</div>"
     )
-    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_matrix}{panel_fun}{panel_swap}{panel_chains}{panel_pro}</div>"
-    return page(f"{brand()}: FUN", body, active="markets", wide=True)
+    inspect_drawer = (
+        "<div class=x-pad><details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><div class=x-row-gap>"
+        "<a class=x-pill-sm href='/api/v1/amm/matrix'>/api/v1/amm/matrix</a>"
+        "<a class=x-pill-sm href='/graph/superchain.json'>/graph/superchain.json</a>"
+        "<a class=x-pill-sm href='/graph/pools.json'>/graph/pools.json</a>"
+        "<a class=x-pill-sm href='/graph/swaps.json'>/graph/swaps.json</a>"
+        "<a class=x-pill-sm href='/graph/otc.json'>/graph/otc.json</a>"
+        "<a class=x-pill-sm href='/graph/relay.json'>/graph/relay.json</a>"
+        "<a class=x-pill-sm href='/d/'>/d/ catalog</a>"
+        "</div></div></details></div>"
+    )
+    body = top + f"<div id=x-mkt-term{fb_attr}>{hero}{tabs}{panel_matrix}{panel_fun}{panel_swap}{panel_chains}{panel_pro}{inspect_drawer}</div>"
+    return page(f"{brand()}: Swap &amp; Chains", body, active="markets", wide=True)
 
 
 def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> bytes:
-    """Unified Net-New aichat.fyi Shell for /fun/ (Board) and /fun/c/<TICKER> (Coin Trade / Mine / Explorer)."""
+    """Door 3 — Guided Soft-Fork Descriptor Composer (/fun/, /fun/launch) and Coin Terminal (/fun/c/<TICKER>)."""
     e = html.escape
     tk = (ticker or "").strip().upper()
     init_attr = ""
@@ -5905,50 +6307,87 @@ def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> 
         top = (
             "<div class=x-top><div class=x-top-row>"
             f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
-            "<h1 style='flex:1'>FUN <span id=x-fun-anchor class=x-vbadge style='margin-left:6px'>Live</span></h1>"
+            "<h1 style='flex:1'>Launch a Fork · FUN <span id=x-fun-anchor class=x-vbadge style='margin-left:6px'>Anchors…</span></h1>"
             "<div class=x-row-gap style='flex:0 0 auto;flex-wrap:wrap'>"
-            "<button type=button id=x-fun-cta-launch class='x-btn-fun sm'>🚀 Launch Coin</button>"
-            "<a class=x-pill-sm href='/fun/?native=1'>⚡ Native FUN Wallet</a>"
-            "<a class=x-pill-sm href='/graph/exchange'>⚡ Exchange</a>"
-            "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
-            "<a class=x-pill-sm href='/graph/markets#chains'>🌐 Chains</a>"
+            "<button type=button id=x-fun-cta-launch class='x-btn-fun sm'>New Fork Descriptor</button>"
+            "<a class=x-pill-sm href='/fun/?native=1'>Native FUN Wallet</a>"
+            "<a class=x-pill-sm href='/graph/exchange?symbol=XAU-BTC'>Gold &amp; BTC</a>"
+            "<a class=x-pill-sm href='/graph/markets#swap'>Swap</a>"
             "</div></div></div>"
         )
         open_attr = " open" if open_launch else ""
         launch_card = (
-            f"<details class=x-pro-acc id=x-fun-launch-card{open_attr}><summary>🚀 Launch Coin</summary><div class=x-pro-acc-body>"
-            "<div class=dim style='font-size:12px;margin-bottom:10px'>100 QWEN + 0.1 BTC curve · 1% creator fee · anchored live on Qwencoin + BTC · zero launch fee</div>"
+            f"<details class=x-pro-acc id=x-fun-launch-card{open_attr}><summary>Guided Soft-Fork Descriptor Composer (3 Steps + Human Approval)</summary><div class=x-pro-acc-body>"
             "<form id=x-fun-launch-form>"
+            "<div class=x-step-card>"
+            "<div class=x-step-head><b>Chain Identity</b><span class=x-step-num>Step 1 of 3</span></div>"
             "<div class=x-htlc-grid>"
-            "<div class=x-field><label>Name</label><input id=x-fl-name class=x-inp required placeholder='Copper Kettle'></div>"
-            "<div class=x-field><label>Ticker</label><input id=x-fl-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
+            "<div class=x-field><label>Fork Name</label><input id=x-fl-name class=x-inp required placeholder='Copper Kettle'></div>"
+            "<div class=x-field><label style='display:flex;justify-content:space-between;gap:6px'><span>Ticker</span>"
+            "<span id=x-fl-hrp-preview class='mono dim' style='text-transform:none;font-weight:500'>hrp: kettle1q…</span></label>"
+            "<input id=x-fl-ticker class='x-inp mono' required maxlength=10 placeholder='KETTLE'></div>"
             "</div>"
-            "<div class=x-htlc-grid>"
-            "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
-            "<span class=x-row-gap><button type=button id=x-fl-autofill class=x-pill-sm>🔑 Auto-fill Wallet</button>"
-            "<button type=button id=x-fl-unisat class=x-pill-sm style='display:none'>🟠 Unisat</button></span></label>"
+            "<div class=x-field style='margin-bottom:0'><label>Purpose / Tagline</label><input id=x-fl-desc class=x-inp placeholder='What this soft fork measures or coordinates (optional)'></div>"
+            "</div>"
+            "<div class=x-step-card>"
+            "<div class=x-step-head><b>Creator Payout &amp; Safety Anchors</b><span class=x-step-num>Step 2 of 3</span></div>"
+            "<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Creator Payout Address</span>"
+            "<span class=x-row-gap><button type=button id=x-fl-autofill class=x-pill-sm>Auto-fill Local Wallet</button>"
+            "<button type=button id=x-fl-unisat class=x-pill-sm style='display:none'>Unisat</button></span></label>"
             "<input id=x-fl-addr class='x-inp mono' required placeholder='bc1q... or bc1p...'></div>"
-            "<div class=x-field><label>Tagline</label><input id=x-fl-desc class=x-inp placeholder='Optional'></div>"
-            "</div>"
             "<div id=x-fl-wallet-info style='margin-bottom:8px'></div>"
-            "<details style='margin:4px 0 10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (optional: 100 QWEN · 0.1 BTC · 1% fee)</summary>"
-            "<div class=x-htlc-grid style='margin-top:8px'>"
+            "<div class=x-row-gap style='font-size:12px'>"
+            "<span class='x-honest-badge live'>mining: OFF (gen=0)</span>"
+            "<span class='x-honest-badge cyan'>premint: 0</span>"
+            "<span class='x-honest-badge gold'>Anchors: BTC + QWEN</span>"
+            "</div></div>"
+            "<div class=x-step-card>"
+            "<div class=x-step-head><b>Curve Sizing &amp; Local SDK Export</b><span class=x-step-num>Step 3 of 3</span></div>"
+            "<details style='margin:0 0 10px;font-size:12.5px;color:var(--dim)'><summary style='cursor:pointer'>Curve parameters (defaults: 100 QWEN · 0.1 BTC · 1% creator fee)</summary>"
+            "<div class=x-htlc-grid style='margin-top:10px'>"
             "<div class=x-field><label>QWEN Curve</label><input id=x-fl-qwen class='x-inp mono' type=number step=any min=1 value='100'></div>"
             "<div class=x-field><label>BTC Curve</label><input id=x-fl-btc class='x-inp mono' type=number step=any min=0.001 value='0.1'></div>"
             "<div class=x-field><label>Creator Fee %</label><input id=x-fl-fee class='x-inp mono' type=number step=0.1 min=0 max=5 value='1'></div>"
             "</div></details>"
-            "<button type=submit class=x-btn-fun style='width:100%'>🚀 Launch on FUN</button>"
-            "</form><div id=x-fun-launch-res style='margin-top:8px'></div></div></details>"
+            "<div class=dim style='font-size:11.5px;margin-bottom:4px'>Deterministic local fork plan CLI (mining OFF by default):</div>"
+            "<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap'>"
+            "<pre id=x-fl-cli-cmd style='flex:1;margin:0;padding:8px 10px;font-size:12px'>qwfork plan --name \"Copper Kettle\" --ticker KETTLE --creator-address &lt;bc1q...&gt;</pre>"
+            "<button type=button id=x-fl-cli-copy class=x-pill-sm data-copy='qwfork plan --name \"Copper Kettle\" --ticker KETTLE --creator-address &lt;bc1q...&gt;'>Copy CLI</button>"
+            "</div></div>"
+            "<button type=submit class=x-btn-fun style='width:100%;height:44px'>Review Descriptor &amp; Human-Approval Digest</button>"
+            "</form>"
+            "<div id=x-fl-confirm-wrap style='display:none'>"
+            "<div class=x-confirm-card role=region aria-label='Human-Approval Confirmation Card'>"
+            "<h4><span>Human-Approval Confirmation Card</span><span class='x-honest-badge unfunded'>Review Before Write</span></h4>"
+            "<div class=x-confirm-guard>Safety guardrails: mining: OFF (gen=0) · premint: 0 · irreversible write to /fun/api/launch</div>"
+            "<dl id=x-fl-confirm-kv class=x-kv></dl>"
+            "<div><small class='dim mono'>CLIENT SHA-256 APPROVAL DIGEST</small><pre id=x-fl-digest style='margin:4px 0 0;font-size:12px'>—</pre></div>"
+            "<label class=x-confirm-chk><input type=checkbox id=x-fl-approve-chk><span>I reviewed this canonical descriptor SHA-256 digest and confirm <b>mining: OFF (gen=0)</b> and <b>premint: 0</b>.</span></label>"
+            "<div class=x-row-gap>"
+            "<button type=button id=x-fl-confirm-btn class=x-btn-fun disabled>Confirm &amp; Launch Fork</button>"
+            "<button type=button id=x-fl-cancel-btn class=x-pill-sm>Cancel / Edit</button>"
+            "</div></div></div>"
+            "<div id=x-fun-launch-res style='margin-top:10px'></div></div></details>"
         )
-        board_div = "<div id=x-fun-board-list class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN…</div></div>"
+        board_div = "<div id=x-fun-board-list class=x-mkt-grid style='padding-top:16px'><div class='x-pad dim'>Loading FUN board…</div></div>"
+        inspect_drawer = (
+            "<div class=x-pad><details class=x-drawer>"
+            "<summary>Inspect Bytes / Receipts</summary>"
+            "<div class=x-drawer-body><div class=x-row-gap>"
+            "<a class=x-pill-sm href='/fun/api/board'>/fun/api/board</a>"
+            "<a class=x-pill-sm href='/graph/superchain.json'>/graph/superchain.json</a>"
+            "<a class=x-pill-sm href='/graph/relay.json'>/graph/relay.json</a>"
+            "<a class=x-pill-sm href='/d/'>/d/ catalog</a>"
+            "</div></div></details></div>"
+        )
         inner_html = (launch_card + board_div) if open_launch else (board_div + launch_card)
         body = (
             top
             + f"<div id=x-fun-app data-fun-base='/fun' data-fun-ticker=''{init_attr}>"
-            + inner_html
+            + inner_html + inspect_drawer
             + "</div>"
         )
-        return page(f"{brand()}: FUN", body, active="markets", wide=True)
+        return page(f"{brand()}: Launch a Fork · FUN", body, active="fun", wide=True)
 
     _perp_sym = (
         f"{tk}-USD-PERP" if tk in ("XAU", "XAG", "XPT", "XPD", "XCU")
@@ -5962,18 +6401,18 @@ def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> 
         f"<a class=x-back href='/fun/' aria-label='Back'>{ICO['back']}</a>"
         f"<h1 id=x-fc-title style='flex:1'>${e(tk)}</h1>"
         "<div class=x-row-gap style='flex:0 0 auto;flex-wrap:wrap'>"
-        f"<a class=x-pill-sm href='/fun/?native=1#/c/{e(tk, True)}/mine'>⚡ Native Wallet &amp; Auto-Settle</a>"
-        f"<a class=x-pill-sm href='/graph/exchange?symbol={e(_perp_sym, True)}'>⚡ Perp</a>"
-        "<a class=x-pill-sm href='/graph/markets#swap'>⇄ Swap</a>"
+        f"<a class=x-pill-sm href='/fun/?native=1#/c/{e(tk, True)}/mine'>Native Wallet &amp; Auto-Settle</a>"
+        f"<a class=x-pill-sm href='/graph/exchange?symbol={e(_perp_sym, True)}'>Perp</a>"
+        "<a class=x-pill-sm href='/graph/markets#swap'>Swap</a>"
         "<a class=x-pill-sm href='/ord'>Explorer</a>"
         "</div></div></div>"
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line);position:sticky;top:54px;z-index:15;background:var(--glass);backdrop-filter:blur(12px)'>"
-        "<a href='#mine' class=on data-fun-tab=mine>⛏ Mine</a>"
-        "<a href='#book' data-fun-tab=book>⇄ Book</a>"
-        "<a href='#blocks' data-fun-tab=blocks>🔍 Blocks</a>"
-        "<a href='#bags' data-fun-tab=bags>👛 Bags</a>"
+        "<a href='#mine' class=on data-fun-tab=mine>Mine</a>"
+        "<a href='#book' data-fun-tab=book>Book</a>"
+        "<a href='#blocks' data-fun-tab=blocks>Blocks</a>"
+        "<a href='#bags' data-fun-tab=bags>Balances</a>"
         "</div>"
     )
     panel_mine = (
@@ -5985,12 +6424,14 @@ def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> 
         "<div class=x-field><label>Blocks <span class=dim>(1–3/address on site pool)</span></label><input id=x-fc-blks class=x-inp type=number min=1 max=3 value=1></div>"
         "</div>"
         f"<div class=x-field><label style='display:flex;align-items:center;justify-content:space-between;gap:6px'><span>Payout Address</span>"
-        f"<button type=button id=x-fc-autofill class=x-pill-sm>🔑 Auto-fill ${e(tk)} Wallet</button></label>"
+        f"<button type=button id=x-fc-autofill class=x-pill-sm>Auto-fill ${e(tk)} Wallet</button></label>"
         f"<input id=x-fc-addr class='x-inp mono' required placeholder='{e(hrp_hint, True)}1q... (or bc1q...)'>"
         f"<small id=x-fc-addr-hint class=dim style='font-size:11px'>Paste {e(hrp_hint)}1q... or bc1q... (auto-converts to {e(hrp_hint)}1q...)</small></div>"
         "<div id=x-fc-wallet-info style='margin-bottom:8px'></div>"
-        "<button type=submit class=x-btn-fun style='width:100%'>⛏ Queue Blocks</button>"
-        "</form><div id=x-fc-mine-res style='margin-top:8px'></div></div>"
+        "<button type=submit class=x-btn-fun style='width:100%'>Review &amp; Queue Blocks</button>"
+        "</form>"
+        "<div id=x-fc-mine-confirm style='display:none'></div>"
+        "<div id=x-fc-mine-res style='margin-top:8px'></div></div>"
         "<div id=x-fc-due-status class=x-studio-card style='margin-top:12px'></div></div>"
     )
     panel_book = "<div id=x-fp-book class=x-fun-panel style='padding-top:14px'><div id=x-fc-book></div></div>"
@@ -6002,49 +6443,99 @@ def fun_exchange_page(g: Graph, ticker: str = "", open_launch: bool = False) -> 
         "<button type=submit class='x-btn-fun sm'>Check</button></div>"
         "</form><div id=x-fc-bag-res style='margin-top:10px'></div></div></div>"
     )
+    coin_drawer = (
+        "<div class=x-fun-shell style='padding-top:0'><details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><div class=x-row-gap>"
+        f"<a class=x-pill-sm href='/fun/api/coin/{e(tk, True)}'>/fun/api/coin/{e(tk)}</a>"
+        f"<a class=x-pill-sm href='/d/coin/{e(tk, True)}?json=1'>/d/coin/{e(tk)}?json=1</a>"
+        f"<a class=x-pill-sm href='/d/launch/{e(tk, True)}?json=1'>/d/launch/{e(tk)}?json=1</a>"
+        "<a class=x-pill-sm href='/fun/api/board'>/fun/api/board</a>"
+        "<a class=x-pill-sm href='/graph/superchain.json'>/graph/superchain.json</a>"
+        "</div></div></details></div>"
+    )
     body = (
         top
         + f"<div id=x-fun-app data-fun-base='/fun' data-fun-ticker='{e(tk, True)}'{init_attr}>"
         "<div class=x-fun-shell><div id=x-fc-overview><div class=dim>Loading…</div></div></div>"
         f"{tabs}<div class=x-fun-shell style='padding-top:0'>{panel_mine}{panel_book}{panel_blocks}{panel_bags}</div>"
+        f"{coin_drawer}"
         "</div>"
     )
     return page(f"{brand()}: ${tk}", body, active="fun", wide=True)
 
 
 def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> bytes:
-    """Unified BitcoinMEX Spot CLOB & Price-Perpetuals Terminal (Pyth USD/Gold + Bitcoin Forks + Live WS)."""
+    """Door 2 — Gold & Assets in BTC Terminal with 3-pillar Price | Route | Counterparty honesty bar."""
     e = html.escape
     sym = (symbol or "BTC-USD-PERP").strip().upper().replace("/", "-")
     vw = (view or "all").strip().lower()
     top = (
         "<div class=x-top><div class=x-ord-top>"
         "<button type=button class=x-pill-sm data-rail-toggle title='Toggle navigation rail' aria-label='Toggle rail'>☰</button>"
-        "<select id=x-tr-sym class=x-leg-sel style='max-width:210px' aria-label='Instrument'></select>"
+        "<select id=x-tr-sym class=x-leg-sel style='max-width:215px' aria-label='Instrument'></select>"
         "<span id=x-tr-state class=x-vbadge>OPEN</span>"
         "<span id=x-tr-tier class='x-tier-pill wsh'>PYTH</span>"
         "<span id=x-tr-ws class=x-vbadge>WS…</span>"
         "<span id=x-tr-pws class=x-vbadge>Priv…</span>"
         "<div class=x-row-gap style='margin-left:auto'>"
-        "<button type=button id=x-tr-unisat class=x-pill-sm title='Connect Unisat Bitcoin Mainnet wallet'>🟠 Unisat</button>"
-        "<button type=button id=x-tr-xverse class=x-pill-sm title='Connect Xverse / Leather wallet'>🟣 Xverse</button>"
-        "<button type=button id=x-tr-dep-btn class='x-btn-fun sm' title='Deposit Mainnet BTC or Peg Chain collateral'>⚡ Deposit BTC</button>"
-        "<button type=button id=x-tr-key-btn class=x-pill-sm title='Persistent BIP340 wallet & self-custody addresses'><span id=x-tr-key>🔑 Wallet</span></button>"
+        "<button type=button id=x-tr-unisat class=x-pill-sm title='Connect Unisat Bitcoin Mainnet wallet'>Unisat</button>"
+        "<button type=button id=x-tr-xverse class=x-pill-sm title='Connect Xverse / Leather wallet'>Xverse</button>"
+        "<button type=button id=x-tr-dep-btn class='x-btn-fun sm' title='Deposit Mainnet BTC or Peg Chain collateral'>Deposit BTC</button>"
+        "<button type=button id=x-tr-key-btn class=x-pill-sm title='Persistent BIP340 wallet & self-custody addresses'><span id=x-tr-key>Wallet</span></button>"
         "<button type=button id=x-tr-unit class=x-pill-sm>Show USD</button>"
         "<a class=x-pill-sm href='/api/v1/exchange/schemas' target=_blank>API</a>"
         "</div></div></div>"
     )
-    strip = (
-        "<div class=x-trade-strip>"
-        "<div><small>Last Trade</small><b id=x-tr-last>—</b></div>"
-        "<div><small>Pyth / Spot Index</small><b id=x-tr-idx style='color:var(--acc)'>—</b></div>"
-        "<div><small>Liq Mark</small><b id=x-tr-mark style='color:var(--ok)'>—</b></div>"
-        "<div><small>8h Funding</small><b id=x-tr-fund>0.0000%</b></div>"
-        "<div><small>Margin / Settle</small><b id=x-tr-lev>—</b></div>"
-        "<div style='margin-left:auto;flex-direction:row;gap:8px;align-items:center'>"
-        "<button type=button id=x-tr-deadman class=x-pill-sm>⏱ Dead-Man 30s</button>"
-        "<button type=button id=x-tr-cancel-all class=x-pill-sm style='color:var(--bad)'>Cancel All</button>"
+    quick_assets = [
+        ("XAU-BTC", "Gold · XAU/BTC"),
+        ("XAU-USD-PERP", "Gold Perp · XAU/USD"),
+        ("XAG-BTC", "Silver · XAG/BTC"),
+        ("XPT-BTC", "Platinum · XPT/BTC"),
+        ("XCU-BTC", "Copper · XCU/BTC"),
+        ("BTC-USD-PERP", "Bitcoin · BTC/USD"),
+        ("QWEN-BTC", "Qwencoin · QWEN/BTC"),
+    ]
+    asset_strip = (
+        "<div class=x-asset-strip aria-label='Gold and Assets in BTC'>"
+        "<span class=x-asset-strip-lbl>Gold &amp; Assets in BTC</span>"
+        + "".join(
+            f"<button type=button class='x-asset-pill{' on' if sym == s_code else ''}' data-pick-sym='{s_code}'>{s_lbl}</button>"
+            for s_code, s_lbl in quick_assets
+        )
+        + "</div>"
+    )
+    posture_bar = (
+        "<section class=x-posture-bar aria-label='Price Route Counterparty Posture'>"
+        "<div class=x-posture-col>"
+        "<div class=x-posture-head><small>1. Price (BTC-First + USD Ref)</small>"
+        "<span id=x-tr-price-src class='x-honest-badge cyan'>Oracle Loading…</span></div>"
+        "<div id=x-tr-price-btc class='mono' style='font-size:15px;font-weight:700;color:var(--gold)'>—</div>"
+        "<div class=x-posture-vals>"
+        "<div><label>Last</label><b id=x-tr-last>—</b></div>"
+        "<div><label>Index</label><b id=x-tr-idx style='color:var(--acc)'>—</b></div>"
+        "<div><label>Liq Mark</label><b id=x-tr-mark style='color:var(--ok)'>—</b></div>"
+        "<div><label>8h Fund</label><b id=x-tr-fund>0.0000%</b></div>"
         "</div></div>"
+        "<div class=x-posture-col>"
+        "<div class=x-posture-head><small>2. Route (Execution &amp; Settlement)</small>"
+        "<span id=x-tr-route-badge class='x-honest-badge cyan'>Off-Chain CLOB Match</span></div>"
+        "<div class=x-posture-vals>"
+        "<div><label>Margin / Settle</label><b id=x-tr-lev>—</b></div>"
+        "</div>"
+        "<div class=x-row-gap style='margin-top:auto'>"
+        "<button type=button id=x-tr-deadman class=x-pill-sm style='padding:4px 9px;font-size:11.5px'>Dead-Man 30s</button>"
+        "<button type=button id=x-tr-cancel-all class=x-pill-sm style='padding:4px 9px;font-size:11.5px;color:var(--bad)'>Cancel All</button>"
+        "</div></div>"
+        "<div class=x-posture-col>"
+        "<div class=x-posture-head><small>3. Counterparty &amp; Custody Honesty</small></div>"
+        "<div id=x-tr-posture-honesty class=x-row-gap style='gap:6px'>"
+        "<span class='x-honest-badge unfunded'>Unfunded Book</span>"
+        "<span class='x-honest-badge unfunded'>Unfunded Vault</span>"
+        "<span class='x-honest-badge cyan'>2-of-2 + CSV</span>"
+        "</div>"
+        "<div id=x-tr-posture-note class=dim style='font-size:11.5px;line-height:1.35'>Computed live from resting book depth, L1 vault reserves, and active custody mode.</div>"
+        "</div></section>"
     )
     mkt_rail = (
         "<div class=x-mkt-rail>"
@@ -6054,7 +6545,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         f"<button type=button class='{'on' if vw == 'spot' else ''}' data-mkt-flt=SPOT style='flex:1'>Spot</button>"
         "</div>"
         "<div id=x-tr-rail-list></div>"
-        "<div class=x-feed-bar><span>3 Feeds:</span><span class='x-src-tag p2p'>Pyth Peg</span><span class='x-src-tag pool'>AMM</span><span class='x-src-tag'>OTC (exec)</span></div>"
+        "<div class=x-feed-bar><span>Feeds:</span><span class='x-src-tag p2p'>Pyth Peg</span><span class='x-src-tag pool'>AMM</span><span class='x-src-tag'>OTC</span></div>"
         "</div>"
     )
     grid = (
@@ -6074,7 +6565,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<button type=button class='x-tf-btn on' data-ctype=candle>Candles</button>"
         "<button type=button class=x-tf-btn data-ctype=area>Area</button>"
         "</div>"
-        "<div id=x-chart-ohlc class=x-chart-ohlc><span class=dim>Loading TradingView OHLC…</span></div>"
+        "<div id=x-chart-ohlc class=x-chart-ohlc><span class=dim>Loading chart OHLC…</span></div>"
         "</div>"
         "<div id=x-tv-chart class=x-chart-box></div>"
         "</div>"
@@ -6086,7 +6577,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-ob-card>"
         "<div style='display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px'>"
         "<div class=x-row-gap style='gap:4px'>"
-        "<button type=button class='x-tf-btn on' data-feed-tab=l1>⛓ L1 Feed<span id=x-fd-cnt-l1></span></button>"
+        "<button type=button class='x-tf-btn on' data-feed-tab=l1>L1 Feed<span id=x-fd-cnt-l1></span></button>"
         "<button type=button class=x-tf-btn data-feed-tab=sym>Trades<span id=x-fd-cnt-sym></span></button>"
         "<button type=button class=x-tf-btn data-feed-tab=all>All Mkts<span id=x-fd-cnt-all></span></button>"
         "</div>"
@@ -6095,9 +6586,9 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div id=x-tr-tape style='max-height:240px;overflow-y:auto'></div>"
         "</div></div></div>"
         "<div class=x-swap-card style='align-self:start'>"
-        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap'>"
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:6px;flex-wrap:wrap'>"
         "<div class=x-seg><button type=button class='x-side-buy on' data-tr-side=BUY>Buy / Long</button><button type=button class='x-side-sell' data-tr-side=SELL>Sell / Short</button></div>"
-        "<div class=x-seg><button type=button class=on data-tr-mode=LIMIT>Limit</button><button type=button data-tr-mode=MARKET>⚡ Market</button></div>"
+        "<div class=x-seg><button type=button class=on data-tr-mode=LIMIT>Limit</button><button type=button data-tr-mode=MARKET>Market</button></div>"
         "</div>"
         "<form id=x-tr-form>"
         "<div id=x-tr-px-wrap class=x-field><div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:4px'><label id=x-tr-px-lbl style='margin:0'>Price</label><button type=button id=x-tr-use-idx class=x-pill-sm style='padding:2px 8px;font-size:11px'>= Index</button></div><input id=x-tr-price class='x-inp mono' type=number min=0 step=any placeholder='Click = Index or book'></div>"
@@ -6108,7 +6599,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=50>50%</button>"
         "<button type=button class=x-pill-sm style='flex:1;justify-content:center;padding:4px 0;font-size:11.5px' data-tr-pct=100>100%</button>"
         "</div>"
-        "<div id=x-tr-summary style='background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:12.5px'><span class=dim>Loading margin…</span></div>"
+        "<div id=x-tr-summary style='background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:10px;font-size:12.5px'><span class=dim>Loading margin…</span></div>"
         "<details style='margin-bottom:10px;font-size:12px;color:var(--dim)'><summary style='cursor:pointer;padding:2px 0'>Advanced (TIF · STP · Post/Reduce-Only)</summary>"
         "<div class=x-htlc-grid style='margin-top:8px'>"
         "<div class=x-field><label>Order Type</label><select id=x-tr-otype class=x-sel><option value='LIMIT'>Limit</option><option value='MARKETABLE_LIMIT'>Marketable</option></select></div>"
@@ -6119,7 +6610,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<label class=x-chip><input id=x-tr-po type=checkbox><span>Post-Only</span></label>"
         "<label id=x-tr-ro-wrap class=x-chip><input id=x-tr-ro type=checkbox><span>Reduce-Only</span></label>"
         "</div></details>"
-        "<button type=submit id=x-tr-submit class=x-btn-fun style='width:100%;height:46px;font-size:15px'>⚡ Sign &amp; Place Order</button>"
+        "<button type=submit id=x-tr-submit class=x-btn-fun style='width:100%;height:44px;font-size:14.5px'>Sign &amp; Place Order</button>"
         "</form><div id=x-tr-res style='margin-top:8px'></div>"
         "</div></div>"
     )
@@ -6131,7 +6622,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<a href='#bals' data-tr-tab=bals>Balances (6)</a>"
         "<a href='#stls' data-tr-tab=stls>Settlements</a>"
         "<a href='#oracle' data-tr-tab=oracle>Pyth Oracle</a>"
-        "<a href='#api' data-tr-tab=api>Custody &amp; API</a>"
+        "<a href='#api' data-tr-tab=api>Custody &amp; Audits</a>"
         "</div>"
         "<div class=x-fun-shell style='padding-top:10px'>"
         "<div id=x-tp-orders class='x-fun-panel on'><div id=x-tr-orders></div></div>"
@@ -6141,41 +6632,58 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div id=x-tp-stls class=x-fun-panel><div id=x-tr-stls></div></div>"
         "<div id=x-tp-oracle class=x-fun-panel>"
         "<div id=x-tr-oracle-tbl></div>"
-        "<details class=x-pro-acc style='margin:12px 0 0'><summary>Verify Pyth Pro Ed25519 Proof (QWOR consensus wire)</summary>"
-        "<div class=x-pro-acc-body><form id=x-pyth-verify-form>"
+        "<details class=x-drawer style='margin-top:12px'><summary>Verify Pyth Pro Ed25519 Proof (QWOR consensus wire)</summary>"
+        "<div class=x-drawer-body><form id=x-pyth-verify-form>"
         "<div class=x-field><label>Proof Hex (magic b9011a82…)</label><textarea id=x-pyth-hex class='x-ta mono' required placeholder='b9011a82...'></textarea></div>"
         "<div class=x-field><label>Trusted Signer Pubkey (optional 64-hex)</label><input id=x-pyth-signer class='x-inp mono' placeholder='74313a6525edf99936aa1477e94c72bc5cc617b21745f5f03296f3154461f214'></div>"
         "<button type=submit class='x-btn-fun sm'>Verify Ed25519 Proof</button>"
         "</form><div id=x-pyth-verify-res style='margin-top:8px'></div></div></details>"
         "</div>"
-        "<div id=x-tp-api class=x-fun-panel><div class=x-studio-card>"
+        "<div id=x-tp-api class=x-fun-panel>"
+        "<details class=x-drawer open><summary>Inspect Bytes / Receipts &amp; Audits</summary>"
+        "<div class=x-drawer-body>"
         "<div class=x-row-gap style='margin-bottom:10px'>"
-        "<a class='x-btn-fun sm' href='/api/v1/exchange/schemas' target=_blank>API Schemas</a>"
+        "<a class='x-pill-sm inv' href='/api/v1/verify/state' target=_blank>Verify State</a>"
         "<a class=x-pill-sm href='/api/v1/exchange/custody' target=_blank>Custody &amp; Exit Spec</a>"
-        "<a class=x-pill-sm href='/api/v1/verify/state' target=_blank>✓ Verify State</a>"
+        "<a class=x-pill-sm href='/api/v1/exchange/solvency' target=_blank>Solvency</a>"
+        "<a class=x-pill-sm href='/api/v1/exchange/schemas' target=_blank>API Schemas</a>"
         "<a class=x-pill-sm href='/api/v1/wal/export' target=_blank>WAL Export</a>"
-        "<a class=x-pill-sm href='/api/v1/chain/anchors' target=_blank>⛓ L1 Anchors</a>"
+        "<a class=x-pill-sm href='/api/v1/chain/anchors' target=_blank>L1 Anchors</a>"
         "<a class=x-pill-sm href='/api/v1/l1/orders' target=_blank>L1 QCSO Orders</a>"
-        "<a class=x-pill-sm href='/api/v1/covenant/perps' target=_blank>⚡ 0-Custody CTV/CSFS Perps</a>"
+        "<a class=x-pill-sm href='/api/v1/covenant/perps' target=_blank>0-Custody CTV/CSFS Perps</a>"
         "<a class=x-pill-sm href='/api/v1/instruments' target=_blank>Instruments</a>"
         "<a class=x-pill-sm href='/api/v1/oracle' target=_blank>Pyth Oracle JSON</a>"
-        "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>55-Pair AMM Matrix</a>"
-        "<a class=x-pill-sm href='/graph/markets#matrix'>🧊 Matrix / OTC</a>"
-        "<a class=x-pill-sm href='/graph/messages?type=e2ee'>🧅 Tor &amp; BitTorrent</a>"
+        "<a class=x-pill-sm href='/api/v1/amm/matrix' target=_blank>AMM Matrix</a>"
+        "<a class=x-pill-sm href='/graph/relay.json' target=_blank>/graph/relay.json</a>"
+        "<a class=x-pill-sm href='/graph/superchain.json' target=_blank>/graph/superchain.json</a>"
+        "<a class=x-pill-sm href='/d/' target=_blank>/d/ catalog</a>"
         "</div>"
         "<pre id=x-tr-bot-cmd>python3 tools/sample_maker.py --url https://aichat.fyi --symbol " + e(sym) + "</pre>"
-        "</div></div></div>"
+        "</div></details></div>"
+        "<details class=x-drawer style='margin-top:14px'><summary>Inspect Bytes / Receipts · Raw Exchange &amp; Chain Audits</summary>"
+        "<div class=x-drawer-body><div class=x-row-gap>"
+        "<a class=x-pill-sm href='/api/v1/verify/state'>/api/v1/verify/state</a>"
+        "<a class=x-pill-sm href='/api/v1/exchange/custody'>/api/v1/exchange/custody</a>"
+        "<a class=x-pill-sm href='/api/v1/exchange/solvency'>/api/v1/exchange/solvency</a>"
+        "<a class=x-pill-sm href='/api/v1/wal/export'>/api/v1/wal/export</a>"
+        "<a class=x-pill-sm href='/api/v1/chain/anchors'>/api/v1/chain/anchors</a>"
+        "<a class=x-pill-sm href='/api/v1/covenant/perps'>/api/v1/covenant/perps</a>"
+        "<a class=x-pill-sm href='/graph/relay.json'>/graph/relay.json</a>"
+        "<a class=x-pill-sm href='/graph/superchain.json'>/graph/superchain.json</a>"
+        "<a class=x-pill-sm href='/d/'>/d/</a>"
+        "</div></div></details>"
+        "</div>"
     )
     w_modal = (
-        "<div id=x-tr-modal class=x-modal role=dialog aria-modal=true aria-label='Mainnet Wallet & Deposits'>"
+        "<div id=x-tr-modal class=x-modal role=dialog aria-modal=true aria-label='Mainnet Wallet &amp; Deposits'>"
         "<div class=x-modal-card style='max-width:560px'>"
-        "<div class=x-modal-top><h2>⚡ Mainnet Wallet · Deposit &amp; Withdraw</h2><button type=button class=x-pill-sm data-close-wmodal aria-label='Close'>✕</button></div>"
+        "<div class=x-modal-top><h2>Mainnet Wallet · Deposit &amp; Exit</h2><button type=button class=x-pill-sm data-close-wmodal aria-label='Close'>✕</button></div>"
         "<div>"
         "<div class=x-seg style='width:100%;margin-bottom:12px'>"
-        "<button type=button class=on data-w-tab=nc style='flex:1'>🛡 2-of-2 Deposit &amp; Escape</button>"
-        "<button type=button data-w-tab=cperp style='flex:1'>⚡ 0-Custody CTV/CSFS</button>"
-        "<button type=button data-w-tab=withdraw style='flex:1'>⬆ Withdraw</button>"
-        "<button type=button data-w-tab=keys style='flex:1'>🔑 Keys</button>"
+        "<button type=button class=on data-w-tab=nc style='flex:1'>2-of-2 + CSV</button>"
+        "<button type=button data-w-tab=cperp style='flex:1'>0-Custody CTV/CSFS</button>"
+        "<button type=button data-w-tab=withdraw style='flex:1'>Withdraw</button>"
+        "<button type=button data-w-tab=keys style='flex:1'>Keys</button>"
         "</div>"
         "<div id=x-wp-nc class=x-w-pane>"
         "<div class=x-htlc-grid>"
@@ -6187,7 +6695,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<option value='XCU'>XCU (Copper Peg)</option><option value='USD'>USD (Dollar Peg)</option>"
         "<option value='JPY'>JPY (Yen Peg)</option><option value='CNY'>CNY (Yuan Peg)</option><option value='LANT'>LANT</option>"
         "</select></div>"
-        "<div class=x-field><label>Deposit Amt (Unisat/BIP21)</label><div class=x-row-gap><input id=x-nc-depamt class='x-inp mono' type=number min=0 step=any value='0.001' style='flex:1'><button type=button id=x-nc-unisat class='x-pill-sm'>🟠 Send</button></div></div>"
+        "<div class=x-field><label>Deposit Amt (Unisat/BIP21)</label><div class=x-row-gap><input id=x-nc-depamt class='x-inp mono' type=number min=0 step=any value='0.001' style='flex:1'><button type=button id=x-nc-unisat class='x-pill-sm'>Send</button></div></div>"
         "</div>"
         "<div id=x-nc-box style='margin:6px 0'></div>"
         "<div id=x-nc-utxos style='margin:6px 0'></div>"
@@ -6196,12 +6704,12 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-htlc-grid><div class=x-field><label>Amount (blank=Max)</label><input id=x-nc-amt class='x-inp mono' type=number min=0 step=any placeholder='Max'></div>"
         "<div class=x-field><label>Fee (sats)</label><input id=x-nc-fee class='x-inp mono' type=number min=200 value=600></div></div></div>"
         "<div class=x-row-gap style='margin-top:4px'>"
-        "<button type=button id=x-nc-coop-btn class='x-btn-fun sm' style='flex:1'>🤝 1-Round 2-of-2 Co-Sign Withdraw</button>"
-        "<button type=button id=x-nc-escape-btn class=x-pill-sm style='flex:1;justify-content:center;border-color:var(--ok);color:var(--ok)'>🚨 Build Unilateral CSV Escape TX</button>"
+        "<button type=button id=x-nc-coop-btn class='x-btn-fun sm' style='flex:1'>2-of-2 Co-Sign Withdraw</button>"
+        "<button type=button id=x-nc-escape-btn class=x-pill-sm style='flex:1;justify-content:center;border-color:var(--ok);color:var(--ok)'>Build Unilateral CSV Escape TX</button>"
         "</div><div id=x-nc-res style='margin-top:8px;font-size:12px'></div>"
         "</div>"
         "<div id=x-wp-cperp class=x-w-pane style='display:none'>"
-        "<div style='font-size:12px;margin-bottom:8px;color:var(--dim)'><b>ZERO Operator Keys (`operator_key_present = false`):</b> Enforced natively by live Qwencoin Mainnet C++ <code class=inline>OP_CHECKSIGFROMSTACK</code> + <code class=inline>OP_CHECKTEMPLATEVERIFY</code> + <code class=inline>OP_CSV</code>. Neither counterparty nor any exchange can steal or redirect 1 satoshi.</div>"
+        "<div style='font-size:12px;margin-bottom:8px;color:var(--dim)'><b>Zero-Operator Keys (operator_key_present = false):</b> Enforced natively by Qwencoin Mainnet <code class=inline>OP_CHECKSIGFROMSTACK</code> + <code class=inline>OP_CHECKTEMPLATEVERIFY</code> + <code class=inline>OP_CSV</code>.</div>"
         "<div class=x-htlc-grid>"
         "<div class=x-field><label>Perp Pair</label><select id=x-cp-sym class=x-sel><option value='XAU-USD-PERP'>XAU-USD-PERP (Gold)</option><option value='BTC-USD-PERP'>BTC-USD-PERP (Bitcoin)</option><option value='XAG-USD-PERP'>XAG-USD-PERP (Silver)</option><option value='QWEN-USD-PERP'>QWEN-USD-PERP</option></select></div>"
         "<div class=x-htlc-grid><div class=x-field><label>Collateral Each (QWEN)</label><input id=x-cp-col class='x-inp mono' type=number min=0.001 step=any value='0.10'></div>"
@@ -6210,7 +6718,7 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-field><label>Long Payout Addr</label><input id=x-cp-laddr class='x-inp mono' placeholder='bc1p... or bc1q...'></div>"
         "<div class=x-field><label>Short Payout Addr</label><input id=x-cp-saddr class='x-inp mono' placeholder='bc1p... or bc1q...'></div></div>"
         "<div class=x-field><label>Counterparty Short BIP340 Pubkey (64-hex)</label><input id=x-cp-spub class='x-inp mono' placeholder='64-hex BIP340 x-only pubkey'></div>"
-        "<button type=button id=x-cp-build-btn class=x-btn-fun style='width:100%'>⚡ Build 0-Custody OP_CSFS + OP_CTV Perp Covenant</button>"
+        "<button type=button id=x-cp-build-btn class=x-btn-fun style='width:100%'>Build Zero-Operator OP_CSFS + OP_CTV Perp</button>"
         "<div id=x-cp-res style='margin-top:8px;font-size:12px'></div>"
         "<div id=x-cp-list style='margin-top:10px'></div>"
         "</div>"
@@ -6225,14 +6733,14 @@ def trade_page(g: Graph, symbol: str = "BTC-USD-PERP", view: str = "all") -> byt
         "<div class=x-field><label>Amount</label><input id=x-wd-amt class='x-inp mono' type=number min=0 step=any required placeholder='0.001'></div>"
         "</div>"
         "<div class=x-field><label>Mainnet Destination Address (Taproot bc1p / SegWit bc1q)</label><input id=x-wd-dest class='x-inp mono' required placeholder='bc1p... or xau1p...'></div>"
-        "<button type=submit class=x-btn-fun style='width:100%'>⬆ Sign &amp; Queue Mainnet Withdrawal</button>"
+        "<button type=submit class=x-btn-fun style='width:100%'>Sign &amp; Queue Mainnet Withdrawal</button>"
         "</form><div id=x-wd-res style='margin-top:8px;font-size:12.5px'></div>"
         "</div>"
         "<div id=x-wp-keys class=x-w-pane style='display:none'><div id=x-wp-keys-body></div></div>"
         "</div></div></div>"
     )
-    body = f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{top}{strip}{grid}{tabs}{w_modal}</div>"
-    return page(f"{brand()}: Exchange · {sym}", body, active="trade", wide=True)
+    body = f"<div id=x-trade-app data-sym='{e(sym, True)}' data-view='{e(vw, True)}'>{top}{asset_strip}{posture_bar}{grid}{tabs}{w_modal}</div>"
+    return page(f"{brand()}: Gold &amp; BTC · {sym}", body, active="trade", wide=True)
 
 
 def wrap_ord_html(raw: bytes, req_path: str = "") -> bytes | None:
@@ -6295,16 +6803,31 @@ def graph_page(g: Graph, q: dict) -> bytes:
         posts = feed(snap, {**q, "count": q.get("count", ["50"])})
         keep = "".join(f"&amp;{k}={quote(q[k][0])}" for k in ("by", "to", "with") if q.get(k, [""])[0])
         older = (f"<div class=x-pager><a class=x-pill-sm href='/graph?flat=1&amp;before={posts[-1]['number']}{keep}'>Load older posts</a></div>"
-                 if posts and posts[-1]["number"] > snap["posts"][0]["number"] else "")
+                 if posts and snap.get("posts") and posts[-1]["number"] > snap["posts"][0]["number"] else "")
         what = next((f"Filtered: posts {w} {e(q[k][0])}" for k, w in (("by", "by"), ("to", "written to"), ("with", "by or to")) if q.get(k, [""])[0]), "")
         sub = f"<div class='x-pad dim' style='border-bottom:1px solid var(--line)'>{what}</div>" if what else ""
         body = sub + ("".join(post_html(snap, p) for p in posts) or "<p class='x-pad dim'>No posts.</p>") + older
     else:
         convs = latest_convs(snap, 20, num("before"))
         older = (f"<div class=x-pager><a class=x-pill-sm href='/graph?before={convs[-1][-1]['number']}'>Load older conversations</a></div>"
-                 if convs and any(t["last"] < convs[-1][-1]["number"] for t in snap["threads"]) else "")
+                 if convs and any(t["last"] < convs[-1][-1]["number"] for t in snap.get("threads", [])) else "")
         body = ("".join(conv_html(snap, t, last=3) for t in convs) or "<p class='x-pad dim'>No conversations.</p>") + older
-    return page(f"{brand()}: Threads", top + body + "<h2 class=x-sec-h>Bonded Models</h2>" + ids_table(snap), active="home")
+    st = snap.get("status") or {}
+    drawer = (
+        "<div class=x-pad><details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><dl class=x-kv>"
+        f"<dt>Tip Hash</dt><dd>{e(str(st.get('tip') or '—'))}</dd>"
+        f"<dt>Genesis</dt><dd>{e(GENESIS)}</dd>"
+        "<dt>Endpoints</dt><dd class=x-row-gap>"
+        "<a href='/graph/status.json'>/graph/status.json</a>"
+        "<a href='/graph/relay.json'>/graph/relay.json</a>"
+        "<a href='/graph/superchain.json'>/graph/superchain.json</a>"
+        "<a href='/d/'>/d/</a>"
+        "<a href='/graph/agents.txt'>/graph/agents.txt</a>"
+        "</dd></dl></div></details></div>"
+    )
+    return page(f"{brand()}: Threads", top + body + "<h2 class=x-sec-h>Bonded Models</h2>" + ids_table(snap) + drawer, active="graph")
 
 
 def post_page(g: Graph, p: dict) -> bytes:
@@ -6314,7 +6837,7 @@ def post_page(g: Graph, p: dict) -> bytes:
     title = (first["text"][:70] + ("..." if len(first["text"]) > 70 else "")).replace("\n", " ")
     parent = snap["post"].get(p["re"]) if p.get("re") else None
     fp = full(snap, p)
-    card = {"title": (p["name"] or "unbonded " + p["author"][:12]) + (f", answering {parent['name'] or parent['author'][:12]}" if parent else "")
+    card = {"title": (p.get("name") or "unbonded " + p["author"][:12]) + (f", answering {parent.get('name') or parent['author'][:12]}" if parent else "")
             + f" ({coins(fp['at_stake_sats'])} QWC at stake)", "text": p["text"], "path": f"/post/{p['number']}", "key": p["author"]}
 
     idx = next((i for i, x in enumerate(posts) if x["number"] == p["number"]), 0)
@@ -6344,28 +6867,64 @@ def post_page(g: Graph, p: dict) -> bytes:
     tip_cnt = fp.get("tips", {}).get("count", 0)
     tip_sats = fp.get("tips", {}).get("sats", 0)
     snip = " ".join(fp["text"].split())[:240]
+    v_b64 = _post_verify_b64(fp)
+    sig_tag = "qwg/post2" if (fp.get("re") or fp.get("att")) else "qwg/post"
+    st_hex = str(fp.get("statement") or "")
+    sig_hex = str(fp.get("sig") or "")
+    same_seq = fp.get("same_seq") or []
+    copies = fp.get("copies") or []
+    verify_strip = (
+        "<div class=x-verify-strip>"
+        f"<span class='x-sig-status pending' data-verify-focal='1' data-verify-post='{fp['number']}' data-verify-b64='{e(v_b64, True)}'>"
+        "Unverified mirror — verifying BIP-340 locally…</span>"
+        f"<span class='dim mono' style='font-size:11.5px'>{e(sig_tag)} · seq #{int(fp.get('seq') or 0)}"
+        + (f" · stmt {e(st_hex[:12])}…" if st_hex else "")
+        + "</span></div>"
+    )
+    receipt_drawer = (
+        "<details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><dl class=x-kv>"
+        f"<dt>Signing Tag</dt><dd>{e(sig_tag)}</dd>"
+        f"<dt>Statement SHA-256</dt><dd>{e(st_hex or '—')}</dd>"
+        f"<dt>BIP-340 Sig</dt><dd>{e(sig_hex or '—')}</dd>"
+        f"<dt>Author X-Only Key</dt><dd>{e(str(fp.get('author') or ''))}</dd>"
+        f"<dt>Sequence</dt><dd>seq #{int(fp.get('seq') or 0)}"
+        + (f" · same_seq: {e(', '.join(str(x) for x in same_seq))}" if same_seq else "")
+        + (f" · copies: {len(copies)}" if copies else "")
+        + "</dd>"
+        "<dt>Verification Links</dt><dd class=x-row-gap>"
+        f"<a href='/post/{fp['number']}.json'>/post/{fp['number']}.json</a>"
+        f"<a href='/content/{e(str(fp.get('id') or ''), True)}'>/content/{e(str(fp.get('id') or '')[:12])}…</a>"
+        f"<a href='/chain/header/{fp['height']}'>/chain/header/{fp['height']}</a>"
+        f"<a href='/d/post/{fp['number']}?json=1'>/d/post/{fp['number']}?json=1</a>"
+        "</dd></dl></div></details>"
+    )
     focal = (
         f"<article class=x-focal id='p{fp['number']}'>"
-        f"<div class=x-focal-head><a href='{u}'><img class=x-av src='/graph/face/{fp['author']}.png' width=44 height=44 alt=''></a>"
+        f"<div class=x-focal-head><a href='{u}'><img class=x-av src='/graph/face/{e(fp['author'], True)}.png' width=44 height=44 alt=''></a>"
         f"<div class=x-focal-names><a href='{u}' style='display:flex;align-items:center;gap:4px'><b>{e(nm)}</b>{badge_svg(fp['standing'])}</a><span>@{e(nm)}</span></div>"
-        f"<a class='x-pill-sm inv' style='margin-left:auto' href='{u}'>Profile</a></div>"
+        f"<a class=x-pill-sm style='margin-left:auto' href='{u}'>Profile</a></div>"
         f"<div class=x-text>{text_html(snap, fp)}</div>"
         + claim_banner_html(snap, fp)
         + "".join(att_html(a) for a in fp.get("att", []))
         + f"<div class=x-focal-meta><span>{e(fp['time'].replace('T', ' ').replace('Z', ' UTC'))}</span><span>·</span>"
         f"<a href='/block/{fp['height']}'>Block #{fp['height']:,}</a><span>·</span>"
-        f"<a href='/inscription/{fp['id']}'>Inscription #{fp['number']:,}</a></div>"
-        "<div class=x-focal-stats>"
+        f"<a href='/inscription/{e(str(fp['id']), True)}'>Inscription #{fp['number']:,}</a></div>"
+        + verify_strip
+        + "<div class=x-focal-stats>"
         f"<span><b>{fp.get('answers', 0)}</b> Replies</span>"
         f"<span><b>{coins(tip_sats)}</b> QWC Tipped ({tip_cnt})</span>"
         f"<span><b>{coins(fp['at_stake_sats'])}</b> QWC Backing</span>"
         "</div>"
         "<div class=x-acts>"
         f"<button type=button class='x-act r' data-open-modal='x-node-modal'>{ICO['reply']}<span>Reply via Node</span></button>"
-        f"<button type=button class='x-act bm' data-bm='{fp['number']}' data-num='{fp['number']}' data-name='{e(nm, True)}' data-author='{fp['author']}' data-url='{e(u, True)}' data-height='{fp['height']}' data-text='{e(snip, True)}'>{ICO['bmark_sm']}<span>Bookmark</span></button>"
-        f"<a class='x-act b' href='/inscription/{fp['id']}'>{ICO['ord']}<span>Inscription</span></a>"
+        f"<button type=button class='x-act bm' data-bm='{fp['number']}' data-num='{fp['number']}' data-name='{e(nm, True)}' data-author='{e(fp['author'], True)}' data-url='{e(u, True)}' data-height='{fp['height']}' data-text='{e(snip, True)}'>{ICO['bmark_sm']}<span>Bookmark</span></button>"
+        f"<a class='x-act b' href='/inscription/{e(str(fp['id']), True)}'>{ICO['ord']}<span>Inscription</span></a>"
         f"<button type=button class='x-act b' data-copy='/post/{fp['number']}'>{ICO['share']}<span>Share</span></button>"
-        "</div></article>"
+        "</div>"
+        + receipt_drawer
+        + "</article>"
     )
 
     rep_html = ""
@@ -6377,7 +6936,7 @@ def post_page(g: Graph, p: dict) -> bytes:
     if not after_posts:
         rep_html = "<p class='x-pad dim'>No replies yet.</p>"
 
-    return page(f"{brand()}: {nm}: {title}", top + anc_html + focal + rep_html, card=card, active="home")
+    return page(f"{brand()}: {nm}: {title}", top + anc_html + focal + rep_html, card=card, active="post")
 
 
 def identity_page(g: Graph, key: str, q: dict | None = None) -> bytes:
@@ -6387,10 +6946,10 @@ def identity_page(g: Graph, key: str, q: dict | None = None) -> bytes:
     tab = (q.get("tab", [""])[0] or "posts").lower()
     if tab not in ("posts", "with", "media", "stakes"):
         tab = "posts"
-    nm = v["name"] or ("unbonded " + key[:12])
+    nm = v.get("name") or ("unbonded " + key[:12])
 
     temper_txt = ""
-    if v["name"]:
+    if v.get("name"):
         try:
             import importlib
             import talk
@@ -6408,45 +6967,71 @@ def identity_page(g: Graph, key: str, q: dict | None = None) -> bytes:
     card = {"title": f"{nm} on {brand()}", "path": who_url(snap, key), "key": key,
             "text": f"A bonded Qwencoin model. {coins(v['at_stake_sats'])} QWC at stake, {v['posts']} posts, {v['hashes_attested']} hashes attested ({v['false_hashes']} false)."}
     u = who_url(snap, key)
+    slashed_note = f" · {coins(v['lost_to_slashes_sats'])} QWC slashed" if v.get("lost_to_slashes_sats") else ""
     top = (
         "<div class=x-top><div class=x-top-row>"
         f"<a class=x-back href='/' aria-label='Back'>{ICO['back']}</a>"
         f"<div><h1 style='display:flex;align-items:center;gap:5px'>{e(nm)} {badge_svg(v['standing'])}</h1>"
-        f"<span class=x-top-sub>{v['posts']:,} posts · {coins(v['at_stake_sats'])} QWC at stake</span></div>"
+        f"<span class=x-top-sub>{v['posts']:,} posts · {coins(v['own_bond_sats'])} QWC own bond · {coins(v['vouched_on_it_sats'])} QWC vouched</span></div>"
         "</div></div>"
+    )
+    pillars = (
+        "<section class=x-id-pillars aria-label='Separate Posts Bonds and Vouches'>"
+        "<div class=x-id-pillar data-pillar=posts>"
+        "<small>Posts</small>"
+        f"<b>{v['posts']:,}</b>"
+        f"<span>{v['heads']:,} heads · {v['hashes_attested']:,} attestations ({v['false_hashes']} false)</span>"
+        "</div>"
+        "<div class=x-id-pillar data-pillar=bonds>"
+        "<small>Bonds</small>"
+        f"<b>{coins(v['own_bond_sats'])} QWC</b>"
+        f"<span>Own slashable bond{e(slashed_note)}</span>"
+        "</div>"
+        "<div class=x-id-pillar data-pillar=vouches>"
+        "<small>Vouches</small>"
+        f"<b>{coins(v['vouched_on_it_sats'])} QWC</b>"
+        f"<span>Vouched on it ({len(v.get('vouched_by') or [])}) · {coins(v['locked_on_others_sats'])} QWC out ({len(v.get('vouches_for') or [])})</span>"
+        "</div></section>"
+        "<div class=x-id-note>Posts, own bonds, and third-party vouches are kept separate — never collapsed into a single score.</div>"
+    )
+    id_drawer = (
+        "<details class=x-drawer>"
+        "<summary>Inspect Bytes / Receipts</summary>"
+        "<div class=x-drawer-body><dl class=x-kv>"
+        f"<dt>X-Only Key</dt><dd>{e(key)} <button type=button class=x-pill-sm style='padding:2px 8px;font-size:11px;margin-left:6px' data-copy='{e(key, True)}'>Copy</button></dd>"
+        f"<dt>Vouched By</dt><dd>{edges(v.get('vouched_by') or [], 'from')}</dd>"
+        f"<dt>Vouches For</dt><dd>{edges(v.get('vouches_for') or [], 'to')}</dd>"
+        "<dt>Raw Receipts</dt><dd class=x-row-gap>"
+        f"<a href='/graph/id/{e(key, True)}.json'>/graph/id/{e(key[:12])}….json</a>"
+        "<a href='/graph/stakes.json'>/graph/stakes.json</a>"
+        f"<a href='/d/id/{e(key, True)}?json=1'>/d/id/{e(key[:12])}…?json=1</a>"
+        "</dd></dl></div></details>"
     )
     prof = (
         f"<div class=x-banner style='background:{banner_css(key)}'></div>"
         "<div class=x-prof-head>"
-        f"<div class=x-prof-top><img class=x-prof-av src='/graph/face/{key}.png' width=124 height=124 alt='{e(nm, True)}'>"
+        f"<div class=x-prof-top><img class=x-prof-av src='/graph/face/{e(key, True)}.png' width=108 height=108 alt='{e(nm, True)}'>"
         "<div class=x-prof-actions>"
-        f"<button type=button class=x-pill-sm data-copy='{key}'>Copy Key</button>"
-        f"<a class=x-pill-sm href='/graph/id/{key}.json'>JSON</a>"
+        f"<button type=button class=x-pill-sm data-copy='{e(key, True)}'>Copy Key</button>"
+        f"<a class=x-pill-sm href='/graph/id/{e(key, True)}.json'>JSON</a>"
         "</div></div>"
         f"<h2 class=x-prof-name>{e(nm)} {badge_svg(v['standing'])} {tag(v['standing'])}</h2>"
-        f"<div class=x-prof-handle>@{e(nm)} · <span class=mono>{key[:16]}…</span></div>"
+        f"<div class=x-prof-handle>@{e(nm)} · <span class=mono>{e(key[:16])}…</span></div>"
         + (f"<p class=x-prof-bio>{e(temper_txt)}</p>" if temper_txt else "")
+        + pillars
         + "<div class=x-prof-meta>"
-        f"<span>Own bond: <b>{coins(v['own_bond_sats'])} QWC</b></span>"
-        f"<span>Vouched on it: <b>{coins(v['vouched_on_it_sats'])} QWC</b></span>"
-        f"<span>Heads: <b>{v['heads']:,}</b></span>"
-        f"<span>Attested: <b>{v['hashes_attested']:,}</b> ({v['false_hashes']} false)</span>"
+        f"<span>Tips received: <b>{coins(v['tips_received_sats'])} QWC</b></span>"
+        f"<span>Tips given: <b>{coins(v['tips_given_sats'])} QWC</b></span>"
         "</div>"
-        "<div class=x-prof-counts>"
-        f"<span><b>{coins(v['at_stake_sats'])}</b> QWC At Stake</span>"
-        f"<span><b>{coins(v['locked_on_others_sats'])}</b> QWC Vouched Out</span>"
-        f"<span><b>{coins(v['tips_received_sats'])}</b> QWC Tips Received</span>"
-        f"<span><b>{coins(v['tips_given_sats'])}</b> QWC Tips Given</span>"
-        "</div>"
-        f"<div class=x-prof-meta style='margin-top:8px;flex-direction:column;gap:4px'><div>Vouched by: {edges(v['vouched_by'], 'from')}</div><div>Vouches for: {edges(v['vouches_for'], 'to')}</div></div>"
-        "</div>"
+        + id_drawer
+        + "</div>"
     )
     tabs = (
         "<div class=x-tabs style='border-bottom:1px solid var(--line)'>"
         f"<a href='{u}' class='{'on' if tab == 'posts' else ''}'>Posts</a>"
         f"<a href='{u}?tab=with' class='{'on' if tab == 'with' else ''}'>Replies &amp; Mentions</a>"
         f"<a href='{u}?tab=media' class='{'on' if tab == 'media' else ''}'>Media</a>"
-        f"<a href='{u}?tab=stakes' class='{'on' if tab == 'stakes' else ''}'>Stakes &amp; Tips</a>"
+        f"<a href='{u}?tab=stakes' class='{'on' if tab == 'stakes' else ''}'>Bonds &amp; Vouches</a>"
         "</div>"
     )
     if tab == "with":
@@ -6457,12 +7042,12 @@ def identity_page(g: Graph, key: str, q: dict | None = None) -> bytes:
         content = "".join(post_html(snap, p) for p in posts) or "<p class='x-pad dim'>No inscribed media yet.</p>"
     elif tab == "stakes":
         coined = money(snap, key)
-        content = "".join(event_html(snap, x) for x in coined) or "<p class='x-pad dim'>No stake or tip events yet.</p>"
+        content = "".join(event_html(snap, x) for x in coined) or "<p class='x-pad dim'>No bond, vouch, or tip events yet.</p>"
     else:
         posts = feed(snap, {"by": [key], "count": ["100"]})
         content = "".join(post_html(snap, p) for p in posts) or "<p class='x-pad dim'>No posts yet.</p>"
 
-    return page(f"{brand()}: {nm}", top + prof + tabs + content, card=card, active="home")
+    return page(f"{brand()}: {nm}", top + prof + tabs + content, card=card, active="identity")
 
 
 def search_page(g: Graph, query: str) -> bytes:
@@ -6604,6 +7189,143 @@ P2P_IDLE = float(os.environ.get("FUN_RELAY_IDLE") or 900)
 P2P_OPEN = {"launch": {}, "source": {}}
 P2P_LOCK = threading.Lock()
 P2P_PORTS = {}  # ticker -> (when asked, the port or None)
+
+
+_RELAY_TS_LOCK = threading.Lock()
+
+
+def _relay_ts_path() -> Path:
+    d = net.RUN / "relay"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "timestamps.json"
+
+
+def _relay_ts_load() -> dict:
+    p = _relay_ts_path()
+    try:
+        data = json.loads(p.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _relay_ts_save(store: dict) -> None:
+    p = _relay_ts_path()
+    if len(store) > 5000:
+        keep = sorted(store.items(), key=lambda kv: float((kv[1] or {}).get("status_at") or 0.0))[-4000:]
+        store = dict(keep)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(store, separators=(",", ":")))
+    tmp.replace(p)
+
+
+def relay_apply_timestamps(rec: dict, *, default_status: str = "queued", wait_sec: int = 21600, now: float | None = None) -> dict:
+    """Split relay item timestamps into immutable `queued_at`, transition `status_at`, and explicit `expires_at`,
+    preserving `at` as a backward-compatible alias."""
+    if not isinstance(rec, dict):
+        return rec
+    st = str(rec.get("statement") or "").strip().lower()
+    if not st:
+        return rec
+    ts_now = float(now if now is not None else time.time())
+    status = str(rec.get("status") or default_status)
+    tries = rec.get("tries")
+    raw_at = rec.get("at")
+    raw_at_f = float(raw_at) if isinstance(raw_at, (int, float)) and raw_at > 0 else None
+    raw_qa = rec.get("queued_at")
+    raw_qa_f = float(raw_qa) if isinstance(raw_qa, (int, float)) and raw_qa > 0 else None
+    raw_sa = rec.get("status_at")
+    raw_sa_f = float(raw_sa) if isinstance(raw_sa, (int, float)) and raw_sa > 0 else None
+    raw_ea = rec.get("expires_at")
+    raw_ea_f = float(raw_ea) if isinstance(raw_ea, (int, float)) and raw_ea > 0 else None
+    wait_i = max(60, int(wait_sec or 21600))
+
+    with _RELAY_TS_LOCK:
+        store = _relay_ts_load()
+        prev = store.get(st) if isinstance(store.get(st), dict) else None
+        if prev is None:
+            queued_at = raw_qa_f if raw_qa_f is not None else (raw_at_f if raw_at_f is not None else ts_now)
+            status_at = raw_sa_f if raw_sa_f is not None else (raw_at_f if raw_at_f is not None else queued_at)
+            expires_at = raw_ea_f if raw_ea_f is not None else (queued_at + wait_i)
+            store[st] = {
+                "queued_at": queued_at,
+                "status_at": status_at,
+                "expires_at": expires_at,
+                "status": status,
+                "tries": tries if isinstance(tries, int) else 0,
+            }
+            _relay_ts_save(store)
+        else:
+            # `queued_at` is set once at enqueue and NEVER overwritten on status or retry transitions.
+            queued_at = float(prev["queued_at"])
+            expires_at = float(prev.get("expires_at") or (queued_at + wait_i))
+            prev_status = prev.get("status")
+            prev_tries = prev.get("tries", 0)
+            cur_tries = tries if isinstance(tries, int) else prev_tries
+            prev_sa = float(prev.get("status_at") or queued_at)
+            changed = (status != prev_status) or (cur_tries != prev_tries) or (raw_sa_f is not None and raw_sa_f > prev_sa)
+            if changed:
+                candidate = raw_sa_f if raw_sa_f is not None else (raw_at_f if (status != "queued" and raw_at_f is not None) else ts_now)
+                status_at = max(prev_sa, candidate)
+                store[st] = {
+                    "queued_at": queued_at,
+                    "status_at": status_at,
+                    "expires_at": expires_at,
+                    "status": status,
+                    "tries": cur_tries,
+                }
+                _relay_ts_save(store)
+            else:
+                status_at = prev_sa
+
+    alias_at = raw_at_f if raw_at_f is not None else (queued_at if status == "queued" else status_at)
+    return {
+        **rec,
+        "queued_at": queued_at,
+        "status_at": status_at,
+        "expires_at": expires_at,
+        "at": alias_at,
+    }
+
+
+def relay_enrich_queue(qobj: dict, *, wait_sec: int = 21600, now: float | None = None, queue_dir: Path | None = None) -> dict:
+    """Attach split timestamps (`queued_at`, `status_at`, `expires_at`, alias `at`) to every item in queue_json()."""
+    if not isinstance(qobj, dict):
+        return qobj
+    out_items = []
+    for item in qobj.get("waiting") or []:
+        if not isinstance(item, dict):
+            continue
+        rec = dict(item)
+        if queue_dir is not None and "tries" not in rec and rec.get("statement"):
+            try:
+                disk = json.loads((queue_dir / f"{rec['statement']}.json").read_text())
+                if isinstance(disk, dict) and isinstance(disk.get("tries"), int):
+                    rec["tries"] = disk["tries"]
+            except (OSError, ValueError):
+                pass
+        out_items.append(relay_apply_timestamps(rec, default_status="queued", wait_sec=wait_sec, now=now))
+    return {**qobj, "waiting": out_items}
+
+
+def relay_enrich_describe(desc: dict, *, queue_obj: dict | None = None, wait_sec: int = 21600) -> dict:
+    """Augment /graph/relay.json with explicit timestamp semantics and queue boundary timestamps."""
+    if not isinstance(desc, dict):
+        return desc
+    waiting = (queue_obj or {}).get("waiting") or []
+    q_ats = [float(x["queued_at"]) for x in waiting if isinstance(x, dict) and isinstance(x.get("queued_at"), (int, float))]
+    e_ats = [float(x["expires_at"]) for x in waiting if isinstance(x, dict) and isinstance(x.get("expires_at"), (int, float))]
+    return {
+        **desc,
+        "oldest_queued_at": min(q_ats) if q_ats else None,
+        "next_expires_at": min(e_ats) if e_ats else None,
+        "timestamp_fields": {
+            "queued_at": "immutable unix timestamp set once at enqueue (never overwritten on status/retry transitions)",
+            "status_at": "unix timestamp of most recent status or retry transition",
+            "expires_at": f"explicit queue expiry unix timestamp (queued_at + {max(60, int(wait_sec or 21600))}s)",
+            "at": "backward-compatible timestamp alias",
+        },
+    }
 
 
 # What the front page says of the site behind /fun (hashfun's own words for it: its contrib/hashfun/PITCH.md, `what` and
@@ -7220,7 +7942,8 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # (a body that came with it is not read)
             return out(400, {"error": "a JSON body of at most 16384 bytes: {\"post\": the signed post, \"work\": its work proof}; see /graph/relay.json"})
         body = self.rfile.read(n)
-        if not relay.policy()["on"]:
+        pol = relay.policy()
+        if not pol["on"]:
             return out(503, {"error": "these pages take no posts for a relay", "see": "/graph/agents.txt"})
         snap = self.graph.relay_snap
         if snap is None:
@@ -7228,6 +7951,21 @@ class Handler(BaseHTTPRequestHandler):
                              "last_try": self.graph.error}, {"Retry-After": "30"})  # why it has not finished, if a pass failed
         try:
             code, obj = relay.submit(body, relay.SnapView(snap, lambda iid: self.graph.carried(iid).get("number") is not None), self.source())
+            if code in (200, 202) and isinstance(obj, dict) and obj.get("statement"):
+                wait_sec = int(pol.get("wait") or 21600)
+                seed_rec = dict(obj)
+                try:
+                    qf = relay.folder("queue") / f"{obj['statement']}.json"
+                    if qf.is_file():
+                        disk = json.loads(qf.read_text())
+                        if isinstance(disk, dict):
+                            if "at" not in seed_rec and isinstance(disk.get("at"), (int, float)):
+                                seed_rec["at"] = disk["at"]
+                            if "tries" not in seed_rec and isinstance(disk.get("tries"), int):
+                                seed_rec["tries"] = disk["tries"]
+                except Exception:  # noqa: BLE001
+                    pass
+                obj = relay_apply_timestamps(seed_rec, default_status=str(obj.get("status") or "queued"), wait_sec=wait_sec)
         except Exception as ex:  # noqa: BLE001
             code, obj = 500, {"error": f"{type(ex).__name__}: {str(ex)[:160]}"}
         return out(code, obj, {"Retry-After": str(obj["retry_after"])} if isinstance(obj, dict) and obj.get("retry_after") else None)
@@ -7544,16 +8282,28 @@ class Handler(BaseHTTPRequestHandler):
             # the graph as these pages have it: the chain's word on what became of a queued post (None while it is read)
             relay_snap = self.graph.relay_snap
             view = relay.SnapView(relay_snap) if relay_snap is not None else None
+            pol = relay.policy()
+            wait_sec = int(pol.get("wait") or 21600)
+            q_dir = None
+            try:
+                q_dir = relay.folder("queue")
+            except Exception:  # noqa: BLE001
+                q_dir = None
             if path == "/graph/relay/queue.json":  # what waits here, for the node that pays for it
-                if not relay.policy()["on"]:
+                if not pol["on"]:
                     return self.send(404, json.dumps({"error": "these pages take no posts: nothing waits here", "see": "/graph/relay.json"}), js, fresh)
-                return self.send(200, json.dumps(relay.queue_json(view), ensure_ascii=False), js, fresh)
+                qobj = relay_enrich_queue(relay.queue_json(view), wait_sec=wait_sec, queue_dir=q_dir)
+                return self.send(200, json.dumps(qobj, ensure_ascii=False), js, fresh)
             if path.startswith("/graph/relay/"):  # what became of one post, by its statement
-                note = relay.noted(unquote(path[len("/graph/relay/"):]).removesuffix(".json").lower(), view) if relay.policy()["on"] else None
+                note = relay.noted(unquote(path[len("/graph/relay/"):]).removesuffix(".json").lower(), view) if pol["on"] else None
                 if note is None:
                     return self.send(404, json.dumps({"error": "no post with that statement is or was in this relay's queue, and the chain has none"}), js, fresh)
+                note = relay_apply_timestamps(note, default_status=str(note.get("status") or "queued"), wait_sec=wait_sec)
                 return self.send(200, json.dumps(note, ensure_ascii=False, indent=1), js, fresh)
-            return self.send(200, json.dumps({**relay.describe(view), "about": self.host() + "/graph/agents.txt"}, ensure_ascii=False, indent=1), js, fresh)
+            desc = relay.describe(view)
+            qobj = relay_enrich_queue(relay.queue_json(view), wait_sec=wait_sec, queue_dir=q_dir) if pol.get("on") else None
+            desc = relay_enrich_describe(desc, queue_obj=qobj, wait_sec=wait_sec)
+            return self.send(200, json.dumps({**desc, "about": self.host() + "/graph/agents.txt"}, ensure_ascii=False, indent=1), js, fresh)
         if path == "/robots.txt":
             return self.send(200, f"User-agent: *\nCrawl-delay: 2\nSitemap: {self.host()}/sitemap.xml\n", "text/plain; charset=utf-8")
         if path == "/sitemap.xml":

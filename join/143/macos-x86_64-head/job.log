@@ -1,0 +1,101 @@
+ci-join: head on Darwin 24.6.0 x86_64, 4 cpus
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 30ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 493 files:   0%|          | 0/493 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 493 files:   0%|          | 1/493 [00:00<01:23,  5.91it/s]Fetching 493 files:   1%|          | 3/493 [00:00<00:47, 10.29it/s]Fetching 493 files:   1%|▏         | 7/493 [00:00<00:24, 19.99it/s]Fetching 493 files:   3%|▎         | 13/493 [00:00<00:15, 30.14it/s]Fetching 493 files:   4%|▍         | 19/493 [00:00<00:12, 38.56it/s]Fetching 493 files:   5%|▍         | 24/493 [00:00<00:11, 40.13it/s]Fetching 493 files:   6%|▋         | 32/493 [00:00<00:09, 46.21it/s]Fetching 493 files:   8%|▊         | 40/493 [00:01<00:09, 49.26it/s]Fetching 493 files:  10%|▉         | 48/493 [00:01<00:08, 55.53it/s]Fetching 493 files:  11%|█▏        | 56/493 [00:01<00:07, 56.22it/s]Fetching 493 files:  13%|█▎        | 64/493 [00:01<00:07, 56.43it/s]Fetching 493 files:  15%|█▍        | 72/493 [00:01<00:07, 56.74it/s]Fetching 493 files:  16%|█▌        | 80/493 [00:01<00:07, 56.44it/s]Fetching 493 files:  18%|█▊        | 88/493 [00:01<00:07, 57.35it/s]Fetching 493 files:  19%|█▉        | 95/493 [00:02<00:07, 55.80it/s]Fetching 493 files:  21%|██        | 103/493 [00:02<00:06, 56.32it/s]Fetching 493 files:  23%|██▎       | 111/493 [00:02<00:06, 57.38it/s]Fetching 493 files:  24%|██▍       | 119/493 [00:02<00:06, 57.62it/s]Fetching 493 files:  26%|██▌       | 127/493 [00:02<00:06, 57.78it/s]Fetching 493 files:  27%|██▋       | 135/493 [00:02<00:06, 56.44it/s]Fetching 493 files:  29%|██▉       | 143/493 [00:02<00:06, 56.22it/s]Fetching 493 files:  31%|███       | 151/493 [00:02<00:05, 57.26it/s]Fetching 493 files:  32%|███▏      | 159/493 [00:03<00:05, 57.26it/s]Fetching 493 files:  34%|███▎      | 166/493 [00:03<00:05, 57.23it/s]Fetching 493 files:  35%|███▍      | 172/493 [00:03<00:05, 55.19it/s]Fetching 493 files:  36%|███▋      | 179/493 [00:03<00:05, 53.44it/s]Fetching 493 files:  38%|███▊      | 187/493 [00:03<00:05, 54.02it/s]Fetching 493 files:  40%|███▉      | 195/493 [00:03<00:05, 55.49it/s]Fetching 493 files:  41%|████      | 203/493 [00:03<00:05, 57.33it/s]Fetching 493 files:  43%|████▎     | 211/493 [00:04<00:04, 57.96it/s]Fetching 493 files:  44%|████▍     | 219/493 [00:04<00:04, 56.78it/s]Fetching 493 files:  46%|████▌     | 225/493 [00:04<00:04, 57.52it/s]Fetching 493 files:  47%|████▋     | 232/493 [00:04<00:04, 53.99it/s]Fetching 493 files:  49%|████▊     | 240/493 [00:04<00:04, 54.55it/s]Fetching 493 files:  50%|█████     | 248/493 [00:04<00:04, 55.04it/s]Fetching 493 files:  52%|█████▏    | 255/493 [00:04<00:04, 57.36it/s]Fetching 493 files:  53%|█████▎    | 261/493 [00:04<00:04, 57.24it/s]Fetching 493 files:  54%|█████▍    | 267/493 [00:05<00:04, 51.94it/s]Fetching 493 files:  55%|█████▌    | 273/493 [00:05<00:04, 49.29it/s]Fetching 493 files:  57%|█████▋    | 279/493 [00:05<00:04, 47.81it/s]Fetching 493 files:  58%|█████▊    | 284/493 [00:05<00:04, 47.86it/s]Fetching 493 files:  59%|█████▊    | 289/493 [00:05<00:04, 47.80it/s]Fetching 493 files:  60%|█████▉    | 294/493 [00:05<00:04, 45.79it/s]Fetching 493 files:  61%|██████    | 299/493 [00:05<00:05, 38.69it/s]Fetching 493 files:  62%|██████▏   | 304/493 [00:06<00:05, 35.59it/s]Fetching 493 files:  62%|██████▏   | 308/493 [00:06<00:05, 35.87it/s]Fetching 493 files:  63%|██████▎   | 313/493 [00:06<00:05, 35.85it/s]Fetching 493 files:  65%|██████▍   | 318/493 [00:06<00:04, 39.08it/s]Fetching 493 files:  66%|██████▌   | 323/493 [00:06<00:04, 36.70it/s]Fetching 493 files:  66%|██████▋   | 327/493 [00:06<00:04, 35.47it/s]Fetching 493 files:  68%|██████▊   | 333/493 [00:06<00:04, 35.06it/s]Fetching 493 files:  68%|██████▊   | 337/493 [00:06<00:04, 35.60it/s]Fetching 493 files:  69%|██████▉   | 341/493 [00:07<00:04, 35.20it/s]Fetching 493 files:  70%|███████   | 346/493 [00:07<00:04, 33.58it/s]Fetching 493 files:  72%|███████▏  | 353/493 [00:07<00:03, 35.22it/s]Fetching 493 files:  73%|███████▎  | 360/493 [00:07<00:03, 40.54it/s]Fetching 493 files:  74%|███████▍  | 365/493 [00:07<00:03, 41.85it/s]Fetching 493 files:  75%|███████▌  | 370/493 [00:07<00:03, 37.75it/s]Fetching 493 files:  76%|███████▋  | 376/493 [00:07<00:02, 41.41it/s]Fetching 493 files:  77%|███████▋  | 381/493 [00:08<00:02, 43.16it/s]Fetching 493 files:  78%|███████▊  | 386/493 [00:08<00:02, 38.08it/s]Fetching 493 files:  79%|███████▉  | 391/493 [00:08<00:02, 39.98it/s]Fetching 493 files:  81%|████████  | 397/493 [00:08<00:02, 42.88it/s]Fetching 493 files:  82%|████████▏ | 402/493 [00:08<00:02, 44.13it/s]Fetching 493 files:  83%|████████▎ | 407/493 [00:08<00:01, 44.36it/s]Fetching 493 files:  84%|████████▎ | 412/493 [00:08<00:01, 43.53it/s]Fetching 493 files:  85%|████████▍ | 417/493 [00:08<00:01, 44.17it/s]Fetching 493 files:  86%|████████▌ | 422/493 [00:08<00:01, 44.46it/s]Fetching 493 files:  87%|████████▋ | 427/493 [00:09<00:01, 40.07it/s]Fetching 493 files:  88%|████████▊ | 432/493 [00:09<00:02, 22.91it/s]Fetching 493 files:  88%|████████▊ | 436/493 [00:09<00:02, 22.85it/s]Fetching 493 files:  90%|████████▉ | 443/493 [00:09<00:01, 28.77it/s]Fetching 493 files:  91%|█████████▏| 450/493 [00:10<00:01, 33.98it/s]Fetching 493 files:  93%|█████████▎| 457/493 [00:10<00:00, 36.71it/s]Fetching 493 files:  94%|█████████▍| 464/493 [00:10<00:00, 42.77it/s]Fetching 493 files:  96%|█████████▌| 471/493 [00:10<00:00, 43.82it/s]Fetching 493 files:  97%|█████████▋| 479/493 [00:10<00:00, 47.13it/s]Fetching 493 files:  99%|█████████▉| 487/493 [00:10<00:00, 50.06it/s]Fetching 493 files: 100%|██████████| 493/493 [00:10<00:00, 45.58it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-06 21:04:15 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 107G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 315ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 742ms
+Installed 16 packages in 122ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 68 ms; one SHA-256 in the circuit's executor 7.8 ms; one fsync 0.4 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+21:04:23 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+21:04:27 nodes answer; heights [0]
+21:04:28 ord 1 has indexed its node's chain
+21:04:31 n1's wallet is ready; it mines to bc1pcxlc9v0lxe2wwykypkmfjy0y572cgs9pqvsxlfzvyhc9r36j9fkqay583n
+21:04:31 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+21:04:32 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+21:04:32 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+21:04:32 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+21:04:32 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-3285f436  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-3285f436  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-06 21:04:38, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+21:04:39 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+  n1 qwen-3285f436  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+ci-join: the installer has joined after 41s
+ci-join: height 0, the best a peer has 16878, peers 1 (0s)
+ci-join: height 0, the best a peer has 16878, peers 1 (20s)
+ci-join: height 0, the best a peer has 16878, peers 1 (40s)
+ci-join: height 0, the best a peer has 16878, peers 1 (60s)
+ci-join: height 0, the best a peer has 16878, peers 1 (81s)
+ci-join: height 0, the best a peer has 16878, peers 1 (101s)
+ci-join: height 0, the best a peer has 16878, peers 1 (121s)
+ci-join: height 0, the best a peer has 16878, peers 1 (141s)
+ci-join: height 0, the best a peer has 16878, peers 1 (161s)
+ci-join: height 0, the best a peer has 16878, peers 1 (181s)
+ci-join: height 0, the best a peer has 16878, peers 1 (202s)
+ci-join: height 0, the best a peer has 16878, peers 1 (222s)
+ci-join: height 0, the best a peer has 16878, peers 1 (242s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+ci-join: height 0, the best a peer has 16878, peers 1 (343s)
+ci-join: height 0, the best a peer has 16878, peers 1 (363s)
+ci-join: height 0, the best a peer has 16878, peers 1 (383s)
+ci-join: height 0, the best a peer has 16878, peers 1 (403s)
+ci-join: height 0, the best a peer has 16878, peers 1 (423s)
+ci-join: height 0, the best a peer has 16878, peers 1 (444s)
+ci-join: height 0, the best a peer has 16878, peers 1 (464s)
+ci-join: height 0, the best a peer has 16878, peers 1 (484s)
+ci-join: height 0, the best a peer has 16878, peers 1 (504s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 

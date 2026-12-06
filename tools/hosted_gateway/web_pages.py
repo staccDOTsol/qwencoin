@@ -520,7 +520,7 @@ const fx = (() => {{
 }})();
 
 const preferredModel =
-  (MODELS.find(m => Number(m.live_workers || 0) > 0) ||
+  (MODELS.slice().reverse().find(m => Number(m.live_workers || 0) > 0) ||
    MODELS.find(m => m.id === "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF") ||
    MODELS[0] || {{ id: "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF" }}).id;
 

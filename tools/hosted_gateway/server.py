@@ -102,6 +102,13 @@ class HostedGatewayApp:
         for k, spec in self.catalog.items():
             if k.lower() == low:
                 return spec
+        # Auto / alias fallback: prefer the strongest tier with an idle live worker, then any live worker
+        for spec in reversed(HERO_TIERS):
+            if self.pool.idle_worker_count_for(spec.repo_id) > 0:
+                return spec
+        for spec in reversed(HERO_TIERS):
+            if self.pool.live_worker_count_for(spec.repo_id) > 0:
+                return spec
         return self.catalog[self.default_model_id]
 
     def list_models_payload(self) -> list[dict[str, Any]]:

@@ -72,6 +72,19 @@ class WorkerPool:
                 cnt += 1
             return cnt
 
+    def idle_worker_count_for(self, model_id: str) -> int:
+        low = model_id.lower()
+        with self._lock:
+            cnt = sum(
+                1
+                for w in self._workers.values()
+                if w.active_jobs < w.max_concurrent
+                and ("*" in w.models or any(m.lower() == low for m in w.models))
+            )
+            if model_id in self._http_upstreams or "*" in self._http_upstreams:
+                cnt += 1
+            return cnt
+
     def handle_worker_connection(self, ws: WSConnection) -> None:
         """Serve an outbound worker WebSocket session until disconnect."""
         worker_id = ""
@@ -93,6 +106,10 @@ class WorkerPool:
             )
             with self._lock:
                 self._workers[worker_id] = cw
+            try:
+                ws.sock.settimeout(90.0)
+            except OSError:
+                pass
             ws.send_json({"type": "registered", "worker_id": worker_id, "models": cw.models})
 
             while True:
@@ -299,6 +316,8 @@ class OutboundWorkerClient:
         max_concurrent: int = 2,
         auth_token: str | None = None,
         bip340_seckey_hex: str | None = None,
+        heartbeat_interval: float = 20.0,
+        read_timeout: float = 65.0,
     ) -> None:
         self.gateway_ws_url = gateway_ws_url
         self.worker_id = worker_id
@@ -307,6 +326,8 @@ class OutboundWorkerClient:
         self.max_concurrent = max_concurrent
         self.auth_token = (auth_token or "").strip() or None
         self.bip340_seckey_hex = (bip340_seckey_hex or "").strip() or None
+        self.heartbeat_interval = max(5.0, float(heartbeat_interval))
+        self.read_timeout = max(self.heartbeat_interval * 2.5, float(read_timeout))
         self._stop = threading.Event()
         self._ws: WSConnection | None = None
 
@@ -319,6 +340,7 @@ class OutboundWorkerClient:
             hdrs.update(build_bip340_worker_headers(self.bip340_seckey_hex, path=ws_path))
         ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs or None, timeout=10.0)
         self._ws = ws
+        conn_done = threading.Event()
         try:
             ws.send_json(
                 {
@@ -331,12 +353,33 @@ class OutboundWorkerClient:
             ack = ws.recv_json()
             if not isinstance(ack, dict) or ack.get("type") != "registered":
                 raise RuntimeError(f"Worker registration rejected: {ack}")
+            try:
+                ws.sock.settimeout(self.read_timeout)
+            except OSError:
+                pass
+
+            def _heartbeat() -> None:
+                while not self._stop.is_set() and not conn_done.wait(self.heartbeat_interval):
+                    if self._stop.is_set():
+                        break
+                    try:
+                        ws.send_json({"type": "ping", "ts": int(time.time())})
+                    except (WebSocketClosed, OSError):
+                        break
+
+            threading.Thread(target=_heartbeat, daemon=True).start()
 
             while not self._stop.is_set():
                 msg = ws.recv_json()
                 if not isinstance(msg, dict):
                     continue
-                if msg.get("type") != "infer":
+                mtype = str(msg.get("type") or "")
+                if mtype == "pong":
+                    continue
+                if mtype == "ping":
+                    ws.send_json({"type": "pong", "ts": int(time.time())})
+                    continue
+                if mtype != "infer":
                     continue
                 jid = str(msg.get("job_id") or "")
 
@@ -356,6 +399,7 @@ class OutboundWorkerClient:
         except (WebSocketClosed, OSError):
             pass
         finally:
+            conn_done.set()
             ws.close()
             self._ws = None
 

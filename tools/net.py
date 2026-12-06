@@ -6,7 +6,7 @@
 
 Over the internet the same commands apply with -addnode=<host>:8733 instead of localhost.
 """
-import fcntl, json, os, re, signal, subprocess, sys, time
+import fcntl, json, math, os, re, signal, subprocess, sys, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -219,6 +219,41 @@ def cli(i, *args, wallet=None, check=True, timeout=900):
         return json.loads(out)
     except ValueError:
         return out
+
+
+def dynamic_fee_rate(i: int, floor: int = 2) -> int:
+    """Resolve dynamic integer sat/vB fee rate for node `i`.
+
+    Honors `QWG_FEE_RATE` env override when valid (>0); otherwise returns
+    `max(floor, ceil(mempoolminfee), ceil(estimatesmartfee 2))` in sat/vB.
+    """
+    env_raw = os.environ.get("QWG_FEE_RATE", "").strip()
+    if env_raw:
+        try:
+            v = int(math.ceil(float(env_raw)))
+            if v >= 1:
+                return v
+        except ValueError:
+            pass
+    best = max(1, int(floor))
+    try:
+        mp = cli(i, "getmempoolinfo", check=False, timeout=10)
+        if isinstance(mp, dict):
+            for k in ("mempoolminfee", "minrelaytxfee"):
+                val = mp.get(k)
+                if isinstance(val, (int, float)) and val > 0:
+                    best = max(best, int(math.ceil(float(val) * 100_000.0)))
+    except Exception:
+        pass
+    try:
+        est = cli(i, "estimatesmartfee", 2, check=False, timeout=10)
+        if isinstance(est, dict):
+            fr = est.get("feerate")
+            if isinstance(fr, (int, float)) and fr > 0:
+                best = max(best, int(math.ceil(float(fr) * 100_000.0)))
+    except Exception:
+        pass
+    return best
 
 
 def refresh_seeds(timeout: int = 15) -> list:

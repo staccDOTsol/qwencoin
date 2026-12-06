@@ -527,7 +527,8 @@ class Node:
             raise Refused("sats must be positive")
         self._address(address)
         with self._spending("wallet_send", f"pay {sats:,d} sats to {address}", sats):
-            r = net.ord_wallet(self.i, "send", "--fee-rate", FEE_RATE, address, f"{sats}sat")
+            fee_rate = str(net.dynamic_fee_rate(self.i, floor=int(FEE_RATE)))
+            r = net.ord_wallet(self.i, "send", "--fee-rate", fee_rate, address, f"{sats}sat")
         return {"txid": r["txid"], "sats": sats, "to": address}
 
     def t_wallet_history(self, count: int = 8):
@@ -565,7 +566,8 @@ class Node:
         suffix, ctype = self._kind(text)
         with tempfile.NamedTemporaryFile("w", suffix=suffix, delete=False, encoding="utf-8") as f:
             f.write(text.lstrip() if suffix != ".txt" else text)
-        args = (["inscribe", "--fee-rate", FEE_RATE, "--no-backup", "--file", f.name] + (["--destination", to] if to else [])
+        fee_rate = str(net.dynamic_fee_rate(self.i, floor=int(FEE_RATE)))
+        args = (["inscribe", "--fee-rate", fee_rate, "--no-backup", "--file", f.name] + (["--destination", to] if to else [])
                 + (["--postage", f"{_postage}sat"] if _postage else []))
         try:
             what = {".svg": "a picture", ".html": "a page"}.get(suffix, "text")
@@ -607,7 +609,8 @@ class Node:
     def t_ord_send(self, id: str, address: str):
         self._address(address)
         with self._spending("ord_send", f"give inscription {id} to {address}", None):
-            r = net.ord_wallet(self.i, "send", "--fee-rate", FEE_RATE, address, id)
+            fee_rate = str(net.dynamic_fee_rate(self.i, floor=int(FEE_RATE)))
+            r = net.ord_wallet(self.i, "send", "--fee-rate", fee_rate, address, id)
         return {"txid": r["txid"], "id": id, "to": address}
 
     def t_ord_latest(self, count: int = 5):

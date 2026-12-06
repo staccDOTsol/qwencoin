@@ -622,7 +622,8 @@ def sweep(i):
             have = net.ord_wallet(i, "balance").get("cardinal", 0)
             if have > keep + 10 * 10**8:  # worth a transaction
                 with node_lock(i):
-                    r = net.ord_wallet(i, "send", "--fee-rate", "2", to, f"{have - keep}sat")
+                    fee_rate = str(net.dynamic_fee_rate(i))
+                    r = net.ord_wallet(i, "send", "--fee-rate", fee_rate, to, f"{have - keep}sat")
                 say(f"sent {(have - keep) / 1e8:.2f} coins on: {r.get('txid', r) if isinstance(r, dict) else r}")
         except Exception as e:
             if _should_stop():
@@ -647,7 +648,8 @@ def tidy(i, to: str) -> dict | None:
         return None
     take = sorted(big, key=lambda u: -u["confirmations"])[:-TIDY_LEAVE][:TIDY_AT_ONCE]  # the oldest first; the newest stay
     with net.wallet_lock(i):
-        r = net.cli(i, "sendall", json.dumps([to]), "null", "unset", 2, json.dumps({"inputs": [{"txid": u["txid"], "vout": u["vout"]} for u in take]}),
+        fee_rate = net.dynamic_fee_rate(i)
+        r = net.cli(i, "sendall", json.dumps([to]), "null", "unset", fee_rate, json.dumps({"inputs": [{"txid": u["txid"], "vout": u["vout"]} for u in take]}),
                     wallet="ord", timeout=300)
     return {"merged": len(take), "of": len(big), "coins": sum(u["amount"] for u in take), "txid": r.get("txid") if isinstance(r, dict) else r}
 
@@ -667,7 +669,8 @@ def tidy_small(i, own: str, to: str) -> dict | None:
         return None
     sats = lambda u: round(u["amount"] * 1e8)  # noqa: E731
     total = sum(sats(u) for u in small)
-    fee = 2 * (11 + 58 * (len(small) + 1) + 43 * 2)  # 2 sat/vB: taproot key spends in, two taproot outputs out
+    fee_rate = net.dynamic_fee_rate(i)
+    fee = fee_rate * (11 + 58 * (len(small) + 1) + 43 * 2)  # dynamic sat/vB: taproot key spends in, two taproot outputs out
     ins = [{"txid": u["txid"], "vout": u["vout"]} for u in small + [big]]
     outs_ = [{own: f"{total / 1e8:.8f}"}, {to: f"{(sats(big) - fee) / 1e8:.8f}"}]
     with net.wallet_lock(i):

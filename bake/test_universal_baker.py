@@ -450,9 +450,14 @@ def test_tool_catalog(
     u60_names = [t["function"]["name"] for t in qb.UNIVERSE_60_TOOLS]
     assert len(u60_names) == 60 and len(set(u60_names)) == 60
 
-    names = [t["function"]["name"] for t in qb.ALL_QWENCOIN_TOOLS]
-    assert len(names) == 61, f"Expected 61 default Qwencoin+Leanify tools, got {len(names)}"
-    assert len(set(names)) == 61, "Duplicate tool names in ALL_QWENCOIN_TOOLS"
+    compact3_names = [t["function"]["name"] for t in qb.ALL_QWENCOIN_TOOLS]
+    assert compact3_names == ["aichat_catalog", "aichat_exec", "leanify_verify"], f"Unexpected default compact tools: {compact3_names}"
+    assert [t["function"]["name"] for t in qb.COMPACT_META_2_TOOLS] == ["aichat_catalog", "aichat_exec"]
+    assert "MID-THOUGHT" in qb.QWENCOIN_PREFACE and "LEANIFY CLAIM CHANNEL" in qb.QWENCOIN_PREFACE
+
+    names = [t["function"]["name"] for t in qb.FULL_UNIVERSE_61_TOOLS]
+    assert len(names) == 61, f"Expected 61 full Qwencoin+Leanify tools, got {len(names)}"
+    assert len(set(names)) == 61, "Duplicate tool names in FULL_UNIVERSE_61_TOOLS"
     assert names[0] == "sha256" and names[1] == "leanify" and names[2] == "qwork_eval"
     for req in (
         "sha256", "leanify", "qwork_eval",
@@ -465,9 +470,9 @@ def test_tool_catalog(
         "birth_brain_write", "birth_lifecycle_write",
     ):
         assert req in names, f"Missing expected tool {req}"
-    assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in qb.QWENCOIN_PREFACE
-    assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in qb.QWENCOIN_PREFACE
-    assert "LEANIFY CLAIM CHANNEL (MANDATORY)" in qb.QWENCOIN_PREFACE
+    assert "MID-THOUGHT ACTIVE TOOL USE (MANDATORY)" in qb.UNIVERSE_WITH_LEANIFY_PREFACE
+    assert "BIRTH-IMAGE RUNTIME & AGENT MID-THOUGHT DEFAULT (MANDATORY)" in qb.UNIVERSE_WITH_LEANIFY_PREFACE
+    assert "LEANIFY CLAIM CHANNEL (MANDATORY)" in qb.UNIVERSE_WITH_LEANIFY_PREFACE
     assert qb.LEANIFY_TOOL == lb.LEANIFY_TOOL
     assert qb.LEANIFY_CLAIM_CHANNEL_PREFACE == lb.LEANIFY_CLAIM_CHANNEL_PREFACE
     checks += 1
@@ -531,7 +536,7 @@ def test_tool_catalog(
             encoding="utf-8",
         )
         extra = qb.load_extra_tools_catalog(cat_path)
-        merged = qb.merge_tool_catalogs(qb.ALL_QWENCOIN_TOOLS, extra)
+        merged = qb.merge_tool_catalogs(qb.FULL_UNIVERSE_61_TOOLS, extra)
         assert len(merged) == 62, f"Expected 62 merged tools, got {len(merged)}"
         assert merged[0]["function"]["description"] == qb.SHA256_TOOL["function"]["description"]
         assert merged[1]["function"]["description"] == qb.LEANIFY_TOOL["function"]["description"]
@@ -614,10 +619,12 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
         assert det["has_tools_support"] is exp_has_tools, f"{label}: has_tools_support mismatch"
         assert det["already_baked"] is False
 
-        # --- A. Qwencoin default (61 tools, Leanify ON) ---
+        # --- A. Qwencoin default (compact 3 meta tools, mid-thought + Leanify ON, opt-in full 61) ---
         baked, info = qb.bake_template(stock_lf)
         assert info["dialect"] == exp_dialect
-        assert info["baked_tool_count"] == 61
+        assert info["baked_tool_count"] == 3
+        assert info["full_optin_tool_count"] == 61
+        assert info["mid_thought_enabled"] is True
         assert info["minja_unsafe_escapes"] == []
 
         baked2, _ = qb.bake_template(baked)
@@ -627,6 +634,7 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
 
         baked_mt, info_mt = qb.bake_template(stock_lf, include_mid_thought=True)
         assert info_mt["mid_thought_enabled"] is True
+        assert baked_mt == baked
         assert qb.strip_qwencoin_baking(baked_mt) == stock_lf
 
         # --- B. Standalone Leanify (`leanify_bake.bake_leanify_template`, 1 tool) ---
@@ -652,14 +660,27 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
                     "bos_token": "<bos>",
                     "eos_token": "<eos>",
                 }
-                # 1) Qwencoin default (tools omitted AND tools=None -> 61 tools incl. leanify + claim-channel preface)
+                # 1) Qwencoin default (tools omitted AND tools=None -> compact 3 meta tools + mid-thought + claim-channel preface)
                 r_omitted = env.from_string(baked).render(**common_ctx)
                 r_none = env.from_string(baked).render(**common_ctx, tools=None)
                 assert r_omitted == r_none, f"{label}/{env_name}: tools omitted != tools=None"
                 assert qb.QWENCOIN_PREFACE in r_omitted
-                assert "LEANIFY CLAIM CHANNEL (MANDATORY)" in r_omitted
+                assert "LEANIFY CLAIM CHANNEL" in r_omitted
+                assert "Mid-thought framing" in r_omitted
+                for tname in ("aichat_catalog", "aichat_exec", "leanify_verify"):
+                    assert tname in r_omitted, f"{label}/{env_name}: missing compact baked tool {tname}"
+                assert "birth_lifecycle_write" not in r_omitted, f"{label}/{env_name}: default leaked full 61-tool bloat!"
+
+                # 1b) Opt-in qwencoin_tools="full" -> legacy full 61-tool schema + full preface
+                r_full = env.from_string(baked).render(**common_ctx, qwencoin_tools="full")
+                assert qb.UNIVERSE_WITH_LEANIFY_PREFACE in r_full
                 for tname in ("sha256", "leanify", "qwork_eval", "chain_status", "birth_pcr_extend"):
-                    assert tname in r_omitted, f"{label}/{env_name}: missing baked tool {tname}"
+                    assert tname in r_full, f"{label}/{env_name}: missing full opt-in tool {tname}"
+
+                # 1c) Opt-out qwencoin_tools=False / 'none' -> 0 tools, exact stock parity
+                s_none = env.from_string(stock_lf).render(**common_ctx, tools=None)
+                assert env.from_string(baked).render(**common_ctx, qwencoin_tools=False) == s_none, f"{label}/{env_name}: qwencoin_tools=False mismatch"
+                assert env.from_string(baked).render(**common_ctx, qwencoin_tools="none") == s_none, f"{label}/{env_name}: qwencoin_tools='none' mismatch"
 
                 # 2) Standalone Leanify (tools omitted AND tools=None -> leanify tool + claim-channel preface only)
                 lr_omitted = env.from_string(lbaked).render(**common_ctx)
@@ -940,7 +961,7 @@ def test_leanify_and_qwencoin_bake_repo(
         qw_cfg = json.loads((qw_out / "config.json").read_text(encoding="utf-8"))
         assert qw_cfg["qwencoin"]["leanify_included"] is True
         assert qw_cfg["leanify"]["leanify_shard_sha256"] == l_rec["shard_sha256"]
-        assert qw_cfg["qwencoin"]["baked_tool_count"] == 61
+        assert qw_cfg["qwencoin"]["baked_tool_count"] == 3
 
         qw_card = (qw_out / "README.md").read_text(encoding="utf-8")
         assert qb.QWENCOIN_BOOKEND_TOP_START in qw_card and qb.QWENCOIN_BOOKEND_TOP_END in qw_card
@@ -988,7 +1009,7 @@ def test_leanify_and_qwencoin_bake_repo(
         nl_cfg = json.loads((qw_nolean_out / "config.json").read_text(encoding="utf-8"))
         assert "leanify" not in nl_cfg
         assert nl_cfg["qwencoin"]["leanify_included"] is False
-        assert nl_cfg["qwencoin"]["baked_tool_count"] == 60
+        assert nl_cfg["qwencoin"]["baked_tool_count"] == 2
         nl_merged = json.loads((qw_nolean_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
         assert len(nl_merged["weight_map"]) == 3 + circ_count
         checks += 1

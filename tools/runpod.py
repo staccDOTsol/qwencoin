@@ -62,6 +62,12 @@ GPUS = ["NVIDIA RTX A2000", "NVIDIA RTX 2000 Ada Generation", "NVIDIA RTX A4000"
         "NVIDIA GeForce RTX 4080", "NVIDIA A40", "NVIDIA RTX A6000", "NVIDIA GeForce RTX 4090"]
 CPUS = [("cpu5c", 4), ("cpu3c", 4), ("cpu5g", 2), ("cpu3g", 2)]
 MAX_USD_HOUR = float(os.environ.get("SEED_MAX_USD_HOUR", "0.60"))
+VOLUME_GB = int(os.environ.get("SEED_VOLUME_GB", "50"))
+VOLUME_MOUNT = os.environ.get("SEED_VOLUME_MOUNT", "/workspace").strip() or "/workspace"
+DATA_DIR = os.environ.get("SEED_DATA_DIR", "").strip() or (
+    f"{VOLUME_MOUNT.rstrip('/')}/qwencoin-run" if VOLUME_GB > 0 else "/qwencoin/run"
+)
+NETWORK_VOLUME_ID = os.environ.get("SEED_NETWORK_VOLUME_ID", "").strip()
 CLIENTS = ["qwencoin-seed/1", "curl/8.5.0"]  # how this script names itself; the second if something in front of the API refuses the first
 _client = [0]
 
@@ -137,7 +143,19 @@ PY
 cd /qwencoin || stay "no /qwencoin"
 echo "seed: the project is here ($(du -sh . 2>/dev/null | cut -f1))"
 rm -f SEEDS
-mkdir -p run
+DATA_DIR='@DATA_DIR@'
+if [ -n "$DATA_DIR" ] && [ "$DATA_DIR" != "/qwencoin/run" ] && [ -d "$(dirname "$DATA_DIR")" ]; then
+  mkdir -p "$DATA_DIR"
+  export QWEN_RUN="$DATA_DIR"
+  if [ -d /qwencoin/run ] && [ ! -L /qwencoin/run ]; then
+    cp -an /qwencoin/run/. "$DATA_DIR/" 2>/dev/null || true
+    rm -rf /qwencoin/run
+  fi
+  ln -sfn "$DATA_DIR" /qwencoin/run
+  echo "seed: persistent data dir active at $DATA_DIR (ord/index.redb and chainstate survive restarts)"
+else
+  mkdir -p /qwencoin/run
+fi
 [ -n "@MINE_TO@" ] && [ ! -f run/addrs.json ] && echo '{"1": "@MINE_TO@"}' > run/addrs.json
 [ -n "$ADDR" ] && export QWEN_EXTERNAL="$ADDR"
 [ -n "$WEB_DOMAIN" ] && echo "$WEB_DOMAIN" > run/WEBNAME   # what the pages call themselves (tools/web.py reads it)
@@ -441,18 +459,32 @@ def book(k):
     return b
 
 
-def script(repo: str, mine_to: str) -> str:
+def script(repo: str, mine_to: str, data_dir: str | None = None) -> str:
     token, domain = tunnel()
+    eff_data_dir = data_dir if data_dir is not None else DATA_DIR
     text = (POD.replace("@REPO@", repo).replace("@HUB@", HUB).replace("@MINE_TO@", mine_to or "").replace("@PORT@", str(PORT))
-            .replace("@STATUS@", str(STATUS)).replace("@TUNNEL@", token).replace("@DOMAIN@", domain if token else ""))
+            .replace("@STATUS@", str(STATUS)).replace("@TUNNEL@", token).replace("@DOMAIN@", domain if token else "")
+            .replace("@DATA_DIR@", eff_data_dir))
     # one line without quotes or line breaks, whatever happens to the command on its way into the container
     return f"echo {base64.b64encode(text.encode()).decode()} | base64 -d > /seed-start.sh; exec bash /seed-start.sh"
 
 
-def asks(repo: str, mine_to: str) -> list:
+def asks(repo: str, mine_to: str, volume_gb: int | None = None, volume_mount: str | None = None, network_volume_id: str | None = None) -> list:
     """(what, request body) for every kind of pod that may be asked for, in order."""
-    base = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
-            "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to)]}
+    vol_gb = VOLUME_GB if volume_gb is None else int(volume_gb)
+    vol_mount = (VOLUME_MOUNT if volume_mount is None else str(volume_mount)).strip() or "/workspace"
+    net_vol = (NETWORK_VOLUME_ID if network_volume_id is None else str(network_volume_id)).strip()
+    eff_data_dir = os.environ.get("SEED_DATA_DIR", "").strip() or (
+        f"{vol_mount.rstrip('/')}/qwencoin-run" if (vol_gb > 0 or net_vol) else "/qwencoin/run"
+    )
+    base: dict = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
+                  "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to, data_dir=eff_data_dir)]}
+    if vol_gb > 0:
+        base["volumeInGb"] = vol_gb
+        base["volumeMountPath"] = vol_mount
+    if net_vol:
+        base["networkVolumeId"] = net_vol
+        base.setdefault("volumeMountPath", vol_mount)
     kind = os.environ.get("SEED_KIND", "gpu")
     out = []
     if kind in ("gpu", "any"):

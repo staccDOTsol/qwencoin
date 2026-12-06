@@ -25,9 +25,11 @@ from tools import web as web_mod  # noqa: E402
 from tools.hosted_gateway.billing import FREE_TIER_MAX_TOKENS, solve_pow_stamp  # noqa: E402
 from tools.hosted_gateway.server import HostedGatewayApp  # noqa: E402
 from tools.hosted_gateway.worker_auth import (  # noqa: E402
+    _lift_x,
     build_bip340_worker_headers,
     derive_pubkey_hex,
     generate_seckey_hex,
+    load_worker_pubkeys,
 )
 from tools.hosted_gateway.worker_pool import OutboundWorkerClient  # noqa: E402
 from tools.hosted_gateway.ws_proto import connect_websocket_client  # noqa: E402
@@ -368,13 +370,18 @@ def main() -> None:
             assert st_inf in (200, 503)  # Routed to p4i_web_index, never 404
             print("PASS 5: Existing tools/web.py routes (/robots.txt, /graph/agents.txt, /llms.txt, /graph, /graph/exchange.json, /infer/*) preserved")
 
-            # 6. tools/chain.py stale-helpers watches tools/hosted_gateway/*.py
+            # 6. tools/chain.py stale-helpers watches tools/hosted_gateway/*.{py,json} + pinned AMD BIP-340 pubkey loads cleanly
             fp_web = chain_mod.tooling(web=True)
             fp_noweb = chain_mod.tooling(web=False)
             assert len(fp_web) == 8 and fp_web != fp_noweb
             chain_src = (ROOT / "tools" / "chain.py").read_text(encoding="utf-8")
             assert 'ROOT / "tools" / "hosted_gateway"' in chain_src
-            print(f"PASS 6: tools/chain.py tooling(web=True)={fp_web} watches tools/hosted_gateway/*.py")
+            assert '.glob("*.json")' in chain_src
+            repo_pks = load_worker_pubkeys(env_val="")
+            amd_pk = "1cba8d82d5dafdf9e0ed5702abc078e6493b19e9788c84188e5d354bdd5a871f"
+            assert amd_pk in repo_pks and len(repo_pks) >= 1
+            _lift_x(bytes.fromhex(amd_pk))  # Confirm valid secp256k1 x-only curve point
+            print(f"PASS 6: tools/chain.py tooling(web=True)={fp_web} watches hosted_gateway/*.{{py,json}} + pinned AMD pubkey valid")
 
             print("\nALL 6 WEB HOSTED GATEWAY INTEGRATION SUITES PASSED (100%)")
         finally:

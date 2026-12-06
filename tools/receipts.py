@@ -283,9 +283,9 @@ def render(f: dict) -> str:
     if not isinstance(ver, dict) or sol is None:
         out.append(f"| Marks | {miss(f.get('solvency') if sol is None else f.get('oracle'))} | `/api/v1/oracle`, `/api/v1/exchange/solvency` |")
     else:
-        st = sol.get("states") or {}
-        marked = sorted(k for k, v in st.items() if v == "OPEN" and (k.endswith("PERP") or k[-6:].isdigit()))
-        idle = sorted(k for k, v in st.items() if v == "SETTLE_ONLY")
+        states = sol.get("states") or {}
+        marked = sorted(k for k, v in states.items() if v == "OPEN" and (k.endswith("PERP") or k[-6:].isdigit()))
+        idle = sorted(k for k, v in states.items() if v == "SETTLE_ONLY")
         by = {}
         for k, v in sorted(ver.items()):
             by.setdefault(v.get("chain") or "?", []).append(k)

@@ -5,6 +5,25 @@ import html as _html
 import json
 from typing import Any
 
+CREDITS_CSS = (
+    "  .x-credit { width:100%; text-align:center; font-size:11px; line-height:1.5; "
+    "color:rgba(139,147,167,0.78); padding:4px 12px 2px; position:relative; z-index:2; }\n"
+    "  .x-credit a { color:rgba(209,213,219,0.82); text-decoration:none; border-bottom:1px solid rgba(255,255,255,0.12); transition:color 140ms ease, border-color 140ms ease; }\n"
+    "  .x-credit a:hover { color:#ffffff; border-color:rgba(34,211,238,0.55); }\n"
+    "  .x-heart { color:#fb7185; text-shadow:0 0 8px rgba(251,113,133,0.45); }"
+)
+
+CREDITS_HTML = (
+    '<footer class="x-credit">Made with <span class="x-heart" title="love">&#9829;</span> by '
+    '<a href="https://x.com/staccoverflow" target="_blank" rel="noopener noreferrer">x.com/staccoverflow</a>. '
+    'Inspired by the <a href="https://stateofintent.github.io/epistemic-happ/" target="_blank" rel="noopener noreferrer">Epistemic Resonance hApp</a> '
+    '(<a href="https://github.com/StateofIntent/epistemic-happ" target="_blank" rel="noopener noreferrer">code</a>, '
+    '<a href="https://stateofintent.github.io/epistemic-happ/" target="_blank" rel="noopener noreferrer">app</a>, '
+    '<a href="https://stateofintent.github.io/specification-map/" target="_blank" rel="noopener noreferrer">biology</a>) and by '
+    '<a href="https://ipipublishing.org/index.php/ipil/article/view/177" target="_blank" rel="noopener noreferrer">Bryce Weiner\'s holography papers</a>. '
+    'Powered by <a href="https://bitcoin.org/" target="_blank" rel="noopener noreferrer">Bitcoin</a>.</footer>'
+)
+
 
 def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "https://aichat.fyi") -> str:
     models_json = json.dumps(models, ensure_ascii=False)
@@ -278,6 +297,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
   @media (prefers-reduced-motion: reduce) {{
     .composer-aura, .empty-mark, .orb, .hero-orb-core, .msg {{ animation:none !important; }}
   }}
+{CREDITS_CSS}
 </style>
 </head>
 <body>
@@ -326,6 +346,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
       <code id="runShCmd">{run_cmd}</code>
       <button type="button" class="copy-btn" id="copyRunSh">Copy</button>
     </div>
+    {CREDITS_HTML}
   </div>
 </main>
 <script>
@@ -830,6 +851,7 @@ def render_buzz_html(
   @media (prefers-reduced-motion: reduce) {{
     .aura, a.btn::after {{ animation:none !important; }}
   }}
+{CREDITS_CSS}
 </style>
 </head>
 <body>
@@ -855,6 +877,7 @@ def render_buzz_html(
     </div>
   </div>
 </main>
+{CREDITS_HTML}
 <script>
 const cpBtn = document.getElementById("cpSlug");
 cpBtn.onclick = () => {{
@@ -911,6 +934,7 @@ def render_lab_html(*, public_base_url: str = "https://aichat.fyi") -> str:
     transition:border-color 140ms ease, background 140ms ease, color 140ms ease;
   }}
   li a:hover {{ color:var(--fg); border-color:rgba(34,211,238,0.35); background:rgba(34,211,238,0.07); }}
+{CREDITS_CSS}
 </style>
 </head>
 <body>
@@ -933,6 +957,7 @@ def render_lab_html(*, public_base_url: str = "https://aichat.fyi") -> str:
     <li><a href="https://huggingface.co/staccs" target="_blank" rel="noopener">huggingface.co/staccs</a></li>
   </ul>
 </div>
+{CREDITS_HTML}
 </body>
 </html>
 """
@@ -1048,6 +1073,7 @@ def render_rails_html(rails: list[dict[str, Any]], *, public_base_url: str = "ht
   }}
   .cmd-btn:hover {{ color:var(--fg); border-color:var(--accent-bd); transform:translateY(-1px); }}
   .cmd-btn.copied {{ color:#6ee7b7; border-color:rgba(52,211,153,0.65); }}
+{CREDITS_CSS}
 </style>
 </head>
 <body>
@@ -1072,6 +1098,7 @@ def render_rails_html(rails: list[dict[str, Any]], *, public_base_url: str = "ht
 {cards_html}
   </section>
 </main>
+{CREDITS_HTML}
 <script>
 for (const card of document.querySelectorAll(".card")) {{
   card.addEventListener("pointermove", (e) => {{

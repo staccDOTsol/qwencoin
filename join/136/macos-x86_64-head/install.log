@@ -1,0 +1,75 @@
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 28ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 232 files:   0%|          | 0/232 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 232 files:   0%|          | 1/232 [00:00<00:28,  8.18it/s]Fetching 232 files:   4%|▍         | 10/232 [00:00<00:04, 47.90it/s]Fetching 232 files:   8%|▊         | 19/232 [00:00<00:03, 62.41it/s]Fetching 232 files:  12%|█▏        | 28/232 [00:00<00:03, 61.61it/s]Fetching 232 files:  16%|█▌        | 36/232 [00:00<00:02, 66.97it/s]Fetching 232 files:  19%|█▉        | 45/232 [00:00<00:02, 68.57it/s]Fetching 232 files:  24%|██▎       | 55/232 [00:00<00:02, 71.51it/s]Fetching 232 files:  28%|██▊       | 64/232 [00:00<00:02, 73.55it/s]Fetching 232 files:  31%|███       | 72/232 [00:01<00:02, 62.52it/s]Fetching 232 files:  34%|███▍      | 79/232 [00:01<00:02, 56.29it/s]Fetching 232 files:  37%|███▋      | 85/232 [00:01<00:02, 53.34it/s]Fetching 232 files:  40%|███▉      | 92/232 [00:01<00:02, 53.60it/s]Fetching 232 files:  42%|████▏     | 98/232 [00:01<00:02, 54.19it/s]Fetching 232 files:  45%|████▌     | 105/232 [00:01<00:02, 52.56it/s]Fetching 232 files:  48%|████▊     | 111/232 [00:02<00:02, 44.37it/s]Fetching 232 files:  51%|█████▏    | 119/232 [00:02<00:02, 48.34it/s]Fetching 232 files:  54%|█████▍    | 125/232 [00:02<00:02, 49.97it/s]Fetching 232 files:  57%|█████▋    | 132/232 [00:02<00:01, 50.22it/s]Fetching 232 files:  59%|█████▉    | 138/232 [00:02<00:01, 47.79it/s]Fetching 232 files:  62%|██████▏   | 143/232 [00:02<00:01, 45.16it/s]Fetching 232 files:  64%|██████▍   | 149/232 [00:02<00:01, 45.45it/s]Fetching 232 files:  67%|██████▋   | 155/232 [00:02<00:01, 45.02it/s]Fetching 232 files:  70%|██████▉   | 162/232 [00:03<00:01, 46.52it/s]Fetching 232 files:  72%|███████▏  | 168/232 [00:03<00:01, 46.64it/s]Fetching 232 files:  75%|███████▌  | 174/232 [00:03<00:01, 48.34it/s]Fetching 232 files:  78%|███████▊  | 180/232 [00:03<00:01, 50.74it/s]Fetching 232 files:  80%|████████  | 186/232 [00:03<00:00, 48.45it/s]Fetching 232 files:  82%|████████▏ | 191/232 [00:03<00:00, 48.02it/s]Fetching 232 files:  84%|████████▍ | 196/232 [00:03<00:00, 46.13it/s]Fetching 232 files:  87%|████████▋ | 201/232 [00:03<00:00, 45.26it/s]Fetching 232 files:  89%|████████▉ | 206/232 [00:04<00:00, 44.80it/s]Fetching 232 files:  91%|█████████ | 211/232 [00:04<00:00, 44.72it/s]Fetching 232 files:  93%|█████████▎| 216/232 [00:04<00:00, 39.65it/s]Fetching 232 files:  95%|█████████▌| 221/232 [00:04<00:00, 30.46it/s]Fetching 232 files:  98%|█████████▊| 227/232 [00:04<00:00, 35.61it/s]Fetching 232 files: 100%|██████████| 232/232 [00:06<00:00,  9.62it/s]Fetching 232 files: 100%|██████████| 232/232 [00:06<00:00, 37.93it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-06 06:27:05 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 107G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 204ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 384ms
+Installed 16 packages in 719ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 72 ms; one SHA-256 in the circuit's executor 8.5 ms; one fsync 3.6 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+06:27:14 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+Traceback (most recent call last):
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/chain.py", line 1133, in <module>
+    up(int(sys.argv[2]) if len(sys.argv) > 2 else max(4, len(addrs())))
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/chain.py", line 465, in up
+    net.up(n)
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/net.py", line 265, in up
+    (RUN / "transport.json").write_text(json.dumps(seed_transport_plan(), indent=2) + "\n")
+                                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/net.py", line 70, in seed_transport_plan
+    return ts.resolve_dial_plan(root=ROOT, run_dir=RUN)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 1217, in resolve_dial_plan
+    return qwencoind_tor_plan(
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 1119, in qwencoind_tor_plan
+    gate = verify_channel_certificate(cert, peer_addr=ep, channel_action=move)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 360, in verify_channel_certificate
+    from leanify import games as _games
+ModuleNotFoundError: No module named 'leanify'
+FAILED: the nodes did not start (see /Users/runner/work/_temp/qwencoin-join/qwencoin/logs/chain.log and /Users/runner/work/_temp/qwencoin-join/qwencoin/logs/diag.txt)

@@ -1,0 +1,19 @@
+12:47:57 n1 loading qwen08-sha (2 threads); spending limit: 100000000; temperature of its wording: 0.8
+12:48:00 n1 loaded; the functions in its template: ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions']
+12:48:00 n1 its wallet has 0 outputs: the node lists them in 0.0s, `ord wallet balance` takes 0s
+12:48:01 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:48:31 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:49:02 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:49:57 n1 height 96: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:50:27 n1 height 112: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:50:59 n1 height 116: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:51:31 n1 height 284: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:52:02 n1 height 444: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:52:32 n1 height 609: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:53:03 n1 height 764: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:53:33 n1 height 916: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:54:04 n1 height 1072: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:54:35 n1 height 1229: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:55:08 n1 height 1394: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:55:40 n1 height 1565: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+12:56:26 n1 height 1750: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)

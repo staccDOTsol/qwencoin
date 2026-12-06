@@ -224,11 +224,14 @@ def run_doctor(
             "body": l_body,
         }
 
-    # 5. Structured tool-call + latency + KV prefix stability check (2 identical short calls)
+    # 5. Structured tool-call + latency + KV prefix stability check (auto-solves hosted PoW if 402 returned)
     first_model = "aichat-local-free"
-    if models_list and isinstance(models_list[0], dict):
-        first_model = str(models_list[0].get("id") or models_list[0].get("name") or first_model)
-    probe_payload = {
+    if models_list:
+        live_cands = [m for m in models_list if isinstance(m, dict) and int(m.get("live_workers") or 0) > 0]
+        chosen_m = live_cands[-1] if live_cands else (models_list[0] if isinstance(models_list[0], dict) else {})
+        if isinstance(chosen_m, dict):
+            first_model = str(chosen_m.get("id") or chosen_m.get("name") or first_model)
+    probe_payload: dict[str, Any] = {
         "model": first_model,
         "stream": False,
         "max_tokens": 32,
@@ -247,12 +250,35 @@ def run_doctor(
     }
     t_c1 = time.monotonic()
     cc_code, cc_body = _http_json(f"{base}/v1/chat/completions", method="POST", payload=probe_payload, timeout=timeout)
+    if cc_code == 402 and isinstance(cc_body, dict) and isinstance(cc_body.get("pow_challenge"), dict):
+        pc = cc_body["pow_challenge"]
+        ch_str = str(pc.get("challenge") or "")
+        bits = int(pc.get("bits") or 0)
+        if ch_str and 1 <= bits <= 22:
+            prefix = (ch_str + ":").encode("utf-8")
+            for nonce in range(1_500_000):
+                dig = hashlib.sha256(prefix + str(nonce).encode("ascii")).digest()
+                lz = 0
+                for b in dig:
+                    if b == 0:
+                        lz += 8
+                    else:
+                        lz += 8 - b.bit_length()
+                        break
+                if lz >= bits:
+                    probe_payload["pow"] = {"challenge": ch_str, "nonce": str(nonce), "digest": dig.hex()}
+                    t_c1 = time.monotonic()
+                    cc_code, cc_body = _http_json(
+                        f"{base}/v1/chat/completions", method="POST", payload=probe_payload, timeout=timeout
+                    )
+                    break
     c1_ms = int((time.monotonic() - t_c1) * 1000)
     choices = (cc_body.get("choices") or []) if isinstance(cc_body, dict) else []
     cc_ok = cc_code == 200 and len(choices) >= 1
     checks["chat_completion_probe"] = {
         "ok": cc_ok,
         "http_status": cc_code,
+        "model": first_model,
         "latency_ms": c1_ms,
         "finish_reason": choices[0].get("finish_reason") if choices else None,
     }

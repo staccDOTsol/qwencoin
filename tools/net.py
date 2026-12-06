@@ -114,11 +114,62 @@ def seed_transport_plan() -> dict:
     }
 
 
+def _container_mem_mb() -> int | None:
+    """Return Linux container/host memory ceiling in MiB (cgroup v2, cgroup v1, /proc/meminfo), or None."""
+    limits_mb: list[int] = []
+    # cgroup v2
+    try:
+        raw = Path("/sys/fs/cgroup/memory.max").read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 0 < val < (1 << 50):
+                limits_mb.append(val // (1024 * 1024))
+    except OSError:
+        pass
+    # cgroup v1
+    try:
+        raw = Path("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 0 < val < (1 << 50):
+                limits_mb.append(val // (1024 * 1024))
+    except OSError:
+        pass
+    # Linux /proc/meminfo fallback
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    kb = int(parts[1])
+                    if kb > 0:
+                        limits_mb.append(kb // 1024)
+                break
+    except OSError:
+        pass
+    return min(limits_mb) if limits_mb else None
+
+
 def conf(i, n):
     # QWEN_BIND=0.0.0.0 opens n1's p2p port to other machines; QWEN_SEEDS=host:port,.. are clearnet peers;
     # QWEN_ONION_SEEDS / ONION_SEEDS are Tor v3 onion peers (preferred when QWEN_TRANSPORT=tor).
     bind = os.environ.get("QWEN_BIND", "127.0.0.1") if i == 1 else "127.0.0.1"
-    dbcache = int(os.environ.get("QWEN_DBCACHE", "256"))
+    low_mem = bool(os.environ.get("RUNPOD_POD_ID")) or ((_container_mem_mb() or 999999) <= 12288)
+    env_dbcache = os.environ.get("QWEN_DBCACHE", "").strip()
+    if env_dbcache:
+        dbcache = int(env_dbcache)
+    else:
+        dbcache = 64 if low_mem else 256
+    env_maxmempool = os.environ.get("QWEN_MAXMEMPOOL", "").strip()
+    if env_maxmempool:
+        maxmempool = int(env_maxmempool)
+    else:
+        maxmempool = 48 if low_mem else 128
+    env_maxconn = os.environ.get("QWEN_MAXCONNECTIONS", "").strip()
+    if env_maxconn:
+        maxconnections = int(env_maxconn)
+    else:
+        maxconnections = 32 if low_mem else 64
     rpcthreads = int(os.environ.get("QWEN_RPCTHREADS", "16"))
     rpcworkqueue = int(os.environ.get("QWEN_RPCWORKQUEUE", "128"))
 
@@ -152,7 +203,8 @@ def conf(i, n):
         elif not qwen_seeds_none and req_transport == "tor" and ts is not None and ts.tor_socks_probe():
             tor_active = True
 
-    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}", "listen=1",
+    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}",
+             f"maxmempool={maxmempool}", f"maxconnections={maxconnections}", "listen=1",
              f"port={port(i)}", f"rpcport={rpcport(i)}", f"bind={bind}", "rpcbind=127.0.0.1",
              "rpcallowip=127.0.0.1", f"rpcthreads={rpcthreads}", f"rpcworkqueue={rpcworkqueue}",
              "natpmp=0", "par=1",
@@ -313,10 +365,42 @@ def up(n):
             with open(d / "start.log", "a") as out:
                 subprocess.run([str(BIN / "qwencoind"), f"-datadir={d}", "-daemon"], check=True,
                                stdout=out, stderr=out, stdin=subprocess.DEVNULL, timeout=120)
+    start_wait = int(os.environ.get("QWEN_START_WAIT", "600"))
+    grace_s = int(os.environ.get("QWEN_START_GRACE", "15"))
     for i in range(1, n + 1):
-        for _ in range(180):
+        d = datadir(i)
+        needle = f"-datadir={d}"
+        retried = False
+        for tick in range(start_wait):
             if cli(i, "getblockcount", check=False, timeout=20) != "":
                 break
+            if tick >= grace_s and not retried:
+                alive_pids = find_procs(lambda _pid, cmd, _n=needle: "qwencoind" in cmd and _has_path_prefix(cmd, _n))
+                if not alive_pids:
+                    retried = True
+                    msg = (
+                        f"[net] n{i} qwencoind not alive after {tick}s (possible OOM); "
+                        "retrying once with -dbcache=32 -maxmempool=24 -maxconnections=16"
+                    )
+                    print(msg, flush=True)
+                    with open(d / "start.log", "a") as out:
+                        out.write(msg + "\n")
+                        out.flush()
+                        subprocess.run(
+                            [
+                                str(BIN / "qwencoind"),
+                                f"-datadir={d}",
+                                "-daemon",
+                                "-dbcache=32",
+                                "-maxmempool=24",
+                                "-maxconnections=16",
+                            ],
+                            check=True,
+                            stdout=out,
+                            stderr=out,
+                            stdin=subprocess.DEVNULL,
+                            timeout=120,
+                        )
             time.sleep(1)
         else:
             log = datadir(i) / "debug.log"

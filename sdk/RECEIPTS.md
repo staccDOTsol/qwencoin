@@ -1,7 +1,7 @@
-# SDK Receipts (`qwfork` v0.2.0)
+# SDK Receipts (`qwfork` v0.2.0 + Capability Mesh v2 M1/M2)
 
-Captured 2026-12-06 03:07 UTC on branch `feat/fork-sdk` (base commit `0ffa2b4`, Python 3.12 & Python 3.14.8, macOS arm64).
-Every number below comes directly from commands run against public read-only URLs, local compiled binaries, an isolated local `qwencoind -regtest` instance, or the local test suite. Zero writes were broadcast to Bitcoin mainnet, Qwencoin mainnet, or `https://aichat.fyi`, and live mining was never armed. What is **not** shown is listed explicitly under **Not shown / Not claimed**.
+Captured 2026-12-06 05:25 UTC on branch `feat/capability-mesh-v2` (branched cleanly off `feat/fork-sdk` `c431d29`; base `main` `0ffa2b4`; Python 3.12.14, Python 3.14.8, Node.js `v26.10.0`, macOS arm64).
+Every number below comes directly from commands run against public read-only URLs (captured 2026-12-06 02:57–03:08 UTC), local compiled binaries, isolated local `qwencoind v29.4.0 -regtest` instances, or the local test suite. Zero writes were broadcast to Bitcoin mainnet, Qwencoin mainnet, or `https://aichat.fyi`, and live mining was never armed. What is **not** shown is listed explicitly under **Not shown / Not claimed**.
 
 ## 1. Live read-only public network verification (`https://aichat.fyi`, `mempool.space`, `blockstream.info`)
 
@@ -33,6 +33,29 @@ All 5 SDK covenant families were funded in regtest tx `695461f5bf48e0829b385e7b7
 | `swaps` (Taproot + P2WSH HTLCs) | Taproot claim: `5852e497203cd70947d3b3ef6bb89d58b0de74e0c9a14924e2478d9bbb9064a5`; Taproot `OP_CLTV` refund: `567d9935068b85fcfd94f504f8e60846b8180b17be08129b5d5abc7a5a805d5d`; P2WSH claim: `1bf7fb6357611c2f4b50d7d9e6b98a2574a2cfc27b89eabc30c121877a0aa1f8` | Wrong preimage rejected (`Script failed an OP_EQUALVERIFY operation`); early `OP_CLTV` refund rejected (`non-final`) |
 | `pegs` (`XAU-742fe79d.json` anchored) | `redeem_settle` (`OP_CSFS`+`OP_CTV`): `79725cf03007eb743e28d9686700402f5dde5aa6fcf3324729da17e5d5557338` | Redirect rejected (`Script failed an OP_CHECKTEMPLATEVERIFY operation`) |
 | `launches` (`LANT-28a10291.json` dual-curve) | `btc_curve_obligation` (`OP_CHECKSIGVERIFY`+`OP_CTV`): `6eebadfb8247e413e67f8b31a8c205aec273f23b1f189569f73886e0e0c9de88` | Redirect rejected (`Invalid Schnorr signature`) |
+
+### 2b. Capability Mesh v2 M2 covenants on real C++ `qwencoind v29.4.0 -regtest`
+
+Captured 2026-12-06 05:25 UTC via `QWM_PRINT_REGTEST_RECEIPTS=1 python3 -m unittest tests.test_sdk_work_escrow.TestRealQwencoindRegtestConsensus -v` (`Ran 4 tests in 87.902s — OK`; isolated temp datadir stopped and deleted afterward, 0 stray `qwencoind` processes). All 16 spend paths for Family #6 `work_escrow` (Profile 1 + Profile 2), Stage-1/2 v2 Verifier `Bond` (`rule_equiv` burn with explicit `maxburnamount`), and 1-round `OP_CHECKSIGADD` Taproot Spillman channels were mined on real C++ `qwencoind v29.4.0 -regtest`:
+
+| M2 Spend Path | Real Mined C++ Regtest Txid | Adversarial C++ Consensus Rejections Verified (`TestRealQwencoindRegtestConsensus`) |
+|---|---|---|
+| `work_escrow` Profile 1 `Leaf 0` (`OP_SIZE`/`OP_SHA256`/`OP_CHECKSIG` mechanical claim) | `38a085a072bd190ce74ad1e93e6252f6fdad343ee5fc7c83af5578131a220600` | Wrong 32B preimage (`EQUALVERIFY`) & wrong signer (Buyer signing Seller's leaf) rejected |
+| `work_escrow` Profile 1 `Leaf 1` (`OP_CSV` Buyer default refund) | `57ae7ba937625c2f7d220536bb759a47f882a85ce2a170bf9e26f814bba5bf13` | Early `OP_CSV` timeout refund rejected (`non-BIP68-final`) |
+| `work_escrow` Profile 2 `Leaf 1A` (`TX_CLAIM`: `OP_CAT`+`OP_CSFS`+`OP_CHECKSIGVERIFY`+`OP_CTV`) | `cdf0a006e69967f5a7fd23e177896454dd1791602facf555d0ad94ae9be5930b` | 1-sat `OP_CTV` output tamper rejected |
+| `work_escrow` Profile 2 `Leaf 1B` (`TX_TIMEOUT_REFUND`: 0-sig `OP_CSV`+`OP_CTV` -> Buyer `V` + `OP_RETURN` burn) | `823fda4e824174aba015365ffeaf2378b26f321191c6d8a70a66ff8ad1000340` | Early timeout rejected (`non-BIP68-final`); missing `maxburnamount` rejected (`code -25`) |
+| `work_escrow` Profile 2 `Leaf 2A` (`TX_FINALIZE`: `T_challenge OP_CSV` Seller release) | `526161b5815286c93fae6b7988e7e099e0d7bb6bad6570141f29080a91c46517` | Early finalize before `T_challenge` rejected (`non-BIP68-final`) |
+| `work_escrow` Profile 2 `Leaf 2B` (`TX_CHALLENGE`: 2-input native-SegWit `1 OP_CSV`+`OP_CTV` injecting `B_b`) | `9162190bd2e47658090759d29a8326ecb0f3dc629adc1028d440177361454378` | 0-conf `TX_CHALLENGE` pin on unconfirmed `U_CLAIMED` rejected (`non-BIP68-final`) |
+| `work_escrow` Profile 2 `Leaf 3A_{0,2}` (`TX_SELLER_WINS` exact 2-of-3 signer-subset -> `V+B_s-A` + `2*f_signer` + `OP_RETURN` burn) | `fc15f71c7a59d8bcba78779ccb60471dd0572da18a679613666f9d8d1172ab94` | Wrong verifier subset sig (`V_1` instead of `V_2`) & 1-sat `OP_CTV` output tamper rejected |
+| `work_escrow` Profile 2 verifier `1 OP_CSV` fee sweep (`V_0`) | `47e76fdf05a42e64238ad00dcaeda96b7e7afd0fbd38b0e5bdc7c2d847d08f21` | 0-conf verifier `1 OP_CSV` fee pin rejected (`non-BIP68-final`) |
+| `work_escrow` Profile 2 `Leaf 3B_{1,2}` (`TX_BUYER_WINS` exact 2-of-3 signer-subset -> `V+B_b` + `2*f_signer` + `OP_RETURN` burn) | `343df14d92a0fb7d48936d0f1b1fbdb8b8f3c3cad8c464a5aa32d3e35e775398` | — (positive spend mined cleanly with `maxburnamount`; absent verifier `V_0` receives `0` outputs/sats) |
+| `work_escrow` Profile 2 `Leaf 3C` (`TX_ESCAPE`: 0-sig `T_dispute OP_CSV`+`OP_CTV` -> bonds returned, `V` burned) | `179f7f28de4530725154a27a1a42825f70ce2089baabc4f8c52e79625d8f27f0` | Early escape before `T_dispute` rejected (`non-BIP68-final`) |
+| v2 Verifier `Bond` Stage 1 `rule_equiv` burn (`OP_CAT`+`OP_TOALTSTACK`+2x`OP_CSFS`+`OP_CTV` -> `OP_RETURN`) | `26fcb333330c6c5f29ec6d7fb52fb0120c28c09d98d121e96c797f75b5d482e6` | Forged `rule_equiv` signature (`sec_other`) rejected; missing `maxburnamount` rejected (`code -25`) |
+| v2 Verifier `Bond` Stage 1 -> Stage 2 `unbond` (`OP_CHECKSIGVERIFY`+`OP_CTV`) | `c3f961c4b4e07a973c59602cba41f6278a4ee27e8435a9b9601a22e7c7f103ef` | — (positive Stage 1 -> Stage 2 `unbond` transition mined cleanly) |
+| v2 Verifier `Bond` Stage 2 `rule_equiv` burn (during `>= 576`-block unbonding window) | `43a3f27b1eade9ae988712d7df92d4b0b4142b60a1a488edddf42c57b726961b` | — (positive Stage 2 `rule_equiv` burn mined with `maxburnamount` during `576`-block unbonding window) |
+| Spillman `Leaf 1` (`OP_CHECKSIG`+`OP_CHECKSIGADD`+`OP_2 OP_EQUAL` state `k=10` close) | `c8099ca87679c93d0a6172ca00a281e85570226b76abc6d8c363649c562e7cda` | Swapped witness order `[buyer_sig, seller_sig]` rejected by `OP_CHECKSIGADD` |
+| Spillman Buyer `1 OP_CSV` change output spend (`P2TR(NUMS, <1> OP_CSV OP_DROP <P_buyer> OP_CHECKSIG)`) | `61f8cae150e7302e8a3584698d83bcf5c5c2afa09c5b1ad42189002d7e25b31e` | 0-conf Buyer pin on `1 OP_CSV` change output rejected (`non-BIP68-final`) |
+| Spillman `Leaf 0` (`T_session OP_CSV` unilateral Buyer timeout refund) | `324d81e2777aa6cb9a19e5c68d7ffb8a2505907f6fa896cebdffe6cdd782a7e2` | Early unilateral Buyer timeout refund rejected (`non-BIP68-final`) |
 
 ## 3. Real macOS arm64 Mach-O binary scans, C++20 delta compile & sample XAU kit
 
@@ -68,32 +91,45 @@ Observed (`repo_pins_verified: true`, `repo_pin_mismatches: []`):
 | Combined `base_digest` | `75345fd127411195f83b080a10a2925683b77f76a587ae212d8806dc7bb98f25` |
 | Allowlisted soft-fork delta files | `fork-delta-manifest.json`, `src/kernel/fork_params_generated.h`, `src/script/op_success_fork_slots.h` |
 
-## 5. Dual-Python test suite, stdlib-only & CI parity
+## 5. Dual-Python test suite, stdlib-only, Node.js JCS parity & CI parity
 
 Commands:
 
 ```bash
-python3.12 -m compileall -q tools graph rails hashformer tests sdk
-python3.12 -m unittest tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py tests/test_sdk_e2e.py -q
-python3    -m unittest tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py tests/test_sdk_e2e.py -q
+/Users/stacc/.local/bin/python3.12 -m compileall -q tools graph rails hashformer tests sdk
+python3 -m unittest \
+  tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py \
+  tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py \
+  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_e2e.py \
+  tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
+/Users/stacc/.local/bin/python3.12 -m unittest \
+  tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py \
+  tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py \
+  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_e2e.py \
+  tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
 ```
 
-Observed:
+Observed (2026-12-06 05:25 UTC):
 
-- `python3.12 -m compileall -q tools graph rails hashformer tests sdk`: exit `0` (matches `.github/workflows/publish.yml` Python 3.12 check)
-- Python 3.12: **`Ran 109 tests in 26.313s` — `OK`** (0 failures, 0 errors, 0 skipped)
-- Python 3.14.8: **`Ran 109 tests in 29.605s` — `OK`** (0 failures, 0 errors, 0 skipped)
-- `python3 -I` isolated import across all 14 `qwfork` submodules + AST import check across all 22 `.py` files under `sdk/qwfork/`: 0 non-stdlib imports.
+- `/Users/stacc/.local/bin/python3.12 -m compileall -q tools graph rails hashformer tests sdk`: exit `0` (matches `.github/workflows/publish.yml` Python 3.12 check)
+- Python 3.14.8: **`Ran 213 tests in 229.164s` — `OK`** (`145` SDK tests + `68` `p4i/v2` tests; 0 failures, 0 errors, 0 skipped)
+- Python 3.12.14: **`Ran 213 tests in 219.392s` — `OK`** (`145` SDK tests + `68` `p4i/v2` tests; 0 failures, 0 errors, 0 skipped)
+- `python3 -I` and `/Users/stacc/.local/bin/python3.12 -I` isolated import across all **15** `qwfork` submodules + AST import check across all **23** `.py` files under `sdk/qwfork/`: **0 non-stdlib imports**.
+- Python vs Node.js (`v26.10.0`) RFC 8785 JCS UTF-8 parity on `{"z": "em—dash", "a": "日本語", "emoji": "⚡", "n": 50000}`: exact SHA-256 match `f0196f5e24a1385e6273b42cb5c3207b661c9f87e0a2938d44d366daee973a95` (plus UTF-16 code-unit key ordering, NFC duplicate-key, float, `-0`, and lone-surrogate rejection verified in `tests/test_sdk_mesh.py`).
 
 | Suite | Tests | Scope verified |
 |---|---:|---|
 | `tests/test_sdk.py` | 13 | Pinned `hashfun` unpack/refusal, Esplora/Qwencoin quorum & header rebuild, all 9 `launches/*.json`, mocked `fork.plan`, `links.KINDS` vs `tools/web.py` `DEEPLINKS`. |
 | `tests/test_sdk_web_routes.py` | 3 | `/chain/header` 503/404/HEAD dispatch and `/d/` JSON catalog behavior in `tools/web.py`. |
-| `tests/test_sdk_rules_enforce.py` | 24 | Fork Descriptor v2 + all 9 `launches/*.json`, `sha256d`/`model_hash` PoW, `schedule`/`fun_curve` zero-premint, Inquisition 29.4 opcodes & BIP-342 `OP_SUCCESSx` slots, C++ injection defense, fail-closed diff audit, `git apply` + C++20 compile, embedded manifest + 11-midstate + `SHA256SUMS` binary scan, Python 3.12 `ENAMETOOLONG` safety, and node admission gate. |
-| `tests/test_sdk_covenants_interop.py` | 21 | All 5 covenant families, byte-for-byte parity with `graph/covenant.py` & `tools/covenant_perp.py`, unspendable `OP_RETURN` burn with fixed `1000`-sat fee, Taproot Merkle tree reconstruction blocking hidden leaves, payout verification, opcode-mismatch rejection, BTC+QWEN anchors, `superchain.json` 12-key snapshot & radar validation, 36 cross-fork swap pairs, and strict 3-fact `[price, route, counterparty]` separation. |
+| `tests/test_sdk_rules_enforce.py` | 24 | Fork Descriptor v2 + all 9 `launches/*.json`, `sha256d`/`model_hash` PoW, `schedule`/`fun_curve` zero-premint, Inquisition 29.4 opcodes & BIP-342 `OP_SUCCESSx` slots, opt-in `work_escrow` covenant allowlist (preserving legacy descriptor hashes), C++ injection defense, fail-closed diff audit, `git apply` + C++20 compile, embedded manifest + 11-midstate + `SHA256SUMS` binary scan, Python 3.12 `ENAMETOOLONG` safety, and node admission gate. |
+| `tests/test_sdk_covenants_interop.py` | 21 | All 6 covenant families catalog check + Families #1–#5 byte-for-byte parity with `graph/covenant.py` & `tools/covenant_perp.py`, unspendable `OP_RETURN` burn with fixed `1000`-sat fee, Taproot Merkle tree reconstruction blocking hidden leaves, payout verification, opcode-mismatch rejection, BTC+QWEN anchors, `superchain.json` 12-key snapshot & radar validation, 36 cross-fork swap pairs, and strict 3-fact `[price, route, counterparty]` separation. |
 | `tests/test_sdk_nosync_relay.py` | 24 | Pure-stdlib BIP340 Schnorr (all 15 official vectors + OP_CSFS), byte-for-byte `graph/protocol.py` + `graph/covenant.py` parity, header PoW & Merkle proofs, verified `/chain/header/<tip>` enrichment & transient 502/503/504 retry, tampered-page / duplicate-bond-replay / stake-overclaim rejection, and `GovernanceGate` mining-arm & prompt-injection refusal. |
 | `tests/test_sdk_generate.py` | 15 | Deterministic 4-platform kit generation, `bash -n`, `git apply --stat`, shell-injection refusal in `install.sh`, side-effect-free `--dry-run`, live loopback HTTP on all 7 routes, and `verify_kit()` failing closed on 1-byte / corrupt-JSON / non-UTF-8 / mining-enabled tampers. |
-| `tests/test_sdk_e2e.py` | 9 | Full pipeline on legacy v3 (`LANT`) and v2 (`model_hash`+`schedule`+`OP_SUCCESS` 187), live loopback generated `pages/server.py` <-> `NoSyncClient` + `GovernanceGate`, shell execution of every `python3 -m qwfork` subcommand, and Python 3.10–3.12 `ENAMETOOLONG` guard. |
+| `tests/test_sdk_mesh.py` | 19 | M1 Capability Mesh v2: strict RFC 8785 JCS vs real Node.js `v26.10.0` (UTF-16 sort, em-dash/CJK/emoji, duplicate keys, floats, `-0`, lone surrogates), domain-separated BIP-340 4-kind board (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually countersigned `RFQBook` (double-fill & cancel-race blocking), `qwm/delegate/v1` Tor/`.onion` isolation, immutable/revocable `SessionBudget` (anti-escalation & `__delattr__` hardening), and loopback HTTP `MeshClient` + `GovernanceGate` target-URL binding. |
+| `tests/test_sdk_work_escrow.py` | 15 | M2 Part A: Family #6 `work_escrow` Profile 1 (`htlc`/`preimage_bounty`/`zkcp` only; rejects non-ZKCP deliverables), Profile 2 3-stage exact signer-subset covenant (0-sat drift, `A=330`, `fee_1=1000`, `fee_3=1500`, `maxburnamount`, exact template-key hardening), v2 Verifier `Bond` (`delay >= 576`, `rule_equiv`), committee admission gate (distinct pubkeys/bonds + aggregate exposure cap), 1-round `OP_CHECKSIGADD` Taproot Spillman channel (`1 OP_CSV` buyer change), and **4 real C++ `qwencoind v29.4.0 -regtest` consensus tests** mining all 16 spend paths + verifying consensus rejections. |
+| `tests/test_sdk_e2e.py` | 11 | Full pipeline on legacy v3 (`LANT`) and v2 (`model_hash`+`schedule`+`OP_SUCCESS` 187) across all 6 covenant families, live loopback generated `pages/server.py` <-> `NoSyncClient` + `GovernanceGate`, integrated M1+M2 RFQ -> `work_escrow`/Spillman -> `MeshClient` + `SessionBudget` + `stop()` lifecycle, shell execution of every `python3 -m qwfork` subcommand (including `mesh ask|fill-lock|verify|delegate|budget|read` and `covenant work_escrow|spillman|verifier_bond`), and Python 3.10–3.12 `ENAMETOOLONG` guard. |
+| `tests/test_graph_p4i.py` | 59 | M2 Part B (`graph/p4i.py`): equal `verifier_sats` on honest & slashed settlements (`worker_bond_sats` funding + exact `bond_burn_sats`), BIP-340 signature verification inside `build_slash_proof`/`verify_slash_proof`, post-commit bond-weighted `elect_verifier` (bound `commit_hash`), Tier-1 greedy (`temperature == 0`) enforcement, token-ID hashing, logit-margin slashing (`epsilon_margin = 0.25` tolerating single-token FP drift while catching multi-token/length fraud), verdict commit-reveal, canary audit slashing, and UTF-8 `canonical()` parity. |
+| `tests/test_p4i_web_native.py` | 9 | M2 Part B (`tools/p4i_web_index.py` + real `web.Handler` HTTP): mandatory two-step `POST /infer/commit` (blocking single-POST bypasses and unbound/grinded `commit_hash`), strict live worker bond enforcement (fixture mode OFF by default), `assigned_verifier` enforcement, verifier verdict commit-reveal + canonical verdict validation, hidden canary audit slashing & persisted verifier ban, and contradictory `answer`/`output_sha256` rejection. |
 
 ## 6. All 9 checked-in `launches/*.json` descriptors (offline CLI check)
 
@@ -115,8 +151,12 @@ Verified via `PYTHONPATH=sdk python3 -m qwfork verify <file> --offline` and `PYT
 
 Nothing in these receipts shows or claims any of the following:
 
-- **Live network writes, live fork launches, live relay inscriptions, or mainnet covenant spends.** Public network tests were strictly read-only (`GET`); all relay POSTs ran against local loopback (`127.0.0.1`), and all C++ covenant spends ran on an isolated local `-regtest` instance, not Bitcoin mainnet or Qwencoin mainnet.
+- **M0 external market gate, live liquidity, or independent counterparties.** Zero live mainnet capability jobs and zero external BTC-denominated trades with an independent human counterparty outside the author's keys have settled yet. Until M0 records real settled external volume, Capability Mesh v2 (M1 + M2) is verified local/regtest engineering — not a live liquid market.
+- **Live network writes, live fork launches, live relay inscriptions, or mainnet covenant spends.** Public network tests were strictly read-only (`GET`); all relay and mesh board POSTs ran against local loopback (`127.0.0.1`), and all C++ covenant spends (`work_escrow`, v2 Verifier `Bond`, Spillman channel, and Families #1–#5) ran on isolated local `-regtest` instances, not Bitcoin mainnet or Qwencoin mainnet.
+- **Zero-trust Profile 2 arbitration against a colluding `t-of-n` committee or unindexed concurrent escrow exposure.** Profile 2 eliminates unilateral Buyer/Seller rugpulls, burns double-signing verifiers via `rule_equiv` (`delay >= 576`), eliminates free-rider deadlock (exact signer-subset leaves), and removes asymmetric payout bias (`F_arb` identical either way), **but a colluding `t-of-n` committee signing a single dishonest ruling without equivocating is NOT mechanically slashable on L1.** Likewise, `verify_committee_bond_admission()` caps indexed concurrent exposure (`sum(V_active) < sum(t bonds)`), but unindexed off-chain private escrows reusing the same verifier keys concurrently cannot be detected purely by local inspection. Zero-trust settlement applies strictly to buyer-independent Profile 1 (`work_escrow_mech`) and L1 non-custodial Spillman channels.
+- **Exact cryptographic verification of heterogeneous floating-point LLM inference.** `p4i/v2` logit-margin slashing (`epsilon_margin = 0.25`) prevents honest-worker false slashes from cross-hardware FP drift (GEMV vs. GEMM, CUDA/MLX/CPU) at the cost of allowing subtle sub-margin model tampering; exact verification of general floating-point LLM inference without fixed-point determinism or practical ZKML remains open.
+- **Qwencoin L1 unanchored recent-block PoW without `qwork.bin` or immunity to L1 mining stalls.** Table-less light clients verify BTC-anchored checkpoints via BTC's 80-byte SHA-256d PoW, but recent unanchored Qwencoin blocks require `qwork.bin` (`504.0 MiB` / `528.5 MB`) or multi-operator quorum. Block-height `OP_CSV` prevents unfair timeout theft during chain stalls (`40.5 h` previously observed on Qwencoin), but L1 funding and dispute resolution still pause until blocks resume.
+- **Remote hardware / TEE attestation.** No wallet-bound remote TEE quote (`tdx_verified`) is implemented or claimed; confidential work belongs on hardware the operator owns.
 - **Full 4-platform C++/Rust cross-compilation of Bitcoin Inquisition 29.4 or `ord`.** No local Bitcoin Inquisition 29.4 C++ git checkout remained on disk outside `qwencoin-repo`; we verified `git apply --check` in a fresh temp Inquisition layout repo, compiled both generated C++20 headers with `clang++ -Wall -Wextra -Werror`, scanned 4 real compiled macOS arm64 Mach-O binaries, and validated `ord-fork.patch` hunks via `git apply --stat`, NOT a full 4-OS/arch C++/Rust release build (`linux-x86_64`, `linux-aarch64`, `darwin-arm64`, `windows-x86_64`).
-- **Live mining, hashrate, or chain liveness.** Mining is OFF by default in every generated artifact, installer, seed config, and `GovernancePolicy`; no live blocks were mined.
-- **Market liquidity, settled live trades, or counterparty solvency.** Cross-fork swap plans and BTC unit-of-account quotes produced by `qwfork.interop` are unsigned proposals/quotes, not live fills or solvent counterparties.
-- **Sibling repository untouched.** `/Users/stacc/qwencoin-antigravity/qwencoin-repo` was not modified by any phase of this work.
+- **Live mining, hashrate, autonomous child-spawning, or chain liveness.** Mining, selling, and spending default OFF across every generated artifact, installer, seed config, `GovernancePolicy`, and `SessionBudget`; no live blocks were mined and zero autonomous host-leasing/self-replication exists.
+- **Sibling repository untouched.** `/Users/stacc/qwencoin-antigravity/qwencoin-repo` was not modified by any phase of this work; `feat/fork-sdk` remains untouched at `c431d29`; nothing was pushed.

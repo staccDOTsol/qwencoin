@@ -211,7 +211,7 @@ ALLOWED_POW_MODES: frozenset[str] = frozenset({"sha256d", "model_hash"})
 ALLOWED_ISSUANCE_MODES: frozenset[str] = frozenset({"fun_curve", "schedule"})
 ALLOWED_SOFTFORK_SEMANTICS: frozenset[str] = frozenset({"softfork", "tapscript_softfork"})
 ALLOWED_COVENANTS: frozenset[str] = frozenset({
-    "bonds_and_vouches", "launches", "perps", "swaps", "pegs",
+    "bonds_and_vouches", "launches", "perps", "swaps", "pegs", "work_escrow",
 })
 KNOWN_QWORK_MODES: tuple[str, ...] = (
     "qwork_v1",

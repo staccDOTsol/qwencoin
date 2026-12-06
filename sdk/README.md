@@ -28,11 +28,14 @@ qwfork enforce audit launches/LANT-28a10291.json --patch delta.patch
 qwfork enforce scan ./lantd --manifest manifest.json --sha256sums SHA256SUMS
 qwfork enforce admit launches/LANT-28a10291.json --package-hash <sha256> --patch delta.patch --anchors-verified
 
-# 4. Compile & verify shared covenant templates (unsigned only, zero operator keys)
+# 4. Compile & verify shared covenant templates (6 families, unsigned only, zero operator keys)
 qwfork covenant list
-qwfork covenant check perps launches/LANT-28a10291.json
+qwfork covenant check work_escrow launches/LANT-28a10291.json
 qwfork covenant compile launches --descriptor launches/LANT-28a10291.json --params '{"drawn_holder_xonly":"..."}'
-qwfork covenant verify compiled.json --descriptor launches/LANT-28a10291.json
+qwfork covenant work_escrow --profile work_escrow_dispute --params escrow_params.json --descriptor launches/LANT-28a10291.json --out escrow.json
+qwfork covenant spillman --params spillman_params.json --step-k 5 --out spillman.json
+qwfork covenant verifier_bond --params vbond_params.json --check-admission --out vbond.json
+qwfork covenant verify escrow.json --descriptor launches/LANT-28a10291.json
 
 # 5. Interop by default: BTC+QWEN anchors, HTLC tier, superchain radar, cross-fork swaps, BTC 3-fact pricing
 qwfork interop anchors launches/LANT-28a10291.json
@@ -60,7 +63,16 @@ qwfork propose check launches/LANT-28a10291.json
 qwfork propose create --action BROADCAST --summary "..." --payload '{"txid":"..."}' --out prop.json
 qwfork propose approve prop.json --approver alice --confirm-digest <digest>
 
-# 9. Existing FUN launch & stable deeplink commands (fully preserved)
+# 9. Capability Mesh v2 (RFC 8785 JCS, RFQ board, scoped delegation, bounded SessionBudget, zero-trust read)
+qwfork mesh ask --params ask_params.json --out ask.json
+qwfork mesh fill-lock --params fill_lock_params.json --out fill_lock.json
+qwfork mesh verify signed_msg.json
+qwfork mesh delegate --k-bond <hex64> --k-session <hex64> --channel-scope tor/v3 --cap qwork.int16.verify --max-sats 50000 --expiry-height 20000
+qwfork mesh delegate --verify signed_cert.json --action-channel tor/v3 --cap-id qwork.int16.verify --amount-sats 25000 --current-height 19500
+qwfork mesh budget --approver alice-human --max-btc-sats 5000 --cap qwork.int16.verify --counterparty <hex64> --expiry-height 20000
+qwfork mesh read --site https://aichat.fyi --path /graph/feed.json
+
+# 10. Existing FUN launch & stable deeplink commands (fully preserved)
 qwfork anchors
 qwfork terms --qwen-total 300
 qwfork board
@@ -77,11 +89,12 @@ Every module in `sdk/qwfork/` uses Python 3.10+ standard library only:
 
 | Module | Role |
 |---|---|
-| `qwfork.rules` | Fork Descriptor v2 schema (100% backward-compatible with `launches/*.json` v3): PoW (`sha256d` or deterministic `model_hash`), issuance (`schedule` or `fun_curve`, strict `premint == 0`), block-1 Bitcoin Inquisition 29.4 opcodes, BIP-342 `OP_SUCCESSx` slot validation (rejecting legacy opcode hijacks), BTC+QWEN anchors, and `mining.enabled == False`. |
+| `qwfork.rules` | Fork Descriptor v2 schema (100% backward-compatible with `launches/*.json` v3): PoW (`sha256d` or deterministic `model_hash`), issuance (`schedule` or `fun_curve`, strict `premint == 0`), block-1 Bitcoin Inquisition 29.4 opcodes, BIP-342 `OP_SUCCESSx` slot validation (rejecting legacy opcode hijacks), opt-in `work_escrow` covenant allowlist (without altering legacy descriptor hashes), BTC+QWEN anchors, and `mining.enabled == False`. |
 | `qwfork.enforce` | Enforced base-unfuckability: pins Bitcoin Inquisition `v29.4-inq` + `HASHFUNPKG` (`v0.2.0`) + repo `patches/*` SHA-256s; generates allowlisted soft-fork-only deltas (`generate_delta`), fails closed on any unauthorized file or base-consensus tamper (`audit_delta`), scans built binaries against `SHA256SUMS` + embedded `QWFORK_DELTA_V2` manifests (`scan_binary`), and gates node admission (`admit_fork`). |
 | `qwfork.base` | Fetches and SHA-256-verifies the pinned `hashfun` release (`HASHFUNPKG`) and refuses any other bytes (`BaseRefused`). |
 | `qwfork.chains` | Quorum public-chain reader (two independent Bitcoin Esplora operators + public Qwencoin `/chain/header` / `/r/blockinfo` + optional `NodeRPC`), verifying every header hashes to its block hash. |
-| `qwfork.covenants` | Shared unsigned covenant library across 5 families (`bonds_and_vouches`, `launches`, `perps`, `swaps`, `pegs`): exact Taproot/CTV/CSFS script trees, unspendable `OP_RETURN` burn-on-equivocation/lie bonds (zero slash profit), zero operator keys, Merkle tree full-reconstruction verification (blocks hidden leaves), and opcode compatibility gating (`check_compatibility`). |
+| `qwfork.covenants` | Shared unsigned covenant library across 6 families (`bonds_and_vouches` incl. v2 Verifier Bond `delay >= 576` + `rule_equiv` burn, `launches`, `perps`, `swaps`, `pegs`, `work_escrow` Profile 1 `work_escrow_mech` + Profile 2 3-stage exact signer-subset `work_escrow_dispute` + 1-round `OP_CHECKSIGADD` Taproot Spillman channels with `1 OP_CSV` buyer change): exact Taproot/CTV/CSFS script trees, unspendable `OP_RETURN` zero-profit burns (`maxburnamount` RPC metadata), zero operator keys, full Taproot Merkle reconstruction (blocks hidden leaves), and opcode compatibility gating (`check_compatibility`). |
+| `qwfork.mesh` | Capability Mesh v2 board & RFQ protocol: strict integer-only RFC 8785 JCS (`jcs_dumps`, `jcs_loads_strict`, `jcs_hash`, byte-for-byte Node.js UTF-8 parity), domain-separated BIP-340 messages (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually countersigned RFQ locks (`RFQBook`), scoped `K_bond -> K_session` delegation (`qwm/delegate/v1`) with Tor/onion key isolation, human-governed revocable `SessionBudget`, and zero-trust `MeshClient`. |
 | `qwfork.interop` | Interop by default: dual BTC+QWEN anchor bundles, HTLC capability & `superchain.json` radar tier classification (`P2WSH`/`P2SH`/`P2SH-FORKID`/`NON-HTLC`), radar entry generation/validation, cross-fork HTLC swap planning, and BTC unit-of-account pricing with strict 3-fact separation (`QuoteFact` `[price]`, `RouteFact` `[route]`, `CounterpartyFact` `[counterparty]`). |
 | `qwfork.crypto` | Pure-stdlib secp256k1 + BIP340 Schnorr verify/sign, exact byte-for-byte `graph/protocol.py` + `graph/covenant.py` message serializers & work proofs (`qwg/post-work/1`), 80-byte header PoW verification, and Merkle/content-hash checks. |
 | `qwfork.nosync` | Zero-trust no-sync client (`NoSyncClient`): reads `/post/<N>.json`, `/graph/id/<KEY>.json`, `/chain/header/<ref>`, and `/graph/relay.json`; verifies every BIP340 signature, canonical statement hash, and 80-byte header locally (never trusts a pages server); keeps posts, bonds, and vouches separate; submits writes via `/graph/relay` only after local verification and human approval. |
@@ -102,7 +115,8 @@ Every module in `sdk/qwfork/` uses Python 3.10+ standard library only:
 ## What it does not do
 
 - **It never arms mining.** Generated configs, installers, seed bundles, and `GovernancePolicy` all default to mining OFF (`gen=0`, `mine=0`, `mining_enabled=False`), and descriptors/prompts attempting to enable mining are refused.
-- **It never signs or broadcasts silently.** Covenants emit unsigned templates; `qwfork launch` and `qwfork relay submit` require an explicit human approval bound to the exact canonical proposal SHA-256 digest.
-- **Verification is not liquidity or counterparty solvency.** A fork, covenant, quote, or kit that passes `qwfork` checks is well-formed and anchored as stated; a quote is not a fill, and price, route, and counterparty remain three separate facts down to the API.
+- **It never signs or broadcasts silently.** Covenants emit unsigned templates; `qwfork launch`, `qwfork relay submit`, and `MeshClient.submit_board_write` require an explicit human approval bound to the exact canonical proposal SHA-256 digest.
+- **It never self-replicates, leases remote hosts, or escalates budgets.** `SessionBudget` requires explicit human approval through `GovernanceGate`, is permanently revocable via `revoke()` / `MeshClient.stop()`, and strictly forbids arming mining, raising its own cap, or spawning hosts/children.
+- **Verification is not liquidity or counterparty solvency.** A fork, covenant, quote, RFQ ask, or kit that passes `qwfork` checks is well-formed and anchored as stated; an indicative `cap.ask` is not a fill, and price, route, and counterparty remain three separate facts down to the API.
 
-See [RECEIPTS.md](RECEIPTS.md) for verified local test commands, exact observed counts, and an explicit **Not shown / Not claimed** ledger.
+See [RECEIPTS.md](RECEIPTS.md) for verified local test commands, exact observed dual-Python counts, real C++ `qwencoind -regtest` txids, and an explicit **Not shown / Not claimed** ledger.

@@ -6,8 +6,13 @@ Core properties:
   premint), block-1 Inquisition opcodes, and OP_SUCCESSx slots; base consensus stays unfuckable-with
   and is enforced via allowlisted soft-fork deltas, fail-closed diff auditing, binary scanning, and
   node admission gating (qwfork.rules, qwfork.enforce).
-- Shared covenant program library (bonds & vouches, launches, perps, swaps, pegs) with opcode-aware
-  compatibility checks and zero operator keys (qwfork.covenants).
+- Shared covenant program library across 6 families (bonds & vouches + v2 verifier bond `rule_equiv`,
+  launches, perps, swaps, pegs, work_escrow Profile 1/2 + 1-round Taproot Spillman channels) with
+  opcode-aware compatibility checks and zero operator keys (qwfork.covenants).
+- Capability Mesh v2 board & RFQ protocol: strict RFC 8785 JCS canonicalization, domain-separated
+  BIP-340 messages (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually
+  countersigned RFQ locks (`RFQBook`), scoped `K_bond` -> `K_session` delegation with Tor isolation,
+  and human-governed bounded `SessionBudget` + zero-trust `MeshClient` (qwfork.mesh).
 - Interop by default: dual Bitcoin + Qwencoin anchors, superchain HTLC tiering and radar entries,
   cross-fork HTLC swap planning, and BTC unit-of-account pricing with strict 3-fact separation
   [price, route, counterparty] (qwfork.interop).
@@ -43,6 +48,7 @@ _SUBMODULES = (
     "governance",
     "interop",
     "links",
+    "mesh",
     "nosync",
     "rules",
     "site",
@@ -53,11 +59,17 @@ _SYMBOL_MAP = {
     "GovernanceGate": ("governance", "GovernanceGate"),
     "GovernancePolicy": ("governance", "GovernancePolicy"),
     "HumanApproval": ("governance", "HumanApproval"),
+    "MeshClient": ("mesh", "MeshClient"),
     "NoSyncClient": ("nosync", "NoSyncClient"),
     "Proposal": ("governance", "Proposal"),
     "QuoteFact": ("interop", "QuoteFact"),
+    "RFQBook": ("mesh", "RFQBook"),
     "RouteFact": ("interop", "RouteFact"),
+    "SessionBudget": ("mesh", "SessionBudget"),
     "default_gate": ("governance", "default_gate"),
+    "jcs_dumps": ("mesh", "jcs_dumps"),
+    "jcs_hash": ("mesh", "jcs_hash"),
+    "jcs_loads_strict": ("mesh", "jcs_loads_strict"),
 }
 
 __all__ = [

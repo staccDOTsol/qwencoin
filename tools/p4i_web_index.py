@@ -65,21 +65,27 @@ _HEX128_RE = re.compile(r"^[0-9a-f]{128}$")
 _SCRIPT_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.IGNORECASE | re.DOTALL)
 
 VERIFICATION_SCOPE_NOTICE = (
-    "Read-only index over Qwencoin Graph inscriptions (graph/index.py). "
-    "Graph post signatures and stake bonds are checked against the local chain; "
-    "p4i/v2 sealed commit-reveal, VRF verifier selection, same-as-advertised "
-    "re-execution, and single-token bisection disputes are verified by bonded "
-    "consensus participants and independent verifiers. Unaudited experimental "
-    "research software; no financial or uptime guarantees and no remote "
+    "Read-only index over Qwencoin Graph inscriptions (graph/index.py) plus native p4i/v2 "
+    "consensus routes. Graph post signatures and live stake bonds are checked against the local "
+    "chain; native p4i/v2 routes enforce two-step worker /infer/commit -> /infer/settle, "
+    "post-commit bond-weighted verifier election, verifier verdict commit-reveal, canary audits, "
+    "Tier-1 greedy decoding, logit-margin slashing, and BIP-340 signed slash proofs. Unaudited "
+    "experimental research software; no financial or uptime guarantees and no remote "
     "hardware/TEE attestation claimed."
 )
 
 CONSENSUS_RULES: dict[str, bool] = {
     "commit_reveal": True,
-    "vrf_verifier_selection": True,
-    "same_as_advertised_reexec": True,
-    "single_token_bisection_fraud_proof": True,
+    "post_commit_bond_weighted_verifier_election": True,
+    "verifier_verdict_commit_reveal": True,
+    "canary_verifier_audit": True,
+    "tier1_greedy_decoding_required": True,
+    "logit_margin_slashing": True,
+    "bip340_signed_slash_proofs": True,
+    "live_bond_required": True,
     "zero_tunnel_graph_rail": True,
+    "vrf_verifier_selection": False,
+    "single_token_bisection_fraud_proof": False,
 }
 
 ENDPOINTS_MAP: dict[str, str] = {
@@ -93,6 +99,8 @@ ENDPOINTS_MAP: dict[str, str] = {
     "job": "/infer/job/<job_id>",
     "submit": "/infer/submit",
     "ask": "/infer/ask",
+    "commit": "/infer/commit",
+    "verdict_commit": "/infer/verdict-commit",
     "settle": "/infer/settle",
     "graph_status": "/graph/status.json",
     "graph_feed": "/graph/feed.json",
@@ -1258,14 +1266,16 @@ def load_dashboard(tools_dir: Path | None = None, source: Any = None) -> tuple[b
 # ---------------------------------------------------------------------------
 # Native p4i/v2 market + mempool (backed by `graph/p4i.py`)
 # ---------------------------------------------------------------------------
-# GET  /infer/market.json   live consensus spot price + utilisation + 75/15/6/4 split
-# GET  /infer/mempool       open p4i_job tickets (with prompt text) for bonded nodes to run
-# GET  /infer/job/<id>      job state, answer, dual attestations, settlement
-# POST /infer/submit        signed p4i_ticket (+ prompt) -> 201 {ok, job_id, spot_sats, assigned_verifier}
-# POST /infer/ask           signed p4i_ask (utilisation + reverse-auction quote) -> 200
-# POST /infer/settle        dual-signed reveal + reexec -> 200 (75/15/6/4, or a 100% refund `p4i_slash`)
-# The node keeps no keys here: it verifies signatures, hashes and integer arithmetic. It does not prove
-# which GPU ran a job, that two keys are different people, or that deposit_txid exists on chain.
+# GET  /infer/market.json     live consensus spot price + utilisation + 75/15/6/4 split
+# GET  /infer/mempool         open p4i_job tickets (with prompt text) for bonded nodes to run
+# GET  /infer/job/<id>        job state, answer, dual attestations, settlement
+# POST /infer/ask             signed p4i_ask from live-bonded provider -> 200
+# POST /infer/submit          signed Tier-1 greedy p4i_ticket (+ prompt) -> 201 {ok, job_id, spot_sats}
+# POST /infer/commit          Step 1: signed worker commit (elects bonded verifier post-commit) or verifier verdict commit -> 200
+# POST /infer/verdict-commit  Step 2: signed verifier verdict commitment H(verifier_pk || verdict || nonce) -> 200
+# POST /infer/settle          Step 3: signed reveal + reexec + verdict reveal -> 200 (75/15/6/4, or 100% refund + equal verifier pay `p4i_slash`)
+# The node keeps no keys here: it verifies signatures, live bonds, hashes, logit margins, verdict commit-reveal,
+# canary audits, and integer arithmetic.
 
 try:  # graph.p4i is stdlib-only; without it the native routes answer 503 and everything else is untouched
     from graph import p4i as _p4i  # type: ignore[import-not-found]
@@ -1288,6 +1298,8 @@ DEFAULT_TOTAL_SLOTS = 4
 MAX_OPEN_JOBS = 256
 OPEN_JOB_TTL_S = 600
 MAX_SLOTS = 1024
+DEFAULT_ALLOW_UNBONDED_FIXTURE = False
+FIXTURE_BOND_SATS = 100_000
 SPLIT_PCT: dict[str, int] = {"worker_pct": 75, "verifier_pct": 15, "pol_pct": 6, "miner_pct": 4}
 VERIFY_MODES = ("prefill_1pass", "full_reexec")
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,128}$")
@@ -1295,9 +1307,8 @@ _NO_STORE = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
 
 
 def attestation_digest(op: str, env: dict[str, Any]) -> bytes:
-    """Digest a worker (`reveal`) or verifier (`reexec`) signs: sha256(b"p4i/v2/" + op + canonical(env without sig))."""
-    body = {k: v for k, v in env.items() if k != "sig"}
-    return hashlib.sha256(b"p4i/v2/" + op.encode("ascii") + _p4i.canonical(body)).digest()
+    """Digest a worker (`commit`, `reveal`) or verifier (`verdict_commit`, `reexec`) signs using UTF-8 canonical JSON."""
+    return _p4i.envelope_digest(op, env)
 
 
 class _Reject(Exception):
@@ -1314,10 +1325,49 @@ def _is_hex(val: Any, n: int) -> bool:
     return isinstance(val, str) and len(val) == n and all(c in "0123456789abcdef" for c in val)
 
 
+def _live_bonded_map(source: Any) -> dict[str, int]:
+    """Return `{pubkey_hex: live_bond_sats}` from the live Graph snapshot (strictly excluding slashed / zero-bond keys)."""
+    snap, _, _ = _extract_snapshot_and_chain(source)
+    if not isinstance(snap, dict):
+        return {}
+    raw_ids = snap.get("identities") if isinstance(snap.get("identities"), dict) else {}
+    raw_stakes = snap.get("stakes") if isinstance(snap.get("stakes"), list) else []
+    slashed_ids: set[str] = set()
+    bonded: dict[str, int] = {}
+    for key_raw, info in raw_ids.items():
+        if not isinstance(info, dict):
+            continue
+        pk = str(info.get("key") or key_raw).lower()
+        if not _is_hex(pk, 64):
+            continue
+        standing = str(info.get("standing") or "no stake").strip().lower()
+        if standing == "slashed":
+            slashed_ids.add(pk)
+            continue
+        own = _safe_int(info.get("own_bond_sats"), 0)
+        at_stake = _safe_int(info.get("at_stake_sats"), 0)
+        bond = own if own > 0 else at_stake
+        if standing in ("staked", "leaving") and bond > 0:
+            bonded[pk] = bond
+    stake_sums: dict[str, int] = {}
+    for st in raw_stakes:
+        if not isinstance(st, dict):
+            continue
+        if st.get("kind") == "bond" and st.get("status") in ("active", "unbonding"):
+            pk = str(st.get("identity") or "").lower()
+            sats = _safe_int(st.get("sats"), 0)
+            if _is_hex(pk, 64) and pk not in slashed_ids and sats > 0:
+                stake_sums[pk] = stake_sums.get(pk, 0) + sats
+    for pk, sats in stake_sums.items():
+        if pk not in bonded:
+            bonded[pk] = sats
+    return bonded
+
+
 class _P4IStore:
     """One mempool directory: `mempool.jsonl` (graph.p4i.P4IMempool) plus `web-state.jsonl` (prompt text,
-    settle results and known provider keys, which the mempool does not store). One shared instance per
-    directory, so concurrent requests of the threaded server see one state."""
+    commits, verdict commitments, settle results, slashed verifiers, and known provider keys). One shared
+    instance per directory, so concurrent requests of the threaded server see one state."""
 
     def __init__(self, mempool_dir: Path | None) -> None:
         self.dir = Path(mempool_dir) if mempool_dir is not None else None
@@ -1325,7 +1375,10 @@ class _P4IStore:
         self.mp = _p4i.P4IMempool(self.dir / "mempool.jsonl" if self.dir else None, total_slots=DEFAULT_TOTAL_SLOTS)
         self.side = self.dir / "web-state.jsonl" if self.dir else None
         self.meta: dict[str, dict[str, Any]] = {}
+        self.commits: dict[str, dict[str, Any]] = {}
+        self.verdict_commits: dict[str, dict[str, Any]] = {}
         self.results: dict[str, dict[str, Any]] = {}
+        self.slashed_verifiers: set[str] = set()
         self.providers: set[str] = set()  # keys that sent a signed ask
         self.verifiers: set[str] = set()  # keys declared as an ask's verifier_pubkey
         self.asks: dict[str, dict[str, Any]] = {}  # newest ask per provider, telemetry included (memory only: 60 s TTL)
@@ -1340,6 +1393,21 @@ class _P4IStore:
                     if k == "meta":
                         self.meta[ev["job_id"]] = ev["meta"]
                         self._tab(ev["meta"]["buyer_pubkey"], nonce=ev["meta"]["nonce"])
+                    elif k == "commit":
+                        rec = ev["commit_rec"]
+                        jid = ev["job_id"]
+                        self.commits[jid] = rec
+                        if jid in self.meta:
+                            self.meta[jid]["assigned_verifier"] = rec.get("assigned_verifier")
+                            self.meta[jid]["commit_hash"] = rec.get("commit_hash")
+                            self.meta[jid]["anchor_blockhash"] = rec.get("anchor_blockhash")
+                            self.meta[jid]["worker_bond_sats"] = rec.get("worker_bond_sats")
+                    elif k == "verdict_commit":
+                        self.verdict_commits[ev["job_id"]] = ev["verdict_commit_rec"]
+                    elif k == "verifier_slash":
+                        vpk = str(ev.get("verifier_pubkey") or "").lower()
+                        if vpk:
+                            self.slashed_verifiers.add(vpk)
                     elif k == "result":
                         self.results[ev["job_id"]] = ev["result"]
                         m = self.meta[ev["job_id"]]
@@ -1485,6 +1553,10 @@ def _native_jobs_list(st: _P4IStore) -> list[dict[str, Any]]:
             state = "CONSENSUS_VERIFIED_SETTLED"
         elif status == "slashed":
             state = "MODEL_SUBSTITUTION_SLASHED"
+        elif status == "verifier_slashed":
+            state = "VERIFIER_CANARY_SLASHED"
+        elif status == "active":
+            state = "COMMITTED"
         else:
             state = "OPEN"
         ts = _safe_int(res.get("settled_ts") or j.get("settled_ts") or sub_ts, 0)
@@ -1532,18 +1604,23 @@ def _merge_native_providers(provs: list[dict[str, Any]], st: _P4IStore) -> tuple
         w = (res.get("worker") or {}).get("pubkey") if isinstance(res.get("worker"), dict) else None
         v = (res.get("verifier") or {}).get("pubkey") if isinstance(res.get("verifier"), dict) else None
         settle = res.get("settlement") if isinstance(res.get("settlement"), dict) else {}
-        is_slashed = res.get("state") == "slashed"
-        if isinstance(w, str) and w:
+        st_state = res.get("state")
+        is_worker_slashed = st_state == "slashed"
+        is_verifier_slashed = st_state == "verifier_slashed" or bool(res.get("verifier_slashed"))
+        if isinstance(w, str) and w and not is_verifier_slashed:
             s = stats.setdefault(w.lower(), {"completed": 0, "slashed": 0, "earned": 0})
-            if is_slashed:
+            if is_worker_slashed:
                 s["slashed"] += 1
             else:
                 s["completed"] += 1
                 s["earned"] += _safe_int(settle.get("worker_sats"), 0)
-        if isinstance(v, str) and v and not is_slashed:
+        if isinstance(v, str) and v:
             sv = stats.setdefault(v.lower(), {"completed": 0, "slashed": 0, "earned": 0})
-            sv["completed"] += 1
-            sv["earned"] += _safe_int(settle.get("verifier_sats"), 0)
+            if is_verifier_slashed:
+                sv["slashed"] += 1
+            else:
+                sv["completed"] += 1
+                sv["earned"] += _safe_int(settle.get("verifier_sats"), 0)
 
     by_key = {str(p.get("provider_key") or "").lower(): p for p in provs}
     for pk, st_counts in stats.items():
@@ -1584,11 +1661,13 @@ def _merge_native_providers(provs: list[dict[str, Any]], st: _P4IStore) -> tuple
             if model_name and not any(m.get("model_id") == model_name for m in p["models"]):
                 p["models"].insert(0, model_entry)
         else:
+            is_fixture = bool(ask.get("fixture_mode"))
             rec = {
                 "provider_key": pk,
                 "name": worker_name,
-                "standing": "active_ask",
+                "standing": "fixture_unbonded" if is_fixture else "no stake",
                 "bonded": False,
+                "fixture_mode": is_fixture,
                 "at_stake_sats": 0,
                 "own_bond_sats": 0,
                 "vouched_on_it_sats": 0,
@@ -1619,7 +1698,7 @@ def _merge_native_providers(provs: list[dict[str, Any]], st: _P4IStore) -> tuple
                 "jobs_completed": st_counts["completed"],
                 "jobs_slashed": st_counts["slashed"],
                 "earned_sats": st_counts["earned"],
-                "status": "ACTIVE",
+                "status": "FIXTURE" if is_fixture else "UNBONDED",
             }
             provs.append(rec)
             by_key[pk] = rec
@@ -1658,25 +1737,38 @@ def build_mempool(source: Any, query: dict[str, Any] | None = None, mempool_dir:
 
 
 def build_job(job_id: str, mempool_dir: Path | str | None = None) -> dict[str, Any] | None:
-    """`/infer/job/<id>` payload; None for an unknown job."""
+    """`/infer/job/<id>` payload; None for an unknown job. Never leaks canary flag before settlement."""
     st = _store(mempool_dir)
     with st.lock:
         j = st.mp.get_job(job_id)
         meta = dict(st.meta.get(job_id, {}))
+        commit_rec = dict(st.commits.get(job_id, {}))
+        vc_rec = dict(st.verdict_commits.get(job_id, {}))
         res = dict(st.results.get(job_id, {}))
     if j is None:
         return None
-    state = j["status"] if j["status"] in ("settled", "slashed") else "open"
+    if j["status"] in ("settled", "slashed", "verifier_slashed"):
+        state = j["status"]
+    elif vc_rec:
+        state = "verdict_committed"
+    elif commit_rec:
+        state = "committed"
+    else:
+        state = "open"
     out: dict[str, Any] = {
         "schema": SCHEMA_JOB, "protocol": _p4i.VERSION, "job_id": job_id, "state": state, "status": state,
         "claimed": j["status"] == "active", "buyer_pubkey": j["buyer_pubkey"], "prompt_sha256": j["prompt_sha256"],
         "spot_sats": meta.get("spot_sats"), "assigned_verifier": meta.get("assigned_verifier"),
+        "commit_hash": commit_rec.get("commit_hash"), "anchor_blockhash": commit_rec.get("anchor_blockhash"),
+        "verdict_committed": bool(vc_rec), "verifier_slashed": state == "verifier_slashed",
+        "fixture_mode": bool(meta.get("fixture_mode", False)),
         "submitted_ts": j["submitted_ts"], "answer": None, "bit_exact": None, "verify_mode": None,
         "worker": None, "verifier": None, "output_sha256": None, "latency_ms": None, "settlement": None,
     }
-    if state != "open" and res:
-        for k in ("answer", "bit_exact", "verify_mode", "worker", "verifier", "output_sha256", "latency_ms",
-                  "settlement", "settled_ts", "slash_proof"):
+    if state in ("settled", "slashed", "verifier_slashed") and res:
+        for k in ("answer", "bit_exact", "fp_margin_tolerated", "verify_mode", "worker", "verifier",
+                  "output_sha256", "latency_ms", "settlement", "settled_ts", "slash_proof",
+                  "verifier_slashed", "slash_verifier", "canary"):
             if k in res:
                 out[k] = res[k]
     return out
@@ -1697,13 +1789,24 @@ def _prompt_hash_ok(prompt: Any, messages: Any, want: str) -> bool:
     if isinstance(prompt, str):
         cands.append(prompt)
     if isinstance(messages, list):
-        cands += [_p4i.canonical(messages).decode("ascii"), json.dumps(messages), json.dumps(messages, ensure_ascii=False)]
+        cands += [
+            _p4i.canonical(messages, ensure_ascii=False).decode("utf-8"),
+            _p4i.canonical(messages, ensure_ascii=True).decode("ascii"),
+            json.dumps(messages),
+            json.dumps(messages, ensure_ascii=False),
+        ]
         users = [m.get("content") for m in messages if isinstance(m, dict) and m.get("role") == "user" and isinstance(m.get("content"), str)]
         cands += users[-1:]
     return any(_p4i.sha256_hex(c) == want for c in cands)
 
 
-def _handle_ask(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _handle_ask(
+    st: _P4IStore,
+    source: Any,
+    obj: dict[str, Any],
+    *,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+) -> tuple[int, dict[str, Any]]:
     ask = dict(obj.get("ask")) if isinstance(obj.get("ask"), dict) else dict(obj)
     if "provider_pubkey" not in ask and "pubkey" in ask:
         ask["provider_pubkey"] = ask.pop("pubkey")
@@ -1726,27 +1829,61 @@ def _handle_ask(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, d
     if not -5 <= now - ask["ts"] <= _p4i.ASK_TTL_S:
         raise _Reject(400, "stale_ask", server_ts=now)
     pk = ask["provider_pubkey"]
+    vpk = ask.get("verifier_pubkey")
+    if vpk is not None and vpk == pk:
+        raise _Reject(400, "verifier_is_worker")
+
+    live_bonds = _live_bonded_map(source)
+    worker_bond = live_bonds.get(pk, 0)
+    if worker_bond <= 0 and not allow_unbonded_fixture:
+        raise _Reject(403, "unbonded_worker", provider_pubkey=pk)
+    if vpk is not None and live_bonds.get(vpk, 0) <= 0 and not allow_unbonded_fixture:
+        raise _Reject(403, "unbonded_verifier", verifier_pubkey=vpk)
+
     with st.lock:
+        if pk in st.slashed_verifiers:
+            raise _Reject(403, "verifier_slashed", provider_pubkey=pk)
+        if vpk is not None and vpk in st.slashed_verifiers:
+            raise _Reject(403, "verifier_slashed", verifier_pubkey=vpk)
         cur = st.asks.get(pk)
         if cur is not None and ask["ts"] < cur["ts"]:
             raise _Reject(409, "stale_ask", server_ts=now)
-        st.asks[pk] = ask
-        new_key = pk not in st.providers or (ask.get("verifier_pubkey") or pk) not in (st.verifiers | st.providers)
+        stored_ask = dict(ask)
+        stored_ask["bond_sats"] = worker_bond if worker_bond > 0 else (FIXTURE_BOND_SATS if allow_unbonded_fixture else 0)
+        stored_ask["bonded"] = worker_bond > 0 or bool(allow_unbonded_fixture)
+        if allow_unbonded_fixture and worker_bond <= 0:
+            stored_ask["fixture_mode"] = True
+        st.asks[pk] = stored_ask
+        new_key = pk not in st.providers or (vpk or pk) not in (st.verifiers | st.providers)
         st.providers.add(pk)
-        if ask.get("verifier_pubkey"):
-            st.verifiers.add(ask["verifier_pubkey"])
+        if vpk:
+            st.verifiers.add(vpk)
         if new_key:
-            st.log({"k": "provider", "provider_pubkey": pk, "verifier_pubkey": ask.get("verifier_pubkey")})
+            st.log({"k": "provider", "provider_pubkey": pk, "verifier_pubkey": vpk})
         sig = (ask["ask_sats"], _slots(ask.get("busy_slots")), _slots(ask.get("idle_slots")), _slots(ask.get("queue_depth")))
         if st.persisted_sig.get(pk) != sig or now - st.persisted_ts.get(pk, 0) >= _p4i.ASK_TTL_S:
             st.mp.record_ask(ask)  # durable log, throttled: only on change or once a TTL
             st.persisted_sig[pk], st.persisted_ts[pk] = sig, now
     m = _market(st, source, now)
-    return 200, {"ok": True, "provider_pubkey": pk, "ask_sats": ask["ask_sats"], "spot_sats": m["spot_sats"],
-                 "active_asks": m["active_asks"], "market": _market_summary(m)}
+    return 200, {
+        "ok": True,
+        "provider_pubkey": pk,
+        "bond_sats": stored_ask["bond_sats"],
+        "fixture_mode": bool(allow_unbonded_fixture and worker_bond <= 0),
+        "ask_sats": ask["ask_sats"],
+        "spot_sats": m["spot_sats"],
+        "active_asks": m["active_asks"],
+        "market": _market_summary(m),
+    }
 
 
-def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _handle_submit(
+    st: _P4IStore,
+    source: Any,
+    obj: dict[str, Any],
+    *,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+) -> tuple[int, dict[str, Any]]:
     ticket = obj.get("ticket") if "ticket" in obj else (obj if obj.get("op") == _p4i.OP_TICKET else None)
     if isinstance(ticket, str):
         try:
@@ -1763,12 +1900,20 @@ def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
     job_id = ticket.get("job_id")
     if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id):
         raise _Reject(400, "bad_job_id")
+    canary_obj = obj.get("canary")
+    canary_meta: dict[str, Any] | None = None
+    if canary_obj is not None:
+        if not isinstance(canary_obj, dict) or not isinstance(canary_obj.get("is_canary"), bool):
+            raise _Reject(400, "bad_canary")
+        if canary_obj["is_canary"]:
+            canary_meta = {"is_canary": True, "planted_fault": bool(canary_obj.get("planted_fault", False))}
+
     buyer = ticket.get("buyer_pubkey") if isinstance(ticket.get("buyer_pubkey"), str) else ""
     with st.lock:
         if st.mp.get_job(job_id) is not None:
             raise _Reject(409, "job_exists")
         prev = st.buyers.get(buyer, (-1, 0))
-    # shape, BIP340, nonce above the buyer's last, step <= max_sats, spent <= cap (against the buyer's settled tab)
+    # shape, BIP340, Tier-1 greedy decoding spec, nonce monotonic, step <= max_sats, spent <= cap
     ok, why = _p4i.verify_spend_cap_ticket(ticket, prev[0], prev[1])
     if not ok:
         extra: dict[str, Any] = {}
@@ -1810,10 +1955,6 @@ def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
                 active_asks=m["active_asks"],
                 stale_asks=m["stale_asks"],
             )
-        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
-        bonded = [a.get("verifier_pubkey") or a["provider_pubkey"] for a in fresh]
-        _h, tip = _chain_tip(source)
-        assigned = _p4i.elect_verifier(tip, job_id, bonded, "")
         try:
             try:
                 st.mp.submit_job(ticket, now_ts=now, prev_nonce=prev[0], prev_spent=prev[1])
@@ -1823,15 +1964,221 @@ def _handle_submit(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
                 st.mp.submit_job(ticket, now_ts=now)
         except ValueError as exc:
             raise _Reject(400, str(exc)) from None
-        meta = {"prompt": prompt if isinstance(prompt, str) else None, "messages": messages, "spot_sats": spot,
-                "assigned_verifier": assigned, "submitted_ts": now, "buyer_pubkey": buyer, "nonce": ticket["nonce"]}
+        # Verifier is NEVER elected pre-commit; election happens post-commit in `/infer/commit`.
+        meta: dict[str, Any] = {
+            "prompt": prompt if isinstance(prompt, str) else None,
+            "messages": messages,
+            "spot_sats": spot,
+            "assigned_verifier": None,
+            "submitted_ts": now,
+            "buyer_pubkey": buyer,
+            "nonce": ticket["nonce"],
+            "fixture_mode": bool(allow_unbonded_fixture),
+        }
+        if canary_meta is not None:
+            meta["canary"] = canary_meta
         st.meta[job_id] = meta
         st._tab(buyer, nonce=ticket["nonce"])
         st.log({"k": "meta", "job_id": job_id, "meta": meta})
-    return 201, {"ok": True, "job_id": job_id, "spot_sats": spot, "assigned_verifier": assigned}
+    return 201, {
+        "ok": True,
+        "job_id": job_id,
+        "spot_sats": spot,
+        "assigned_verifier": None,
+        "state": "open",
+        "commit_required": True,
+        "fixture_mode": bool(allow_unbonded_fixture),
+    }
 
 
-def _handle_settle(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _handle_verdict_commit(
+    st: _P4IStore,
+    source: Any,
+    obj: dict[str, Any],
+    *,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+) -> tuple[int, dict[str, Any]]:
+    """Step 2 of commit-reveal: assigned bonded verifier commits `H(verifier_pk || verdict || nonce)` before reveal."""
+    vc_env = obj.get("verdict_commit") if isinstance(obj.get("verdict_commit"), dict) else obj
+    if not isinstance(vc_env, dict):
+        raise _Reject(400, "missing_verdict_commit")
+    job_id = obj.get("job_id") or vc_env.get("job_id")
+    if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id) or vc_env.get("job_id") != job_id:
+        raise _Reject(400, "bad_job_id")
+    if vc_env.get("v") != _p4i.VERSION or vc_env.get("op") != _p4i.OP_VERDICT_COMMIT:
+        raise _Reject(400, "bad_verdict_commit")
+    verifier = vc_env.get("verifier_pubkey")
+    vc_hex = vc_env.get("verdict_commit")
+    if not _is_hex(verifier, 64) or not _is_hex(vc_hex, 64):
+        raise _Reject(400, "bad_verdict_commit")
+    ok_sig, _why = _p4i.verify_envelope(_p4i.OP_VERDICT_COMMIT, vc_env, verifier)
+    if not ok_sig:
+        raise _Reject(400, "bad_verifier_signature")
+
+    live_bonds = _live_bonded_map(source)
+    if live_bonds.get(verifier, 0) <= 0 and not allow_unbonded_fixture:
+        raise _Reject(403, "unbonded_verifier", verifier_pubkey=verifier)
+
+    now = int(time.time())
+    with st.lock:
+        job = st.mp.get_job(job_id)
+        if job is None:
+            raise _Reject(404, "unknown_job")
+        if job["status"] in ("settled", "slashed", "verifier_slashed"):
+            raise _Reject(409, "already_settled")
+        if job_id not in st.commits:
+            raise _Reject(409, "worker_commit_required")
+        if verifier in st.slashed_verifiers:
+            raise _Reject(403, "verifier_slashed", verifier_pubkey=verifier)
+        assigned = st.meta.get(job_id, {}).get("assigned_verifier")
+        if not assigned:
+            raise _Reject(409, "no_assigned_verifier")
+        if verifier != assigned:
+            raise _Reject(403, "wrong_verifier", assigned_verifier=assigned)
+        if job_id in st.verdict_commits:
+            raise _Reject(409, "verdict_already_committed")
+        vc_rec = {
+            "envelope": dict(vc_env),
+            "verifier_pubkey": verifier,
+            "verdict_commit": vc_hex,
+            "committed_ts": now,
+        }
+        st.verdict_commits[job_id] = vc_rec
+        st.log({"k": "verdict_commit", "job_id": job_id, "verdict_commit_rec": vc_rec})
+    return 200, {
+        "ok": True,
+        "job_id": job_id,
+        "state": "verdict_committed",
+        "verifier_pubkey": verifier,
+        "verdict_commit": vc_hex,
+        "fixture_mode": bool(allow_unbonded_fixture),
+    }
+
+
+def _handle_commit(
+    st: _P4IStore,
+    source: Any,
+    obj: dict[str, Any],
+    *,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+) -> tuple[int, dict[str, Any]]:
+    """Step 1 of commit-reveal (`POST /infer/commit`): sealed worker commitment + post-commit verifier election.
+
+    Also routes signed verifier verdict commitments (`op == "verdict_commit"` / `role == "verifier"`).
+    """
+    if (
+        obj.get("op") == _p4i.OP_VERDICT_COMMIT
+        or obj.get("role") == "verifier"
+        or isinstance(obj.get("verdict_commit"), dict)
+    ):
+        return _handle_verdict_commit(st, source, obj, allow_unbonded_fixture=allow_unbonded_fixture)
+
+    commit_env = obj.get("commit") if isinstance(obj.get("commit"), dict) else obj
+    if not isinstance(commit_env, dict):
+        raise _Reject(400, "missing_commit")
+    if "answer" in commit_env:
+        raise _Reject(400, "commit_must_not_contain_answer")
+    job_id = obj.get("job_id") or commit_env.get("job_id")
+    if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id) or commit_env.get("job_id") != job_id:
+        raise _Reject(400, "bad_job_id")
+    if commit_env.get("v") != _p4i.VERSION or commit_env.get("op") != _p4i.OP_COMMIT:
+        raise _Reject(400, "bad_commit")
+    worker = commit_env.get("worker_pubkey")
+    if not _is_hex(worker, 64):
+        raise _Reject(400, "bad_party_pubkey")
+    try:
+        commit_hash = _p4i._extract_commit_hash(commit_env)
+    except ValueError:
+        raise _Reject(400, "bad_commit") from None
+
+    ok_sig, _why = _p4i.verify_envelope(_p4i.OP_COMMIT, commit_env, worker)
+    if not ok_sig:
+        raise _Reject(400, "bad_worker_signature")
+
+    live_bonds = _live_bonded_map(source)
+    worker_bond = live_bonds.get(worker, 0)
+    if worker_bond <= 0:
+        if allow_unbonded_fixture:
+            worker_bond = FIXTURE_BOND_SATS
+        else:
+            raise _Reject(403, "unbonded_worker", worker_pubkey=worker)
+
+    now = int(time.time())
+    with st.lock:
+        job = st.mp.get_job(job_id)
+        if job is None:
+            raise _Reject(404, "unknown_job")
+        if job["status"] in ("settled", "slashed", "verifier_slashed"):
+            raise _Reject(409, "already_settled")
+        if job_id in st.commits or job["status"] == "active":
+            raise _Reject(409, "already_committed")
+        if worker == job["buyer_pubkey"]:
+            raise _Reject(403, "buyer_cannot_be_worker")
+        if worker not in st.providers:
+            raise _Reject(403, "unknown_worker")
+        meta = st.meta.setdefault(job_id, {"spot_sats": job["spent_sats"], "buyer_pubkey": job["buyer_pubkey"], "nonce": job["nonce"]})
+        spot = meta.get("spot_sats", job["spent_sats"])
+        min_bond = (spot * 15) // 100
+        if worker_bond < min_bond:
+            raise _Reject(403, "insufficient_worker_bond", required_sats=min_bond, worker_bond_sats=worker_bond)
+
+        pool_keys = (st.verifiers | st.providers) - {worker} - st.slashed_verifiers
+        candidates: dict[str, int] = {}
+        for pk in pool_keys:
+            b = live_bonds.get(pk, 0)
+            if b > 0:
+                candidates[pk] = b
+            elif allow_unbonded_fixture:
+                candidates[pk] = FIXTURE_BOND_SATS
+
+        _h, tip = _chain_tip(source)
+        anchor = tip.lower() if _is_hex(tip.lower(), 64) else "0" * 64
+        assigned = _p4i.elect_verifier(anchor, commit_hash, candidates, worker, job_id=job_id)
+        if assigned is None:
+            raise _Reject(503, "no_bonded_verifier_available")
+
+        try:
+            st.mp.claim_job(job_id, worker, now_ts=now, worker_bond_sats=worker_bond)
+        except ValueError as exc:
+            raise _Reject(409 if str(exc) == "job_not_open" else 400, str(exc)) from None
+
+        commit_rec = {
+            "commit": dict(commit_env),
+            "worker_pubkey": worker,
+            "commit_hash": commit_hash,
+            "anchor_blockhash": anchor,
+            "assigned_verifier": assigned,
+            "worker_bond_sats": worker_bond,
+            "committed_ts": now,
+            "fixture_mode": bool(allow_unbonded_fixture and live_bonds.get(worker, 0) <= 0),
+        }
+        st.commits[job_id] = commit_rec
+        meta["assigned_verifier"] = assigned
+        meta["commit_hash"] = commit_hash
+        meta["anchor_blockhash"] = anchor
+        meta["worker_bond_sats"] = worker_bond
+        st.log({"k": "commit", "job_id": job_id, "commit_rec": commit_rec})
+    return 200, {
+        "ok": True,
+        "job_id": job_id,
+        "state": "committed",
+        "worker_pubkey": worker,
+        "commit_hash": commit_hash,
+        "anchor_blockhash": anchor,
+        "assigned_verifier": assigned,
+        "worker_bond_sats": worker_bond,
+        "verdict_commit_required": True,
+        "fixture_mode": bool(allow_unbonded_fixture and live_bonds.get(worker, 0) <= 0),
+    }
+
+
+def _handle_settle(
+    st: _P4IStore,
+    source: Any,
+    obj: dict[str, Any],
+    *,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+) -> tuple[int, dict[str, Any]]:
     job_id = obj.get("job_id")
     reveal, reexec = obj.get("reveal"), obj.get("reexec")
     if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id):
@@ -1852,90 +2199,277 @@ def _handle_settle(st: _P4IStore, source: Any, obj: dict[str, Any]) -> tuple[int
         if obj.get(k) is not None and obj[k] != want:
             raise _Reject(400, k + "_mismatch")
     answer = reveal.get("answer")
-    commit = reveal.get("output_sha256")
-    if not isinstance(answer, str) or not _is_hex(commit, 64):
+    if not isinstance(answer, str):
+        raise _Reject(400, "bad_reveal")
+    if reveal.get("output_sha256") is not None and not _is_hex(reveal["output_sha256"], 64):
         raise _Reject(400, "bad_reveal")
     if obj.get("answer") is not None and obj["answer"] != answer:
         raise _Reject(400, "answer_mismatch")
     mode = reexec.get("verify_mode")
-    ref = reexec.get("output_sha256")
-    if isinstance(reexec.get("answer"), str):
-        ref = _p4i.sha256_hex(reexec["answer"])
+    re_sha = reexec.get("output_sha256")
+    re_ans = reexec.get("answer")
+    if re_sha is not None and not _is_hex(re_sha, 64):
+        raise _Reject(400, "bad_reexec")
+    if re_ans is not None and not isinstance(re_ans, str):
+        raise _Reject(400, "bad_reexec")
+    ref = _p4i.sha256_hex(re_ans) if isinstance(re_ans, str) else re_sha
     if mode not in VERIFY_MODES or not _is_hex(ref, 64):
         raise _Reject(400, "bad_reexec")
+
+    eps = obj.get("epsilon_margin", _p4i.DEFAULT_EPSILON_MARGIN)
+    if not _p4i._is_real_num(eps) or float(eps) < _p4i.DEFAULT_EPSILON_MARGIN:
+        raise _Reject(400, "bad_epsilon_margin")
+
     with st.lock:
         job = st.mp.get_job(job_id)
         meta = dict(st.meta.get(job_id, {}))
+        commit_rec = dict(st.commits.get(job_id, {})) if job_id in st.commits else None
+        vc_rec = dict(st.verdict_commits.get(job_id, {})) if job_id in st.verdict_commits else None
         known_w, known_v = worker in st.providers, verifier in (st.verifiers | st.providers)
+        verifier_already_slashed = verifier in st.slashed_verifiers
+
     if job is None:
         raise _Reject(404, "unknown_job")
-    if job["status"] in ("settled", "slashed"):
+    if job["status"] in ("settled", "slashed", "verifier_slashed"):
         raise _Reject(409, "already_settled")
+    # Strict two-step enforcement: reject single-POST commit+answer bypasses without prior /infer/commit
+    if commit_rec is None:
+        raise _Reject(409, "worker_commit_required")
+    if worker != commit_rec["worker_pubkey"]:
+        raise _Reject(403, "worker_mismatch")
+    # Strict assigned_verifier enforcement: never settle when assigned_verifier is None or mismatched
+    assigned = meta.get("assigned_verifier") or commit_rec.get("assigned_verifier")
+    if not assigned:
+        raise _Reject(409, "no_assigned_verifier")
+    if verifier != assigned:
+        raise _Reject(403, "wrong_verifier", assigned_verifier=assigned)
+    if verifier_already_slashed:
+        raise _Reject(403, "verifier_slashed", verifier_pubkey=verifier)
     if not known_w:
-        raise _Reject(403, "unknown_worker")  # only a provider that signed a p4i_ask can deliver
+        raise _Reject(403, "unknown_worker")
     if not known_v:
         raise _Reject(403, "unknown_verifier")
-    for op, env, pub, why in (("reveal", reveal, worker, "bad_worker_signature"), ("reexec", reexec, verifier, "bad_verifier_signature")):
-        sig = env.get("sig")
-        if not _is_hex(sig, 128) or not _p4i.schnorr_verify(bytes.fromhex(pub), bytes.fromhex(sig), attestation_digest(op, env)):
+    # Strict verifier commit-reveal enforcement
+    if vc_rec is None:
+        raise _Reject(409, "verdict_commit_required")
+
+    # Live bond check (strict by default; fixture opt-in only when explicitly enabled)
+    live_bonds = _live_bonded_map(source)
+    worker_bond = live_bonds.get(worker, 0)
+    verifier_bond = live_bonds.get(verifier, 0)
+    if not allow_unbonded_fixture:
+        if worker_bond <= 0:
+            raise _Reject(403, "unbonded_worker", worker_pubkey=worker)
+        if verifier_bond <= 0:
+            raise _Reject(403, "unbonded_verifier", verifier_pubkey=verifier)
+    else:
+        if worker_bond <= 0:
+            worker_bond = _safe_int(commit_rec.get("worker_bond_sats"), FIXTURE_BOND_SATS) or FIXTURE_BOND_SATS
+        if verifier_bond <= 0:
+            verifier_bond = FIXTURE_BOND_SATS
+
+    for op, env, pub, why in (
+        ("reveal", reveal, worker, "bad_worker_signature"),
+        ("reexec", reexec, verifier, "bad_verifier_signature"),
+    ):
+        ok_sig, _w = _p4i.verify_envelope(op, env, pub)
+        if not ok_sig:
             raise _Reject(400, why)
+
+    # Reject any envelope whose explicit output_sha256 contradicts its answer text
+    delivered = _p4i.sha256_hex(answer)
+    if reveal.get("output_sha256") is not None and reveal["output_sha256"] != delivered:
+        raise _Reject(400, "bad_reveal")
+    if isinstance(re_ans, str) and re_sha is not None and re_sha != _p4i.sha256_hex(re_ans):
+        raise _Reject(400, "bad_reexec")
+
+    # Open and validate canonical verifier verdict commitment before evaluating outcome
+    verdict_nonce = reexec.get("verdict_nonce") if reexec.get("verdict_nonce") is not None else obj.get("verdict_nonce")
+    claimed_verdict = reexec.get("verdict")
+    if claimed_verdict is None:
+        claimed_verdict = "OK" if reexec.get("bit_exact", True) else "SLASH"
+    claimed_norm = claimed_verdict.strip().upper() if isinstance(claimed_verdict, str) else ""
+    if claimed_norm not in _p4i._VERDICT_APPROVE and claimed_norm not in _p4i._VERDICT_REJECT:
+        raise _Reject(400, "invalid_verdict")
+    if verdict_nonce is None or not _p4i.verify_verdict_commit(
+        vc_rec["verdict_commit"], verifier, claimed_norm, verdict_nonce
+    ):
+        raise _Reject(400, "verdict_commit_mismatch")
 
     spot = meta.get("spot_sats", job["spent_sats"])
     if obj.get("spot_sats") is not None and obj["spot_sats"] != spot:
         raise _Reject(400, "spot_mismatch", spot_sats=spot)
-    delivered = _p4i.sha256_hex(answer)
-    bit_exact = commit == delivered and ref == delivered
-    tokens, top1 = reveal.get("tokens"), reexec.get("top1_tokens")
-    if mode == "prefill_1pass" and isinstance(tokens, list) and isinstance(top1, list):
-        bit_exact = bit_exact and _p4i.verify_prefill_argmax(tokens, top1)["bit_exact"]
-    if reexec.get("bit_exact") is False and bit_exact:
-        raise _Reject(400, "reexec_inconsistent")  # the verifier signed "not exact" yet its hash matches
-    expect = _p4i.compute_settlement_split(spot, slashed=not bit_exact)  # the node decides from the hashes, never from a claim
+    min_bond = (spot * 15) // 100
+    if worker_bond < min_bond:
+        raise _Reject(403, "insufficient_worker_bond", required_sats=min_bond, worker_bond_sats=worker_bond)
 
     now = int(time.time())
     latency = obj.get("latency_ms")
     latency = latency if type(latency) is int and 0 <= latency <= 86_400_000 else max(0, (now - int(job["submitted_ts"])) * 1000)
     names = {"worker": _safe_str(obj.get("worker_name"), 128), "verifier": _safe_str(obj.get("verifier_name"), 128)}
+
+    # Canary audit: catch lazy verifiers rubber-stamping OK on planted faults (or blindly slashing clean canaries)
+    canary_meta = meta.get("canary") if isinstance(meta.get("canary"), dict) else None
+    is_canary = bool(canary_meta and canary_meta.get("is_canary"))
+    planted_fault = bool(canary_meta and canary_meta.get("planted_fault"))
+    canary_res = _p4i.verify_canary_verdict(is_canary, planted_fault, claimed_norm)
+    if canary_res["slash_verifier"]:
+        with st.lock:
+            try:
+                rec = st.mp.settle_job(
+                    job_id,
+                    worker,
+                    verifier,
+                    delivered,
+                    spot,
+                    slashed=True,
+                    now_ts=now,
+                    worker_bond_sats=worker_bond,
+                    verifier_slashed=True,
+                )
+            except ValueError as exc:
+                raise _Reject(409 if str(exc) == "already_settled" else 400, str(exc)) from None
+            v_result = {
+                "state": "verifier_slashed",
+                "bit_exact": False,
+                "fp_margin_tolerated": False,
+                "verify_mode": mode,
+                "answer": None,
+                "output_sha256": delivered,
+                "latency_ms": latency,
+                "worker": {"pubkey": worker, "name": names["worker"], "attestation": reveal},
+                "verifier": {"pubkey": verifier, "name": names["verifier"], "attestation": reexec},
+                "settlement": {k: rec[k] for k in ("spot_sats", "slashed", "verifier_slashed", "worker_sats",
+                                                   "verifier_sats", "protocol_fee_sats", "pol_crank_sats",
+                                                   "miner_crank_sats", "buyer_refund_sats",
+                                                   "verifier_funded_from_bond", "bond_burn_sats", "worker_bond_sats")},
+                "verifier_slashed": True,
+                "slash_verifier": True,
+                "canary": canary_res,
+                "settled_ts": now,
+            }
+            st.slashed_verifiers.add(verifier)
+            st.results[job_id] = v_result
+            st.log({"k": "verifier_slash", "job_id": job_id, "verifier_pubkey": verifier, "canary": canary_res})
+            st.log({"k": "result", "job_id": job_id, "result": v_result})
+        raise _Reject(
+            422,
+            "canary_verifier_slashed",
+            job_id=job_id,
+            state="verifier_slashed",
+            verifier_slashed=True,
+            slash_verifier=True,
+            verifier_pubkey=verifier,
+            buyer_refund_sats=spot,
+            canary=canary_res,
+        )
+    if not canary_res["ok"]:
+        raise _Reject(400, canary_res.get("reason") or "invalid_verdict")
+
+    commit_env = commit_rec["commit"]
+    try:
+        faults, _ev = _p4i._detect_slash_faults(commit_env, reveal, reexec, epsilon_margin=float(eps))
+    except ValueError as exc:
+        raise _Reject(400, "bad_reexec", detail=str(exc)[:120]) from None
+
+    slashable = bool(faults)
+    tokens, top1 = reveal.get("tokens"), reexec.get("top1_tokens")
+    bit_exact = (not slashable) and (commit_env.get("output_sha256") in (None, delivered)) and (ref == delivered)
+    if mode == "prefill_1pass" and isinstance(tokens, list) and isinstance(top1, list):
+        bit_exact = bit_exact and _p4i.verify_prefill_argmax(tokens, top1)["bit_exact"]
+    fp_margin_tolerated = (not slashable) and (not bit_exact)
+    claimed_approved = claimed_norm in _p4i._VERDICT_APPROVE
+    if reexec.get("bit_exact") is False and bit_exact:
+        raise _Reject(400, "reexec_inconsistent")
+    if reexec.get("bit_exact") is True and slashable:
+        raise _Reject(400, "reexec_inconsistent")
+    if claimed_approved and slashable:
+        raise _Reject(400, "reexec_inconsistent")
+    if (not claimed_approved) and (not slashable):
+        raise _Reject(400, "reexec_inconsistent")
+
+    expect = _p4i.compute_settlement_split(spot, slashed=slashable, worker_bond_sats=worker_bond)
     proof = None
-    if not bit_exact:
+    if slashable:
         try:
             proof = _p4i.build_slash_proof(
-                dict(job, spot_sats=spot),
-                {"job_id": job_id, "worker_pubkey": worker, "output_sha256": commit},
-                {"job_id": job_id, "answer": answer, "tokens": tokens if isinstance(tokens, list) else []},
-                {"job_id": job_id, "verifier_pubkey": verifier, "output_sha256": ref,
-                 "top1_tokens": top1 if isinstance(top1, list) else None},
+                dict(job, spot_sats=spot, worker_bond_sats=worker_bond),
+                commit_env,
+                reveal,
+                reexec,
+                worker_bond_sats=worker_bond,
+                epsilon_margin=float(eps),
             )
-            if not _p4i.verify_slash_proof(proof)[0]:
-                raise ValueError("slash proof does not verify")
+            ok_p, why_p = _p4i.verify_slash_proof(proof, epsilon_margin=float(eps))
+            if not ok_p:
+                raise ValueError(why_p)
         except ValueError as exc:
             raise _Reject(400, "slash_unprovable", detail=str(exc)[:120]) from None
-    result = {
-        "state": "settled" if bit_exact else "slashed", "bit_exact": bit_exact, "verify_mode": mode,
-        "answer": answer if bit_exact else None, "output_sha256": delivered, "latency_ms": latency,
+
+    result: dict[str, Any] = {
+        "state": "slashed" if slashable else "settled",
+        "bit_exact": bit_exact,
+        "fp_margin_tolerated": fp_margin_tolerated,
+        "verify_mode": mode,
+        "answer": None if slashable else answer,
+        "output_sha256": delivered,
+        "latency_ms": latency,
         "worker": {"pubkey": worker, "name": names["worker"], "attestation": reveal},
         "verifier": {"pubkey": verifier, "name": names["verifier"], "attestation": reexec},
-        "settlement": expect, "settled_ts": now,
+        "settlement": expect,
+        "verifier_slashed": False,
+        "slash_verifier": False,
+        "settled_ts": now,
     }
+    if is_canary:
+        result["canary"] = canary_res
     if proof is not None:
         result["slash_proof"] = proof
     with st.lock:
-        if bit_exact and st.buyers.get(job["buyer_pubkey"], (-1, 0))[1] + spot > job["cap_sats"]:
+        if not slashable and st.buyers.get(job["buyer_pubkey"], (-1, 0))[1] + spot > job["cap_sats"]:
             raise _Reject(409, "cap_exhausted")  # settled jobs may never overdraw the buyer's deposit cap
         try:
-            st.mp.settle_job(job_id, worker, verifier, delivered, spot, slashed=not bit_exact, now_ts=now)
+            st.mp.settle_job(
+                job_id,
+                worker,
+                verifier,
+                delivered,
+                spot,
+                slashed=slashable,
+                now_ts=now,
+                worker_bond_sats=worker_bond,
+            )
         except ValueError as exc:
             raise _Reject(409 if str(exc) == "already_settled" else 400, str(exc)) from None
         st.results[job_id] = result
-        if bit_exact:
+        if not slashable:
             st._tab(job["buyer_pubkey"], settled=spot)
         st.log({"k": "result", "job_id": job_id, "result": result})
-    return 200, {"ok": True, "job_id": job_id, "state": result["state"], "bit_exact": bit_exact, "verify_mode": mode,
-                 "spot_sats": spot, "output_sha256": delivered, "latency_ms": latency, "settlement": expect,
-                 "slash_proof_id": proof["proof_id"] if proof else None}
+    return 200, {
+        "ok": True,
+        "job_id": job_id,
+        "state": result["state"],
+        "bit_exact": bit_exact,
+        "fp_margin_tolerated": fp_margin_tolerated,
+        "verify_mode": mode,
+        "spot_sats": spot,
+        "output_sha256": delivered,
+        "latency_ms": latency,
+        "settlement": expect,
+        "slash_proof_id": proof["proof_id"] if proof else None,
+        "verifier_slashed": False,
+        "canary": canary_res if is_canary else None,
+        "fixture_mode": bool(allow_unbonded_fixture),
+    }
 
 
-_POST_ROUTES = {"/infer/submit": _handle_submit, "/infer/ask": _handle_ask, "/infer/settle": _handle_settle}
+_POST_ROUTES = {
+    "/infer/submit": _handle_submit,
+    "/infer/ask": _handle_ask,
+    "/infer/commit": _handle_commit,
+    "/infer/verdict-commit": _handle_verdict_commit,
+    "/infer/settle": _handle_settle,
+}
 
 
 def _json_reply(code: int, payload: dict[str, Any], extra: dict[str, str] | None = None) -> tuple[int, bytes, str, dict[str, str]]:
@@ -1949,6 +2483,7 @@ def dispatch_infer_post(
     source: Any,
     *,
     mempool_dir: Path | str | None = None,
+    allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
 ) -> tuple[int, bytes, str, dict[str, str]] | None:
     """Route `POST /infer/*` for `tools/web.py`: `(http_code, body_bytes, content_type, extra_headers)`,
     or `None` if `path` is not under `/infer/`. Never raises."""
@@ -1963,7 +2498,7 @@ def dispatch_infer_post(
             return _json_reply(404, {"ok": False, "error": "not found", "post_routes": sorted(_POST_ROUTES)})
         if len(body) > MAX_POST_BYTES:
             return _json_reply(413, {"ok": False, "error": "body too large", "max_bytes": MAX_POST_BYTES})
-        code, payload = fn(_store(mempool_dir), source, _parse_obj(body))
+        code, payload = fn(_store(mempool_dir), source, _parse_obj(body), allow_unbonded_fixture=allow_unbonded_fixture)
         return _json_reply(code, payload)
     except _Reject as rj:
         return _json_reply(rj.code, {"ok": False, "error": rj.reason, **rj.extra})

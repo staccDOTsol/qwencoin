@@ -147,7 +147,7 @@ class TestStdlibPurity(unittest.TestCase):
         code = (
             f"import sys; sys.path.insert(0, {str(SDK_DIR)!r}); "
             "from qwfork import covenants, interop; "
-            "assert len(covenants.list_covenants()) == 5; "
+            "assert len(covenants.list_covenants()) == 6; "
             "assert interop.QuoteFact and interop.RouteFact and interop.CounterpartyFact"
         )
         res = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, check=False)

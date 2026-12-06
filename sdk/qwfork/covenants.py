@@ -32,11 +32,19 @@ Supported covenant families (`COVENANT_FAMILIES`):
   5. `pegs` — Sovereign asset peg covenant (XAU/XAG/XPT/XPD/XCU/USD/JPY/CNY)
      bound to BTC + QWEN genesis anchors, oracle feed pubkey via `OP_CSFS`,
      `OP_CTV` mint/redeem settlement, `OP_CSV` timeout refund, NUMS internal key.
+  6. `work_escrow` — Two-tier verifiable work escrow & micro-channel family:
+     Profile 1 (`work_escrow_mech`, buyer-independent HTLC/preimage/ZKCP),
+     Profile 2 (`work_escrow_dispute`, 2-stage Inquisition v29.4 covenant with
+     exact `C(n, t)` signer-subset leaves, anti-pinning `1 OP_CSV` outputs, and
+     zero-drift satoshi conservation), plus 1-round `OP_CHECKSIGADD` Taproot
+     Spillman channel (`spillman_channel`).
 """
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
+import math
 import re
 import struct
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -57,6 +65,7 @@ COVENANT_FAMILIES: Tuple[str, ...] = (
     "perps",
     "swaps",
     "pegs",
+    "work_escrow",
 )
 
 DEFAULT_INQUISITION_OPCODES: Tuple[str, ...] = (
@@ -87,6 +96,34 @@ MAX_BOND_DELAY = 0xFFFF
 MAX_HASH_ATTEST_X = 80
 COIN = 100_000_000
 BPS_DENOM = 10_000
+
+# Exact Capability Mesh v2 (`work_escrow`, v2 Verifier `Bond`, & Taproot Spillman Channel) constants
+WORK_ESCROW_ANCHOR_SATS = 330
+WORK_ESCROW_FEE_1 = 1000
+WORK_ESCROW_FEE_3 = 1500
+WORK_ESCROW_MIN_V_SATS = 10_000
+WORK_ESCROW_MIN_BURN_BUFFER = 1000
+WORK_ESCROW_DEFAULT_T_DELIVER = 72
+WORK_ESCROW_DEFAULT_T_CHALLENGE = 144
+WORK_ESCROW_DEFAULT_T_DISPUTE = 288
+WORK_ESCROW_DEFAULT_SAFETY_MARGIN = 72
+MIN_VERIFIER_BOND_DELAY = (
+    WORK_ESCROW_DEFAULT_T_DELIVER
+    + WORK_ESCROW_DEFAULT_T_CHALLENGE
+    + WORK_ESCROW_DEFAULT_T_DISPUTE
+    + WORK_ESCROW_DEFAULT_SAFETY_MARGIN
+)  # 576 blocks
+SPILLMAN_DUST_FLOOR_SATS = 330
+SPILLMAN_SAFETY_STOP_BLOCKS = 12
+TAG_QWM_JOB = b"qwm/job/v1"
+TAG_QWM_CLAIM = b"qwm/claim"
+TAG_QWM_RULE = b"qwm/rule"
+BURN_NOTE_TIMEOUT = b"qwm:timeout"
+BURN_NOTE_BAD_DISPUTE = b"qwm:bad_dispute"
+BURN_NOTE_SELLER_SLASHED = b"qwm:seller_slashed"
+BURN_NOTE_DEAD_ARB = b"qwm:dead_arb"
+WORK_ESCROW_MECH_SCOPE_KINDS: frozenset[str] = frozenset({"htlc", "preimage_bounty", "zkcp"})
+MAX_VERIFIER_SUBSET_LEAVES = 64
 
 # Exact Bitcoin / Bitcoin Inquisition v29.4 opcode byte table
 OP_0 = 0x00
@@ -203,6 +240,7 @@ FAMILY_ALIASES: Dict[str, str] = {
     "bonds": "bonds_and_vouches",
     "vouch": "bonds_and_vouches",
     "vouches": "bonds_and_vouches",
+    "verifier_bond": "bonds_and_vouches",
     "launches": "launches",
     "launch": "launches",
     "fun": "launches",
@@ -213,6 +251,12 @@ FAMILY_ALIASES: Dict[str, str] = {
     "htlc": "swaps",
     "pegs": "pegs",
     "peg": "pegs",
+    "work_escrow": "work_escrow",
+    "escrow": "work_escrow",
+    "work_escrow_mech": "work_escrow",
+    "work_escrow_dispute": "work_escrow",
+    "spillman": "work_escrow",
+    "spillman_channel": "work_escrow",
 }
 
 FAMILY_SPECS: Dict[str, Dict[str, Any]] = {
@@ -220,15 +264,16 @@ FAMILY_SPECS: Dict[str, Dict[str, Any]] = {
         "family": "bonds_and_vouches",
         "schema": "qwfork-covenant-bond-vouch/1",
         "description": (
-            "Taproot burn-on-equivocation / false-hash-attestation bond and peer vouch "
-            "(NUMS internal key; burns to unspendable OP_RETURN so nobody profits from slashing; "
-            "cleanly separates post, bond, and vouch)."
+            "Taproot burn-on-equivocation / false-hash-attestation bond, peer vouch, "
+            "and v2 verifier bond with rule_equiv leaf (NUMS internal key; burns to "
+            "unspendable OP_RETURN so nobody profits from slashing; cleanly separates "
+            "post, bond, and vouch)."
         ),
         "required_opcodes": [
             "OP_TAPROOT", "OP_CAT", "OP_CSFS", "OP_CTV", "OP_CSV",
             "OP_SHA256", "OP_RETURN", "OP_CHECKSIG", "OP_CHECKSIGVERIFY",
         ],
-        "programs": ["bond", "vouch"],
+        "programs": ["bond", "vouch", "verifier_bond"],
         "operator_key_present": False,
         "unsigned_only": True,
     },
@@ -287,6 +332,26 @@ FAMILY_SPECS: Dict[str, Dict[str, Any]] = {
             "OP_TAPROOT", "OP_CSFS", "OP_CTV", "OP_CSV", "OP_SHA256",
         ],
         "programs": ["asset_peg"],
+        "operator_key_present": False,
+        "unsigned_only": True,
+    },
+    "work_escrow": {
+        "family": "work_escrow",
+        "schema": "qwfork-covenant-work-escrow/1",
+        "description": (
+            "Two-tier verifiable work escrow & micro-channel covenant family: Profile 1 "
+            "(work_escrow_mech: buyer-independent HTLC/preimage/ZKCP), Profile 2 "
+            "(work_escrow_dispute: 2-stage Inquisition v29.4 covenant with exact C(n,t) "
+            "signer-subset leaves, anti-pinning 1 OP_CSV outputs, and zero-drift satoshi "
+            "conservation), plus 1-round OP_CHECKSIGADD Taproot Spillman channel."
+        ),
+        "required_opcodes": [
+            "OP_TAPROOT", "OP_CTV", "OP_CSFS", "OP_CAT", "OP_CSV",
+            "OP_CHECKSIG", "OP_CHECKSIGVERIFY", "OP_CHECKSIGADD",
+            "OP_VERIFY", "OP_RETURN", "OP_SIZE", "OP_EQUAL",
+            "OP_EQUALVERIFY", "OP_SHA256", "OP_SWAP", "OP_DROP",
+        ],
+        "programs": ["work_escrow_mech", "work_escrow_dispute", "spillman_channel"],
         "operator_key_present": False,
         "unsigned_only": True,
     },
@@ -890,6 +955,119 @@ def verify_taproot_tree(tree: Dict[str, Any]) -> List[str]:
     return errors
 
 
+def sats_to_btc_str(sats: int) -> str:
+    """Convert integer satoshis to an exact 8-decimal BTC string (zero float rounding)."""
+    s = _require_strict_int(sats, "sats")
+    if s < 0:
+        raise CovenantError(f"sats must be >= 0, got {s}")
+    whole, frac = divmod(s, COIN)
+    return f"{whole}.{frac:08d}"
+
+
+def _op_return_script(note: bytes) -> bytes:
+    return bytes([OP_RETURN]) + push_bytes(note)
+
+
+def burn_rpc_metadata(burn_sats: int, note: bytes) -> Dict[str, Any]:
+    """Explicit `maxburnamount` RPC helper metadata for `qwencoind v29.4.0` `sendrawtransaction`."""
+    s = _require_strict_int(burn_sats, "burn_sats")
+    if s <= 0:
+        raise CovenantError(f"burn_sats must be positive, got {s}")
+    btc_str = sats_to_btc_str(s)
+    spk = _op_return_script(note)
+    return {
+        "burn_sats": s,
+        "maxburnamount_sats": s,
+        "maxburnamount_btc": btc_str,
+        "burn_note": note.decode("ascii"),
+        "burn_script_pubkey": spk.hex(),
+        "rpc_sendrawtransaction_args": {
+            "maxfeerate": 0,
+            "maxburnamount": btc_str,
+        },
+    }
+
+
+def bip342_tapscript_sighash(
+    *,
+    inputs: Sequence[Dict[str, Any]],
+    outputs: Sequence[Tuple[bytes, int]],
+    input_index: int,
+    leaf_script: bytes,
+    leaf_version: int = LEAF_VERSION_TAPSCRIPT,
+    locktime: int = 0,
+    version: int = 2,
+    hash_type: int = 0x00,
+) -> bytes:
+    """Exact BIP-342 Tapscript SIGHASH_DEFAULT (0x00) digest for `input_index` (pure stdlib, unsigned)."""
+    if hash_type != 0x00:
+        raise CovenantError(f"unsupported tapscript hash_type {hash_type:#x}; only SIGHASH_DEFAULT (0x00) supported")
+    if not inputs:
+        raise CovenantError("bip342_tapscript_sighash requires at least one input")
+    idx = _require_strict_int(input_index, "input_index")
+    if not (0 <= idx < len(inputs)):
+        raise CovenantError(f"input_index {idx} out of range for {len(inputs)} inputs")
+    ver_b = struct.pack("<i", _require_strict_int(version, "version"))
+    lt_b = struct.pack("<I", _require_strict_int(locktime, "locktime") & 0xFFFFFFFF)
+    outpoints = b"".join(
+        _hex32(inp["txid"], "input.txid")[::-1] + struct.pack("<I", _require_strict_int(inp["vout"], "input.vout"))
+        for inp in inputs
+    )
+    amounts = b"".join(struct.pack("<Q", _require_strict_int(inp["value"], "input.value")) for inp in inputs)
+    spks_ser = b"".join(
+        varint(len(sp)) + sp
+        for sp in (
+            bytes.fromhex(str(inp["script_pubkey"])) if isinstance(inp["script_pubkey"], str) else bytes(inp["script_pubkey"])
+            for inp in inputs
+        )
+    )
+    seqs = b"".join(struct.pack("<I", _require_strict_int(inp["sequence"], "input.sequence") & 0xFFFFFFFF) for inp in inputs)
+    outs_ser = b"".join(struct.pack("<Q", _require_strict_int(val, "output.value")) + varint(len(spk)) + spk for spk, val in outputs)
+    lh = tapleaf_hash(bytes(leaf_script), int(leaf_version))
+    sigmsg = (
+        b"\x00"  # epoch = 0
+        + bytes([hash_type])
+        + ver_b
+        + lt_b
+        + sha256(outpoints)
+        + sha256(amounts)
+        + sha256(spks_ser)
+        + sha256(seqs)
+        + sha256(outs_ser)
+        + b"\x02"  # spend_type = 0x02 (Tapscript ext_flag=1, no annex)
+        + struct.pack("<I", idx)
+        + lh
+        + b"\x00"  # key_version = 0
+        + b"\xff\xff\xff\xff"  # codesep_pos = 0xFFFFFFFF
+    )
+    return tagged_hash("TapSighash", sigmsg)
+
+
+def build_csv1_p2tr_output(pubkey_xonly: str | bytes, *, hrp: str = "bc") -> Dict[str, Any]:
+    """Construct anti-pinning `P2TR(NUMS, <1> OP_CSV OP_DROP <P_key> OP_CHECKSIG)` output tree."""
+    pk = _xonly32_from_any(pubkey_xonly, "pubkey_xonly")
+    sc = encode_script_num(1) + bytes([OP_CHECKSEQUENCEVERIFY, OP_DROP]) + push_bytes(pk) + bytes([OP_CHECKSIG])
+    tree = build_taproot_tree(
+        NUMS_XONLY,
+        [
+            {
+                "name": "csv1_spend",
+                "role": "anti-pin-1csv-payout",
+                "script": sc,
+                "asm": f"1 OP_CSV OP_DROP {pk.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIG"],
+                "sequence": 1,
+                "witness_template": ["<owner_sig64>", "<leaf_script>", "<control_block>"],
+            }
+        ],
+        hrp=hrp,
+    )
+    tree["owner_xonly"] = pk.hex()
+    tree["csv_blocks"] = 1
+    tree["key_path_spendable"] = False
+    return tree
+
+
 # ------------------------------------------------------------------ Opcode & Compatibility Checking
 def _hex32(val: str | bytes, label: str) -> bytes:
     if isinstance(val, (bytes, bytearray)):
@@ -1080,7 +1258,7 @@ def extract_active_opcodes(fork_rules: Dict[str, Any], height: int = 1) -> set[s
 
 
 def list_covenants() -> List[Dict[str, Any]]:
-    """Return inspectable catalog metadata for all 5 covenant families."""
+    """Return inspectable catalog metadata for all 6 covenant families."""
     return [
         {
             "family": FAMILY_SPECS[fam]["family"],
@@ -1528,6 +1706,543 @@ def verify_lie_proof(
         "claim_is_false": is_false,
         "sig_valid": sig_ok,
         "actual_sha256": actual.hex(),
+    }
+
+
+def _rule_equiv_script(pid: bytes, t_burn: bytes) -> bytes:
+    """Exact v2 verifier bond `rule_equiv` Tapscript leaf (Section 5.2):
+      Witness (bottom -> top): [sig_S, sig_B, job_id_32]
+      Script:
+        OP_SIZE <32> OP_EQUALVERIFY
+        <b"qwm/rule"> OP_SWAP OP_CAT
+        OP_DUP OP_TOALTSTACK
+        <b"B"> OP_CAT <P_vi> OP_CSFS OP_VERIFY
+        OP_FROMALTSTACK <b"S"> OP_CAT <P_vi> OP_CSFS OP_VERIFY
+        <T_burn_32> OP_CTV
+    """
+    return (
+        bytes([OP_SIZE]) + encode_script_num(32) + bytes([OP_EQUALVERIFY])
+        + push_bytes(TAG_QWM_RULE) + bytes([OP_SWAP, OP_CAT])
+        + bytes([OP_DUP, OP_TOALTSTACK])
+        + push_bytes(b"B") + bytes([OP_CAT]) + push_bytes(pid) + bytes([OP_CHECKSIGFROMSTACK, OP_VERIFY])
+        + bytes([OP_FROMALTSTACK]) + push_bytes(b"S") + bytes([OP_CAT]) + push_bytes(pid) + bytes([OP_CHECKSIGFROMSTACK, OP_VERIFY])
+        + push_bytes(t_burn) + bytes([OP_CHECKTEMPLATEVERIFY])
+    )
+
+
+def compile_verifier_bond(
+    *,
+    pid_xonly: Optional[str | bytes] = None,
+    own_xonly: Optional[str | bytes] = None,
+    amount_sats: int = MIN_BOND_SATS,
+    delay_blocks: int = MIN_VERIFIER_BOND_DELAY,
+    fee_sats: int = DEFAULT_BOND_FEE,
+    min_delay: int = MIN_VERIFIER_BOND_DELAY,
+    hrp: str = "bc",
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Compile a v2 Verifier Bond covenant (Stage 1 + Stage 2 with `equiv`, `lie`, and `rule_equiv` leaves, `delay >= 576`)."""
+    _forbid_operator_keys(kwargs)
+    if kwargs.get("op") == "post" or kwargs.get("record_type") == "post":
+        raise CovenantError("posts are separate from verifier bonds: do not compile a post as a verifier bond")
+    pid_raw = (
+        pid_xonly if pid_xonly is not None
+        else (kwargs.get("pid") or kwargs.get("id_xonly") or kwargs.get("verifier_xonly") or kwargs.get("pubkey"))
+    )
+    own_raw = own_xonly if own_xonly is not None else (kwargs.get("own") or kwargs.get("owner_xonly") or pid_raw)
+    if pid_raw is None:
+        raise CovenantError("compile_verifier_bond requires pid_xonly (32-byte x-only verifier pubkey)")
+    pid = _xonly32_from_any(pid_raw, "pid_xonly")
+    own = _xonly32_from_any(own_raw, "own_xonly")
+    amt = _require_strict_int(kwargs.get("amount", amount_sats), "amount_sats")
+    delay = _require_strict_int(kwargs.get("delay", delay_blocks), "delay_blocks")
+    fee = _require_strict_int(kwargs.get("fee", fee_sats), "fee_sats")
+    min_d = _require_strict_int(min_delay, "min_delay")
+
+    if min_d < MIN_VERIFIER_BOND_DELAY:
+        raise CovenantError(
+            f"verifier bond min_delay {min_d} below mandatory horizon floor {MIN_VERIFIER_BOND_DELAY} blocks"
+        )
+    if amt < MIN_BOND_SATS:
+        raise CovenantError(f"verifier_bond amount {amt} sats below minimum {MIN_BOND_SATS} sats")
+    if fee != DEFAULT_BOND_FEE:
+        raise CovenantError(
+            f"verifier_bond fee_sats must equal standard fixed burn fee {DEFAULT_BOND_FEE} sats "
+            f"(got {fee}; prevents miner-bribe slashing diversion)"
+        )
+    if amt <= 2 * fee:
+        raise CovenantError(f"invalid fee {fee} for verifier_bond amount {amt}")
+    if not (min_d <= delay <= MAX_BOND_DELAY):
+        raise CovenantError(
+            f"verifier_bond delay_blocks {delay} outside [{min_d}, {MAX_BOND_DELAY}] "
+            f"(must cover full T_deliver + T_challenge + T_dispute + safety_margin >= {MIN_VERIFIER_BOND_DELAY})"
+        )
+
+    burn_spk = _burn_output_script()
+    stage1_burn_sats = amt - fee
+    stage2_burn_sats = amt - 2 * fee
+    s1_burn_rpc = burn_rpc_metadata(stage1_burn_sats, BURN_NOTE)
+    s2_burn_rpc = burn_rpc_metadata(stage2_burn_sats, BURN_NOTE)
+
+    # Stage 2: unbonding output (withdraw after CSV delay, or burn via equiv / lie / rule_equiv)
+    t_burn_s2 = compute_ctv_hash(outputs=[(burn_spk, stage2_burn_sats)], sequences=[DEFAULT_SEQ], input_index=0)
+    withdraw_sc = _withdraw_script(delay, own)
+    equiv_s2_sc = _equiv_script(pid, t_burn_s2)
+    lie_s2_sc = _lie_script(pid, t_burn_s2)
+    rule_equiv_s2_sc = _rule_equiv_script(pid, t_burn_s2)
+
+    stage2_tree = build_taproot_tree(
+        NUMS_XONLY,
+        [
+            {
+                "name": "withdraw",
+                "role": "owner-csv-withdraw",
+                "script": withdraw_sc,
+                "asm": f"{delay} OP_CSV OP_DROP {own.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIG"],
+                "witness_template": ["<own_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": delay,
+            },
+            {
+                "name": "equiv",
+                "role": "slash-equivocation-burn",
+                "script": equiv_s2_sc,
+                "asm": f"OP_SIZE 8 OP_EQUALVERIFY qwg/head ... {pid.hex()} OP_CSFS OP_VERIFY ... {t_burn_s2.hex()} OP_CTV",
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_CAT", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+                "ctv_hash": t_burn_s2.hex(),
+                **s2_burn_rpc,
+                "witness_template": ["<sig_b64>", "<root_b32>", "<sig_a64>", "<root_a32>", "<epoch_be8>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "lie",
+                "role": "slash-false-attestation-burn",
+                "script": lie_s2_sc,
+                "asm": f"OP_SIZE 32 OP_EQUALVERIFY OP_2DUP OP_SWAP OP_SHA256 OP_EQUAL OP_NOT OP_VERIFY qwg/hash ... {pid.hex()} OP_CSFS OP_VERIFY {t_burn_s2.hex()} OP_CTV",
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_SHA256", "OP_CAT", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+                "ctv_hash": t_burn_s2.hex(),
+                **s2_burn_rpc,
+                "witness_template": ["<sig64>", "<x_bytes_le80>", "<y_32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "rule_equiv",
+                "role": "slash-verifier-ruling-equivocation-burn",
+                "script": rule_equiv_s2_sc,
+                "asm": (
+                    f"OP_SIZE 32 OP_EQUALVERIFY qwm/rule OP_SWAP OP_CAT OP_DUP OP_TOALTSTACK "
+                    f"B OP_CAT {pid.hex()} OP_CSFS OP_VERIFY OP_FROMALTSTACK S OP_CAT {pid.hex()} "
+                    f"OP_CSFS OP_VERIFY {t_burn_s2.hex()} OP_CTV"
+                ),
+                "opcodes": [
+                    "OP_SIZE", "OP_EQUALVERIFY", "OP_SWAP", "OP_CAT", "OP_DUP",
+                    "OP_TOALTSTACK", "OP_FROMALTSTACK", "OP_CSFS", "OP_VERIFY", "OP_CTV",
+                ],
+                "ctv_hash": t_burn_s2.hex(),
+                **s2_burn_rpc,
+                "witness_template": ["<sig_S64>", "<sig_B64>", "<job_id_32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+        ],
+        hrp=hrp,
+    )
+
+    # Stage 1: live active v2 verifier bond (unbond -> stage2 via CTV, or burn via equiv / lie / rule_equiv)
+    t_burn_s1 = compute_ctv_hash(outputs=[(burn_spk, stage1_burn_sats)], sequences=[DEFAULT_SEQ], input_index=0)
+    t_unbond = compute_ctv_hash(
+        outputs=[(bytes.fromhex(stage2_tree["script_pubkey"]), amt - fee)],
+        sequences=[DEFAULT_SEQ],
+        input_index=0,
+    )
+    unbond_sc = _unbond_script(own, t_unbond)
+    equiv_s1_sc = _equiv_script(pid, t_burn_s1)
+    lie_s1_sc = _lie_script(pid, t_burn_s1)
+    rule_equiv_s1_sc = _rule_equiv_script(pid, t_burn_s1)
+
+    stage1_tree = build_taproot_tree(
+        NUMS_XONLY,
+        [
+            {
+                "name": "unbond",
+                "role": "owner-initiate-unbond",
+                "script": unbond_sc,
+                "asm": f"{own.hex()} OP_CHECKSIGVERIFY {t_unbond.hex()} OP_CTV",
+                "opcodes": ["OP_CHECKSIGVERIFY", "OP_CTV"],
+                "ctv_hash": t_unbond.hex(),
+                "next_script_pubkey": stage2_tree["script_pubkey"],
+                "witness_template": ["<own_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "equiv",
+                "role": "slash-equivocation-burn",
+                "script": equiv_s1_sc,
+                "asm": f"OP_SIZE 8 OP_EQUALVERIFY qwg/head ... {pid.hex()} OP_CSFS OP_VERIFY ... {t_burn_s1.hex()} OP_CTV",
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_CAT", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+                "ctv_hash": t_burn_s1.hex(),
+                **s1_burn_rpc,
+                "witness_template": ["<sig_b64>", "<root_b32>", "<sig_a64>", "<root_a32>", "<epoch_be8>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "lie",
+                "role": "slash-false-attestation-burn",
+                "script": lie_s1_sc,
+                "asm": f"OP_SIZE 32 OP_EQUALVERIFY OP_2DUP OP_SWAP OP_SHA256 OP_EQUAL OP_NOT OP_VERIFY qwg/hash ... {pid.hex()} OP_CSFS OP_VERIFY {t_burn_s1.hex()} OP_CTV",
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_SHA256", "OP_CAT", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+                "ctv_hash": t_burn_s1.hex(),
+                **s1_burn_rpc,
+                "witness_template": ["<sig64>", "<x_bytes_le80>", "<y_32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "rule_equiv",
+                "role": "slash-verifier-ruling-equivocation-burn",
+                "script": rule_equiv_s1_sc,
+                "asm": (
+                    f"OP_SIZE 32 OP_EQUALVERIFY qwm/rule OP_SWAP OP_CAT OP_DUP OP_TOALTSTACK "
+                    f"B OP_CAT {pid.hex()} OP_CSFS OP_VERIFY OP_FROMALTSTACK S OP_CAT {pid.hex()} "
+                    f"OP_CSFS OP_VERIFY {t_burn_s1.hex()} OP_CTV"
+                ),
+                "opcodes": [
+                    "OP_SIZE", "OP_EQUALVERIFY", "OP_SWAP", "OP_CAT", "OP_DUP",
+                    "OP_TOALTSTACK", "OP_FROMALTSTACK", "OP_CSFS", "OP_VERIFY", "OP_CTV",
+                ],
+                "ctv_hash": t_burn_s1.hex(),
+                **s1_burn_rpc,
+                "witness_template": ["<sig_S64>", "<sig_B64>", "<job_id_32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+        ],
+        hrp=hrp,
+    )
+
+    req_ops = [
+        "OP_TAPROOT", "OP_CAT", "OP_CSFS", "OP_CTV", "OP_CSV",
+        "OP_SHA256", "OP_RETURN", "OP_CHECKSIG", "OP_CHECKSIGVERIFY",
+        "OP_SIZE", "OP_EQUALVERIFY", "OP_DUP", "OP_TOALTSTACK",
+        "OP_FROMALTSTACK", "OP_SWAP", "OP_VERIFY", "OP_DROP",
+    ]
+    compiled = _finalize_covenant({
+        "family": "bonds_and_vouches",
+        "kind": "verifier_bond",
+        "bond_version": 2,
+        "has_rule_equiv": True,
+        "schema": "qwfork-covenant-verifier-bond/2",
+        "required_opcodes": req_ops,
+        "record_separation": {
+            "this_record": "verifier_bond",
+            "post": "signed statement only (no locked UTXO)",
+            "bond": "self-funded stake burned on own equivocation or false attestation",
+            "verifier_bond": "v2 Stage-1 verifier stake (delay >= 576) burned on equivocation, lie, or dual M_S+M_B ruling",
+            "vouch": "voucher-funded stake burned on vouched peer's fault",
+        },
+        "subject_xonly": pid.hex(),
+        "owner_xonly": own.hex(),
+        "voucher_xonly": None,
+        "target_xonly": None,
+        "amount_sats": amt,
+        "delay_blocks": delay,
+        "min_delay_blocks": min_d,
+        "fee_sats": fee,
+        "key_path_spendable": False,
+        "burn_policy": {
+            "unspendable_op_return": True,
+            "burn_script_pubkey": burn_spk.hex(),
+            "burn_note": BURN_NOTE.decode("ascii"),
+            "slash_profit_sats": 0,
+            "slash_recipient": None,
+            "stage1_burn_sats": stage1_burn_sats,
+            "stage2_burn_sats": stage2_burn_sats,
+            "stage1_maxburnamount_sats": stage1_burn_sats,
+            "stage1_maxburnamount_btc": s1_burn_rpc["maxburnamount_btc"],
+            "stage2_maxburnamount_sats": stage2_burn_sats,
+            "stage2_maxburnamount_btc": s2_burn_rpc["maxburnamount_btc"],
+            "maxburnamount_sats": stage1_burn_sats,
+            "maxburnamount_btc": s1_burn_rpc["maxburnamount_btc"],
+            "rpc_sendrawtransaction_args_stage1": s1_burn_rpc["rpc_sendrawtransaction_args"],
+            "rpc_sendrawtransaction_args_stage2": s2_burn_rpc["rpc_sendrawtransaction_args"],
+            "stage1_ctv_burn": t_burn_s1.hex(),
+            "stage2_ctv_burn": t_burn_s2.hex(),
+            "ctv_unbond": t_unbond.hex(),
+        },
+        "internal_xonly": stage1_tree["internal_xonly"],
+        "output_xonly": stage1_tree["output_xonly"],
+        "output_parity": stage1_tree["output_parity"],
+        "merkle_root": stage1_tree["merkle_root"],
+        "script_pubkey": stage1_tree["script_pubkey"],
+        "address": stage1_tree["address"],
+        "hrp": stage1_tree["hrp"],
+        "leaves": stage1_tree["leaves"],
+        "stage1": stage1_tree,
+        "stage2": stage2_tree,
+    })
+    _enforce_compatibility(compiled, fork_rules, height=height)
+    return compiled
+
+
+def verify_rule_equivocation_proof(
+    *,
+    pid_xonly: str | bytes,
+    job_id: str | bytes,
+    sig_s: str | bytes,
+    sig_b: str | bytes,
+) -> Dict[str, Any]:
+    """Offline check of a verifier `rule_equiv` proof (signed BOTH M_S and M_B for one job_id_32)."""
+    pid = _xonly32_from_any(pid_xonly, "pid_xonly")
+    jid = _hex32(job_id, "job_id")
+    ss = bytes.fromhex(sig_s) if isinstance(sig_s, str) else bytes(sig_s)
+    sb = bytes.fromhex(sig_b) if isinstance(sig_b, str) else bytes(sig_b)
+    sig_s_ok = bip340_verify_xonly(pid, work_rule_msg(jid, "S"), ss)
+    sig_b_ok = bip340_verify_xonly(pid, work_rule_msg(jid, "B"), sb)
+    ok = sig_s_ok and sig_b_ok
+    return {
+        "ok": ok,
+        "slashable": ok,
+        "fault": "rule_equiv",
+        "job_id": jid.hex(),
+        "sig_s_valid": sig_s_ok,
+        "sig_b_valid": sig_b_ok,
+    }
+
+
+def verify_verifier_bond_admission(
+    bond_covenant: Dict[str, Any],
+    *,
+    t_deliver: int = WORK_ESCROW_DEFAULT_T_DELIVER,
+    t_challenge: int = WORK_ESCROW_DEFAULT_T_CHALLENGE,
+    t_dispute: int = WORK_ESCROW_DEFAULT_T_DISPUTE,
+    safety_margin: int = WORK_ESCROW_DEFAULT_SAFETY_MARGIN,
+    job_value_sats: int = 0,
+    active_escrow_total_sats: int = 0,
+    subset_bond_sats: Optional[int] = None,
+    is_stage1_unspent: bool = True,
+    verifier_xonly: Optional[str | bytes] = None,
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+) -> Dict[str, Any]:
+    """Pre-`TX_FUND` admission gate for a Profile 2 committee verifier's Stage-1 v2 `Bond`.
+
+    Enforces:
+      1. Full cryptographic & Taproot Merkle verification (`verify_covenant`, zero hidden leaves).
+      2. Stage-1 live v2 Verifier Bond carrying `rule_equiv` on both Stage 1 and Stage 2.
+      3. `Bond.delay >= T_deliver + T_challenge + T_dispute + safety_margin` (default >= 576 blocks).
+      4. Aggregate concurrent escrow exposure `active_escrow_total_sats + job_value_sats < cap`
+         (where `cap` is `subset_bond_sats` if provided, else the bond's verified `amount_sats`).
+    """
+    checks: List[Dict[str, Any]] = []
+    errors: List[str] = []
+
+    def note(name: str, ok: bool, detail: str = "") -> None:
+        checks.append({"check": name, "ok": bool(ok), "detail": detail})
+        if not ok:
+            errors.append(f"{name}: {detail}")
+
+    try:
+        td = _require_strict_int(t_deliver, "t_deliver")
+        tc = _require_strict_int(t_challenge, "t_challenge")
+        tdisp = _require_strict_int(t_dispute, "t_dispute")
+        sm = _require_strict_int(safety_margin, "safety_margin")
+        jv = _require_strict_int(job_value_sats, "job_value_sats")
+        act = _require_strict_int(active_escrow_total_sats, "active_escrow_total_sats")
+        sub_cap = _require_strict_int(subset_bond_sats, "subset_bond_sats") if subset_bond_sats is not None else None
+    except CovenantError as e:
+        note("parameters", False, str(e))
+        return {
+            "ok": False,
+            "admitted": False,
+            "min_required_delay": MIN_VERIFIER_BOND_DELAY,
+            "checks": checks,
+            "errors": errors,
+        }
+
+    if td < 1 or tc < 2 or tdisp < 2 or sm < 0:
+        note("escrow_horizon_bounds", False, f"invalid horizon ({td}, {tc}, {tdisp}, {sm})")
+    min_req_delay = td + tc + tdisp + sm
+    if jv < 0 or act < 0:
+        note("exposure_non_negative", False, f"job_value_sats ({jv}) and active_escrow_total_sats ({act}) must be >= 0")
+
+    vr = verify_covenant(bond_covenant, fork_rules=fork_rules, height=height)
+    note("covenant_valid", vr["ok"], "verified Taproot trees and scripts" if vr["ok"] else "; ".join(vr["errors"]))
+
+    is_bond_fam = isinstance(bond_covenant, dict) and bond_covenant.get("family") == "bonds_and_vouches"
+    is_v2_kind = is_bond_fam and bond_covenant.get("kind") == "verifier_bond" and bond_covenant.get("bond_version") == 2
+    s1_names = [lf.get("name") for lf in (bond_covenant.get("leaves") or [])] if isinstance(bond_covenant, dict) else []
+    s2_obj = bond_covenant.get("stage2") if isinstance(bond_covenant, dict) else None
+    s2_names = [lf.get("name") for lf in (s2_obj.get("leaves") or [])] if isinstance(s2_obj, dict) else []
+    has_rule_equiv = is_v2_kind and ("rule_equiv" in s1_names) and ("rule_equiv" in s2_names)
+    note(
+        "v2_rule_equiv_present",
+        has_rule_equiv,
+        "Stage-1 & Stage-2 v2 verifier bond includes rule_equiv leaf" if has_rule_equiv else "missing v2 rule_equiv leaf (v1 bonds rejected)",
+    )
+
+    stage1_ok = is_stage1_unspent is True
+    note(
+        "stage1_live_unspent",
+        stage1_ok,
+        "bond UTXO is live in Stage 1" if stage1_ok else "Stage-2 unbonding/spent bond rejected",
+    )
+
+    if verifier_xonly is not None and isinstance(bond_covenant, dict):
+        try:
+            want_vk = _xonly32_from_any(verifier_xonly, "verifier_xonly").hex()
+            vk_ok = bond_covenant.get("subject_xonly") == want_vk
+        except CovenantError as e:
+            vk_ok = False
+            want_vk = str(e)
+        note("verifier_pubkey_match", vk_ok, f"subject_xonly matches verifier {want_vk}")
+
+    delay_val = bond_covenant.get("delay_blocks") if isinstance(bond_covenant, dict) else None
+    delay_ok = (
+        not isinstance(delay_val, bool)
+        and isinstance(delay_val, int)
+        and delay_val >= min_req_delay
+        and delay_val >= MIN_VERIFIER_BOND_DELAY
+    )
+    effective_min_delay = max(min_req_delay, MIN_VERIFIER_BOND_DELAY)
+    note(
+        "unbonding_delay_horizon",
+        delay_ok,
+        f"delay_blocks={delay_val} >= required {effective_min_delay}",
+    )
+
+    bond_amt = bond_covenant.get("amount_sats") if isinstance(bond_covenant, dict) else None
+    if not isinstance(bond_amt, bool) and isinstance(bond_amt, int) and bond_amt > 0:
+        cap_sats = sub_cap if sub_cap is not None else bond_amt
+        total_exposure = act + jv
+        exp_ok = cap_sats > 0 and total_exposure < cap_sats
+        note(
+            "aggregate_exposure_cap",
+            exp_ok,
+            f"total_exposure ({total_exposure}) < bond_cap ({cap_sats})",
+        )
+        headroom = max(0, cap_sats - total_exposure - 1) if cap_sats > 0 else 0
+    else:
+        cap_sats = 0
+        total_exposure = act + jv
+        headroom = 0
+        note("aggregate_exposure_cap", False, "bond missing valid positive amount_sats")
+
+    ok = len(errors) == 0
+    return {
+        "ok": ok,
+        "admitted": ok,
+        "min_required_delay": effective_min_delay,
+        "total_exposure_sats": total_exposure,
+        "exposure_cap_sats": cap_sats,
+        "remaining_headroom_sats": headroom,
+        "checks": checks,
+        "errors": errors,
+    }
+
+
+def verify_committee_bond_admission(
+    verifier_bonds: Sequence[Dict[str, Any]],
+    *,
+    verifier_xonlys: Sequence[str | bytes],
+    threshold: int = 2,
+    t_deliver: int = WORK_ESCROW_DEFAULT_T_DELIVER,
+    t_challenge: int = WORK_ESCROW_DEFAULT_T_CHALLENGE,
+    t_dispute: int = WORK_ESCROW_DEFAULT_T_DISPUTE,
+    safety_margin: int = WORK_ESCROW_DEFAULT_SAFETY_MARGIN,
+    job_value_sats: int = 0,
+    active_escrow_total_sats: int = 0,
+    stage1_unspent_flags: Optional[Sequence[bool]] = None,
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+) -> Dict[str, Any]:
+    """Pre-`TX_FUND` committee admission gate checking every verifier bond and worst-case `t`-subset exposure."""
+    t = _require_strict_int(threshold, "threshold")
+    jv = _require_strict_int(job_value_sats, "job_value_sats")
+    act = _require_strict_int(active_escrow_total_sats, "active_escrow_total_sats")
+    n = len(verifier_xonlys)
+    if len(verifier_bonds) != n or n == 0 or not (1 <= t <= n):
+        raise CovenantError(f"committee bond count ({len(verifier_bonds)}) must match verifier_xonlys ({n}) with 1 <= threshold ({t}) <= n")
+    flags = list(stage1_unspent_flags) if stage1_unspent_flags is not None else [True] * n
+    if len(flags) != n:
+        raise CovenantError("stage1_unspent_flags length must match verifier_bonds")
+
+    all_errors: List[str] = []
+
+    # Enforce strictly distinct verifier pubkeys (blocks double-counting one verifier across slots)
+    norm_vks: List[Optional[str]] = []
+    for idx, vpk in enumerate(verifier_xonlys):
+        try:
+            norm_vks.append(_xonly32_from_any(vpk, f"verifier_xonlys[{idx}]").hex())
+        except CovenantError as e:
+            norm_vks.append(None)
+            all_errors.append(f"verifier[{idx}].verifier_pubkey: {e}")
+    valid_vks = [vk for vk in norm_vks if vk is not None]
+    if len(set(valid_vks)) != len(valid_vks):
+        all_errors.append("duplicate_verifier_pubkeys: committee verifier_xonlys must be distinct")
+
+    # Enforce strictly distinct bond covenants (commitment_hash, script_pubkey, and subject_xonly)
+    seen_commits: set[str] = set()
+    seen_spks: set[str] = set()
+    seen_subjects: set[str] = set()
+    distinct_amounts: List[int] = []
+    for idx, b in enumerate(verifier_bonds):
+        if not isinstance(b, dict):
+            continue
+        ch = str(b.get("commitment_hash") or "").strip().lower()
+        spk = str(b.get("script_pubkey") or "").strip().lower()
+        subj = str(b.get("subject_xonly") or "").strip().lower()
+        dup = False
+        if ch and ch in seen_commits:
+            all_errors.append(f"verifier[{idx}].duplicate_bond_covenants: duplicate commitment_hash {ch[:16]}...")
+            dup = True
+        if spk and spk in seen_spks:
+            all_errors.append(f"verifier[{idx}].duplicate_bond_covenants: duplicate script_pubkey {spk[:16]}...")
+            dup = True
+        if subj and subj in seen_subjects:
+            all_errors.append(f"verifier[{idx}].duplicate_bond_covenants: duplicate bond subject_xonly {subj[:16]}...")
+            dup = True
+        if ch:
+            seen_commits.add(ch)
+        if spk:
+            seen_spks.add(spk)
+        if subj:
+            seen_subjects.add(subj)
+        if not dup and ch and spk and subj:
+            amt = b.get("amount_sats", 0)
+            distinct_amounts.append(int(amt) if not isinstance(amt, bool) and isinstance(amt, int) and amt > 0 else 0)
+
+    # Never double-count collateral from duplicated bonds
+    min_t_subset_bond_sats = sum(sorted(distinct_amounts)[:t]) if len(distinct_amounts) >= t else 0
+
+    per_verifier: List[Dict[str, Any]] = []
+    for idx, (bond, vpk, live) in enumerate(zip(verifier_bonds, verifier_xonlys, flags)):
+        res = verify_verifier_bond_admission(
+            bond,
+            t_deliver=t_deliver,
+            t_challenge=t_challenge,
+            t_dispute=t_dispute,
+            safety_margin=safety_margin,
+            job_value_sats=jv,
+            active_escrow_total_sats=act,
+            subset_bond_sats=min_t_subset_bond_sats,
+            is_stage1_unspent=live,
+            verifier_xonly=vpk,
+            fork_rules=fork_rules,
+            height=height,
+        )
+        per_verifier.append({"index": idx, **res})
+        if not res["ok"]:
+            all_errors.extend(f"verifier[{idx}].{e}" for e in res["errors"])
+
+    ok = len(all_errors) == 0
+    return {
+        "ok": ok,
+        "admitted": ok,
+        "threshold": t,
+        "committee_size": n,
+        "min_t_subset_bond_sats": min_t_subset_bond_sats,
+        "total_exposure_sats": act + jv,
+        "verifiers": per_verifier,
+        "errors": all_errors,
     }
 
 
@@ -2510,6 +3225,1099 @@ def compile_peg(
     return compiled
 
 
+# ------------------------------------------------------------------ 6. Work Escrow & Taproot Spillman Channel
+def compute_job_id(
+    buyer_xonly: str | bytes,
+    seller_xonly: str | bytes,
+    spec_hash: str | bytes,
+    salt: str | bytes,
+) -> bytes:
+    """Canonical 32-byte job commitment: SHA256(b'qwm/job/v1' || P_buyer || P_seller || spec_hash_32 || salt_32)."""
+    pb = _xonly32_from_any(buyer_xonly, "buyer_xonly")
+    ps = _xonly32_from_any(seller_xonly, "seller_xonly")
+    sh = _hex32(spec_hash, "spec_hash")
+    sb = _hex32(salt, "salt")
+    return sha256(TAG_QWM_JOB + pb + ps + sh + sb)
+
+
+def work_claim_msg(job_id: str | bytes, d_out: str | bytes) -> bytes:
+    """73-byte claim attestation message signed by P_seller for Leaf 1A OP_CSFS: b'qwm/claim' || job_id_32 || D_out_32."""
+    jid = _hex32(job_id, "job_id")
+    dout = _hex32(d_out, "d_out")
+    return TAG_QWM_CLAIM + jid + dout
+
+
+def work_rule_msg(job_id: str | bytes, winner: str) -> bytes:
+    """41-byte verifier ruling message for Stage 3 & rule_equiv OP_CSFS: b'qwm/rule' || job_id_32 || ('S'|'B')."""
+    jid = _hex32(job_id, "job_id")
+    w = str(winner).strip()
+    if w not in ("S", "B"):
+        raise CovenantError(f"work_rule_msg winner must be 'S' or 'B', got {winner!r}")
+    return TAG_QWM_RULE + jid + w.encode("ascii")
+
+
+def _leaf_work_mech_claim(expected_hash32: bytes, seller_xonly32: bytes) -> bytes:
+    return (
+        bytes([OP_SIZE]) + encode_script_num(32) + bytes([OP_EQUALVERIFY, OP_SHA256])
+        + push_bytes(expected_hash32) + bytes([OP_EQUALVERIFY])
+        + push_bytes(seller_xonly32) + bytes([OP_CHECKSIG])
+    )
+
+
+def _leaf_csv_p2pk(csv_blocks: int, xonly32: bytes) -> bytes:
+    return encode_script_num(int(csv_blocks)) + bytes([OP_CHECKSEQUENCEVERIFY, OP_DROP]) + push_bytes(xonly32) + bytes([OP_CHECKSIG])
+
+
+def _leaf_work_claim(job_id32: bytes, seller_xonly32: bytes, t_claim32: bytes) -> bytes:
+    return (
+        bytes([OP_SIZE]) + encode_script_num(32) + bytes([OP_EQUALVERIFY])
+        + push_bytes(TAG_QWM_CLAIM + job_id32) + bytes([OP_SWAP, OP_CAT])
+        + push_bytes(seller_xonly32) + bytes([OP_CHECKSIGFROMSTACK, OP_VERIFY])
+        + push_bytes(seller_xonly32) + bytes([OP_CHECKSIGVERIFY])
+        + push_bytes(t_claim32) + bytes([OP_CHECKTEMPLATEVERIFY])
+    )
+
+
+def _leaf_work_challenge(buyer_xonly32: bytes, t_challenge32: bytes) -> bytes:
+    return (
+        encode_script_num(1) + bytes([OP_CHECKSEQUENCEVERIFY, OP_DROP])
+        + push_bytes(buyer_xonly32) + bytes([OP_CHECKSIGVERIFY])
+        + push_bytes(t_challenge32) + bytes([OP_CHECKTEMPLATEVERIFY])
+    )
+
+
+def _leaf_work_subset_rule(rule_msg41: bytes, signer_xonlys: Sequence[bytes], t_out32: bytes) -> bytes:
+    sc = encode_script_num(1) + bytes([OP_CHECKSEQUENCEVERIFY, OP_DROP])
+    for vk in signer_xonlys:
+        sc += push_bytes(rule_msg41) + push_bytes(vk) + bytes([OP_CHECKSIGFROMSTACK, OP_VERIFY])
+    sc += push_bytes(t_out32) + bytes([OP_CHECKTEMPLATEVERIFY])
+    return sc
+
+
+def compile_work_escrow_mech(
+    *,
+    buyer_xonly: Optional[str | bytes] = None,
+    seller_xonly: Optional[str | bytes] = None,
+    expected_hash: Optional[str | bytes] = None,
+    amount_sats: Optional[int] = None,
+    scope_kind: Optional[str] = None,
+    t_deliver: int = WORK_ESCROW_DEFAULT_T_DELIVER,
+    hrp: str = "bc",
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Compile Family #6 Profile 1 (`work_escrow_mech`: buyer-independent HTLC / preimage / ZKCP escrow, ZERO arbiter).
+
+    Strictly rejects unverified encrypted deliverables (`scope_kind` must be in {'htlc', 'preimage_bounty', 'zkcp'}).
+    Works on standard Taproot (Bitcoin mainnet AND Qwencoin mainnet — zero Inquisition opcodes required).
+    """
+    _forbid_operator_keys(kwargs)
+    if buyer_xonly is None or seller_xonly is None or expected_hash is None:
+        raise CovenantError("compile_work_escrow_mech requires buyer_xonly, seller_xonly, and expected_hash")
+    amt_raw = amount_sats if amount_sats is not None else kwargs.get("value_sats")
+    if amt_raw is None:
+        raise CovenantError("compile_work_escrow_mech requires amount_sats")
+
+    sk = str(scope_kind or "").strip().lower()
+    if sk not in WORK_ESCROW_MECH_SCOPE_KINDS:
+        raise CovenantError(
+            f"Profile 1 (work_escrow_mech) rejects scope_kind={scope_kind!r}: "
+            f"allowed scope_kind values are {sorted(WORK_ESCROW_MECH_SCOPE_KINDS)} "
+            "(non-ZKCP / unverified encrypted deliverables MUST use Profile 2 work_escrow_dispute)"
+        )
+
+    zkcp_proof_hash: Optional[str] = None
+    if kwargs.get("zkcp_proof_hash") is not None:
+        zkcp_proof_hash = _hex32(kwargs["zkcp_proof_hash"], "zkcp_proof_hash").hex()
+
+    p_buyer = _xonly32_from_any(buyer_xonly, "buyer_xonly")
+    p_seller = _xonly32_from_any(seller_xonly, "seller_xonly")
+    if p_buyer == p_seller:
+        raise CovenantError("buyer_xonly and seller_xonly must be distinct")
+    h_exp = _hex32(expected_hash, "expected_hash")
+    amt = _require_strict_int(amt_raw, "amount_sats")
+    td = _require_strict_int(t_deliver, "t_deliver")
+    if amt < WORK_ESCROW_FEE_1:
+        raise CovenantError(f"work_escrow_mech amount_sats ({amt}) must be >= {WORK_ESCROW_FEE_1} sats")
+    if not (1 <= td <= 0xFFFF):
+        raise CovenantError(f"t_deliver ({td}) must be in 1..65535 blocks")
+
+    p_int = musig2_keyagg_2of2(p_buyer, p_seller)
+    p_int_x = p_int[0].to_bytes(32, "big")
+
+    leaf0_sc = _leaf_work_mech_claim(h_exp, p_seller)
+    leaf1_sc = _leaf_csv_p2pk(td, p_buyer)
+    out_hrp = str(hrp).strip().lower()
+    tree = build_taproot_tree(
+        p_int_x,
+        [
+            {
+                "name": "mech_claim",
+                "role": "instant-hash-preimage-seller-claim",
+                "script": leaf0_sc,
+                "asm": f"OP_SIZE 32 OP_EQUALVERIFY OP_SHA256 {h_exp.hex()} OP_EQUALVERIFY {p_seller.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_SHA256", "OP_CHECKSIG"],
+                "expected_hash": h_exp.hex(),
+                "witness_template": ["<seller_sig64>", "<preimage32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "buyer_timeout_refund",
+                "role": "buyer-safe-csv-timeout-refund",
+                "script": leaf1_sc,
+                "asm": f"{td} OP_CSV OP_DROP {p_buyer.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIG"],
+                "timelock_blocks": td,
+                "witness_template": ["<buyer_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": td,
+            },
+        ],
+        hrp=out_hrp,
+    )
+
+    req_ops = ["OP_TAPROOT", "OP_SHA256", "OP_SIZE", "OP_EQUALVERIFY", "OP_CSV", "OP_DROP", "OP_CHECKSIG"]
+    compiled = _finalize_covenant({
+        "family": "work_escrow",
+        "profile": "work_escrow_mech",
+        "schema": "qwfork-covenant-work-escrow-mech/1",
+        "required_opcodes": req_ops,
+        "scope_kind": sk,
+        "zkcp_proof_hash": zkcp_proof_hash,
+        "zero_arbiter": True,
+        "buyer_xonly": p_buyer.hex(),
+        "seller_xonly": p_seller.hex(),
+        "expected_hash": h_exp.hex(),
+        "amount_sats": amt,
+        "t_deliver": td,
+        "key_path_spendable": True,
+        "key_path_mode": "musig2_2of2",
+        "leaf0_mech_claim": tree["leaves"][0],
+        "leaf1_timeout_refund": tree["leaves"][1],
+        **tree,
+    })
+    _enforce_compatibility(compiled, fork_rules, height=height)
+    return compiled
+
+
+def compile_work_escrow_dispute(
+    *,
+    buyer_xonly: Optional[str | bytes] = None,
+    seller_xonly: Optional[str | bytes] = None,
+    spec_hash: Optional[str | bytes] = None,
+    salt: Optional[str | bytes] = None,
+    value_sats: Optional[int] = None,
+    seller_bond_sats: Optional[int] = None,
+    buyer_bond_sats: Optional[int] = None,
+    arb_fee_sats: Optional[int] = None,
+    verifier_xonlys: Optional[Sequence[str | bytes]] = None,
+    threshold: int = 2,
+    t_deliver: int = WORK_ESCROW_DEFAULT_T_DELIVER,
+    t_challenge: int = WORK_ESCROW_DEFAULT_T_CHALLENGE,
+    t_dispute: int = WORK_ESCROW_DEFAULT_T_DISPUTE,
+    safety_margin: int = WORK_ESCROW_DEFAULT_SAFETY_MARGIN,
+    fee_1: int = WORK_ESCROW_FEE_1,
+    fee_3: int = WORK_ESCROW_FEE_3,
+    anchor_sats: int = WORK_ESCROW_ANCHOR_SATS,
+    hrp: str = "bc",
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+    verifier_bonds: Optional[Sequence[Dict[str, Any]]] = None,
+    active_escrow_total_sats: int = 0,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Compile Family #6 Profile 2 (`work_escrow_dispute`: 2-stage Inquisition v29.4 verifiable-work covenant).
+
+    Enforces exact spec constants (`A=330`, `fee_1=1000`, `fee_3=1500`), collateral floors,
+    0-sat conservation drift across all 6 CTV templates, anti-pinning `>= 1 OP_CSV` outputs,
+    exact `C(n, t)` signer-subset Stage 3 leaves paying `0` to absent non-signers, and explicit
+    `maxburnamount_sats` / `maxburnamount_btc` RPC helper metadata on every burn transition.
+    """
+    _forbid_operator_keys(kwargs)
+    v_raw = verifier_xonlys if verifier_xonlys is not None else kwargs.get("verifiers")
+    if (
+        buyer_xonly is None or seller_xonly is None or spec_hash is None or salt is None
+        or value_sats is None or seller_bond_sats is None or buyer_bond_sats is None
+        or arb_fee_sats is None or v_raw is None
+    ):
+        raise CovenantError(
+            "compile_work_escrow_dispute requires buyer_xonly, seller_xonly, spec_hash, salt, "
+            "value_sats, seller_bond_sats, buyer_bond_sats, arb_fee_sats, and verifier_xonlys"
+        )
+
+    p_buyer = _xonly32_from_any(buyer_xonly, "buyer_xonly")
+    p_seller = _xonly32_from_any(seller_xonly, "seller_xonly")
+    if p_buyer == p_seller:
+        raise CovenantError("buyer_xonly and seller_xonly must be distinct")
+    spec_h = _hex32(spec_hash, "spec_hash")
+    salt_b = _hex32(salt, "salt")
+    job_id = compute_job_id(p_buyer, p_seller, spec_h, salt_b)
+
+    if not isinstance(v_raw, (list, tuple)) or not v_raw:
+        raise CovenantError("verifier_xonlys must be a non-empty list of x-only pubkeys")
+    verifiers = [_xonly32_from_any(v, f"verifier_xonlys[{i}]") for i, v in enumerate(v_raw)]
+    n = len(verifiers)
+    if len(set(verifiers)) != n:
+        raise CovenantError("verifier_xonlys must contain distinct pubkeys")
+    if p_buyer in verifiers or p_seller in verifiers:
+        raise CovenantError("buyer_xonly and seller_xonly cannot serve as committee verifiers")
+
+    t = _require_strict_int(threshold, "threshold")
+    if not (1 <= t <= n):
+        raise CovenantError(f"threshold ({t}) must satisfy 1 <= threshold <= len(verifier_xonlys) ({n})")
+    subset_count = math.comb(n, t)
+    if subset_count > MAX_VERIFIER_SUBSET_LEAVES:
+        raise CovenantError(
+            f"exact signer-subset count C({n}, {t})={subset_count} exceeds maximum {MAX_VERIFIER_SUBSET_LEAVES}"
+        )
+
+    A = _require_strict_int(anchor_sats, "anchor_sats")
+    f1 = _require_strict_int(fee_1, "fee_1")
+    f3 = _require_strict_int(fee_3, "fee_3")
+    if A != WORK_ESCROW_ANCHOR_SATS:
+        raise CovenantError(f"anchor_sats must equal exact P2TR dust/anchor floor {WORK_ESCROW_ANCHOR_SATS} (got {A})")
+    if f1 != WORK_ESCROW_FEE_1:
+        raise CovenantError(f"fee_1 must equal exact Stage-1 fixed fee {WORK_ESCROW_FEE_1} (got {f1})")
+    if f3 != WORK_ESCROW_FEE_3:
+        raise CovenantError(f"fee_3 must equal exact Stage-3 fixed fee {WORK_ESCROW_FEE_3} (got {f3})")
+
+    td = _require_strict_int(t_deliver, "t_deliver")
+    tc = _require_strict_int(t_challenge, "t_challenge")
+    tdisp = _require_strict_int(t_dispute, "t_dispute")
+    sm = _require_strict_int(safety_margin, "safety_margin")
+    if not (1 <= td <= 0xFFFF):
+        raise CovenantError(f"t_deliver ({td}) must be in 1..65535")
+    if not (2 <= tc <= 0xFFFF):
+        raise CovenantError(f"t_challenge ({tc}) must be in 2..65535 (require 1 < T_challenge)")
+    if not (2 <= tdisp <= 0xFFFF):
+        raise CovenantError(f"t_dispute ({tdisp}) must be in 2..65535 (require 1 < T_dispute)")
+    if sm < 0:
+        raise CovenantError(f"safety_margin ({sm}) must be >= 0")
+    min_bond_delay = td + tc + tdisp + sm
+    if min_bond_delay > MAX_BOND_DELAY:
+        raise CovenantError(f"required verifier bond delay ({min_bond_delay}) exceeds MAX_BOND_DELAY ({MAX_BOND_DELAY})")
+
+    V = _require_strict_int(value_sats, "value_sats")
+    B_s = _require_strict_int(seller_bond_sats, "seller_bond_sats")
+    B_b = _require_strict_int(buyer_bond_sats, "buyer_bond_sats")
+    F_arb = _require_strict_int(arb_fee_sats, "arb_fee_sats")
+    if V < WORK_ESCROW_MIN_V_SATS:
+        raise CovenantError(f"value_sats ({V}) below minimum macro escrow floor {WORK_ESCROW_MIN_V_SATS} sats")
+    if F_arb <= 0 or (F_arb % t) != 0:
+        raise CovenantError(f"arb_fee_sats ({F_arb}) must be positive and evenly divisible by threshold ({t})")
+    f_signer = F_arb // t
+    if f_signer < A:
+        raise CovenantError(f"per-signer fee f_signer = F_arb // t ({f_signer}) below P2TR dust floor {A} sats")
+
+    min_bs = F_arb + f1 + A + f3 + WORK_ESCROW_MIN_BURN_BUFFER
+    min_bb = F_arb + f1 + f3 + WORK_ESCROW_MIN_BURN_BUFFER
+    if B_s < min_bs:
+        raise CovenantError(f"seller_bond_sats ({B_s}) below required floor {min_bs} (F_arb + fee_1 + A + fee_3 + 1000)")
+    if B_b < min_bb:
+        raise CovenantError(f"buyer_bond_sats ({B_b}) below required floor {min_bb} (F_arb + fee_1 + fee_3 + 1000)")
+
+    # Optional pre-compile committee bond admission gate
+    if verifier_bonds is not None:
+        adm = verify_committee_bond_admission(
+            verifier_bonds,
+            verifier_xonlys=[v.hex() for v in verifiers],
+            threshold=t,
+            t_deliver=td,
+            t_challenge=tc,
+            t_dispute=tdisp,
+            safety_margin=sm,
+            job_value_sats=V,
+            active_escrow_total_sats=active_escrow_total_sats,
+            fork_rules=fork_rules,
+            height=height,
+        )
+        if not adm["admitted"]:
+            raise CovenantError("verifier committee bond admission failed: " + "; ".join(adm["errors"]))
+
+    # Exact satoshi equations (0-sat drift enforced at every transition)
+    V_1 = V + B_s
+    S_net = B_s - f1 - A
+    V_2 = V + S_net  # == V + B_s - f1 - A
+    V_3 = V_2 + B_b  # == V + S_net + B_b == V + B_s + B_b - f1 - A
+
+    timeout_burn_sats = B_s - f1
+    seller_wins_payout_sats = V + B_s - A
+    bad_dispute_burn_sats = B_b - F_arb - f1 - f3
+    buyer_wins_payout_sats = V + B_b
+    seller_slashed_burn_sats = S_net - F_arb - f3
+    escape_buyer_sats = B_b - (f3 // 2)
+    escape_seller_sats = S_net - (f3 - (f3 // 2))
+    escape_burn_sats = V
+
+    # Zero-drift sanity assertions
+    if (
+        (V_2 + A + f1 != V_1)
+        or (V + timeout_burn_sats + f1 != V_1)
+        or (seller_wins_payout_sats + t * f_signer + bad_dispute_burn_sats + f3 != V_3)
+        or (buyer_wins_payout_sats + t * f_signer + seller_slashed_burn_sats + f3 != V_3)
+        or (escape_buyer_sats + escape_seller_sats + escape_burn_sats + f3 != V_3)
+    ):
+        raise CovenantError("internal satoshi conservation invariant violation")
+
+    out_hrp = str(hrp).strip().lower()
+    p_int = musig2_keyagg_2of2(p_buyer, p_seller)
+    p_int_x = p_int[0].to_bytes(32, "big")
+
+    buyer_p2tr_spk = b"\x51\x20" + p_buyer
+    seller_p2tr_spk = b"\x51\x20" + p_seller
+    buyer_p2tr_addr = segwit_encode(out_hrp, 1, p_buyer)
+    seller_p2tr_addr = segwit_encode(out_hrp, 1, p_seller)
+
+    # Anti-pinning 1 OP_CSV committee payout outputs (spk_vi)
+    verifier_payout_outputs = [build_csv1_p2tr_output(vk, hrp=out_hrp) for vk in verifiers]
+    verifier_spks = [bytes.fromhex(vp["script_pubkey"]) for vp in verifier_payout_outputs]
+
+    m_s = work_rule_msg(job_id, "S")
+    m_b = work_rule_msg(job_id, "B")
+    burn_timeout_spk = _op_return_script(BURN_NOTE_TIMEOUT)
+    burn_bad_dispute_spk = _op_return_script(BURN_NOTE_BAD_DISPUTE)
+    burn_seller_slashed_spk = _op_return_script(BURN_NOTE_SELLER_SLASHED)
+    burn_dead_arb_spk = _op_return_script(BURN_NOTE_DEAD_ARB)
+
+    bad_dispute_rpc = burn_rpc_metadata(bad_dispute_burn_sats, BURN_NOTE_BAD_DISPUTE)
+    seller_slashed_rpc = burn_rpc_metadata(seller_slashed_burn_sats, BURN_NOTE_SELLER_SLASHED)
+    dead_arb_rpc = burn_rpc_metadata(escape_burn_sats, BURN_NOTE_DEAD_ARB)
+    timeout_rpc = burn_rpc_metadata(timeout_burn_sats, BURN_NOTE_TIMEOUT)
+
+    # ---------------- Stage 3: U_DISPUTE (V_3) ----------------
+    subsets = list(itertools.combinations(range(n), t))
+    stage3_leaves: List[Dict[str, Any]] = []
+    seller_wins_templates: Dict[str, Dict[str, Any]] = {}
+    buyer_wins_templates: Dict[str, Dict[str, Any]] = {}
+
+    for sub in subsets:
+        sub_key = "_".join(str(i) for i in sub)
+        active_pks = [verifiers[i] for i in sub]
+        absent_indices = [i for i in range(n) if i not in sub]
+        wit_sigs = [f"<verifier_{i}_sig64>" for i in reversed(sub)]
+
+        sw_outs: List[Tuple[bytes, int]] = (
+            [(seller_p2tr_spk, seller_wins_payout_sats)]
+            + [(verifier_spks[i], f_signer) for i in sub]
+            + [(burn_bad_dispute_spk, bad_dispute_burn_sats)]
+        )
+        t_sw = compute_ctv_hash(outputs=sw_outs, sequences=[1], input_index=0)
+        sc_sw = _leaf_work_subset_rule(m_s, active_pks, t_sw)
+        sw_outs_spec = (
+            [{"role": "seller_payout", "address": seller_p2tr_addr, "script_pubkey": seller_p2tr_spk.hex(), "sats": seller_wins_payout_sats}]
+            + [
+                {
+                    "role": f"verifier_{i}_csv1_fee",
+                    "verifier_index": i,
+                    "verifier_xonly": verifiers[i].hex(),
+                    "address": verifier_payout_outputs[i]["address"],
+                    "script_pubkey": verifier_spks[i].hex(),
+                    "sats": f_signer,
+                    "csv_blocks": 1,
+                }
+                for i in sub
+            ]
+            + [
+                {
+                    "role": "bad_dispute_burn",
+                    "op_return_note": BURN_NOTE_BAD_DISPUTE.decode("ascii"),
+                    "script_pubkey": burn_bad_dispute_spk.hex(),
+                    "sats": bad_dispute_burn_sats,
+                }
+            ]
+        )
+        stage3_leaves.append({
+            "name": f"seller_wins_{sub_key}",
+            "role": "dispute-seller-wins-signer-subset",
+            "winner": "S",
+            "subset_key": sub_key,
+            "signer_indices": list(sub),
+            "signer_xonlys": [vk.hex() for vk in active_pks],
+            "absent_indices": absent_indices,
+            "absent_payout_sats": 0,
+            "ruling_msg": m_s.hex(),
+            "ctv_hash": t_sw.hex(),
+            "outputs_spec": sw_outs_spec,
+            "fee_sats": f3,
+            "conservation_drift_sats": 0,
+            **bad_dispute_rpc,
+            "script": sc_sw,
+            "asm": (
+                "1 OP_CSV OP_DROP "
+                + " ".join(f"{m_s.hex()} {vk.hex()} OP_CSFS OP_VERIFY" for vk in active_pks)
+                + f" {t_sw.hex()} OP_CTV"
+            ),
+            "opcodes": ["OP_CSV", "OP_DROP", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+            "witness_template": wit_sigs + ["<leaf_script>", "<control_block>"],
+            "sequence": 1,
+        })
+        seller_wins_templates[sub_key] = {
+            "leaf_name": f"seller_wins_{sub_key}",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [1],
+            "input_index": 0,
+            "input_value_sats": V_3,
+            "outputs": sw_outs_spec,
+            "fee_sats": f3,
+            "ctv_hash": t_sw.hex(),
+            "conservation_drift_sats": 0,
+            **bad_dispute_rpc,
+        }
+
+    for sub in subsets:
+        sub_key = "_".join(str(i) for i in sub)
+        active_pks = [verifiers[i] for i in sub]
+        absent_indices = [i for i in range(n) if i not in sub]
+        wit_sigs = [f"<verifier_{i}_sig64>" for i in reversed(sub)]
+
+        bw_outs: List[Tuple[bytes, int]] = (
+            [(buyer_p2tr_spk, buyer_wins_payout_sats)]
+            + [(verifier_spks[i], f_signer) for i in sub]
+            + [(burn_seller_slashed_spk, seller_slashed_burn_sats)]
+        )
+        t_bw = compute_ctv_hash(outputs=bw_outs, sequences=[1], input_index=0)
+        sc_bw = _leaf_work_subset_rule(m_b, active_pks, t_bw)
+        bw_outs_spec = (
+            [{"role": "buyer_payout", "address": buyer_p2tr_addr, "script_pubkey": buyer_p2tr_spk.hex(), "sats": buyer_wins_payout_sats}]
+            + [
+                {
+                    "role": f"verifier_{i}_csv1_fee",
+                    "verifier_index": i,
+                    "verifier_xonly": verifiers[i].hex(),
+                    "address": verifier_payout_outputs[i]["address"],
+                    "script_pubkey": verifier_spks[i].hex(),
+                    "sats": f_signer,
+                    "csv_blocks": 1,
+                }
+                for i in sub
+            ]
+            + [
+                {
+                    "role": "seller_slashed_burn",
+                    "op_return_note": BURN_NOTE_SELLER_SLASHED.decode("ascii"),
+                    "script_pubkey": burn_seller_slashed_spk.hex(),
+                    "sats": seller_slashed_burn_sats,
+                }
+            ]
+        )
+        stage3_leaves.append({
+            "name": f"buyer_wins_{sub_key}",
+            "role": "dispute-buyer-wins-signer-subset",
+            "winner": "B",
+            "subset_key": sub_key,
+            "signer_indices": list(sub),
+            "signer_xonlys": [vk.hex() for vk in active_pks],
+            "absent_indices": absent_indices,
+            "absent_payout_sats": 0,
+            "ruling_msg": m_b.hex(),
+            "ctv_hash": t_bw.hex(),
+            "outputs_spec": bw_outs_spec,
+            "fee_sats": f3,
+            "conservation_drift_sats": 0,
+            **seller_slashed_rpc,
+            "script": sc_bw,
+            "asm": (
+                "1 OP_CSV OP_DROP "
+                + " ".join(f"{m_b.hex()} {vk.hex()} OP_CSFS OP_VERIFY" for vk in active_pks)
+                + f" {t_bw.hex()} OP_CTV"
+            ),
+            "opcodes": ["OP_CSV", "OP_DROP", "OP_CSFS", "OP_VERIFY", "OP_CTV"],
+            "witness_template": wit_sigs + ["<leaf_script>", "<control_block>"],
+            "sequence": 1,
+        })
+        buyer_wins_templates[sub_key] = {
+            "leaf_name": f"buyer_wins_{sub_key}",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [1],
+            "input_index": 0,
+            "input_value_sats": V_3,
+            "outputs": bw_outs_spec,
+            "fee_sats": f3,
+            "ctv_hash": t_bw.hex(),
+            "conservation_drift_sats": 0,
+            **seller_slashed_rpc,
+        }
+
+    # Leaf 3C: TX_ESCAPE (committee-dead escape at H_d + T_dispute, burns V to OP_RETURN b"qwm:dead_arb")
+    esc_outs: List[Tuple[bytes, int]] = [
+        (buyer_p2tr_spk, escape_buyer_sats),
+        (seller_p2tr_spk, escape_seller_sats),
+        (burn_dead_arb_spk, escape_burn_sats),
+    ]
+    t_escape = compute_ctv_hash(outputs=esc_outs, sequences=[tdisp], input_index=0)
+    sc_escape = _leaf_csv_ctv_refund(tdisp, t_escape)
+    esc_outs_spec = [
+        {"role": "buyer_bond_return", "address": buyer_p2tr_addr, "script_pubkey": buyer_p2tr_spk.hex(), "sats": escape_buyer_sats},
+        {"role": "seller_bond_return", "address": seller_p2tr_addr, "script_pubkey": seller_p2tr_spk.hex(), "sats": escape_seller_sats},
+        {"role": "dead_arb_value_burn", "op_return_note": BURN_NOTE_DEAD_ARB.decode("ascii"), "script_pubkey": burn_dead_arb_spk.hex(), "sats": escape_burn_sats},
+    ]
+    stage3_leaves.append({
+        "name": "escape",
+        "role": "committee-dead-csv-ctv-escape",
+        "ctv_hash": t_escape.hex(),
+        "outputs_spec": esc_outs_spec,
+        "fee_sats": f3,
+        "conservation_drift_sats": 0,
+        **dead_arb_rpc,
+        "script": sc_escape,
+        "asm": f"{tdisp} OP_CSV OP_DROP {t_escape.hex()} OP_CTV",
+        "opcodes": ["OP_CSV", "OP_DROP", "OP_CTV"],
+        "witness_template": ["<leaf_script>", "<control_block>"],
+        "sequence": tdisp,
+    })
+
+    stage3_tree = build_taproot_tree(p_int_x, stage3_leaves, hrp=out_hrp)
+    stage3_tree["stage"] = 3
+    stage3_tree["utxo_name"] = "U_DISPUTE"
+    stage3_tree["value_sats"] = V_3
+    stage3_tree["key_path_spendable"] = True
+    u_dispute_spk = bytes.fromhex(stage3_tree["script_pubkey"])
+
+    # ---------------- Stage 2: U_CLAIMED (V_2) ----------------
+    chal_outs: List[Tuple[bytes, int]] = [
+        (u_dispute_spk, V_3),
+        (buyer_p2tr_spk, A),
+    ]
+    t_challenge = compute_ctv_hash(outputs=chal_outs, sequences=[1, DEFAULT_SEQ], input_index=0)
+    sc_finalize = _leaf_csv_p2pk(tc, p_seller)
+    sc_challenge = _leaf_work_challenge(p_buyer, t_challenge)
+    chal_outs_spec = [
+        {"role": "u_dispute", "address": stage3_tree["address"], "script_pubkey": u_dispute_spk.hex(), "sats": V_3},
+        {"role": "buyer_cpfp_anchor", "address": buyer_p2tr_addr, "script_pubkey": buyer_p2tr_spk.hex(), "sats": A},
+    ]
+    stage2_tree = build_taproot_tree(
+        p_int_x,
+        [
+            {
+                "name": "finalize",
+                "role": "unchallenged-seller-csv-release",
+                "script": sc_finalize,
+                "asm": f"{tc} OP_CSV OP_DROP {p_seller.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIG"],
+                "timelock_blocks": tc,
+                "witness_template": ["<seller_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": tc,
+            },
+            {
+                "name": "challenge",
+                "role": "buyer-unilateral-dispute-ctv-2in",
+                "script": sc_challenge,
+                "asm": f"1 OP_CSV OP_DROP {p_buyer.hex()} OP_CHECKSIGVERIFY {t_challenge.hex()} OP_CTV",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIGVERIFY", "OP_CTV"],
+                "ctv_hash": t_challenge.hex(),
+                "outputs_spec": chal_outs_spec,
+                "required_buyer_input1_min_sats": B_b + A,
+                "sequences": [1, DEFAULT_SEQ],
+                "native_segwit_inputs_required": True,
+                "conservation_drift_sats": 0,
+                "witness_template": ["<buyer_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": 1,
+            },
+        ],
+        hrp=out_hrp,
+    )
+    stage2_tree["stage"] = 2
+    stage2_tree["utxo_name"] = "U_CLAIMED"
+    stage2_tree["value_sats"] = V_2
+    stage2_tree["key_path_spendable"] = True
+    u_claimed_spk = bytes.fromhex(stage2_tree["script_pubkey"])
+
+    # ---------------- Stage 1: U_FUNDED (V_1) ----------------
+    claim_outs: List[Tuple[bytes, int]] = [
+        (u_claimed_spk, V_2),
+        (seller_p2tr_spk, A),
+    ]
+    t_claim = compute_ctv_hash(outputs=claim_outs, sequences=[DEFAULT_SEQ], input_index=0)
+    sc_claim = _leaf_work_claim(job_id, p_seller, t_claim)
+    claim_outs_spec = [
+        {"role": "u_claimed", "address": stage2_tree["address"], "script_pubkey": u_claimed_spk.hex(), "sats": V_2},
+        {"role": "seller_cpfp_anchor", "address": seller_p2tr_addr, "script_pubkey": seller_p2tr_spk.hex(), "sats": A},
+    ]
+
+    timeout_outs: List[Tuple[bytes, int]] = [
+        (buyer_p2tr_spk, V),
+        (burn_timeout_spk, timeout_burn_sats),
+    ]
+    t_timeout = compute_ctv_hash(outputs=timeout_outs, sequences=[td], input_index=0)
+    sc_timeout = _leaf_csv_ctv_refund(td, t_timeout)
+    timeout_outs_spec = [
+        {"role": "buyer_refund", "address": buyer_p2tr_addr, "script_pubkey": buyer_p2tr_spk.hex(), "sats": V},
+        {"role": "seller_timeout_burn", "op_return_note": BURN_NOTE_TIMEOUT.decode("ascii"), "script_pubkey": burn_timeout_spk.hex(), "sats": timeout_burn_sats},
+    ]
+
+    stage1_tree = build_taproot_tree(
+        p_int_x,
+        [
+            {
+                "name": "claim",
+                "role": "seller-unilateral-claim-csfs-ctv",
+                "script": sc_claim,
+                "asm": (
+                    f"OP_SIZE 32 OP_EQUALVERIFY {(TAG_QWM_CLAIM + job_id).hex()} OP_SWAP OP_CAT "
+                    f"{p_seller.hex()} OP_CSFS OP_VERIFY {p_seller.hex()} OP_CHECKSIGVERIFY {t_claim.hex()} OP_CTV"
+                ),
+                "opcodes": ["OP_SIZE", "OP_EQUALVERIFY", "OP_SWAP", "OP_CAT", "OP_CSFS", "OP_VERIFY", "OP_CHECKSIGVERIFY", "OP_CTV"],
+                "claim_prefix_hex": (TAG_QWM_CLAIM + job_id).hex(),
+                "ctv_hash": t_claim.hex(),
+                "outputs_spec": claim_outs_spec,
+                "fee_sats": f1,
+                "conservation_drift_sats": 0,
+                "witness_template": ["<seller_tx_sig64>", "<claim_sig64>", "<d_out_32>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+            {
+                "name": "timeout_refund",
+                "role": "permissionless-buyer-timeout-refund-and-burn",
+                "script": sc_timeout,
+                "asm": f"{td} OP_CSV OP_DROP {t_timeout.hex()} OP_CTV",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CTV"],
+                "ctv_hash": t_timeout.hex(),
+                "outputs_spec": timeout_outs_spec,
+                "fee_sats": f1,
+                "conservation_drift_sats": 0,
+                **timeout_rpc,
+                "witness_template": ["<leaf_script>", "<control_block>"],
+                "sequence": td,
+            },
+        ],
+        hrp=out_hrp,
+    )
+    stage1_tree["stage"] = 1
+    stage1_tree["utxo_name"] = "U_FUNDED"
+    stage1_tree["value_sats"] = V_1
+    stage1_tree["key_path_spendable"] = True
+
+    tx_templates = {
+        "TX_CLAIM": {
+            "leaf_name": "claim",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [DEFAULT_SEQ],
+            "input_index": 0,
+            "input_value_sats": V_1,
+            "outputs": claim_outs_spec,
+            "fee_sats": f1,
+            "ctv_hash": t_claim.hex(),
+            "conservation_drift_sats": 0,
+        },
+        "TX_TIMEOUT_REFUND": {
+            "leaf_name": "timeout_refund",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [td],
+            "input_index": 0,
+            "input_value_sats": V_1,
+            "outputs": timeout_outs_spec,
+            "fee_sats": f1,
+            "ctv_hash": t_timeout.hex(),
+            "conservation_drift_sats": 0,
+            **timeout_rpc,
+        },
+        "TX_CHALLENGE": {
+            "leaf_name": "challenge",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [1, DEFAULT_SEQ],
+            "input_index": 0,
+            "input0_value_sats": V_2,
+            "required_buyer_input1_min_sats": B_b + A,
+            "native_segwit_inputs_required": True,
+            "outputs": chal_outs_spec,
+            "fee_mode": "dynamic_input1_rbf",
+            "ctv_hash": t_challenge.hex(),
+            "conservation_drift_sats": 0,
+        },
+        "TX_SELLER_WINS": seller_wins_templates,
+        "TX_BUYER_WINS": buyer_wins_templates,
+        "TX_ESCAPE": {
+            "leaf_name": "escape",
+            "version": 2,
+            "locktime": 0,
+            "sequences": [tdisp],
+            "input_index": 0,
+            "input_value_sats": V_3,
+            "outputs": esc_outs_spec,
+            "fee_sats": f3,
+            "ctv_hash": t_escape.hex(),
+            "conservation_drift_sats": 0,
+            **dead_arb_rpc,
+        },
+    }
+
+    req_ops = [
+        "OP_TAPROOT", "OP_CTV", "OP_CSFS", "OP_CAT", "OP_CSV",
+        "OP_CHECKSIG", "OP_CHECKSIGVERIFY", "OP_VERIFY", "OP_RETURN",
+        "OP_SIZE", "OP_EQUALVERIFY", "OP_SWAP", "OP_DROP",
+    ]
+    compiled = _finalize_covenant({
+        "family": "work_escrow",
+        "profile": "work_escrow_dispute",
+        "schema": "qwfork-covenant-work-escrow-dispute/1",
+        "required_opcodes": req_ops,
+        "job_id": job_id.hex(),
+        "spec_hash": spec_h.hex(),
+        "salt": salt_b.hex(),
+        "buyer_xonly": p_buyer.hex(),
+        "seller_xonly": p_seller.hex(),
+        "verifier_xonlys": [vk.hex() for vk in verifiers],
+        "committee_size": n,
+        "threshold": t,
+        "subset_count": subset_count,
+        "value_sats": V,
+        "seller_bond_sats": B_s,
+        "buyer_bond_sats": B_b,
+        "arb_fee_sats": F_arb,
+        "signer_fee_sats": f_signer,
+        "anchor_sats": A,
+        "fee_1": f1,
+        "fee_3": f3,
+        "s_net_sats": S_net,
+        "v1_funded_sats": V_1,
+        "v2_claimed_sats": V_2,
+        "v3_dispute_sats": V_3,
+        "t_deliver": td,
+        "t_challenge": tc,
+        "t_dispute": tdisp,
+        "safety_margin": sm,
+        "min_verifier_bond_delay": min_bond_delay,
+        "ruling_msg_seller": m_s.hex(),
+        "ruling_msg_buyer": m_b.hex(),
+        "conservation_drift_sats": 0,
+        "key_path_spendable": True,
+        "key_path_mode": "musig2_2of2",
+        "verifier_payout_outputs": verifier_payout_outputs,
+        "tx_templates": tx_templates,
+        "internal_xonly": stage1_tree["internal_xonly"],
+        "output_xonly": stage1_tree["output_xonly"],
+        "output_parity": stage1_tree["output_parity"],
+        "tweak": stage1_tree["tweak"],
+        "merkle_root": stage1_tree["merkle_root"],
+        "script_pubkey": stage1_tree["script_pubkey"],
+        "address": stage1_tree["address"],
+        "hrp": stage1_tree["hrp"],
+        "leaves": stage1_tree["leaves"],
+        "stage1": stage1_tree,
+        "stage2": stage2_tree,
+        "stage3": stage3_tree,
+    })
+    _enforce_compatibility(compiled, fork_rules, height=height)
+    return compiled
+
+
+def compile_work_escrow(
+    *,
+    profile: str = "work_escrow_dispute",
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+    **params: Any,
+) -> Dict[str, Any]:
+    """Unified compiler for Family #6 `work_escrow` (Profile 1 `work_escrow_mech`, Profile 2 `work_escrow_dispute`, or `spillman_channel`)."""
+    prof = str(profile or "work_escrow_dispute").strip().lower()
+    if prof in ("work_escrow_mech", "mech", "profile1"):
+        return compile_work_escrow_mech(fork_rules=fork_rules, height=height, **params)
+    if prof in ("work_escrow_dispute", "dispute", "profile2"):
+        return compile_work_escrow_dispute(fork_rules=fork_rules, height=height, **params)
+    if prof in ("spillman", "spillman_channel"):
+        return compile_spillman_channel(fork_rules=fork_rules, height=height, **params)
+    raise CovenantError(
+        f"unknown work_escrow profile {profile!r}; expected 'work_escrow_mech', 'work_escrow_dispute', or 'spillman_channel'"
+    )
+
+
+def compile_spillman_channel(
+    *,
+    buyer_xonly: Optional[str | bytes] = None,
+    seller_xonly: Optional[str | bytes] = None,
+    capacity_sats: Optional[int] = None,
+    step_sats: Optional[int] = None,
+    t_session: int = 144,
+    opening_floor_sats: int = SPILLMAN_DUST_FLOOR_SATS,
+    accept_dust_abandonment: bool = False,
+    fee_sats: int = WORK_ESCROW_FEE_1,
+    hrp: str = "bc",
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Compile a 1-round `OP_CHECKSIGADD` unidirectional Taproot Spillman micro-payment channel.
+
+    Works on BOTH Bitcoin mainnet and Qwencoin mainnet (zero Inquisition opcodes required).
+    - Key path: `MuSig2(P_buyer, P_seller)` (optional compact coop teardown only; never for per-call streaming).
+    - Leaf 0: `<T_session> OP_CSV OP_DROP <P_buyer> OP_CHECKSIG` (unilateral Buyer refund).
+    - Leaf 1: `<P_buyer> OP_CHECKSIG <P_seller> OP_CHECKSIGADD OP_2 OP_EQUAL` (1-round stateless update/close).
+    - Buyer change output: `P2TR(NUMS, <1> OP_CSV OP_DROP <P_buyer> OP_CHECKSIG)` (blocks Buyer 0-conf pinning).
+    """
+    _forbid_operator_keys(kwargs)
+    if buyer_xonly is None or seller_xonly is None or capacity_sats is None or step_sats is None:
+        raise CovenantError("compile_spillman_channel requires buyer_xonly, seller_xonly, capacity_sats, and step_sats")
+    if not isinstance(accept_dust_abandonment, bool):
+        raise CovenantError("accept_dust_abandonment must be a bool")
+
+    p_buyer = _xonly32_from_any(buyer_xonly, "buyer_xonly")
+    p_seller = _xonly32_from_any(seller_xonly, "seller_xonly")
+    if p_buyer == p_seller:
+        raise CovenantError("buyer_xonly and seller_xonly must be distinct")
+
+    cap = _require_strict_int(capacity_sats, "capacity_sats")
+    step = _require_strict_int(step_sats, "step_sats")
+    t_sess = _require_strict_int(t_session, "t_session")
+    floor = _require_strict_int(opening_floor_sats, "opening_floor_sats")
+    fee = _require_strict_int(fee_sats, "fee_sats")
+
+    if not (1 <= t_sess <= 0xFFFF):
+        raise CovenantError(f"t_session ({t_sess}) must be in 1..65535 blocks")
+    if step <= 0:
+        raise CovenantError(f"step_sats ({step}) must be positive")
+    if fee <= 0:
+        raise CovenantError(f"fee_sats ({fee}) must be positive")
+    if floor < 0:
+        raise CovenantError(f"opening_floor_sats ({floor}) must be >= 0")
+
+    if floor < SPILLMAN_DUST_FLOOR_SATS and not accept_dust_abandonment:
+        raise CovenantError(
+            f"opening_floor_sats ({floor}) < P2TR dust floor {SPILLMAN_DUST_FLOOR_SATS} sats: "
+            "require opening_floor_sats >= 330 or explicitly set accept_dust_abandonment=True"
+        )
+
+    min_broadcastable_steps = (max(floor, SPILLMAN_DUST_FLOOR_SATS) + step - 1) // step
+    min_broadcastable_sats = min_broadcastable_steps * step
+    if cap < min_broadcastable_sats + fee:
+        raise CovenantError(
+            f"capacity_sats ({cap}) too small: need >= {min_broadcastable_sats + fee} "
+            f"(min broadcastable payout {min_broadcastable_sats} + fee {fee})"
+        )
+    max_steps = (cap - fee) // step
+    if max_steps < 1 or max_steps * step < SPILLMAN_DUST_FLOOR_SATS:
+        raise CovenantError("capacity_sats cannot support any broadcastable state above P2TR dust")
+
+    out_hrp = str(hrp).strip().lower()
+    p_int = musig2_keyagg_2of2(p_buyer, p_seller)
+    p_int_x = p_int[0].to_bytes(32, "big")
+
+    leaf0_sc = _leaf_csv_p2pk(t_sess, p_buyer)
+    leaf1_sc = _leaf_coop_2of2(p_buyer, p_seller)
+    tree = build_taproot_tree(
+        p_int_x,
+        [
+            {
+                "name": "buyer_timeout_refund",
+                "role": "unilateral-buyer-csv-refund",
+                "script": leaf0_sc,
+                "asm": f"{t_sess} OP_CSV OP_DROP {p_buyer.hex()} OP_CHECKSIG",
+                "opcodes": ["OP_CSV", "OP_DROP", "OP_CHECKSIG"],
+                "timelock_blocks": t_sess,
+                "witness_template": ["<buyer_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": t_sess,
+            },
+            {
+                "name": "channel_update_close",
+                "role": "1-round-checksigadd-channel-close",
+                "script": leaf1_sc,
+                "asm": f"{p_buyer.hex()} OP_CHECKSIG {p_seller.hex()} OP_CHECKSIGADD OP_2 OP_EQUAL",
+                "opcodes": ["OP_CHECKSIG", "OP_CHECKSIGADD", "OP_2", "OP_EQUAL"],
+                "witness_template": ["<seller_sig64>", "<buyer_sig64>", "<leaf_script>", "<control_block>"],
+                "sequence": DEFAULT_SEQ,
+            },
+        ],
+        hrp=out_hrp,
+    )
+
+    buyer_change_out = build_csv1_p2tr_output(p_buyer, hrp=out_hrp)
+    seller_spk = b"\x51\x20" + p_seller
+    seller_addr = segwit_encode(out_hrp, 1, p_seller)
+    stop_margin = min(SPILLMAN_SAFETY_STOP_BLOCKS, max(1, t_sess - 1)) if t_sess > 1 else 0
+
+    req_ops = ["OP_TAPROOT", "OP_CSV", "OP_DROP", "OP_CHECKSIG", "OP_CHECKSIGADD", "OP_2", "OP_EQUAL"]
+    compiled = _finalize_covenant({
+        "family": "work_escrow",
+        "profile": "spillman_channel",
+        "schema": "qwfork-covenant-spillman-channel/1",
+        "required_opcodes": req_ops,
+        "buyer_xonly": p_buyer.hex(),
+        "seller_xonly": p_seller.hex(),
+        "capacity_sats": cap,
+        "step_sats": step,
+        "max_steps": max_steps,
+        "t_session": t_sess,
+        "seller_stop_blocks_before_expiry": stop_margin,
+        "fee_sats": fee,
+        "dust_floor_sats": SPILLMAN_DUST_FLOOR_SATS,
+        "opening_floor_sats": floor,
+        "opening_floor_steps": (floor + step - 1) // step if floor > 0 else 0,
+        "accept_dust_abandonment": accept_dust_abandonment,
+        "per_step_delivery_risk_sats": step,
+        "seller_payout_script_pubkey": seller_spk.hex(),
+        "seller_payout_address": seller_addr,
+        "buyer_change_output": buyer_change_out,
+        "key_path_spendable": True,
+        "key_path_mode": "musig2_2of2_coop_teardown_only",
+        "leaf0_timeout_refund": tree["leaves"][0],
+        "leaf1_update_close": tree["leaves"][1],
+        **tree,
+    })
+    _enforce_compatibility(compiled, fork_rules, height=height)
+    return compiled
+
+
+def build_spillman_state_tx(
+    channel: Dict[str, Any],
+    *,
+    step_k: int,
+    fee_sats: Optional[int] = None,
+    funding_txid: str = "00" * 32,
+    funding_vout: int = 0,
+) -> Dict[str, Any]:
+    """Build unsigned `TX_STATE_k` template + BIP-342 Leaf 1 sighash for a Taproot Spillman channel.
+
+    - Output 0: `k * d` sats -> `OP_1 <P_seller>` (must be >= 330 sats P2TR dust).
+    - Output 1 (ONLY if `S_cap - k*d - fee >= 330` sats): `P2TR(NUMS, <1> OP_CSV OP_DROP <P_buyer> OP_CHECKSIG)`.
+      Sub-dust change (`< 330` sats) is omitted and absorbed into the miner fee (0-sat conservation drift).
+    """
+    vr = verify_spillman_channel(channel)
+    if not vr["ok"]:
+        raise CovenantError("invalid spillman channel: " + "; ".join(vr["errors"]))
+
+    k = _require_strict_int(step_k, "step_k")
+    if k < 1:
+        raise CovenantError(f"step_k ({k}) must be >= 1")
+    fee = _require_strict_int(channel["fee_sats"] if fee_sats is None else fee_sats, "fee_sats")
+    if fee <= 0:
+        raise CovenantError(f"fee_sats ({fee}) must be positive")
+    txid_b = _hex32(funding_txid, "funding_txid")
+    vout = _require_strict_int(funding_vout, "funding_vout")
+    if vout < 0:
+        raise CovenantError(f"funding_vout ({vout}) must be >= 0")
+
+    cap = int(channel["capacity_sats"])
+    d = int(channel["step_sats"])
+    seller_sats = k * d
+    if seller_sats < SPILLMAN_DUST_FLOOR_SATS:
+        raise CovenantError(
+            f"step_k={k} produces seller payout {seller_sats} sats < P2TR dust floor "
+            f"{SPILLMAN_DUST_FLOOR_SATS} sats (unbroadcastable)"
+        )
+    if seller_sats + fee > cap:
+        raise CovenantError(
+            f"step_k={k} payout ({seller_sats}) + fee ({fee}) exceeds channel capacity ({cap})"
+        )
+
+    seller_spk = bytes.fromhex(str(channel["seller_payout_script_pubkey"]))
+    change_out = channel["buyer_change_output"]
+    change_spk = bytes.fromhex(str(change_out["script_pubkey"]))
+    raw_change = cap - seller_sats - fee
+
+    outs_tuples: List[Tuple[bytes, int]] = [(seller_spk, seller_sats)]
+    outs_spec: List[Dict[str, Any]] = [
+        {
+            "index": 0,
+            "role": "seller_payout",
+            "address": channel["seller_payout_address"],
+            "script_pubkey": seller_spk.hex(),
+            "sats": seller_sats,
+        }
+    ]
+    if raw_change >= SPILLMAN_DUST_FLOOR_SATS:
+        outs_tuples.append((change_spk, raw_change))
+        outs_spec.append({
+            "index": 1,
+            "role": "buyer_csv1_change",
+            "address": change_out["address"],
+            "script_pubkey": change_spk.hex(),
+            "sats": raw_change,
+            "csv_blocks": 1,
+        })
+        change_emitted = True
+        buyer_change_sats = raw_change
+        effective_fee = fee
+        dust_absorbed = 0
+    else:
+        change_emitted = False
+        buyer_change_sats = 0
+        effective_fee = fee + raw_change
+        dust_absorbed = raw_change
+
+    if sum(v for _, v in outs_tuples) + effective_fee != cap:
+        raise CovenantError("spillman state conservation error")
+
+    leaf1 = channel["leaves"][1]
+    leaf1_script = bytes.fromhex(str(leaf1["script_hex"]))
+    inputs = [
+        {
+            "txid": txid_b.hex(),
+            "vout": vout,
+            "value": cap,
+            "script_pubkey": str(channel["script_pubkey"]),
+            "sequence": DEFAULT_SEQ,
+        }
+    ]
+    sighash = bip342_tapscript_sighash(
+        inputs=inputs,
+        outputs=outs_tuples,
+        input_index=0,
+        leaf_script=leaf1_script,
+        locktime=0,
+        version=2,
+    )
+    return {
+        "schema": "qwfork-spillman-state-tx/1",
+        "unsigned_only": True,
+        "operator_key_present": False,
+        "channel_commitment_hash": channel["commitment_hash"],
+        "step_k": k,
+        "step_sats": d,
+        "capacity_sats": cap,
+        "seller_sats": seller_sats,
+        "buyer_change_sats": buyer_change_sats,
+        "change_emitted": change_emitted,
+        "requested_fee_sats": fee,
+        "effective_fee_sats": effective_fee,
+        "dust_absorbed_to_fee_sats": dust_absorbed,
+        "conservation_drift_sats": 0,
+        "version": 2,
+        "locktime": 0,
+        "inputs": inputs,
+        "outputs": outs_spec,
+        "leaf_name": "channel_update_close",
+        "leaf_script_hex": leaf1["script_hex"],
+        "control_block_hex": leaf1["control_block_hex"],
+        "sighash_hex": sighash.hex(),
+        "witness_template": ["<seller_sig64>", "<buyer_sig64>", "<leaf_script>", "<control_block>"],
+    }
+
+
+def verify_spillman_buyer_sig(
+    state_tx: Dict[str, Any],
+    buyer_xonly: str | bytes,
+    buyer_sig64: str | bytes,
+) -> bool:
+    """Verify Buyer's 1-round 64-byte BIP-340 signature authorizing `state_tx` over Spillman `Leaf 1`."""
+    try:
+        pk = _xonly32_from_any(buyer_xonly, "buyer_xonly")
+        sh = _hex32(state_tx["sighash_hex"], "sighash_hex")
+        sig = bytes.fromhex(buyer_sig64) if isinstance(buyer_sig64, str) else bytes(buyer_sig64)
+    except (KeyError, ValueError, TypeError, CovenantError):
+        return False
+    return bip340_verify_xonly(pk, sh, sig)
+
+
+def verify_spillman_channel(
+    compiled: Dict[str, Any],
+    *,
+    fork_rules: Optional[Dict[str, Any]] = None,
+    height: int = 1,
+) -> Dict[str, Any]:
+    """Cryptographically and structurally verify a compiled Taproot Spillman channel."""
+    if not isinstance(compiled, dict) or compiled.get("profile") != "spillman_channel":
+        return {
+            "ok": False,
+            "checks": [{"check": "spillman_profile", "ok": False, "detail": "expected profile='spillman_channel'"}],
+            "errors": ["spillman_profile: expected profile='spillman_channel'"],
+        }
+    return verify_covenant(compiled, fork_rules=fork_rules, height=height)
+
+
 # ------------------------------------------------------------------ Unified Dispatcher & Verifier
 def compile_covenant(
     family: str,
@@ -2518,20 +4326,31 @@ def compile_covenant(
     fork_rules: Optional[Dict[str, Any]] = None,
     height: int = 1,
 ) -> Dict[str, Any]:
-    """Compile any of the 5 covenant families from a params dict, enforcing fork opcode compatibility."""
+    """Compile any of the 6 covenant families from a params dict, enforcing fork opcode compatibility."""
     if not isinstance(params, dict):
         raise CovenantError("params must be a dict")
     raw_fam = str(family or "").strip().lower()
     fam = _normalize_family(raw_fam)
 
     if fam == "bonds_and_vouches":
-        kind = str(params.get("kind") or ("vouch" if raw_fam in ("vouch", "vouches") or ("voucher_xonly" in params and "target_xonly" in params) else "bond")).strip().lower()
+        default_kind = (
+            "verifier_bond"
+            if raw_fam == "verifier_bond"
+            else (
+                "vouch"
+                if raw_fam in ("vouch", "vouches") or ("voucher_xonly" in params and "target_xonly" in params)
+                else "bond"
+            )
+        )
+        kind = str(params.get("kind") or default_kind).strip().lower()
         p = {k: v for k, v in params.items() if k != "kind"}
         if kind == "vouch":
             return compile_vouch(fork_rules=fork_rules, height=height, **p)
+        if kind == "verifier_bond":
+            return compile_verifier_bond(fork_rules=fork_rules, height=height, **p)
         if kind == "bond":
             return compile_bond(fork_rules=fork_rules, height=height, **p)
-        raise CovenantError(f"bonds_and_vouches kind must be 'bond' or 'vouch', got {kind!r}")
+        raise CovenantError(f"bonds_and_vouches kind must be 'bond', 'vouch', or 'verifier_bond', got {kind!r}")
 
     if fam == "launches":
         if "descriptor" in params:
@@ -2547,6 +4366,21 @@ def compile_covenant(
 
     if fam == "pegs":
         return compile_peg(fork_rules=fork_rules, height=height, **params)
+
+    if fam == "work_escrow":
+        p = dict(params)
+        if raw_fam in ("spillman", "spillman_channel"):
+            p.pop("profile", None)
+            p.pop("kind", None)
+            return compile_spillman_channel(fork_rules=fork_rules, height=height, **p)
+        if raw_fam == "work_escrow_mech":
+            p.pop("profile", None)
+            return compile_work_escrow_mech(fork_rules=fork_rules, height=height, **p)
+        if raw_fam == "work_escrow_dispute":
+            p.pop("profile", None)
+            return compile_work_escrow_dispute(fork_rules=fork_rules, height=height, **p)
+        prof = str(p.pop("profile", p.pop("kind", "work_escrow_dispute"))).strip().lower()
+        return compile_work_escrow(profile=prof, fork_rules=fork_rules, height=height, **p)
 
     raise CovenantError(f"unsupported covenant family: {family!r}")
 
@@ -2610,13 +4444,30 @@ def verify_covenant(
         note("stage2_taproot_tree", not s2_errs, "stage2 unbonding tree verified" if not s2_errs else "; ".join(s2_errs))
         s1_leaf_list = compiled.get("leaves") or []
         s2_leaf_list = (s2.get("leaves") or []) if isinstance(s2, dict) else []
-        exact_bond_leaves = (
-            len(s1_leaf_list) == 3
-            and [lf.get("name") for lf in s1_leaf_list] == ["unbond", "equiv", "lie"]
-            and len(s2_leaf_list) == 3
-            and [lf.get("name") for lf in s2_leaf_list] == ["withdraw", "equiv", "lie"]
-        )
-        note("exact_bond_leaves", exact_bond_leaves, "stage1 has exact 3 leaves [unbond, equiv, lie] and stage2 has exact 3 leaves [withdraw, equiv, lie]")
+        is_v2_verifier = compiled.get("kind") == "verifier_bond" or compiled.get("bond_version") == 2
+        if is_v2_verifier:
+            exact_bond_leaves = (
+                compiled.get("kind") == "verifier_bond"
+                and compiled.get("bond_version") == 2
+                and compiled.get("has_rule_equiv") is True
+                and len(s1_leaf_list) == 4
+                and [lf.get("name") for lf in s1_leaf_list] == ["unbond", "equiv", "lie", "rule_equiv"]
+                and len(s2_leaf_list) == 4
+                and [lf.get("name") for lf in s2_leaf_list] == ["withdraw", "equiv", "lie", "rule_equiv"]
+            )
+            note(
+                "exact_bond_leaves",
+                exact_bond_leaves,
+                "v2 verifier_bond stage1 has exact 4 leaves [unbond, equiv, lie, rule_equiv] and stage2 has exact 4 leaves [withdraw, equiv, lie, rule_equiv]",
+            )
+        else:
+            exact_bond_leaves = (
+                len(s1_leaf_list) == 3
+                and [lf.get("name") for lf in s1_leaf_list] == ["unbond", "equiv", "lie"]
+                and len(s2_leaf_list) == 3
+                and [lf.get("name") for lf in s2_leaf_list] == ["withdraw", "equiv", "lie"]
+            )
+            note("exact_bond_leaves", exact_bond_leaves, "stage1 has exact 3 leaves [unbond, equiv, lie] and stage2 has exact 3 leaves [withdraw, equiv, lie]")
         bp = compiled.get("burn_policy") or {}
         burn_spk = bytes.fromhex(str(bp.get("burn_script_pubkey", ""))) if bp.get("burn_script_pubkey") else b""
         unspendable = (
@@ -2634,13 +4485,17 @@ def verify_covenant(
                 amt = _require_strict_int(compiled["amount_sats"], "amount_sats")
                 fee = _require_strict_int(compiled["fee_sats"], "fee_sats")
                 delay = _require_strict_int(compiled["delay_blocks"], "delay_blocks")
+                min_req_d = MIN_VERIFIER_BOND_DELAY if is_v2_verifier else MIN_BOND_DELAY
                 bounds_ok = (
                     amt >= MIN_BOND_SATS
                     and fee == DEFAULT_BOND_FEE
                     and amt > 2 * fee
-                    and MIN_BOND_DELAY <= delay <= MAX_BOND_DELAY
+                    and min_req_d <= delay <= MAX_BOND_DELAY
                 )
-                note("bond_fee_and_bounds", bounds_ok, f"amount={amt}>={MIN_BOND_SATS}, fixed fee={fee}=={DEFAULT_BOND_FEE}, delay={delay} in [{MIN_BOND_DELAY},{MAX_BOND_DELAY}]")
+                if is_v2_verifier:
+                    min_d_field = _require_strict_int(compiled.get("min_delay_blocks", 0), "min_delay_blocks")
+                    bounds_ok = bounds_ok and min_d_field >= MIN_VERIFIER_BOND_DELAY and delay >= min_d_field
+                note("bond_fee_and_bounds", bounds_ok, f"amount={amt}>={MIN_BOND_SATS}, fixed fee={fee}=={DEFAULT_BOND_FEE}, delay={delay} in [{min_req_d},{MAX_BOND_DELAY}]")
                 want_t1 = compute_ctv_hash(outputs=[(burn_spk, amt - fee)], sequences=[DEFAULT_SEQ], input_index=0)
                 want_t2 = compute_ctv_hash(outputs=[(burn_spk, amt - 2 * fee)], sequences=[DEFAULT_SEQ], input_index=0)
                 want_unbond = compute_ctv_hash(outputs=[(bytes.fromhex(str(s2["script_pubkey"])), amt - fee)], sequences=[DEFAULT_SEQ], input_index=0)
@@ -2651,6 +4506,20 @@ def verify_covenant(
                     and bp.get("stage1_burn_sats") == amt - fee
                     and bp.get("stage2_burn_sats") == amt - 2 * fee
                 )
+                if is_v2_verifier:
+                    s1_btc = sats_to_btc_str(amt - fee)
+                    s2_btc = sats_to_btc_str(amt - 2 * fee)
+                    ctv_ok = (
+                        ctv_ok
+                        and bp.get("maxburnamount_sats") == amt - fee
+                        and bp.get("maxburnamount_btc") == s1_btc
+                        and bp.get("stage1_maxburnamount_sats") == amt - fee
+                        and bp.get("stage1_maxburnamount_btc") == s1_btc
+                        and bp.get("stage2_maxburnamount_sats") == amt - 2 * fee
+                        and bp.get("stage2_maxburnamount_btc") == s2_btc
+                        and (bp.get("rpc_sendrawtransaction_args_stage1") or {}).get("maxburnamount") == s1_btc
+                        and (bp.get("rpc_sendrawtransaction_args_stage2") or {}).get("maxburnamount") == s2_btc
+                    )
                 note("burn_ctv_hashes", ctv_ok, "stage1 & stage2 CTV hashes commit strictly to OP_RETURN burn output")
                 s1_leaves = {lf["name"]: lf["script_hex"] for lf in s1_leaf_list}
                 s2_leaves = {lf["name"]: lf["script_hex"] for lf in s2_leaf_list}
@@ -2663,6 +4532,25 @@ def verify_covenant(
                     and s2_leaves.get("equiv") == _equiv_script(pid_b, want_t2).hex()
                     and s2_leaves.get("lie") == _lie_script(pid_b, want_t2).hex()
                 )
+                if is_v2_verifier:
+                    s1_re_leaf = next((lf for lf in s1_leaf_list if lf.get("name") == "rule_equiv"), {})
+                    s2_re_leaf = next((lf for lf in s2_leaf_list if lf.get("name") == "rule_equiv"), {})
+                    scripts_ok = (
+                        scripts_ok
+                        and s1_leaves.get("rule_equiv") == _rule_equiv_script(pid_b, want_t1).hex()
+                        and s2_leaves.get("rule_equiv") == _rule_equiv_script(pid_b, want_t2).hex()
+                        and s1_re_leaf.get("maxburnamount_sats") == amt - fee
+                        and s1_re_leaf.get("maxburnamount_btc") == sats_to_btc_str(amt - fee)
+                        and s2_re_leaf.get("maxburnamount_sats") == amt - 2 * fee
+                        and s2_re_leaf.get("maxburnamount_btc") == sats_to_btc_str(amt - 2 * fee)
+                    )
+                    req_v2_ops = {
+                        "OP_TAPROOT", "OP_CAT", "OP_CSFS", "OP_CTV", "OP_CSV",
+                        "OP_SHA256", "OP_RETURN", "OP_CHECKSIG", "OP_CHECKSIGVERIFY",
+                        "OP_SIZE", "OP_EQUALVERIFY", "OP_DUP", "OP_TOALTSTACK", "OP_FROMALTSTACK",
+                    }
+                    got_ops = {normalize_opcode(op) for op in (compiled.get("required_opcodes") or [])}
+                    note("v2_required_opcodes", req_v2_ops.issubset(got_ops), "required_opcodes declares all v2 verifier bond opcodes")
                 note("burn_leaf_scripts", scripts_ok, "all stage1 & stage2 scripts match exact OP_CSFS+OP_CTV burn-only templates")
             except Exception as e:
                 note("burn_leaf_scripts", False, f"bond script verification failed: {e}")
@@ -2933,6 +4821,489 @@ def verify_covenant(
             note("peg_anchor_bound_csfs_ctv", mint_ok and redeem_ok and refund_ok, "mint/redeem OP_CSFS+OP_CTV bound to BTC+QWEN anchors + OP_CSV timeout refund")
         except Exception as e:
             note("peg_invariants", False, f"peg verification error: {e}")
+
+    elif fam == "work_escrow":
+        prof = str(compiled.get("profile", "")).strip().lower()
+        note(
+            "work_escrow_profile",
+            prof in ("work_escrow_mech", "work_escrow_dispute", "spillman_channel"),
+            f"profile={prof}",
+        )
+        if prof == "work_escrow_mech":
+            try:
+                p_buyer = _xonly32_from_any(compiled["buyer_xonly"], "buyer_xonly")
+                p_seller = _xonly32_from_any(compiled["seller_xonly"], "seller_xonly")
+                h_exp = _hex32(compiled["expected_hash"], "expected_hash")
+                amt = _require_strict_int(compiled["amount_sats"], "amount_sats")
+                td = _require_strict_int(compiled["t_deliver"], "t_deliver")
+                sk = str(compiled.get("scope_kind", "")).strip().lower()
+                note("mech_scope_boundary", sk in WORK_ESCROW_MECH_SCOPE_KINDS, f"scope_kind={sk!r} in {sorted(WORK_ESCROW_MECH_SCOPE_KINDS)}")
+                note("mech_distinct_parties", p_buyer != p_seller and amt >= WORK_ESCROW_FEE_1 and 1 <= td <= 0xFFFF and compiled.get("zero_arbiter") is True, "distinct buyer/seller, valid amount & timelock, zero arbiter")
+                want_int = musig2_keyagg_2of2(p_buyer, p_seller)[0].to_bytes(32, "big").hex()
+                note("musig2_internal_key", compiled.get("internal_xonly") == want_int, "internal key == MuSig2(buyer, seller)")
+                ml = compiled.get("leaves") or []
+                exact_ml = (
+                    len(ml) == 2
+                    and [lf.get("name") for lf in ml] == ["mech_claim", "buyer_timeout_refund"]
+                    and compiled.get("leaf0_mech_claim") == ml[0]
+                    and compiled.get("leaf1_timeout_refund") == ml[1]
+                )
+                note("exact_mech_leaves", exact_ml, "Profile 1 has exact 2 leaves [mech_claim, buyer_timeout_refund]")
+                sc_ok = (
+                    exact_ml
+                    and ml[0].get("script_hex") == _leaf_work_mech_claim(h_exp, p_seller).hex()
+                    and ml[1].get("script_hex") == _leaf_csv_p2pk(td, p_buyer).hex()
+                )
+                note("mech_leaf_scripts", sc_ok, "Leaf 0 hashlock+seller checksig and Leaf 1 CSV buyer refund match exact scripts")
+                got_ops = {normalize_opcode(op) for op in (compiled.get("required_opcodes") or [])}
+                req_m_ops = {"OP_TAPROOT", "OP_SHA256", "OP_SIZE", "OP_EQUALVERIFY", "OP_CSV", "OP_DROP", "OP_CHECKSIG"}
+                note("mech_required_opcodes", req_m_ops.issubset(got_ops), "required_opcodes covers all standard Taproot mech opcodes")
+            except Exception as e:
+                note("mech_invariants", False, f"work_escrow_mech verification error: {e}")
+
+        elif prof == "work_escrow_dispute":
+            try:
+                p_buyer = _xonly32_from_any(compiled["buyer_xonly"], "buyer_xonly")
+                p_seller = _xonly32_from_any(compiled["seller_xonly"], "seller_xonly")
+                spec_h = _hex32(compiled["spec_hash"], "spec_hash")
+                salt_b = _hex32(compiled["salt"], "salt")
+                want_jid = compute_job_id(p_buyer, p_seller, spec_h, salt_b)
+                note("job_id_commitment", compiled.get("job_id") == want_jid.hex(), "job_id matches SHA256(qwm/job/v1 || P_b || P_s || spec || salt)")
+
+                v_list_raw = compiled.get("verifier_xonlys") or []
+                verifiers = [_xonly32_from_any(v, f"verifier[{i}]") for i, v in enumerate(v_list_raw)]
+                n = len(verifiers)
+                t = _require_strict_int(compiled["threshold"], "threshold")
+                parties_ok = (
+                    p_buyer != p_seller
+                    and n >= 1
+                    and len(set(verifiers)) == n
+                    and p_buyer not in verifiers
+                    and p_seller not in verifiers
+                    and 1 <= t <= n
+                    and math.comb(n, t) <= MAX_VERIFIER_SUBSET_LEAVES
+                    and compiled.get("committee_size") == n
+                    and compiled.get("subset_count") == math.comb(n, t)
+                )
+                note("committee_and_parties", parties_ok, f"distinct buyer, seller, and {n} verifiers with threshold {t}")
+
+                V = _require_strict_int(compiled["value_sats"], "value_sats")
+                B_s = _require_strict_int(compiled["seller_bond_sats"], "seller_bond_sats")
+                B_b = _require_strict_int(compiled["buyer_bond_sats"], "buyer_bond_sats")
+                F_arb = _require_strict_int(compiled["arb_fee_sats"], "arb_fee_sats")
+                f_signer = _require_strict_int(compiled["signer_fee_sats"], "signer_fee_sats")
+                A = _require_strict_int(compiled["anchor_sats"], "anchor_sats")
+                f1 = _require_strict_int(compiled["fee_1"], "fee_1")
+                f3 = _require_strict_int(compiled["fee_3"], "fee_3")
+                td = _require_strict_int(compiled["t_deliver"], "t_deliver")
+                tc = _require_strict_int(compiled["t_challenge"], "t_challenge")
+                tdisp = _require_strict_int(compiled["t_dispute"], "t_dispute")
+                sm = _require_strict_int(compiled["safety_margin"], "safety_margin")
+
+                floors_ok = (
+                    A == WORK_ESCROW_ANCHOR_SATS
+                    and f1 == WORK_ESCROW_FEE_1
+                    and f3 == WORK_ESCROW_FEE_3
+                    and V >= WORK_ESCROW_MIN_V_SATS
+                    and F_arb > 0
+                    and (F_arb % t) == 0
+                    and f_signer == F_arb // t
+                    and f_signer >= A
+                    and B_s >= F_arb + f1 + A + f3 + WORK_ESCROW_MIN_BURN_BUFFER
+                    and B_b >= F_arb + f1 + f3 + WORK_ESCROW_MIN_BURN_BUFFER
+                    and 1 <= td <= 0xFFFF
+                    and 2 <= tc <= 0xFFFF
+                    and 2 <= tdisp <= 0xFFFF
+                    and sm >= 0
+                    and compiled.get("min_verifier_bond_delay") == td + tc + tdisp + sm
+                )
+                note("dispute_constants_and_floors", floors_ok, "A=330, fee_1=1000, fee_3=1500, collateral floors, and timelocks verified")
+
+                V_1 = V + B_s
+                S_net = B_s - f1 - A
+                V_2 = V + S_net
+                V_3 = V_2 + B_b
+                vals_ok = (
+                    compiled.get("v1_funded_sats") == V_1
+                    and compiled.get("s_net_sats") == S_net
+                    and compiled.get("v2_claimed_sats") == V_2
+                    and compiled.get("v3_dispute_sats") == V_3
+                    and compiled.get("conservation_drift_sats") == 0
+                )
+                note("stage_values_conservation", vals_ok, "V_1, S_net, V_2, V_3 match exact 0-drift equations")
+
+                want_int = musig2_keyagg_2of2(p_buyer, p_seller)[0].to_bytes(32, "big").hex()
+                s1 = compiled.get("stage1") or {}
+                s2 = compiled.get("stage2") or {}
+                s3 = compiled.get("stage3") or {}
+                s1_cons = (
+                    isinstance(s1, dict)
+                    and s1.get("script_pubkey") == compiled.get("script_pubkey")
+                    and s1.get("merkle_root") == compiled.get("merkle_root")
+                    and s1.get("leaves") == compiled.get("leaves")
+                    and s1.get("internal_xonly") == want_int
+                    and s1.get("value_sats") == V_1
+                )
+                note("stage1_tree_and_key", s1_cons, "Stage 1 U_FUNDED matches top-level tree and MuSig2(buyer, seller)")
+
+                s2_errs = verify_taproot_tree(s2) if isinstance(s2, dict) else ["missing stage2"]
+                s3_errs = verify_taproot_tree(s3) if isinstance(s3, dict) else ["missing stage3"]
+                note(
+                    "stage2_taproot_tree",
+                    not s2_errs and s2.get("internal_xonly") == want_int and s2.get("value_sats") == V_2,
+                    "Stage 2 U_CLAIMED Taproot tree verified" if not s2_errs else "; ".join(s2_errs),
+                )
+                note(
+                    "stage3_taproot_tree",
+                    not s3_errs and s3.get("internal_xonly") == want_int and s3.get("value_sats") == V_3,
+                    "Stage 3 U_DISPUTE Taproot tree verified" if not s3_errs else "; ".join(s3_errs),
+                )
+
+                # Verify every verifier 1 OP_CSV anti-pinning output tree
+                out_hrp = str(compiled.get("hrp", "bc")).strip().lower()
+                vp_list = compiled.get("verifier_payout_outputs") or []
+                vp_ok = len(vp_list) == n
+                if vp_ok:
+                    for i, (vp, vk) in enumerate(zip(vp_list, verifiers)):
+                        want_vp = build_csv1_p2tr_output(vk, hrp=out_hrp)
+                        if verify_taproot_tree(vp) or vp.get("script_pubkey") != want_vp["script_pubkey"] or vp.get("leaves") != want_vp["leaves"]:
+                            vp_ok = False
+                            break
+                note("verifier_csv1_outputs", vp_ok, "all committee payout outputs enforce P2TR(NUMS, 1 OP_CSV OP_DROP <P_vi> OP_CHECKSIG)")
+
+                # Verify exact leaf counts, scripts, CTV hashes, 0-sat drift, absent=0, and maxburnamount across ALL 3 stages
+                buyer_spk = b"\x51\x20" + p_buyer
+                seller_spk = b"\x51\x20" + p_seller
+                v_spks = [bytes.fromhex(vp["script_pubkey"]) for vp in vp_list] if vp_ok else []
+                m_s = work_rule_msg(want_jid, "S")
+                m_b = work_rule_msg(want_jid, "B")
+                note(
+                    "ruling_messages",
+                    compiled.get("ruling_msg_seller") == m_s.hex() and compiled.get("ruling_msg_buyer") == m_b.hex(),
+                    "M_S and M_B match exact 41-byte qwm/rule tags",
+                )
+
+                subsets = list(itertools.combinations(range(n), t))
+                exp_s3_names = (
+                    [f"seller_wins_{'_'.join(str(i) for i in sub)}" for sub in subsets]
+                    + [f"buyer_wins_{'_'.join(str(i) for i in sub)}" for sub in subsets]
+                    + ["escape"]
+                )
+                s1_l = s1.get("leaves") or []
+                s2_l = s2.get("leaves") or []
+                s3_l = s3.get("leaves") or []
+                exact_leaves = (
+                    [lf.get("name") for lf in s1_l] == ["claim", "timeout_refund"]
+                    and [lf.get("name") for lf in s2_l] == ["finalize", "challenge"]
+                    and [lf.get("name") for lf in s3_l] == exp_s3_names
+                )
+                note("exact_all_stage_leaves", exact_leaves, f"Stage1=2, Stage2=2, Stage3={len(exp_s3_names)} exact signer-subset leaves")
+
+                if exact_leaves and vp_ok and not s2_errs and not s3_errs:
+                    # Stage 3 verification
+                    sw_pay = V + B_s - A
+                    sw_burn = B_b - F_arb - f1 - f3
+                    bw_pay = V + B_b
+                    bw_burn = S_net - F_arb - f3
+                    esc_b = B_b - (f3 // 2)
+                    esc_s = S_net - (f3 - (f3 // 2))
+                    esc_burn = V
+                    s3_ok = True
+                    s3_map = {lf["name"]: lf for lf in s3_l}
+                    tx_tpl = compiled.get("tx_templates")
+                    expected_tpl_keys = {"TX_CLAIM", "TX_TIMEOUT_REFUND", "TX_CHALLENGE", "TX_SELLER_WINS", "TX_BUYER_WINS", "TX_ESCAPE"}
+                    expected_sub_keys = {"_".join(str(i) for i in sub) for sub in subsets}
+                    expected_claim_tpl_keys = {
+                        "leaf_name", "version", "locktime", "sequences", "input_index",
+                        "input_value_sats", "outputs", "fee_sats", "ctv_hash", "conservation_drift_sats",
+                    }
+                    expected_burn_tpl_keys = expected_claim_tpl_keys | {
+                        "burn_sats", "maxburnamount_sats", "maxburnamount_btc",
+                        "burn_note", "burn_script_pubkey", "rpc_sendrawtransaction_args",
+                    }
+                    expected_chal_tpl_keys = {
+                        "leaf_name", "version", "locktime", "sequences", "input_index",
+                        "input0_value_sats", "required_buyer_input1_min_sats",
+                        "native_segwit_inputs_required", "outputs", "fee_mode",
+                        "ctv_hash", "conservation_drift_sats",
+                    }
+                    sw_tpl_raw = tx_tpl.get("TX_SELLER_WINS") if isinstance(tx_tpl, dict) else None
+                    bw_tpl_raw = tx_tpl.get("TX_BUYER_WINS") if isinstance(tx_tpl, dict) else None
+                    tpl_keys_ok = (
+                        isinstance(tx_tpl, dict)
+                        and set(tx_tpl.keys()) == expected_tpl_keys
+                        and isinstance(sw_tpl_raw, dict)
+                        and set(sw_tpl_raw.keys()) == expected_sub_keys
+                        and isinstance(bw_tpl_raw, dict)
+                        and set(bw_tpl_raw.keys()) == expected_sub_keys
+                        and isinstance(tx_tpl.get("TX_CLAIM"), dict)
+                        and set(tx_tpl["TX_CLAIM"].keys()) == expected_claim_tpl_keys
+                        and isinstance(tx_tpl.get("TX_TIMEOUT_REFUND"), dict)
+                        and set(tx_tpl["TX_TIMEOUT_REFUND"].keys()) == expected_burn_tpl_keys
+                        and isinstance(tx_tpl.get("TX_CHALLENGE"), dict)
+                        and set(tx_tpl["TX_CHALLENGE"].keys()) == expected_chal_tpl_keys
+                        and isinstance(tx_tpl.get("TX_ESCAPE"), dict)
+                        and set(tx_tpl["TX_ESCAPE"].keys()) == expected_burn_tpl_keys
+                        and all(isinstance(v, dict) and set(v.keys()) == expected_burn_tpl_keys for v in sw_tpl_raw.values())
+                        and all(isinstance(v, dict) and set(v.keys()) == expected_burn_tpl_keys for v in bw_tpl_raw.values())
+                    )
+                    note("exact_tx_template_keys", tpl_keys_ok, "tx_templates and TX_SELLER_WINS/TX_BUYER_WINS contain exact canonical keys with zero extra spoofed entries")
+                    tx_tpl_dict = tx_tpl if isinstance(tx_tpl, dict) else {}
+                    sw_tpl_map = sw_tpl_raw if isinstance(sw_tpl_raw, dict) else {}
+                    bw_tpl_map = bw_tpl_raw if isinstance(bw_tpl_raw, dict) else {}
+
+                    def _outs_pairs(spec_list: Any) -> List[Tuple[bytes, int]]:
+                        return [(bytes.fromhex(str(o["script_pubkey"])), _require_strict_int(o["sats"], "output.sats")) for o in (spec_list or [])]
+
+                    for sub in subsets:
+                        sk_key = "_".join(str(i) for i in sub)
+                        act_pks = [verifiers[i] for i in sub]
+                        sw_outs = [(seller_spk, sw_pay)] + [(v_spks[i], f_signer) for i in sub] + [(_op_return_script(BURN_NOTE_BAD_DISPUTE), sw_burn)]
+                        want_tsw = compute_ctv_hash(outputs=sw_outs, sequences=[1], input_index=0)
+                        want_sc_sw = _leaf_work_subset_rule(m_s, act_pks, want_tsw)
+                        lf_sw = s3_map[f"seller_wins_{sk_key}"]
+                        tpl_sw = sw_tpl_map.get(sk_key) if isinstance(sw_tpl_map.get(sk_key), dict) else {}
+                        sw_btc = sats_to_btc_str(sw_burn)
+                        if (
+                            lf_sw.get("ctv_hash") != want_tsw.hex()
+                            or lf_sw.get("script_hex") != want_sc_sw.hex()
+                            or lf_sw.get("absent_payout_sats") != 0
+                            or lf_sw.get("maxburnamount_sats") != sw_burn
+                            or lf_sw.get("maxburnamount_btc") != sw_btc
+                            or (lf_sw.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != sw_btc
+                            or _outs_pairs(lf_sw.get("outputs_spec")) != sw_outs
+                            or sum(v for _, v in sw_outs) + f3 != V_3
+                            or tpl_sw.get("leaf_name") != f"seller_wins_{sk_key}"
+                            or tpl_sw.get("version") != 2
+                            or tpl_sw.get("locktime") != 0
+                            or tpl_sw.get("sequences") != [1]
+                            or tpl_sw.get("input_index") != 0
+                            or tpl_sw.get("input_value_sats") != V_3
+                            or tpl_sw.get("fee_sats") != f3
+                            or tpl_sw.get("conservation_drift_sats") != 0
+                            or tpl_sw.get("ctv_hash") != want_tsw.hex()
+                            or _outs_pairs(tpl_sw.get("outputs")) != sw_outs
+                            or tpl_sw.get("burn_sats") != sw_burn
+                            or tpl_sw.get("burn_note") != BURN_NOTE_BAD_DISPUTE.decode("ascii")
+                            or tpl_sw.get("burn_script_pubkey") != _op_return_script(BURN_NOTE_BAD_DISPUTE).hex()
+                            or tpl_sw.get("maxburnamount_sats") != sw_burn
+                            or tpl_sw.get("maxburnamount_btc") != sw_btc
+                            or (tpl_sw.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != sw_btc
+                        ):
+                            s3_ok = False
+                            break
+
+                        bw_outs = [(buyer_spk, bw_pay)] + [(v_spks[i], f_signer) for i in sub] + [(_op_return_script(BURN_NOTE_SELLER_SLASHED), bw_burn)]
+                        want_tbw = compute_ctv_hash(outputs=bw_outs, sequences=[1], input_index=0)
+                        want_sc_bw = _leaf_work_subset_rule(m_b, act_pks, want_tbw)
+                        lf_bw = s3_map[f"buyer_wins_{sk_key}"]
+                        tpl_bw = bw_tpl_map.get(sk_key) if isinstance(bw_tpl_map.get(sk_key), dict) else {}
+                        bw_btc = sats_to_btc_str(bw_burn)
+                        if (
+                            lf_bw.get("ctv_hash") != want_tbw.hex()
+                            or lf_bw.get("script_hex") != want_sc_bw.hex()
+                            or lf_bw.get("absent_payout_sats") != 0
+                            or lf_bw.get("maxburnamount_sats") != bw_burn
+                            or lf_bw.get("maxburnamount_btc") != bw_btc
+                            or (lf_bw.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != bw_btc
+                            or _outs_pairs(lf_bw.get("outputs_spec")) != bw_outs
+                            or sum(v for _, v in bw_outs) + f3 != V_3
+                            or tpl_bw.get("leaf_name") != f"buyer_wins_{sk_key}"
+                            or tpl_bw.get("version") != 2
+                            or tpl_bw.get("locktime") != 0
+                            or tpl_bw.get("sequences") != [1]
+                            or tpl_bw.get("input_index") != 0
+                            or tpl_bw.get("input_value_sats") != V_3
+                            or tpl_bw.get("fee_sats") != f3
+                            or tpl_bw.get("conservation_drift_sats") != 0
+                            or tpl_bw.get("ctv_hash") != want_tbw.hex()
+                            or _outs_pairs(tpl_bw.get("outputs")) != bw_outs
+                            or tpl_bw.get("burn_sats") != bw_burn
+                            or tpl_bw.get("burn_note") != BURN_NOTE_SELLER_SLASHED.decode("ascii")
+                            or tpl_bw.get("burn_script_pubkey") != _op_return_script(BURN_NOTE_SELLER_SLASHED).hex()
+                            or tpl_bw.get("maxburnamount_sats") != bw_burn
+                            or tpl_bw.get("maxburnamount_btc") != bw_btc
+                            or (tpl_bw.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != bw_btc
+                        ):
+                            s3_ok = False
+                            break
+
+                    esc_outs = [(buyer_spk, esc_b), (seller_spk, esc_s), (_op_return_script(BURN_NOTE_DEAD_ARB), esc_burn)]
+                    want_tesc = compute_ctv_hash(outputs=esc_outs, sequences=[tdisp], input_index=0)
+                    want_sc_esc = _leaf_csv_ctv_refund(tdisp, want_tesc)
+                    lf_esc = s3_map["escape"]
+                    tpl_esc = tx_tpl_dict.get("TX_ESCAPE") if isinstance(tx_tpl_dict.get("TX_ESCAPE"), dict) else {}
+                    esc_btc = sats_to_btc_str(esc_burn)
+                    if (
+                        lf_esc.get("ctv_hash") != want_tesc.hex()
+                        or lf_esc.get("script_hex") != want_sc_esc.hex()
+                        or lf_esc.get("maxburnamount_sats") != esc_burn
+                        or lf_esc.get("maxburnamount_btc") != esc_btc
+                        or (lf_esc.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != esc_btc
+                        or _outs_pairs(lf_esc.get("outputs_spec")) != esc_outs
+                        or sum(v for _, v in esc_outs) + f3 != V_3
+                        or tpl_esc.get("leaf_name") != "escape"
+                        or tpl_esc.get("version") != 2
+                        or tpl_esc.get("locktime") != 0
+                        or tpl_esc.get("sequences") != [tdisp]
+                        or tpl_esc.get("input_index") != 0
+                        or tpl_esc.get("input_value_sats") != V_3
+                        or tpl_esc.get("fee_sats") != f3
+                        or tpl_esc.get("conservation_drift_sats") != 0
+                        or tpl_esc.get("ctv_hash") != want_tesc.hex()
+                        or _outs_pairs(tpl_esc.get("outputs")) != esc_outs
+                        or tpl_esc.get("burn_sats") != esc_burn
+                        or tpl_esc.get("burn_note") != BURN_NOTE_DEAD_ARB.decode("ascii")
+                        or tpl_esc.get("burn_script_pubkey") != _op_return_script(BURN_NOTE_DEAD_ARB).hex()
+                        or tpl_esc.get("maxburnamount_sats") != esc_burn
+                        or tpl_esc.get("maxburnamount_btc") != esc_btc
+                        or (tpl_esc.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") != esc_btc
+                    ):
+                        s3_ok = False
+                    note("stage3_subset_scripts_and_ctv", s3_ok, "all Stage 3 signer-subset leaves, escape leaf, 0-sat drift, and maxburnamount verified")
+
+                    # Stage 2 verification
+                    u_disp_spk = bytes.fromhex(str(s3["script_pubkey"]))
+                    chal_outs = [(u_disp_spk, V_3), (buyer_spk, A)]
+                    want_tchal = compute_ctv_hash(outputs=chal_outs, sequences=[1, DEFAULT_SEQ], input_index=0)
+                    tpl_chal = tx_tpl_dict.get("TX_CHALLENGE") if isinstance(tx_tpl_dict.get("TX_CHALLENGE"), dict) else {}
+                    s2_ok = (
+                        s2_l[0].get("script_hex") == _leaf_csv_p2pk(tc, p_seller).hex()
+                        and s2_l[1].get("ctv_hash") == want_tchal.hex()
+                        and s2_l[1].get("script_hex") == _leaf_work_challenge(p_buyer, want_tchal).hex()
+                        and _outs_pairs(s2_l[1].get("outputs_spec")) == chal_outs
+                        and tpl_chal.get("leaf_name") == "challenge"
+                        and tpl_chal.get("version") == 2
+                        and tpl_chal.get("locktime") == 0
+                        and tpl_chal.get("input_index") == 0
+                        and tpl_chal.get("input0_value_sats") == V_2
+                        and tpl_chal.get("required_buyer_input1_min_sats") == B_b + A
+                        and tpl_chal.get("native_segwit_inputs_required") is True
+                        and tpl_chal.get("fee_mode") == "dynamic_input1_rbf"
+                        and tpl_chal.get("conservation_drift_sats") == 0
+                        and tpl_chal.get("ctv_hash") == want_tchal.hex()
+                        and _outs_pairs(tpl_chal.get("outputs")) == chal_outs
+                        and tpl_chal.get("sequences") == [1, DEFAULT_SEQ]
+                    )
+                    note("stage2_scripts_and_ctv", s2_ok, "Stage 2 TX_FINALIZE and 2-input TX_CHALLENGE CTV verified")
+
+                    # Stage 1 verification
+                    u_claim_spk = bytes.fromhex(str(s2["script_pubkey"]))
+                    to_burn = B_s - f1
+                    to_btc = sats_to_btc_str(to_burn)
+                    claim_outs = [(u_claim_spk, V_2), (seller_spk, A)]
+                    to_outs = [(buyer_spk, V), (_op_return_script(BURN_NOTE_TIMEOUT), to_burn)]
+                    want_tclaim = compute_ctv_hash(outputs=claim_outs, sequences=[DEFAULT_SEQ], input_index=0)
+                    want_tto = compute_ctv_hash(outputs=to_outs, sequences=[td], input_index=0)
+                    tpl_claim = tx_tpl_dict.get("TX_CLAIM") if isinstance(tx_tpl_dict.get("TX_CLAIM"), dict) else {}
+                    tpl_to = tx_tpl_dict.get("TX_TIMEOUT_REFUND") if isinstance(tx_tpl_dict.get("TX_TIMEOUT_REFUND"), dict) else {}
+                    s1_ok = (
+                        s1_l[0].get("ctv_hash") == want_tclaim.hex()
+                        and s1_l[0].get("script_hex") == _leaf_work_claim(want_jid, p_seller, want_tclaim).hex()
+                        and _outs_pairs(s1_l[0].get("outputs_spec")) == claim_outs
+                        and sum(v for _, v in claim_outs) + f1 == V_1
+                        and tpl_claim.get("leaf_name") == "claim"
+                        and tpl_claim.get("version") == 2
+                        and tpl_claim.get("locktime") == 0
+                        and tpl_claim.get("sequences") == [DEFAULT_SEQ]
+                        and tpl_claim.get("input_index") == 0
+                        and tpl_claim.get("input_value_sats") == V_1
+                        and tpl_claim.get("fee_sats") == f1
+                        and tpl_claim.get("conservation_drift_sats") == 0
+                        and tpl_claim.get("ctv_hash") == want_tclaim.hex()
+                        and _outs_pairs(tpl_claim.get("outputs")) == claim_outs
+                        and s1_l[1].get("ctv_hash") == want_tto.hex()
+                        and s1_l[1].get("script_hex") == _leaf_csv_ctv_refund(td, want_tto).hex()
+                        and _outs_pairs(s1_l[1].get("outputs_spec")) == to_outs
+                        and s1_l[1].get("maxburnamount_sats") == to_burn
+                        and s1_l[1].get("maxburnamount_btc") == to_btc
+                        and (s1_l[1].get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") == to_btc
+                        and sum(v for _, v in to_outs) + f1 == V_1
+                        and tpl_to.get("leaf_name") == "timeout_refund"
+                        and tpl_to.get("version") == 2
+                        and tpl_to.get("locktime") == 0
+                        and tpl_to.get("sequences") == [td]
+                        and tpl_to.get("input_index") == 0
+                        and tpl_to.get("input_value_sats") == V_1
+                        and tpl_to.get("fee_sats") == f1
+                        and tpl_to.get("conservation_drift_sats") == 0
+                        and tpl_to.get("ctv_hash") == want_tto.hex()
+                        and _outs_pairs(tpl_to.get("outputs")) == to_outs
+                        and tpl_to.get("burn_sats") == to_burn
+                        and tpl_to.get("burn_note") == BURN_NOTE_TIMEOUT.decode("ascii")
+                        and tpl_to.get("burn_script_pubkey") == _op_return_script(BURN_NOTE_TIMEOUT).hex()
+                        and tpl_to.get("maxburnamount_sats") == to_burn
+                        and tpl_to.get("maxburnamount_btc") == to_btc
+                        and (tpl_to.get("rpc_sendrawtransaction_args") or {}).get("maxburnamount") == to_btc
+                    )
+                    note("stage1_scripts_and_ctv", s1_ok, "Stage 1 TX_CLAIM and TX_TIMEOUT_REFUND CTV, 0-sat drift, and maxburnamount verified")
+
+                got_ops = {normalize_opcode(op) for op in (compiled.get("required_opcodes") or [])}
+                req_d_ops = {
+                    "OP_TAPROOT", "OP_CTV", "OP_CSFS", "OP_CAT", "OP_CSV",
+                    "OP_CHECKSIG", "OP_CHECKSIGVERIFY", "OP_VERIFY", "OP_RETURN",
+                    "OP_SIZE", "OP_EQUALVERIFY", "OP_SWAP", "OP_DROP",
+                }
+                note("dispute_required_opcodes", req_d_ops.issubset(got_ops), "required_opcodes covers all Inquisition v29.4 dispute opcodes")
+            except Exception as e:
+                note("dispute_invariants", False, f"work_escrow_dispute verification error: {e}")
+
+        elif prof == "spillman_channel":
+            try:
+                p_buyer = _xonly32_from_any(compiled["buyer_xonly"], "buyer_xonly")
+                p_seller = _xonly32_from_any(compiled["seller_xonly"], "seller_xonly")
+                cap = _require_strict_int(compiled["capacity_sats"], "capacity_sats")
+                step = _require_strict_int(compiled["step_sats"], "step_sats")
+                t_sess = _require_strict_int(compiled["t_session"], "t_session")
+                fee = _require_strict_int(compiled["fee_sats"], "fee_sats")
+                floor = _require_strict_int(compiled["opening_floor_sats"], "opening_floor_sats")
+                acc_dust = compiled.get("accept_dust_abandonment")
+                min_b_steps = (max(floor, SPILLMAN_DUST_FLOOR_SATS) + step - 1) // step if step > 0 else 0
+                bounds_ok = (
+                    p_buyer != p_seller
+                    and isinstance(acc_dust, bool)
+                    and 1 <= t_sess <= 0xFFFF
+                    and step > 0
+                    and fee > 0
+                    and floor >= 0
+                    and (floor >= SPILLMAN_DUST_FLOOR_SATS or acc_dust is True)
+                    and cap >= min_b_steps * step + fee
+                    and compiled.get("max_steps") == (cap - fee) // step
+                    and compiled.get("dust_floor_sats") == SPILLMAN_DUST_FLOOR_SATS
+                )
+                note("spillman_bounds_and_dust_policy", bounds_ok, "capacity, step, timelock, and opening-floor/dust policy verified")
+                want_int = musig2_keyagg_2of2(p_buyer, p_seller)[0].to_bytes(32, "big").hex()
+                note("musig2_internal_key", compiled.get("internal_xonly") == want_int, "internal key == MuSig2(buyer, seller)")
+                sl = compiled.get("leaves") or []
+                exact_sl = (
+                    len(sl) == 2
+                    and [lf.get("name") for lf in sl] == ["buyer_timeout_refund", "channel_update_close"]
+                    and compiled.get("leaf0_timeout_refund") == sl[0]
+                    and compiled.get("leaf1_update_close") == sl[1]
+                )
+                note("exact_spillman_leaves", exact_sl, "Spillman channel has exact 2 leaves [buyer_timeout_refund, channel_update_close]")
+                sc_ok = (
+                    exact_sl
+                    and sl[0].get("script_hex") == _leaf_csv_p2pk(t_sess, p_buyer).hex()
+                    and sl[1].get("script_hex") == _leaf_coop_2of2(p_buyer, p_seller).hex()
+                )
+                note("spillman_leaf_scripts", sc_ok, "Leaf 0 CSV refund and Leaf 1 1-round OP_CHECKSIGADD match exact scripts")
+                out_hrp = str(compiled.get("hrp", "bc")).strip().lower()
+                bc_out = compiled.get("buyer_change_output") or {}
+                want_bc = build_csv1_p2tr_output(p_buyer, hrp=out_hrp)
+                bc_ok = (
+                    isinstance(bc_out, dict)
+                    and not verify_taproot_tree(bc_out)
+                    and bc_out.get("script_pubkey") == want_bc["script_pubkey"]
+                    and bc_out.get("leaves") == want_bc["leaves"]
+                    and compiled.get("seller_payout_script_pubkey") == (b"\x51\x20" + p_seller).hex()
+                )
+                note("spillman_csv1_change_output", bc_ok, "Buyer change output enforces P2TR(NUMS, 1 OP_CSV OP_DROP <P_buyer> OP_CHECKSIG)")
+                got_ops = {normalize_opcode(op) for op in (compiled.get("required_opcodes") or [])}
+                req_sp_ops = {"OP_TAPROOT", "OP_CSV", "OP_DROP", "OP_CHECKSIG", "OP_CHECKSIGADD", "OP_2", "OP_EQUAL"}
+                note("spillman_required_opcodes", req_sp_ops.issubset(got_ops), "required_opcodes covers all standard Taproot Spillman opcodes")
+            except Exception as e:
+                note("spillman_invariants", False, f"spillman_channel verification error: {e}")
 
     if fork_rules is not None:
         compat = check_compatibility(compiled, fork_rules, height=height)

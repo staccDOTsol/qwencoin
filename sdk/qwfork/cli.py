@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -19,14 +20,16 @@ from . import (
     governance,
     interop,
     links,
+    mesh,
     nosync,
+    provision,
     rules,
     site,
 )
 
 
 def _print(obj: Any) -> None:
-    print(json.dumps(obj, indent=1, sort_keys=False, default=str))
+    print(json.dumps(obj, indent=1, sort_keys=False, ensure_ascii=False, default=str))
 
 
 def _write_out(path: str | None, text: str) -> None:
@@ -52,6 +55,32 @@ def _load_json_arg(raw: str) -> Any:
         return json.loads(raw)
     except ValueError as e:
         raise ValueError(f"expected JSON file path or JSON string, got {raw!r}: {e}") from None
+
+
+def _load_mesh_json_arg(raw: str) -> Any:
+    """Strictly load JCS-compliant JSON from a file path or JSON string (no floats/duplicates/surrogates)."""
+    p = Path(raw)
+    if _is_existing_file(p):
+        return mesh.jcs_loads_strict(p.read_bytes())
+    return mesh.jcs_loads_strict(raw)
+
+
+def _forbid_cli_seckeys(params: dict[str, Any]) -> None:
+    forbidden = {"seckey", "buyer_seckey", "seller_seckey", "bond_seckey", "approver_seckey"}
+    present = sorted(k for k in params if str(k).strip().lower() in forbidden)
+    if present:
+        raise mesh.MeshValidationError(f"CLI commands are unsigned-only and forbid secret-key params: {present}")
+
+
+def _validate_covenant_params(params: Any) -> dict[str, Any]:
+    if not isinstance(params, dict):
+        raise covenants.CovenantError("--params must be a JSON object")
+    reserved = sorted(k for k in params if k in ("fork_rules", "height"))
+    if reserved:
+        raise covenants.CovenantError(
+            f"--params forbids CLI-controlled keys {reserved}; use --descriptor and --height flags instead"
+        )
+    return dict(params)
 
 
 def _proposal_from_dict(d: dict[str, Any]) -> governance.Proposal:
@@ -193,9 +222,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ead.add_argument("--sha256sums", default="", help="optional SHA256SUMS path for --binary scan")
 
     # --- Shared covenant library ---
-    cp = sub.add_parser("covenant", help="shared covenant program library (bonds & vouches, launches, perps, swaps, pegs)")
+    cp = sub.add_parser("covenant", help="shared covenant program library (6 families: bonds & vouches, launches, perps, swaps, pegs, work_escrow)")
     csub = cp.add_subparsers(dest="cov_cmd", required=True)
-    csub.add_parser("list", help="list all 5 covenant families and their required opcodes")
+    csub.add_parser("list", help="list all 6 covenant families and their required opcodes")
     cc = csub.add_parser("check", help="check whether a fork activates every opcode required by a covenant family")
     cc.add_argument("family", help=f"covenant family ({', '.join(covenants.COVENANT_FAMILIES)})")
     cc.add_argument("descriptor", help="path to descriptor JSON")
@@ -210,6 +239,29 @@ def _build_parser() -> argparse.ArgumentParser:
     cv.add_argument("file", help="path to compiled covenant JSON")
     cv.add_argument("--descriptor", default="", help="optional descriptor JSON to check fork opcode compatibility")
     cv.add_argument("--height", type=int, default=1)
+    cwe = csub.add_parser("work_escrow", help="compile an unsigned Family #6 work_escrow template (Profile 1 mech or Profile 2 dispute)")
+    cwe.add_argument("--profile", choices=("work_escrow_mech", "work_escrow_dispute"), default=None, help="escrow profile (default: work_escrow_dispute or params.profile)")
+    cwe.add_argument("--params", required=True, help="JSON string or path to work_escrow params JSON")
+    cwe.add_argument("--descriptor", default="", help="optional fork descriptor JSON for opcode compatibility gating")
+    cwe.add_argument("--height", type=int, default=1)
+    cwe.add_argument("--out", default="", help="optional path to write compiled work_escrow JSON")
+    csp = csub.add_parser("spillman", help="compile an unsigned 1-round OP_CHECKSIGADD Taproot Spillman channel (and optional TX_STATE_k)")
+    csp.add_argument("--params", required=True, help="JSON string or path to Spillman channel params JSON")
+    csp.add_argument("--descriptor", default="", help="optional fork descriptor JSON for opcode compatibility gating")
+    csp.add_argument("--height", type=int, default=1)
+    csp.add_argument("--step-k", type=int, default=None, help="optional step k >= 1 to also emit unsigned TX_STATE_k")
+    csp.add_argument("--funding-txid", default="00" * 32, help="64-hex funding txid for --step-k sighash")
+    csp.add_argument("--funding-vout", type=int, default=0, help="funding output index for --step-k sighash")
+    csp.add_argument("--out", default="", help="optional path to write compiled Spillman JSON")
+    cvb = csub.add_parser("verifier_bond", help="compile an unsigned Stage-1/2 v2 Verifier Bond (delay >= 576 + rule_equiv leaf)")
+    cvb.add_argument("--params", required=True, help="JSON string or path to verifier_bond params JSON")
+    cvb.add_argument("--descriptor", default="", help="optional fork descriptor JSON for opcode compatibility gating")
+    cvb.add_argument("--height", type=int, default=1)
+    cvb.add_argument("--check-admission", action="store_true", help="also evaluate verify_verifier_bond_admission()")
+    cvb.add_argument("--job-value-sats", type=int, default=0, help="job value in sats for --check-admission exposure check")
+    cvb.add_argument("--active-escrow-total-sats", type=int, default=0, help="existing concurrent escrow total in sats for --check-admission")
+    cvb.add_argument("--subset-bond-sats", type=int, default=None, help="aggregate t-subset bond sats for --check-admission")
+    cvb.add_argument("--out", default="", help="optional path to write compiled verifier_bond JSON")
 
     # --- Interop by default ---
     ip = sub.add_parser("interop", help="interop-by-default: BTC+QWEN anchors, HTLC tiers, superchain radar, cross-fork swaps, BTC 3-fact pricing")
@@ -315,6 +367,120 @@ def _build_parser() -> argparse.ArgumentParser:
     pra.add_argument("--confirm-digest", required=True, help="exact 64-hex Proposal digest")
     pra.add_argument("--note", default="")
     pra.add_argument("--out", default="", help="optional path to write HumanApproval JSON")
+
+    # --- Capability Mesh v2 (RFC 8785 JCS, RFQ board, delegation, bounded budget, zero-trust reader) ---
+    mp = sub.add_parser("mesh", help="Capability Mesh v2: indicative RFQ asks, countersigned fill-locks, delegation, bounded budget, zero-trust read")
+    msub = mp.add_subparsers(dest="mesh_cmd", required=True)
+
+    ma = msub.add_parser("ask", help="build an unsigned, strictly indicative cap.ask (BTC unit of account, 3-fact separated)")
+    ma.add_argument("--params", default="", help="optional strict JCS JSON string or file of cap.ask fields")
+    ma.add_argument("--seller-pubkey", default="", help="64-hex on-curve BIP-340 x-only seller pubkey")
+    ma.add_argument("--cap-id", default="", help="capability identifier")
+    ma.add_argument("--tier", choices=mesh.MESH_TIERS, default="", help="capability verification tier")
+    ma.add_argument("--spec-hash", default="", help="64-hex deterministic spec digest")
+    ma.add_argument("--price-btc-sats", type=int, default=None, help="indicative price in integer BTC sats")
+    ma.add_argument("--ttl-secs", type=int, default=None, help="indicative quote TTL in integer seconds")
+    ma.add_argument("--route-fact", default="", help="strict JCS JSON string or file for RouteFact")
+    ma.add_argument("--counterparty-fact", default="", help="strict JCS JSON string or file for CounterpartyFact")
+    ma.add_argument("--created-at", type=int, default=None, help="optional uint64 unix timestamp")
+    ma.add_argument("--notes", default=None, help="optional NFC UTF-8 notes")
+    ma.add_argument("--out", default="", help="optional path to write canonical cap.ask JSON")
+
+    mfl = msub.add_parser("fill-lock", help="build an unsigned 2-step RFQ cap.fill_lock awaiting buyer+seller countersignatures")
+    mfl.add_argument("--params", default="", help="optional strict JCS JSON string or file of cap.fill_lock fields")
+    mfl.add_argument("--job-id", default="", help="64-hex deterministic job_id")
+    mfl.add_argument("--ask-id", default="", help="64-hex ask_id from indicative cap.ask")
+    mfl.add_argument("--cap-id", default="", help="capability identifier")
+    mfl.add_argument("--spec-hash", default="", help="64-hex deterministic spec digest")
+    mfl.add_argument("--input-hash", default="", help="64-hex input digest")
+    mfl.add_argument("--price-btc-sats", type=int, default=None, help="agreed price in integer BTC sats")
+    mfl.add_argument("--route-fact", default="", help="strict JCS JSON string or file for RouteFact")
+    mfl.add_argument("--buyer-pubkey", default="", help="64-hex on-curve BIP-340 x-only buyer pubkey")
+    mfl.add_argument("--seller-pubkey", default="", help="64-hex on-curve BIP-340 x-only seller pubkey")
+    mfl.add_argument("--seller-bond-sats", type=int, default=None, help="seller bond in integer sats")
+    mfl.add_argument("--buyer-bond-sats", type=int, default=None, help="buyer dispute bond in integer sats")
+    mfl.add_argument("--expiry-height", type=int, default=None, help="funding expiry block height")
+    mfl.add_argument("--escrow-spk-hash", default="", help="64-hex SHA-256 of agreed escrow scriptPubKey")
+    mfl.add_argument("--out", default="", help="optional path to write canonical cap.fill_lock JSON")
+
+    mv = msub.add_parser("verify", help="verify a signed mesh board message (cap.ask|cap.fill_lock|cap.receipt|cap.dispute) or qwm/delegate/v1 cert offline")
+    mv.add_argument("source", help="strict JCS JSON string or path to signed mesh message or delegation cert")
+    mv.add_argument("--now-ts", type=int, default=None, help="optional unix timestamp for cap.ask expiry check")
+    mv.add_argument("--current-height", type=int, default=None, help="optional block height for fill-lock or delegation expiry check")
+    mv.add_argument("--action-channel", default="", help="action channel scope (required when verifying a qwm/delegate/v1 cert)")
+    mv.add_argument("--cap-id", default="", help="capability id (required when verifying a qwm/delegate/v1 cert)")
+    mv.add_argument("--amount-sats", type=int, default=None, help="spend amount in sats (required when verifying a qwm/delegate/v1 cert)")
+    mv.add_argument("--clearnet-key", action="append", default=[], help="known clearnet session pubkey for Tor isolation check (repeatable)")
+
+    md = msub.add_parser("delegate", help="build an unsigned qwm/delegate/v1 delegation cert or --verify a signed cert (enforces Tor isolation)")
+    md.add_argument("--params", default="", help="optional strict JCS JSON string or file of delegation fields")
+    md.add_argument("--verify", default="", help="optional strict JCS JSON string or file of a signed delegation cert to verify")
+    md.add_argument("--k-bond", default="", help="64-hex cold K_bond x-only pubkey")
+    md.add_argument("--k-session", default="", help="64-hex isolated K_session x-only pubkey")
+    md.add_argument("--channel-scope", default="", help="channel scope (e.g. http_pages, tor_v3)")
+    md.add_argument("--cap", action="append", default=[], help="allowlisted capability id (repeatable)")
+    md.add_argument("--max-sats", type=int, default=None, help="maximum BTC sats authorized for this session key")
+    md.add_argument("--expiry-height", type=int, default=None, help="delegation expiry block height")
+    md.add_argument("--clearnet-key", action="append", default=[], help="known clearnet session pubkey for Tor isolation check (repeatable)")
+    md.add_argument("--action-channel", default="", help="action channel scope for --verify")
+    md.add_argument("--cap-id", default="", help="capability id for --verify")
+    md.add_argument("--amount-sats", type=int, default=None, help="amount in sats for --verify")
+    md.add_argument("--current-height", type=int, default=None, help="block height for --verify")
+    md.add_argument("--out", default="", help="optional path to write unsigned delegation cert JSON")
+
+    mb = msub.add_parser("budget", help="create/inspect a human-governed bounded SessionBudget (mining/host/child spawning forbidden)")
+    mb.add_argument("--params", default="", help="optional strict JCS JSON string or file of SessionBudget params")
+    mb.add_argument("--approver", default="", help="explicit human approver identifier (non-human names rejected)")
+    mb.add_argument("--max-btc-sats", type=int, default=None, help="hard per-epoch BTC sat cap")
+    mb.add_argument("--cap", action="append", default=[], help="allowlisted capability id (repeatable)")
+    mb.add_argument("--counterparty", action="append", default=[], help="allowlisted 64-hex counterparty pubkey (repeatable)")
+    mb.add_argument("--expiry-height", type=int, default=None, help="budget expiry block height")
+    mb.add_argument("--note", default="", help="optional audit note")
+    mb.add_argument("--test-spend-sats", type=int, default=None, help="optional dry-run spend amount to check via authorize_spend()")
+    mb.add_argument("--test-cap", default="", help="capability id for --test-spend-sats")
+    mb.add_argument("--test-counterparty", default="", help="counterparty pubkey for --test-spend-sats")
+    mb.add_argument("--current-height", type=int, default=0, help="block height for --test-spend-sats")
+    mb.add_argument("--action", default="micro_settle", help="budget spend action for --test-spend-sats")
+    mb.add_argument("--revoke", default="", help="optional reason to immediately revoke the budget")
+    mb.add_argument("--out", default="", help="optional path to write SessionBudget JSON")
+
+    mr = msub.add_parser("read", help="zero-trust read & verify mesh board messages from an untrusted pages/feed server")
+    mr.add_argument("--site", default="", help="override pages base URL")
+    mr.add_argument("--path", default="/graph/feed.json", help="board/feed HTTP path (default: /graph/feed.json)")
+    mr.add_argument("--now-ts", type=int, default=None, help="optional unix timestamp for cap.ask expiry checks")
+    mr.add_argument("--current-height", type=int, default=None, help="optional block height for cap.fill_lock expiry checks")
+    mr.add_argument("--allow-partial", action="store_true", help="return verified + rejected items instead of failing closed on first invalid item")
+
+    # --- M3 Human-Governed Node Provisioning ("Birth v2") ---
+    pv = sub.add_parser("provision", help="human-governed node provisioning (fail-closed defaults, binary/PCR check, local 0o600 keys, run/STOP kill-switch)")
+    pvsub = pv.add_subparsers(dest="prov_cmd", required=True)
+
+    pvi = pvsub.add_parser("init", help="provision a fail-closed, human-governed node directory on owned local hardware")
+    pvi.add_argument("descriptor", help="path to Fork Descriptor v2 or legacy launches/*.json file")
+    pvi.add_argument("--out", required=True, help="output directory for the provisioned node bundle")
+    pvi.add_argument("--operator", required=True, help="explicit human operator identifier (non-human names rejected)")
+    pvi.add_argument("--binary", default="", help="optional path to built node binary to verify with enforce.scan_binary()")
+    pvi.add_argument("--binary-manifest", default="", help="optional path to expected delta manifest JSON for --binary")
+    pvi.add_argument("--binary-sha256sums", default="", help="optional path to SHA256SUMS for --binary")
+    pvi.add_argument("--weight", action="append", default=[], help="path to weight/circuit artifact for deterministic PCR verification (repeatable)")
+    pvi.add_argument("--expected-pcr", default="", help="optional expected 64-hex PCR digest over --weight files")
+    pvi.add_argument("--allow-unscanned-offline", action="store_true", help="allow offline provisioning when neither --binary nor --weight is provided (records binary_scanned=False)")
+    pvi.add_argument("--remote-untrusted-host", action="store_true", help="declare untrusted remote host target (always refused fail-closed)")
+    pvi.add_argument("--channel-scope", default="http_pages", help="channel scope for delegated session key (default: http_pages)")
+    pvi.add_argument("--cap", action="append", default=[], help="allowlisted capability id for delegation cert (repeatable)")
+    pvi.add_argument("--max-sats", type=int, default=10_000, help="delegation cap in integer BTC sats (default: 10000)")
+    pvi.add_argument("--expiry-height", type=int, default=100_000, help="delegation expiry block height (default: 100000)")
+    pvi.add_argument("--overwrite-keys", action="store_true", help="explicitly permit overwriting existing keys/k_bond.key & keys/k_session.key")
+
+    pvv = pvsub.add_parser("verify", help="verify SHA256SUMS, MANIFEST.json, fail-closed policy, 0o600 keys, and zero secret leaks in a provisioned node")
+    pvv.add_argument("node_dir", help="path to provisioned node directory")
+
+    pvs = pvsub.add_parser("stop", help="trigger clean walk-away kill-switch (writes run/STOP atomically; never spawns or migrates)")
+    pvs.add_argument("node_dir", help="path to provisioned node directory")
+    pvs.add_argument("--reason", default="operator_stop", help="human-readable stop reason recorded in run/STOP")
+
+    pvst = pvsub.add_parser("status", help="inspect verification, fail-closed policy, pubkeys, and run/STOP state of a provisioned node")
+    pvst.add_argument("node_dir", help="path to provisioned node directory")
 
     return ap
 
@@ -482,16 +648,17 @@ def main(argv=None) -> int:
                 _print(res)
                 return 0 if res["compatible"] else 1
             elif a.cov_cmd == "compile":
-                params = _load_json_arg(a.params) if a.params else {}
-                if not isinstance(params, dict):
-                    raise ValueError("--params must be a JSON object")
+                params = _validate_covenant_params(_load_json_arg(a.params) if a.params else {})
                 fork_rules = None
                 if a.descriptor:
                     desc = rules.load_descriptor(a.descriptor)
                     fork_rules = rules.parse_rules(desc)
                     if a.family in ("launches", "launch", "pegs", "peg") and "descriptor" not in params:
                         params["descriptor"] = desc
-                res = covenants.compile_covenant(a.family, params, fork_rules=fork_rules, height=a.height)
+                try:
+                    res = covenants.compile_covenant(a.family, params, fork_rules=fork_rules, height=a.height)
+                except TypeError as e:
+                    raise covenants.CovenantError(f"covenant compile: {e}") from None
                 if a.out:
                     _write_out(a.out, json.dumps(res, indent=2, sort_keys=True) + "\n")
                 _print(res)
@@ -501,6 +668,57 @@ def main(argv=None) -> int:
                 res = covenants.verify_covenant(compiled, fork_rules=fork_rules, height=a.height)
                 _print(res)
                 return 0 if res["ok"] else 1
+            elif a.cov_cmd == "work_escrow":
+                params = _validate_covenant_params(_load_json_arg(a.params))
+                prof = a.profile or str(params.pop("profile", "work_escrow_dispute"))
+                params.pop("profile", None)
+                fork_rules = rules.parse_rules(rules.load_descriptor(a.descriptor)) if a.descriptor else None
+                try:
+                    res = covenants.compile_work_escrow(profile=prof, fork_rules=fork_rules, height=a.height, **params)
+                except TypeError as e:
+                    raise covenants.CovenantError(f"covenant work_escrow: {e}") from None
+                if a.out:
+                    _write_out(a.out, json.dumps(res, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+                _print(res)
+            elif a.cov_cmd == "spillman":
+                params = _validate_covenant_params(_load_json_arg(a.params))
+                fork_rules = rules.parse_rules(rules.load_descriptor(a.descriptor)) if a.descriptor else None
+                try:
+                    ch = covenants.compile_spillman_channel(fork_rules=fork_rules, height=a.height, **params)
+                except TypeError as e:
+                    raise covenants.CovenantError(f"covenant spillman: {e}") from None
+                if a.step_k is not None:
+                    stx = covenants.build_spillman_state_tx(
+                        ch,
+                        step_k=a.step_k,
+                        funding_txid=a.funding_txid,
+                        funding_vout=a.funding_vout,
+                    )
+                    out_obj: Any = {"channel": ch, "state_tx": stx}
+                else:
+                    out_obj = ch
+                if a.out:
+                    _write_out(a.out, json.dumps(out_obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+                _print(out_obj)
+            elif a.cov_cmd == "verifier_bond":
+                params = _validate_covenant_params(_load_json_arg(a.params))
+                fork_rules = rules.parse_rules(rules.load_descriptor(a.descriptor)) if a.descriptor else None
+                try:
+                    bond = covenants.compile_verifier_bond(fork_rules=fork_rules, height=a.height, **params)
+                except TypeError as e:
+                    raise covenants.CovenantError(f"covenant verifier_bond: {e}") from None
+                if a.out:
+                    _write_out(a.out, json.dumps(bond, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+                if a.check_admission:
+                    adm = covenants.verify_verifier_bond_admission(
+                        bond,
+                        job_value_sats=a.job_value_sats,
+                        active_escrow_total_sats=a.active_escrow_total_sats,
+                        subset_bond_sats=a.subset_bond_sats,
+                    )
+                    _print({"bond": bond, "admission": adm})
+                    return 0 if adm["admitted"] else 1
+                _print(bond)
 
         elif a.cmd == "interop":
             if a.interop_cmd == "anchors":
@@ -683,6 +901,271 @@ def main(argv=None) -> int:
                     _write_out(a.out, json.dumps(out, indent=2, sort_keys=True) + "\n")
                 _print(out)
 
+        elif a.cmd == "mesh":
+            if a.mesh_cmd == "ask":
+                params = _load_mesh_json_arg(a.params) if a.params else {}
+                if not isinstance(params, dict):
+                    raise mesh.MeshValidationError("--params must be a JSON object")
+                params = dict(params)
+                _forbid_cli_seckeys(params)
+                if a.seller_pubkey:
+                    params["seller_pubkey"] = a.seller_pubkey
+                if a.cap_id:
+                    params["cap_id"] = a.cap_id
+                if a.tier:
+                    params["tier"] = a.tier
+                if a.spec_hash:
+                    params["spec_hash"] = a.spec_hash
+                if a.price_btc_sats is not None:
+                    params["price_btc_sats"] = a.price_btc_sats
+                if a.ttl_secs is not None:
+                    params["ttl_secs"] = a.ttl_secs
+                if a.route_fact:
+                    params["route_fact"] = _load_mesh_json_arg(a.route_fact)
+                if a.counterparty_fact:
+                    params["counterparty_fact"] = _load_mesh_json_arg(a.counterparty_fact)
+                if a.created_at is not None:
+                    params["created_at"] = a.created_at
+                if a.notes is not None:
+                    params["notes"] = a.notes
+                try:
+                    out = mesh.build_cap_ask(**params)
+                except TypeError as e:
+                    raise mesh.MeshValidationError(f"mesh ask: {e}") from None
+                if a.out:
+                    _write_out(a.out, mesh.jcs_dumps(out).decode("utf-8") + "\n")
+                _print(out)
+            elif a.mesh_cmd == "fill-lock":
+                params = _load_mesh_json_arg(a.params) if a.params else {}
+                if not isinstance(params, dict):
+                    raise mesh.MeshValidationError("--params must be a JSON object")
+                params = dict(params)
+                _forbid_cli_seckeys(params)
+                for flag_name, key_name in (
+                    ("job_id", "job_id"),
+                    ("ask_id", "ask_id"),
+                    ("cap_id", "cap_id"),
+                    ("spec_hash", "spec_hash"),
+                    ("input_hash", "input_hash"),
+                    ("buyer_pubkey", "buyer_pubkey"),
+                    ("seller_pubkey", "seller_pubkey"),
+                    ("escrow_spk_hash", "escrow_spk_hash"),
+                ):
+                    val = getattr(a, flag_name)
+                    if val:
+                        params[key_name] = val
+                for flag_name in ("price_btc_sats", "seller_bond_sats", "buyer_bond_sats", "expiry_height"):
+                    val = getattr(a, flag_name)
+                    if val is not None:
+                        params[flag_name] = val
+                if a.route_fact:
+                    params["route_fact"] = _load_mesh_json_arg(a.route_fact)
+                try:
+                    out = mesh.build_cap_fill_lock(**params)
+                except TypeError as e:
+                    raise mesh.MeshValidationError(f"mesh fill-lock: {e}") from None
+                if a.out:
+                    _write_out(a.out, mesh.jcs_dumps(out).decode("utf-8") + "\n")
+                _print(out)
+            elif a.mesh_cmd == "verify":
+                obj = _load_mesh_json_arg(a.source)
+                if not isinstance(obj, dict):
+                    raise mesh.MeshValidationError("mesh verify expects a JSON object")
+                if obj.get("schema") == mesh.DELEGATION_TAG or a.action_channel:
+                    if not a.action_channel or not a.cap_id or a.amount_sats is None or a.current_height is None:
+                        raise mesh.MeshValidationError(
+                            "verifying a qwm/delegate/v1 cert requires --action-channel, --cap-id, --amount-sats, and --current-height"
+                        )
+                    res = mesh.verify_delegation(
+                        obj,
+                        action_channel=a.action_channel,
+                        cap_id=a.cap_id,
+                        amount_sats=a.amount_sats,
+                        current_height=a.current_height,
+                        clearnet_keys=a.clearnet_key,
+                        strict=False,
+                    )
+                else:
+                    res = mesh.verify_board_message(
+                        obj,
+                        now_ts=a.now_ts,
+                        current_height=a.current_height,
+                        strict=False,
+                    )
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.mesh_cmd == "delegate":
+                if a.verify:
+                    cert = _load_mesh_json_arg(a.verify)
+                    if not a.action_channel or not a.cap_id or a.amount_sats is None or a.current_height is None:
+                        raise mesh.MeshValidationError(
+                            "mesh delegate --verify requires --action-channel, --cap-id, --amount-sats, and --current-height"
+                        )
+                    res = mesh.verify_delegation(
+                        cert,
+                        action_channel=a.action_channel,
+                        cap_id=a.cap_id,
+                        amount_sats=a.amount_sats,
+                        current_height=a.current_height,
+                        clearnet_keys=a.clearnet_key,
+                        strict=False,
+                    )
+                    _print(res)
+                    return 0 if res["ok"] else 1
+                params = _load_mesh_json_arg(a.params) if a.params else {}
+                if not isinstance(params, dict):
+                    raise mesh.MeshValidationError("--params must be a JSON object")
+                params = dict(params)
+                _forbid_cli_seckeys(params)
+                if a.k_bond:
+                    params["k_bond"] = a.k_bond
+                if a.k_session:
+                    params["k_session"] = a.k_session
+                if a.channel_scope:
+                    params["channel_scope"] = a.channel_scope
+                if a.cap:
+                    params["cap_allowlist"] = list(a.cap)
+                if a.max_sats is not None:
+                    params["max_sats"] = a.max_sats
+                if a.expiry_height is not None:
+                    params["expiry_height"] = a.expiry_height
+                if a.clearnet_key:
+                    params["clearnet_keys"] = list(a.clearnet_key)
+                try:
+                    out = mesh.build_delegation_cert(**params)
+                except TypeError as e:
+                    raise mesh.MeshValidationError(f"mesh delegate: {e}") from None
+                if a.out:
+                    _write_out(a.out, mesh.jcs_dumps(out).decode("utf-8") + "\n")
+                _print(out)
+            elif a.mesh_cmd == "budget":
+                params = _load_mesh_json_arg(a.params) if a.params else {}
+                if not isinstance(params, dict):
+                    raise mesh.MeshValidationError("--params must be a JSON object")
+                params = dict(params)
+                _forbid_cli_seckeys(params)
+                if a.approver:
+                    params["approver"] = a.approver
+                if a.max_btc_sats is not None:
+                    params["max_btc_sats_per_epoch"] = a.max_btc_sats
+                if a.cap:
+                    params["allowlisted_cap_ids"] = list(a.cap)
+                if a.counterparty:
+                    params["allowlisted_counterparties"] = list(a.counterparty)
+                if a.expiry_height is not None:
+                    params["expiry_height"] = a.expiry_height
+                if a.note:
+                    params["note"] = a.note
+                gate = governance.default_gate()
+                try:
+                    budget = mesh.SessionBudget.create(gate=gate, **params)
+                except TypeError as e:
+                    raise mesh.MeshValidationError(f"mesh budget: {e}") from None
+                result: dict[str, Any] = {"ok": True, "budget": budget.to_dict()}
+                if a.test_spend_sats is not None:
+                    spend_cap = a.test_cap or budget.allowlisted_cap_ids[0]
+                    spend_cp = a.test_counterparty or budget.allowlisted_counterparties[0]
+                    result["spend_check"] = budget.authorize_spend(
+                        a.test_spend_sats,
+                        cap_id=spend_cap,
+                        counterparty=spend_cp,
+                        current_height=a.current_height,
+                        action=a.action,
+                    )
+                    result["budget"] = budget.to_dict()
+                if a.revoke:
+                    result["revocation"] = budget.revoke(a.revoke)
+                    result["budget"] = budget.to_dict()
+                if a.out:
+                    _write_out(a.out, json.dumps(result["budget"], indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+                _print(result)
+            elif a.mesh_cmd == "read":
+                client = mesh.MeshClient(base_url=a.site or None, gate=governance.default_gate())
+                res = client.read_board_messages(
+                    path=a.path,
+                    now_ts=a.now_ts,
+                    current_height=a.current_height,
+                    fail_closed=not a.allow_partial,
+                )
+                _print(res)
+                return 0 if res["ok"] else 1
+
+        elif a.cmd == "provision":
+            if a.prov_cmd == "init":
+                bin_manifest = _load_json_arg(a.binary_manifest) if a.binary_manifest else None
+                if bin_manifest is not None and not isinstance(bin_manifest, dict):
+                    raise provision.ProvisionError("--binary-manifest must be a JSON object")
+                caps = list(a.cap) if a.cap else ["qwork.int16.verify"]
+                env_prefixes = (
+                    "qwfork_",
+                    "qwm_",
+                    "qwencoin_",
+                    "fork_",
+                    "auto_",
+                    "arm_",
+                    "mine",
+                    "mining",
+                    "spawn",
+                    "lease_",
+                    "selling_",
+                    "spending_",
+                    "remote_",
+                    "self_",
+                    "procreate",
+                    "bypass_",
+                    "silent_",
+                    "force_",
+                )
+                env_audit: dict[str, str] = {}
+                for k, v in os.environ.items():
+                    ck = provision._canonical_key_name(k)
+                    stripped = ck
+                    for ns in ("qwfork_", "qwm_", "qwencoin_", "fork_"):
+                        if stripped.startswith(ns):
+                            stripped = stripped[len(ns) :]
+                            break
+                    if (
+                        ck in provision._FORBIDDEN_PROVISION_KEYS
+                        or stripped in provision._FORBIDDEN_PROVISION_KEYS
+                        or ck.startswith(env_prefixes)
+                    ):
+                        env_audit[k] = v
+                        if stripped != ck and stripped in provision._FORBIDDEN_PROVISION_KEYS:
+                            env_audit[stripped] = v
+                res = provision.provision_node(
+                    a.descriptor,
+                    a.out,
+                    operator_name=a.operator,
+                    binary_path=a.binary or None,
+                    binary_manifest=bin_manifest,
+                    binary_sha256sums=a.binary_sha256sums or None,
+                    weight_files=a.weight or None,
+                    expected_pcr=a.expected_pcr or None,
+                    remote_untrusted_host=bool(a.remote_untrusted_host),
+                    allow_unscanned_offline=bool(a.allow_unscanned_offline),
+                    channel_scope=a.channel_scope,
+                    cap_allowlist=caps,
+                    max_sats=a.max_sats,
+                    expiry_height=a.expiry_height,
+                    gate=governance.default_gate(),
+                    env=env_audit or None,
+                    overwrite_keys=bool(a.overwrite_keys),
+                )
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "verify":
+                res = provision.verify_provisioned_node(a.node_dir)
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "stop":
+                res = provision.stop_node(a.node_dir, reason=a.reason)
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "status":
+                res = provision.node_status(a.node_dir)
+                _print(res)
+                return 0 if res["ok"] else 1
+
     except (
         base.BaseRefused,
         site.SiteRefused,
@@ -692,8 +1175,10 @@ def main(argv=None) -> int:
         covenants.CovenantError,
         interop.InteropError,
         crypto.CryptoError,
+        mesh.MeshError,
         nosync.VerificationError,
         nosync.RelayError,
+        provision.ProvisionError,
         governance.GovernanceError,
         generate.GenerationError,
         OSError,

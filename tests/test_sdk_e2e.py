@@ -33,6 +33,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -54,7 +55,9 @@ from qwfork import (  # noqa: E402
     governance,
     interop,
     links,
+    mesh,
     nosync,
+    provision,
     rules,
     site,
 )
@@ -237,10 +240,12 @@ class TestStdlibOnlyAndPackageWiring(unittest.TestCase):
             f"import sys; sys.path.insert(0, {str(SDK_DIR)!r}); "
             "import qwfork; "
             "mods = ['base','chains','cli','covenants','crypto','enforce','fork','generate',"
-            "'governance','interop','links','nosync','rules','site']; "
+            "'governance','interop','links','mesh','nosync','provision','rules','site']; "
             "assert all(getattr(qwfork, m) is not None for m in mods); "
-            "syms = ['NoSyncClient','GovernanceGate','GovernancePolicy','Proposal','HumanApproval',"
-            "'default_gate','QuoteFact','RouteFact','CounterpartyFact','SITE','__version__']; "
+            "syms = ['NoSyncClient','MeshClient','RFQBook','SessionBudget','jcs_dumps',"
+            "'jcs_loads_strict','jcs_hash','ProvisionPolicy','NodeStoppedError','provision_node',"
+            "'verify_provisioned_node','stop_node','GovernanceGate','GovernancePolicy','Proposal',"
+            "'HumanApproval','default_gate','QuoteFact','RouteFact','CounterpartyFact','SITE','__version__']; "
             "assert all(getattr(qwfork, s) is not None for s in syms); "
             "print('ISOLATED_IMPORT_OK', qwfork.__version__)"
         )
@@ -370,6 +375,18 @@ class TestFullForkSdkEndToEnd(unittest.TestCase):
                             "holder_payout_addr": addr_a,
                             "reserve_payout_addr": addr_b,
                             "oracle_feed_id": "feed-e2e",
+                        },
+                    ),
+                    (
+                        "work_escrow",
+                        {
+                            "profile": "work_escrow_mech",
+                            "buyer_xonly": pub_a.hex(),
+                            "seller_xonly": pub_b.hex(),
+                            "expected_hash": hashlib.sha256(b"e2e-work-preimage").hexdigest(),
+                            "amount_sats": 25_000,
+                            "scope_kind": "zkcp",
+                            "t_deliver": 72,
                         },
                     ),
                 ]
@@ -602,7 +619,7 @@ class TestCliEndToEnd(unittest.TestCase):
         # --help
         r = _run_cli("--help")
         self.assertEqual(r.returncode, 0, r.stderr)
-        for sub in ("base", "rules", "enforce", "covenant", "interop", "generate", "read", "relay", "propose", "links", "plan", "verify", "inspect"):
+        for sub in ("base", "rules", "enforce", "covenant", "interop", "generate", "read", "relay", "propose", "mesh", "provision", "links", "plan", "verify", "inspect"):
             self.assertIn(sub, r.stdout)
 
         # base --offline
@@ -682,7 +699,7 @@ class TestCliEndToEnd(unittest.TestCase):
             # covenant list / check / compile / verify
             r = _run_cli("covenant", "list")
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(len(json.loads(r.stdout)), 5)
+            self.assertEqual(len(json.loads(r.stdout)), 6)
 
             r = _run_cli("covenant", "check", "perps", self.lant_path)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -1020,6 +1037,823 @@ class TestCliEndToEnd(unittest.TestCase):
         self.assertEqual(cli._load_json_arg(big)["ok"], True)
         self.assertFalse(fork._is_existing_file(Path(big)))
         self.assertFalse(cli._is_existing_file(Path(big)))
+
+
+class TestCapabilityMeshM1M2EndToEnd(unittest.TestCase):
+    """End-to-end M1 + M2 integration: RFQ -> work_escrow + Spillman -> NoSync/MeshClient + Governance + CLI."""
+
+    def setUp(self):
+        self.lant_path = str(ROOT / "launches" / "LANT-28a10291.json")
+        self.lant = json.loads(Path(self.lant_path).read_text(encoding="utf-8"))
+        self.norm_rules = rules.parse_rules(self.lant)
+
+    def _start_mesh_board_server(self, state: dict) -> tuple[HTTPServer, str]:
+        class _Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_GET(self):
+                if self.path == "/graph/feed.json":
+                    body = json.dumps(state["feed"], ensure_ascii=False).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length)
+                state["posts"].append((self.path, raw))
+                if self.path == "/graph/relay":
+                    parsed = json.loads(raw.decode("utf-8"))
+                    if isinstance(parsed.get("mesh_message"), dict):
+                        state["feed"]["messages"].append(parsed["mesh_message"])
+                    resp = json.dumps({"ok": True, "accepted": True}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(resp)))
+                    self.end_headers()
+                    self.wfile.write(resp)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        srv = HTTPServer(("127.0.0.1", 0), _Handler)
+        host, port = srv.server_address
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        return srv, f"http://{host}:{port}"
+
+    def test_m1_m2_full_rfq_escrow_spillman_governance_flow(self):
+        """cap.ask -> cap.fill_lock -> work_escrow (P1+P2+v2 Bonds) + Spillman -> MeshClient + GovernanceGate + SessionBudget."""
+        buyer_sec, buyer_pub = _keypair(b"mesh-e2e-buyer")
+        seller_sec, seller_pub = _keypair(b"mesh-e2e-seller")
+        _, clearnet_session_pub = _keypair(b"mesh-e2e-clearnet-session")
+        _, tor_session_pub = _keypair(b"mesh-e2e-tor-session")
+        v_keys = [_keypair(f"mesh-e2e-v{i}".encode()) for i in range(3)]
+        v_pubs = [pub.hex() for _, pub in v_keys]
+
+        spec_hash = hashlib.sha256(b"qwork/1-int16-deterministic-spec").hexdigest()
+        input_hash = hashlib.sha256(b"deterministic-input-vector").hexdigest()
+        salt_hex = hashlib.sha256(b"e2e-job-salt").hexdigest()
+        job_id = covenants.compute_job_id(buyer_pub, seller_pub, spec_hash, salt_hex).hex()
+
+        # 1. Compile Stage-1 v2 Verifier Bonds (delay >= 576, rule_equiv) & verify committee admission
+        vbonds = [
+            covenants.compile_verifier_bond(
+                pid_xonly=vp,
+                amount_sats=250_000,
+                delay_blocks=576,
+                fork_rules=self.norm_rules,
+            )
+            for vp in v_pubs
+        ]
+        for vb in vbonds:
+            self.assertTrue(covenants.verify_covenant(vb, fork_rules=self.norm_rules)["ok"])
+            self.assertTrue(vb["has_rule_equiv"])
+        adm_ok = covenants.verify_committee_bond_admission(
+            vbonds,
+            verifier_xonlys=v_pubs,
+            threshold=2,
+            job_value_sats=50_000,
+            active_escrow_total_sats=100_000,
+        )
+        self.assertTrue(adm_ok["admitted"], adm_ok)
+        # Concurrent aggregate exposure exceeding min 2-of-3 subset bond (500,000) MUST fail closed
+        adm_over = covenants.verify_committee_bond_admission(
+            vbonds,
+            verifier_xonlys=v_pubs,
+            threshold=2,
+            job_value_sats=50_000,
+            active_escrow_total_sats=450_000,
+        )
+        self.assertFalse(adm_over["admitted"])
+
+        # 2. Compile Family #6 work_escrow Profile 2 (dispute) + Profile 1 (zkcp) + Spillman channel
+        p2 = covenants.compile_work_escrow_dispute(
+            buyer_xonly=buyer_pub,
+            seller_xonly=seller_pub,
+            spec_hash=spec_hash,
+            salt=salt_hex,
+            value_sats=50_000,
+            seller_bond_sats=10_000,
+            buyer_bond_sats=10_000,
+            arb_fee_sats=2_000,
+            verifier_xonlys=v_pubs,
+            threshold=2,
+            fork_rules=self.norm_rules,
+        )
+        self.assertTrue(covenants.verify_covenant(p2, fork_rules=self.norm_rules)["ok"])
+        self.assertEqual(p2["job_id"], job_id)
+        self.assertGreater(p2["tx_templates"]["TX_TIMEOUT_REFUND"]["maxburnamount_sats"], 0)
+
+        p1 = covenants.compile_work_escrow_mech(
+            buyer_xonly=buyer_pub,
+            seller_xonly=seller_pub,
+            expected_hash=hashlib.sha256(b"zkcp-key-preimage-32bytes-exact!").hexdigest(),
+            amount_sats=20_000,
+            scope_kind="zkcp",
+            fork_rules=self.norm_rules,
+        )
+        self.assertTrue(covenants.verify_covenant(p1, fork_rules=self.norm_rules)["ok"])
+        with self.assertRaises(covenants.CovenantError):
+            covenants.compile_work_escrow_mech(
+                buyer_xonly=buyer_pub,
+                seller_xonly=seller_pub,
+                expected_hash=hashlib.sha256(b"bad").hexdigest(),
+                amount_sats=20_000,
+                scope_kind="encrypted_deliverable",
+            )
+
+        # Spillman micro-payment channel + 1-round stateless state signature
+        chan = covenants.compile_spillman_channel(
+            buyer_xonly=buyer_pub,
+            seller_xonly=seller_pub,
+            capacity_sats=25_000,
+            step_sats=500,
+            t_session=144,
+            opening_floor_sats=500,
+            fee_sats=1000,
+            fork_rules=self.norm_rules,
+        )
+        self.assertTrue(covenants.verify_spillman_channel(chan, fork_rules=self.norm_rules)["ok"])
+        stx = covenants.build_spillman_state_tx(chan, step_k=5)
+        self.assertEqual(stx["conservation_drift_sats"], 0)
+        self.assertTrue(stx["change_emitted"])
+        self.assertEqual(stx["outputs"][1]["csv_blocks"], 1)
+        buyer_state_sig = crypto.bip340_sign(buyer_sec, bytes.fromhex(stx["sighash_hex"]))
+        self.assertTrue(covenants.verify_spillman_buyer_sig(stx, buyer_pub, buyer_state_sig))
+
+        # 3. M1 Indicative cap.ask -> 2-step mutually countersigned cap.fill_lock bound to work_escrow spk hash
+        route_fact = {
+            "fact_type": "route",
+            "settlement_chain": "QWEN",
+            "settlement_rail": "work_escrow_dispute",
+        }
+        cp_fact = {
+            "fact_type": "counterparty",
+            "pubkey_hex": seller_pub.hex(),
+            "role": "seller",
+            "identity_status": "bonded",
+            "bond_sats": 250_000,
+            "vouch_sats": 0,
+            "settlement_status": "quoted",
+        }
+        ask = mesh.build_cap_ask(
+            seller_pubkey=seller_pub.hex(),
+            cap_id="qwork.int16.verify",
+            tier="tier1_deterministic",
+            spec_hash=spec_hash,
+            price_btc_sats=50_000,
+            ttl_secs=300,
+            route_fact=route_fact,
+            counterparty_fact=cp_fact,
+            created_at=1_765_000_000,
+            notes="Deterministic QWork/1 — UTF-8 parity ✓",
+            seckey=seller_sec,
+        )
+        self.assertTrue(mesh.verify_cap_ask(ask, now_ts=1_765_000_010)["ok"])
+        self.assertFalse(ask["is_fill"])
+        self.assertTrue(ask["indicative_only"])
+
+        escrow_spk_hash = hashlib.sha256(bytes.fromhex(p2["script_pubkey"])).hexdigest()
+        fl_half = mesh.build_cap_fill_lock(
+            job_id=job_id,
+            ask_id=ask["ask_id"],
+            cap_id="qwork.int16.verify",
+            spec_hash=spec_hash,
+            input_hash=input_hash,
+            price_btc_sats=50_000,
+            route_fact=route_fact,
+            buyer_pubkey=buyer_pub.hex(),
+            seller_pubkey=seller_pub.hex(),
+            seller_bond_sats=10_000,
+            buyer_bond_sats=10_000,
+            expiry_height=20_000,
+            escrow_spk_hash=escrow_spk_hash,
+            buyer_seckey=buyer_sec,
+        )
+        # Single-signed fill_lock MUST be rejected
+        self.assertFalse(mesh.verify_fill_lock(fl_half, current_height=19_500)["ok"])
+        fl_full = mesh.countersign_fill_lock(fl_half, role="seller", seckey=seller_sec)
+        self.assertTrue(mesh.verify_fill_lock(fl_full, current_height=19_500)["ok"])
+
+        # 4. Live loopback HTTP board + MeshClient + GovernanceGate + SessionBudget + stop()
+        gate = governance.default_gate()
+        budget = mesh.SessionBudget.create(
+            approver="alice-human",
+            max_btc_sats_per_epoch=5_000,
+            allowlisted_cap_ids=["qwork.int16.verify"],
+            allowlisted_counterparties=[seller_pub.hex()],
+            expiry_height=20_000,
+            note="Spillman micro-settle session",
+            gate=gate,
+        )
+        self.assertTrue(
+            budget.authorize_spend(
+                2_500,
+                cap_id="qwork.int16.verify",
+                counterparty=seller_pub.hex(),
+                current_height=19_500,
+                action="spillman_update",
+            )["authorized"]
+        )
+        # Over-cap and forbidden escalation actions MUST fail closed
+        with self.assertRaises(governance.GovernanceViolation):
+            budget.authorize_spend(3_000, cap_id="qwork.int16.verify", counterparty=seller_pub.hex(), current_height=19_500)
+        with self.assertRaises(governance.GovernanceViolation):
+            budget.authorize_spend(100, cap_id="qwork.int16.verify", counterparty=seller_pub.hex(), current_height=19_500, action="start_mining")
+
+        # Delegation cert + Tor isolation
+        tor_cert = mesh.build_delegation_cert(
+            k_bond=seller_pub.hex(),
+            k_session=tor_session_pub.hex(),
+            channel_scope="tor/v3",
+            cap_allowlist=["qwork.int16.verify"],
+            max_sats=50_000,
+            expiry_height=20_000,
+            clearnet_keys=[clearnet_session_pub.hex()],
+            bond_seckey=seller_sec,
+        )
+        self.assertTrue(
+            mesh.verify_delegation(
+                tor_cert,
+                action_channel="tor/v3",
+                cap_id="qwork.int16.verify",
+                amount_sats=50_000,
+                current_height=19_500,
+                clearnet_keys=[clearnet_session_pub.hex()],
+            )["ok"]
+        )
+        self.assertFalse(
+            mesh.verify_delegation(
+                tor_cert,
+                action_channel="tor/v3",
+                cap_id="qwork.int16.verify",
+                amount_sats=50_000,
+                current_height=19_500,
+                clearnet_keys=[tor_session_pub.hex()],
+            )["ok"]
+        )
+
+        # Live loopback HTTP server pairing MeshClient + NoSyncClient governance
+        state = {"feed": {"difficulty": 0.00088096, "messages": []}, "posts": []}
+        srv, base_url = self._start_mesh_board_server(state)
+        try:
+            client = mesh.MeshClient(base_url, gate=gate, budget=budget)
+            # Propose & govern cap.ask write
+            ask_prop = client.propose_board_write(ask, now_ts=1_765_000_010)
+            with self.assertRaises(governance.ApprovalRequiredError):
+                client.submit_board_write(ask, ask_prop, approval=None, now_ts=1_765_000_010)
+            ask_appr = gate.approve(ask_prop, approver="alice-human", confirm_digest=ask_prop.digest)
+            sub_ask = client.submit_board_write(ask, ask_prop, ask_appr, now_ts=1_765_000_010)
+            self.assertTrue(sub_ask["ok"])
+
+            # Propose & govern cap.fill_lock write + reject double-fill
+            fl_prop = client.propose_board_write(fl_full, current_height=19_500)
+            fl_appr = gate.approve(fl_prop, approver="alice-human", confirm_digest=fl_prop.digest)
+            sub_fl = client.submit_board_write(fl_full, fl_prop, fl_appr, current_height=19_500)
+            self.assertTrue(sub_fl["ok"])
+            with self.assertRaises(mesh.MeshValidationError):
+                client.submit_board_write(fl_full, fl_prop, fl_appr, current_height=19_500)
+
+            # Zero-trust read verifies both signed messages cleanly despite outer float metadata
+            read_res = client.read_board_messages(now_ts=1_765_000_020, current_height=19_500)
+            self.assertTrue(read_res["ok"])
+            self.assertEqual(read_res["count"], 2)
+
+            # Tamper a message on the untrusted server -> fail-closed rejection
+            state["feed"]["messages"][0]["price_btc_sats"] = 1
+            with self.assertRaises(mesh.MeshValidationError):
+                client.read_board_messages(now_ts=1_765_000_020, current_height=19_500)
+            state["feed"]["messages"][0]["price_btc_sats"] = 50_000
+
+            # Clean stop() revokes SessionBudget and blocks any further proposals/spends
+            stop_res = client.stop("operator_walkaway")
+            self.assertTrue(stop_res["stopped"])
+            self.assertTrue(stop_res["budget_revoked"])
+            self.assertTrue(budget.revoked)
+            with self.assertRaises(governance.GovernanceViolation):
+                budget.authorize_spend(100, cap_id="qwork.int16.verify", counterparty=seller_pub.hex(), current_height=19_500)
+            with self.assertRaises(governance.GovernanceViolation):
+                client.propose_board_write(ask, now_ts=1_765_000_010)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_cli_mesh_and_m2_covenant_subcommands_smoke_and_adversarial(self):
+        """Exercise all new CLI subcommands (`qwfork mesh ...` and `qwfork covenant work_escrow|spillman|verifier_bond`)."""
+        buyer_sec, buyer_pub = _keypair(b"cli-m2-buyer")
+        seller_sec, seller_pub = _keypair(b"cli-m2-seller")
+        _, k_sess_pub = _keypair(b"cli-m2-session")
+        v_pubs = [_keypair(f"cli-m2-v{i}".encode())[1].hex() for i in range(3)]
+        spec_hash = hashlib.sha256(b"cli-spec").hexdigest()
+        input_hash = hashlib.sha256(b"cli-input").hexdigest()
+        salt_hex = hashlib.sha256(b"cli-salt").hexdigest()
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+
+            # 1. qwfork covenant check work_escrow & covenant work_escrow (Profile 1 & Profile 2)
+            r = _run_cli("covenant", "check", "work_escrow", self.lant_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["compatible"])
+
+            p1_out = td_p / "work_p1.json"
+            p1_params = {
+                "buyer_xonly": buyer_pub.hex(),
+                "seller_xonly": seller_pub.hex(),
+                "expected_hash": hashlib.sha256(b"cli-zkcp-preimage").hexdigest(),
+                "amount_sats": 25_000,
+                "scope_kind": "zkcp",
+                "t_deliver": 72,
+            }
+            r = _run_cli(
+                "covenant", "work_escrow",
+                "--profile", "work_escrow_mech",
+                "--params", json.dumps(p1_params),
+                "--descriptor", self.lant_path,
+                "--out", str(p1_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout)["profile"], "work_escrow_mech")
+
+            r = _run_cli("covenant", "verify", str(p1_out), "--descriptor", self.lant_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # Profile 1 rejects non-ZKCP encrypted deliverables
+            bad_p1 = {**p1_params, "scope_kind": "encrypted_deliverable"}
+            r = _run_cli("covenant", "work_escrow", "--profile", "work_escrow_mech", "--params", json.dumps(bad_p1))
+            self.assertEqual(r.returncode, 2)
+
+            p2_out = td_p / "work_p2.json"
+            p2_params = {
+                "buyer_xonly": buyer_pub.hex(),
+                "seller_xonly": seller_pub.hex(),
+                "spec_hash": spec_hash,
+                "salt": salt_hex,
+                "value_sats": 50_000,
+                "seller_bond_sats": 10_000,
+                "buyer_bond_sats": 10_000,
+                "arb_fee_sats": 2_000,
+                "verifier_xonlys": v_pubs,
+                "threshold": 2,
+            }
+            r = _run_cli(
+                "covenant", "work_escrow",
+                "--profile", "work_escrow_dispute",
+                "--params", json.dumps(p2_params),
+                "--descriptor", self.lant_path,
+                "--out", str(p2_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            p2_json = json.loads(r.stdout)
+            self.assertEqual(p2_json["profile"], "work_escrow_dispute")
+
+            r = _run_cli("covenant", "verify", str(p2_out), "--descriptor", self.lant_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # 2. qwfork covenant spillman (channel + --step-k state tx)
+            sp_out = td_p / "spillman.json"
+            sp_params = {
+                "buyer_xonly": buyer_pub.hex(),
+                "seller_xonly": seller_pub.hex(),
+                "capacity_sats": 25_000,
+                "step_sats": 500,
+                "t_session": 144,
+                "opening_floor_sats": 500,
+                "fee_sats": 1000,
+            }
+            r = _run_cli("covenant", "spillman", "--params", json.dumps(sp_params), "--descriptor", self.lant_path, "--out", str(sp_out))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = _run_cli("covenant", "verify", str(sp_out), "--descriptor", self.lant_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            r = _run_cli("covenant", "spillman", "--params", json.dumps(sp_params), "--step-k", "5")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            sp_st = json.loads(r.stdout)
+            self.assertEqual(sp_st["state_tx"]["seller_sats"], 2500)
+            self.assertEqual(sp_st["state_tx"]["conservation_drift_sats"], 0)
+
+            # 3. qwfork covenant verifier_bond (valid + --check-admission + delay < 576 rejection)
+            vb_out = td_p / "vbond.json"
+            vb_params = {"pid_xonly": v_pubs[0], "amount_sats": 250_000, "delay_blocks": 576}
+            r = _run_cli(
+                "covenant", "verifier_bond",
+                "--params", json.dumps(vb_params),
+                "--descriptor", self.lant_path,
+                "--check-admission",
+                "--job-value-sats", "50000",
+                "--subset-bond-sats", "250000",
+                "--out", str(vb_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["admission"]["admitted"])
+
+            r = _run_cli("covenant", "verify", str(vb_out), "--descriptor", self.lant_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # Delay < 576 MUST fail
+            r = _run_cli("covenant", "verifier_bond", "--params", json.dumps({**vb_params, "delay_blocks": 144}))
+            self.assertEqual(r.returncode, 2)
+
+            # Reserved CLI-controlled keys (`fork_rules`, `height`) in `--params` MUST fail cleanly (exit 2, no Traceback)
+            for cov_sub in ("work_escrow", "spillman", "verifier_bond"):
+                r = _run_cli("covenant", cov_sub, "--params", '{"fork_rules": {}, "height": 1}')
+                self.assertEqual(r.returncode, 2, (cov_sub, r.stdout, r.stderr))
+                self.assertNotIn("Traceback", r.stderr)
+                self.assertIn("qwfork:", r.stderr)
+
+            # 4. qwfork mesh ask & fill-lock & verify
+            route_fact = {"fact_type": "route", "settlement_chain": "QWEN", "settlement_rail": "work_escrow_dispute"}
+            cp_fact = {
+                "fact_type": "counterparty",
+                "pubkey_hex": seller_pub.hex(),
+                "role": "seller",
+                "identity_status": "bonded",
+                "bond_sats": 250_000,
+                "vouch_sats": 0,
+                "settlement_status": "quoted",
+            }
+            ask_out = td_p / "ask.json"
+            r = _run_cli(
+                "mesh", "ask",
+                "--seller-pubkey", seller_pub.hex(),
+                "--cap-id", "qwork.int16.verify",
+                "--tier", "tier1_deterministic",
+                "--spec-hash", spec_hash,
+                "--price-btc-sats", "50000",
+                "--ttl-secs", "300",
+                "--created-at", "1765000000",
+                "--route-fact", json.dumps(route_fact),
+                "--counterparty-fact", json.dumps(cp_fact),
+                "--notes", "CLI UTF-8 — parity",
+                "--out", str(ask_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ask_unsigned = json.loads(r.stdout)
+            self.assertEqual(ask_unsigned["kind"], "cap.ask")
+            self.assertFalse(ask_unsigned["is_fill"])
+
+            # Float in mesh ask --params MUST fail closed (exit 2)
+            r = _run_cli("mesh", "ask", "--params", '{"price_btc_sats": 50000.0}')
+            self.assertEqual(r.returncode, 2)
+
+            # Secret key passed via CLI --params MUST fail closed (exit 2)
+            r = _run_cli("mesh", "ask", "--params", '{"seckey": "11"}')
+            self.assertEqual(r.returncode, 2)
+
+            escrow_spk_hash = hashlib.sha256(bytes.fromhex(p2_json["script_pubkey"])).hexdigest()
+            fl_out = td_p / "fill_lock.json"
+            r = _run_cli(
+                "mesh", "fill-lock",
+                "--job-id", p2_json["job_id"],
+                "--ask-id", ask_unsigned["ask_id"],
+                "--cap-id", "qwork.int16.verify",
+                "--spec-hash", spec_hash,
+                "--input-hash", input_hash,
+                "--price-btc-sats", "50000",
+                "--route-fact", json.dumps(route_fact),
+                "--buyer-pubkey", buyer_pub.hex(),
+                "--seller-pubkey", seller_pub.hex(),
+                "--seller-bond-sats", "10000",
+                "--buyer-bond-sats", "10000",
+                "--expiry-height", "20000",
+                "--escrow-spk-hash", escrow_spk_hash,
+                "--out", str(fl_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            fl_unsigned = json.loads(r.stdout)
+
+            # Sign both ask and fill_lock in Python, then verify via CLI `mesh verify`
+            signed_ask = mesh.sign_board_message("cap.ask", ask_unsigned, seller_sec)
+            signed_ask_p = td_p / "signed_ask.json"
+            signed_ask_p.write_bytes(mesh.jcs_dumps(signed_ask))
+            r = _run_cli("mesh", "verify", str(signed_ask_p), "--now-ts", "1765000010")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # Single-signed fill_lock MUST fail `mesh verify` (exit 1)
+            fl_single = mesh.countersign_fill_lock(fl_unsigned, role="buyer", seckey=buyer_sec)
+            fl_single_p = td_p / "fl_single.json"
+            fl_single_p.write_bytes(mesh.jcs_dumps(fl_single))
+            r = _run_cli("mesh", "verify", str(fl_single_p), "--current-height", "19500")
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse(json.loads(r.stdout)["ok"])
+
+            # Mutually countersigned fill_lock passes `mesh verify` (exit 0)
+            fl_both = mesh.countersign_fill_lock(fl_single, role="seller", seckey=seller_sec)
+            fl_both_p = td_p / "fl_both.json"
+            fl_both_p.write_bytes(mesh.jcs_dumps(fl_both))
+            r = _run_cli("mesh", "verify", str(fl_both_p), "--current-height", "19500")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # 5. qwfork mesh delegate (build + --verify pass + Tor key collision fail)
+            del_out = td_p / "del_unsigned.json"
+            r = _run_cli(
+                "mesh", "delegate",
+                "--k-bond", seller_pub.hex(),
+                "--k-session", k_sess_pub.hex(),
+                "--channel-scope", "tor/v3",
+                "--cap", "qwork.int16.verify",
+                "--max-sats", "50000",
+                "--expiry-height", "20000",
+                "--out", str(del_out),
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["tor_isolated"])
+
+            signed_cert = mesh.build_delegation_cert(
+                k_bond=seller_pub.hex(),
+                k_session=k_sess_pub.hex(),
+                channel_scope="tor/v3",
+                cap_allowlist=["qwork.int16.verify"],
+                max_sats=50_000,
+                expiry_height=20_000,
+                bond_seckey=seller_sec,
+            )
+            cert_p = td_p / "del_signed.json"
+            cert_p.write_bytes(mesh.jcs_dumps(signed_cert))
+            r = _run_cli(
+                "mesh", "delegate",
+                "--verify", str(cert_p),
+                "--action-channel", "tor/v3",
+                "--cap-id", "qwork.int16.verify",
+                "--amount-sats", "25000",
+                "--current-height", "19500",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["ok"])
+
+            # Tor key colliding with clearnet key MUST fail (exit 1)
+            r = _run_cli(
+                "mesh", "delegate",
+                "--verify", str(cert_p),
+                "--action-channel", "tor/v3",
+                "--cap-id", "qwork.int16.verify",
+                "--amount-sats", "25000",
+                "--current-height", "19500",
+                "--clearnet-key", k_sess_pub.hex(),
+            )
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse(json.loads(r.stdout)["ok"])
+
+            # 6. qwfork mesh budget (valid human + spend check + revoke; reject non-human & mining/host caps)
+            r = _run_cli(
+                "mesh", "budget",
+                "--approver", "alice-human",
+                "--max-btc-sats", "5000",
+                "--cap", "qwork.int16.verify",
+                "--counterparty", seller_pub.hex(),
+                "--expiry-height", "20000",
+                "--test-spend-sats", "1000",
+                "--current-height", "19500",
+                "--revoke", "session_complete",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            bout = json.loads(r.stdout)
+            self.assertTrue(bout["spend_check"]["authorized"])
+            self.assertTrue(bout["budget"]["revoked"])
+            self.assertFalse(bout["budget"]["mining_enabled"])
+            self.assertFalse(bout["budget"]["can_spawn_hosts"])
+
+            # Non-human approver & host-spawning cap MUST fail closed (exit 2)
+            r = _run_cli(
+                "mesh", "budget",
+                "--approver", "agent",
+                "--max-btc-sats", "5000",
+                "--cap", "qwork.int16.verify",
+                "--counterparty", seller_pub.hex(),
+                "--expiry-height", "20000",
+            )
+            self.assertEqual(r.returncode, 2)
+            r = _run_cli(
+                "mesh", "budget",
+                "--approver", "alice-human",
+                "--max-btc-sats", "5000",
+                "--cap", "spawn/host",
+                "--counterparty", seller_pub.hex(),
+                "--expiry-height", "20000",
+            )
+            self.assertEqual(r.returncode, 2)
+
+            # 7. qwfork mesh read against a live loopback HTTP board server (clean pass + tampered fail)
+            state = {"feed": {"messages": [signed_ask, fl_both]}, "posts": []}
+            srv, base_url = self._start_mesh_board_server(state)
+            try:
+                r = _run_cli("mesh", "read", "--site", base_url, "--now-ts", "1765000010", "--current-height", "19500")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                rout = json.loads(r.stdout)
+                self.assertTrue(rout["ok"])
+                self.assertEqual(rout["count"], 2)
+
+                # Tampered message on server fails closed (exit 2)
+                state["feed"]["messages"][0]["notes"] = "TAMPERED"
+                r = _run_cli("mesh", "read", "--site", base_url, "--now-ts", "1765000010", "--current-height", "19500")
+                self.assertEqual(r.returncode, 2)
+
+                # --allow-partial returns ok=False (exit 1) with 1 verified + 1 rejected
+                r = _run_cli("mesh", "read", "--site", base_url, "--now-ts", "1765000010", "--current-height", "19500", "--allow-partial")
+                self.assertEqual(r.returncode, 1)
+                pout = json.loads(r.stdout)
+                self.assertFalse(pout["ok"])
+                self.assertEqual(pout["count"], 1)
+                self.assertEqual(len(pout["rejected"]), 1)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_cli_and_e2e_m3_human_governed_provisioning_and_kill_switch(self):
+        """M3 Exit Gate E2E: `qwfork provision init|verify|status|stop`, binary/PCR check, approved job step, run/STOP & tamper."""
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Prepare stamped node binary + manifest + SHA256SUMS + weight artifact
+            delta = enforce.generate_delta(self.norm_rules)
+            manifest_p = td_p / "delta_manifest.json"
+            manifest_p.write_text(json.dumps(delta["manifest"], indent=2, sort_keys=True), encoding="utf-8")
+            bin_p = td_p / "lantd"
+            bin_bytes = b"\x7fELF\x02\x01\x01\x00LANT_NODE" + enforce.embed_manifest_bytes(delta["manifest"])
+            bin_p.write_bytes(bin_bytes)
+            sums_p = td_p / "BIN_SHA256SUMS"
+            sums_p.write_text(f"{hashlib.sha256(bin_bytes).hexdigest()}  {bin_p.name}\n", encoding="utf-8")
+            weight_p = td_p / "qsha_circuit.bin"
+            weight_p.write_bytes(b"QSHA-DETERMINISTIC-CIRCUIT-WEIGHTS-V1")
+            expected_pcr = provision.compute_pcr_digest([weight_p])["pcr_digest"]
+
+            node_dir = td_p / "node-owned"
+
+            # 1. Adversarial refusals before clean init (zero writes to fresh dirs)
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-remote"),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+                "--remote-untrusted-host",
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-remote").exists())
+
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-agent"),
+                "--operator", "agent",
+                "--allow-unscanned-offline",
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-agent").exists())
+
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-env"),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+                env_extra={"AUTO_MINE": "1"},
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-env").exists())
+
+            for bad_env_key in ("ALLOW_SELF_REPLICATION", "TDX_VERIFIED", "QWFORK_AUTO_SPAWN"):
+                r = _run_cli(
+                    "provision", "init", self.lant_path,
+                    "--out", str(td_p / f"bad-{bad_env_key.lower()}"),
+                    "--operator", "alice-human",
+                    "--allow-unscanned-offline",
+                    env_extra={bad_env_key: "1"},
+                )
+                self.assertEqual(r.returncode, 2, f"expected refusal for {bad_env_key}=1")
+                self.assertFalse((td_p / f"bad-{bad_env_key.lower()}").exists())
+
+            # 2. Clean `qwfork provision init` with scanned binary + pinned weight PCR
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(node_dir),
+                "--operator", "alice-human",
+                "--binary", str(bin_p),
+                "--binary-manifest", str(manifest_p),
+                "--binary-sha256sums", str(sums_p),
+                "--weight", str(weight_p),
+                "--expected-pcr", expected_pcr,
+                "--cap", "qwork.int16.verify",
+                "--max-sats", "25000",
+                "--expiry-height", "50000",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            init_out = json.loads(r.stdout)
+            self.assertTrue(init_out["ok"])
+            self.assertFalse(init_out["policy"]["mining_enabled"])
+            self.assertFalse(init_out["policy"]["selling_enabled"])
+            self.assertFalse(init_out["policy"]["spending_enabled"])
+            self.assertFalse(init_out["policy"]["tdx_verified"])
+            self.assertTrue(init_out["image_verification"]["binary_scanned"])
+            self.assertTrue(init_out["image_verification"]["weights_verified"])
+
+            # Non-destructive second init without --overwrite-keys MUST refuse
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(node_dir),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+            )
+            self.assertEqual(r.returncode, 2)
+
+            # 3. `qwfork provision verify` & `qwfork provision status` pass cleanly
+            r = _run_cli("provision", "verify", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ver_out = json.loads(r.stdout)
+            self.assertTrue(ver_out["ok"])
+            self.assertFalse(ver_out["stopped"])
+
+            r = _run_cli("provision", "status", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            st_out = json.loads(r.stdout)
+            self.assertTrue(st_out["ok"])
+            self.assertFalse(st_out["stopped"])
+            self.assertEqual(st_out["k_bond_pubkey"], init_out["k_bond_pubkey"])
+
+            # 4. Execute 1 human-approved M1/M2 job step inside provisioned node
+            gate = governance.default_gate()
+            _, worker_pub = _keypair(b"m3-e2e-worker")
+            budget = mesh.SessionBudget.create(
+                approver="alice-human",
+                max_btc_sats_per_epoch=5_000,
+                allowlisted_cap_ids=["qwork.int16.verify"],
+                allowlisted_counterparties=[worker_pub.hex()],
+                expiry_height=50_000,
+                gate=gate,
+            )
+            job_prop = gate.propose(
+                "SIGN",
+                {"cap_id": "qwork.int16.verify", "amount_sats": 1_000},
+                "Execute approved M1/M2 job step",
+                target="work_escrow",
+            )
+            job_appr = gate.approve(job_prop, approver="alice-human", confirm_digest=job_prop.digest)
+            step_res = provision.run_approved_job_step(
+                node_dir,
+                proposal=job_prop,
+                approval=job_appr,
+                action_fn=lambda: {"settled": True, "amount_sats": 1_000},
+                gate=gate,
+                budget=budget,
+                spend_kwargs={
+                    "amount_sats": 1_000,
+                    "cap_id": "qwork.int16.verify",
+                    "counterparty": worker_pub.hex(),
+                    "current_height": 20_000,
+                    "action": "micro_settle",
+                },
+            )
+            self.assertTrue(step_res["ok"])
+            self.assertEqual(step_res["result"]["amount_sats"], 1_000)
+
+            # 5. Trigger clean walk-away via `qwfork provision stop`
+            r = _run_cli("provision", "stop", str(node_dir), "--reason", "operator_walkaway")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            stop_out = json.loads(r.stdout)
+            self.assertTrue(stop_out["stopped"])
+            self.assertFalse(stop_out["spawned_or_migrated"])
+
+            # Status reports stopped=True and run_approved_job_step fails closed with NodeStoppedError
+            r = _run_cli("provision", "status", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            st_stopped = json.loads(r.stdout)
+            self.assertTrue(st_stopped["stopped"])
+            self.assertEqual(st_stopped["stop_info"]["reason"], "operator_walkaway")
+
+            with self.assertRaises(provision.NodeStoppedError):
+                provision.run_approved_job_step(
+                    node_dir,
+                    proposal=job_prop,
+                    approval=job_appr,
+                    action_fn=lambda: {"should_not_run": True},
+                    gate=gate,
+                )
+
+            # Generated start-node.sh --check-only halts cleanly when run/STOP exists
+            sh_res = subprocess.run(
+                ["bash", str(node_dir / "start-node.sh"), "--check-only"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(sh_res.returncode, 0, sh_res.stderr)
+            self.assertIn("HALTED", sh_res.stdout)
+
+            # 6. 1-byte tamper in node.json causes `qwfork provision verify` to fail closed (exit 1)
+            nj = node_dir / "node.json"
+            nj.write_text(nj.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            r = _run_cli("provision", "verify", str(node_dir))
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse(json.loads(r.stdout)["ok"])
 
 
 if __name__ == "__main__":

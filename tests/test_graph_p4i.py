@@ -98,6 +98,33 @@ class SpendCapTicket(unittest.TestCase):
             self.assertEqual(p4i.verify_spend_cap_ticket({**t, k: bad}, -1, 0), (False, why), k)
         self.assertEqual(p4i.verify_spend_cap_ticket("nope", -1, 0), (False, "not_object"))
 
+    def test_tier1_stochastic_decoding_spec_rejected(self):
+        for bad_spec, want in (
+            ({"temperature": 0.7}, "non_deterministic_temperature"),
+            ({"temperature": 1}, "non_deterministic_temperature"),
+            ({"temperature": -0.1}, "non_deterministic_temperature"),
+            ({"temperature": float("nan")}, "non_deterministic_temperature"),
+            ({}, "non_deterministic_temperature"),
+            ({"temperature": 0, "top_p": 0.9}, "non_deterministic_top_p"),
+            ({"temperature": 0, "top_k": 40}, "non_deterministic_top_k"),
+            ({"temperature": 0, "top_k": 0}, "non_deterministic_top_k"),
+            ({"temperature": 0, "do_sample": True}, "non_deterministic_do_sample"),
+            ({"temperature": 0, "min_p": 0.05}, "non_deterministic_min_p"),
+            ({"temperature": 0, "mirostat": 1}, "non_deterministic_mirostat"),
+        ):
+            self.assertEqual(p4i.validate_tier1_decoding_spec(bad_spec), (False, want), bad_spec)
+            if bad_spec.get("temperature") == bad_spec.get("temperature"):  # skip NaN for JSON signing
+                t = p4i.build_ticket(SEC_BUYER, "job-stoch", 1000, 100, 1, PROMPT, 500, bad_spec, DEPOSIT, ts=NOW, aux=bytes(32))
+                self.assertEqual(p4i.verify_spend_cap_ticket(t, -1, 0), (False, want), bad_spec)
+        for good_spec in (
+            {"temperature": 0},
+            {"temperature": 0, "top_k": 1},
+            {"temperature": 0.0, "top_k": 1, "top_p": 1.0, "do_sample": False, "min_p": 0, "mirostat": 0},
+        ):
+            self.assertEqual(p4i.validate_tier1_decoding_spec(good_spec), (True, "ok"), good_spec)
+            t = p4i.build_ticket(SEC_BUYER, "job-greedy", 1000, 100, 1, PROMPT, 500, good_spec, DEPOSIT, ts=NOW, aux=bytes(32))
+            self.assertEqual(p4i.verify_spend_cap_ticket(t, -1, 0), (True, "ok"), good_spec)
+
 
 class EpochBatch(unittest.TestCase):
     @staticmethod
@@ -152,46 +179,246 @@ class EpochBatch(unittest.TestCase):
 class SlashProof(unittest.TestCase):
     ANSWER = "The capital of France is Paris."
 
-    def envs(self, delivered=None, committed=None, ref=None, top1=None, tokens=(1, 2, 3)):
+    def envs(self, delivered=None, committed=None, ref=None, top1=None, tokens=(1, 2, 3),
+             *, commit_tokens=None, logit_argmaxs=None, logit_workers=None,
+             worker_sec=SEC_WORKER, verifier_sec=SEC_VERIFIER, signed=True):
         delivered = self.ANSWER if delivered is None else delivered
         commit = {"job_id": "job-1", "worker_pubkey": WORKER, "output_sha256": p4i.sha256_hex(committed or delivered)}
-        reveal = {"job_id": "job-1", "answer": delivered, "tokens": list(tokens)}
+        if commit_tokens is not None:
+            commit["tokens_sha256"] = p4i.hash_token_ids(list(commit_tokens))
+        reveal = {"job_id": "job-1", "worker_pubkey": WORKER, "answer": delivered, "tokens": list(tokens)}
         re_ex = {"job_id": "job-1", "verifier_pubkey": VERIFIER}
         if ref is not None:
             re_ex["answer"] = ref
         if top1 is not None:
             re_ex["top1_tokens"] = list(top1)
+        if logit_argmaxs is not None:
+            re_ex["logit_argmaxs"] = list(logit_argmaxs)
+        if logit_workers is not None:
+            re_ex["logit_workers"] = list(logit_workers)
+        if signed:
+            commit = p4i.sign_envelope(worker_sec, "commit", commit, aux=bytes(32))
+            reveal = p4i.sign_envelope(worker_sec, "reveal", reveal, aux=bytes(32))
+            re_ex = p4i.sign_envelope(verifier_sec, "reexec", re_ex, aux=bytes(32))
         return commit, reveal, re_ex
 
-    JOB = {"job_id": "job-1", "buyer_pubkey": BUYER, "spent_sats": 777}
+    JOB = {"job_id": "job-1", "buyer_pubkey": BUYER, "spent_sats": 777, "worker_bond_sats": 100_000}
 
-    def test_reexec_hash_fault(self):
+    def test_reexec_hash_fault_and_equal_verifier_pay(self):
         pr = p4i.build_slash_proof(self.JOB, *self.envs(ref="The capital of France is Lyon."))
         self.assertEqual(pr["op"], "p4i_slash")
         self.assertEqual(pr["faults"], ["reexec_hash_mismatch"])
         self.assertTrue(pr["burn_worker_bond"])
+        want_ver = (777 * 15) // 100
         self.assertEqual((pr["protocol_fee_sats"], pr["buyer_refund_sats"]), (0, 777))
-        self.assertEqual(pr["settlement"]["worker_sats"] + pr["settlement"]["verifier_sats"], 0)
+        self.assertEqual(pr["settlement"]["worker_sats"], 0)
+        self.assertEqual(pr["settlement"]["verifier_sats"], want_ver)
+        self.assertTrue(pr["settlement"]["verifier_funded_from_bond"])
+        self.assertEqual(pr["settlement"]["bond_burn_sats"], 100_000 - want_ver)
         self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
 
     def test_prefill_mismatch_fault(self):
         pr = p4i.build_slash_proof(self.JOB, *self.envs(top1=(1, 2, 9)))
         self.assertEqual(pr["faults"], ["prefill_argmax_mismatch@2"])
+        self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
 
     def test_commit_reveal_fault(self):
         pr = p4i.build_slash_proof(self.JOB, *self.envs(committed="something else"))
         self.assertIn("reveal_hash_mismatch_commit", pr["faults"])
+        self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
+
+    def test_token_id_commit_mismatch_fault(self):
+        # Identical UTF-8 answer text, different committed token IDs -> still caught & slashed!
+        pr = p4i.build_slash_proof(self.JOB, *self.envs(tokens=(1, 2, 4), commit_tokens=(1, 2, 3)))
+        self.assertIn("reveal_tokens_hash_mismatch_commit", pr["faults"])
+        self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
+
+    def test_logit_margin_prevents_fp_drift_false_slash(self):
+        # Sub-margin FP drift (5.0 - 4.80 = 0.20 <= 0.25) MUST NOT slash!
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(
+                self.JOB,
+                *self.envs(
+                    ref="The capital of France is Paris!",
+                    tokens=(1, 2, 3),
+                    top1=(1, 2, 9),
+                    logit_argmaxs=(5.0, 5.0, 5.0),
+                    logit_workers=(5.0, 5.0, 4.80),
+                ),
+            )
+        # Boundary equality (margin == 0.25 <= 0.25) MUST NOT slash!
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(
+                self.JOB,
+                *self.envs(
+                    tokens=(1, 2, 3),
+                    top1=(1, 2, 9),
+                    logit_argmaxs=(5.0, 5.0, 5.0),
+                    logit_workers=(5.0, 5.0, 4.75),
+                ),
+            )
+        # Above-margin divergence (5.0 - 4.50 = 0.50 > 0.25) DOES slash!
+        pr = p4i.build_slash_proof(
+            self.JOB,
+            *self.envs(
+                tokens=(1, 2, 3),
+                top1=(1, 2, 9),
+                logit_argmaxs=(5.0, 5.0, 5.0),
+                logit_workers=(5.0, 5.0, 4.50),
+            ),
+        )
+        self.assertEqual(pr["faults"], ["prefill_argmax_mismatch@2"])
+        self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
+
+        # Attack: downgrade epsilon_margin=0.0 to falsely slash sub-margin FP drift -> rejected by verify_slash_proof!
+        downgraded = p4i.build_slash_proof(
+            self.JOB,
+            *self.envs(
+                tokens=(1, 2, 3),
+                top1=(1, 2, 9),
+                logit_argmaxs=(5.0, 5.0, 5.0),
+                logit_workers=(5.0, 5.0, 4.85),
+            ),
+            epsilon_margin=0.0,
+        )
+        self.assertEqual(p4i.verify_slash_proof(downgraded), (False, "bad_epsilon_margin"))
+
+    def test_scalar_logit_margin_does_not_hide_subsequent_or_length_fraud(self):
+        # Single mismatch within margin + equal length -> NOT slashable
+        c = p4i.sign_envelope(SEC_WORKER, "commit", {"job_id": "job-1", "output_sha256": p4i.sha256_hex("ok")}, aux=bytes(32))
+        r = p4i.sign_envelope(SEC_WORKER, "reveal", {"job_id": "job-1", "answer": "ok", "tokens": [10, 20, 30]}, aux=bytes(32))
+        x_tol = p4i.sign_envelope(
+            SEC_VERIFIER,
+            "reexec",
+            {"job_id": "job-1", "answer": "ok2", "top1_tokens": [11, 20, 30], "logit_argmax": 5.0, "logit_worker": 4.9},
+            aux=bytes(32),
+        )
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c, r, x_tol)
+
+        # Attack (Defect 2): index 0 within margin, but subsequent tokens & length diverge -> MUST SLASH!
+        r_bad = p4i.sign_envelope(SEC_WORKER, "reveal", {"job_id": "job-1", "answer": "ok", "tokens": [10, 999, 888, 777]}, aux=bytes(32))
+        x_bad = p4i.sign_envelope(
+            SEC_VERIFIER,
+            "reexec",
+            {"job_id": "job-1", "answer": "good", "top1_tokens": [11, 20, 30, 40, 50, 60], "logit_argmax": 5.0, "logit_worker": 4.9},
+            aux=bytes(32),
+        )
+        pr = p4i.build_slash_proof(self.JOB, c, r_bad, x_bad)
+        self.assertIn("prefill_argmax_mismatch@1", pr["faults"])
+        self.assertEqual(p4i.verify_slash_proof(pr), (True, "ok"))
+
+        # Attack: index 0 within margin, same prefix, but trailing length mismatch -> MUST SLASH!
+        x_len = p4i.sign_envelope(
+            SEC_VERIFIER,
+            "reexec",
+            {"job_id": "job-1", "answer": "good", "top1_tokens": [11, 20, 30, 40], "logit_argmax": 5.0, "logit_worker": 4.9},
+            aux=bytes(32),
+        )
+        pr_len = p4i.build_slash_proof(self.JOB, c, r, x_len)
+        self.assertIn("prefill_argmax_mismatch@3", pr_len["faults"])
+        self.assertEqual(p4i.verify_slash_proof(pr_len), (True, "ok"))
+
+    def test_unbound_commit_hash_and_contradictory_answer_hash_rejected(self):
+        # Attack (Defect 1): commit_env with unbound commit_hash (no output_sha256/tokens_sha256) or mismatched commit_hash
+        c_unbound = p4i.sign_envelope(SEC_WORKER, "commit", {"job_id": "job-1", "commit_hash": "11" * 32}, aux=bytes(32))
+        r = p4i.sign_envelope(SEC_WORKER, "reveal", {"job_id": "job-1", "answer": "a", "tokens": [1]}, aux=bytes(32))
+        x = p4i.sign_envelope(SEC_VERIFIER, "reexec", {"job_id": "job-1", "answer": "b"}, aux=bytes(32))
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c_unbound, r, x)
+
+        c_grind = p4i.sign_envelope(
+            SEC_WORKER,
+            "commit",
+            {"job_id": "job-1", "output_sha256": p4i.sha256_hex("a"), "commit_hash": "22" * 32},
+            aux=bytes(32),
+        )
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c_grind, r, x)
+
+        # Attack (Defect 5): reveal or reexec with answer contradicting output_sha256 -> rejected!
+        c_ok = p4i.sign_envelope(SEC_WORKER, "commit", {"job_id": "job-1", "output_sha256": p4i.sha256_hex("a")}, aux=bytes(32))
+        r_contra = p4i.sign_envelope(
+            SEC_WORKER,
+            "reveal",
+            {"job_id": "job-1", "answer": "a", "output_sha256": p4i.sha256_hex("z"), "tokens": [1]},
+            aux=bytes(32),
+        )
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c_ok, r_contra, x)
+
+        x_contra = p4i.sign_envelope(
+            SEC_VERIFIER,
+            "reexec",
+            {"job_id": "job-1", "answer": "b", "output_sha256": p4i.sha256_hex("a")},
+            aux=bytes(32),
+        )
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c_ok, r, x_contra)
 
     def test_honest_worker_cannot_be_slashed(self):
         with self.assertRaises(ValueError):
             p4i.build_slash_proof(self.JOB, *self.envs(ref=self.ANSWER, top1=(1, 2, 3)))
 
+    def test_unsigned_or_forged_envelopes_rejected(self):
+        # Unsigned envelopes rejected at build time
+        c_u, r_u, x_u = self.envs(ref="other", signed=False)
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c_u, r_u, x_u)
+
+        c, r, x = self.envs(ref="other", signed=True)
+        # Missing sig on any one envelope rejected at build time
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, {k: v for k, v in c.items() if k != "sig"}, r, x)
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c, {k: v for k, v in r.items() if k != "sig"}, x)
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c, r, {k: v for k, v in x.items() if k != "sig"})
+
+        # Wrong signer key rejected at build time
+        wrong_r = p4i.sign_envelope(SEC_BUYER, "reveal", {"job_id": "job-1", "answer": self.ANSWER, "tokens": [1, 2, 3]}, aux=bytes(32))
+        with self.assertRaises(ValueError):
+            p4i.build_slash_proof(self.JOB, c, wrong_r, x)
+
+        # Build a valid proof, then attack verify_slash_proof directly with recomputed proof_id
+        pr = p4i.build_slash_proof(self.JOB, c, r, x)
+
+        # Attack 1: strip signed envelopes and recompute proof_id
+        no_env = {k: v for k, v in pr.items() if k not in ("proof_id", "envelopes")}
+        no_env["proof_id"] = hashlib.sha256(p4i.canonical(no_env)).hexdigest()
+        self.assertEqual(p4i.verify_slash_proof(no_env), (False, "missing_signed_envelopes"))
+
+        # Attack 2: corrupt signature on each of commit / reveal / reexec and recompute proof_id
+        for key_name, want_err in (("commit", "bad_commit_signature"), ("reveal", "bad_reveal_signature"), ("reexec", "bad_reexec_signature")):
+            forged = json.loads(json.dumps(pr))
+            forged.pop("proof_id")
+            forged["envelopes"][key_name]["sig"] = "0" * 128
+            forged["proof_id"] = hashlib.sha256(p4i.canonical(forged)).hexdigest()
+            self.assertEqual(p4i.verify_slash_proof(forged), (False, want_err), key_name)
+
+        # Attack 3: old inverted payoff (verifier_sats=0) with recomputed proof_id -> rejected!
+        zero_ver = json.loads(json.dumps(pr))
+        zero_ver.pop("proof_id")
+        zero_ver["settlement"]["verifier_sats"] = 0
+        zero_ver["verifier_sats"] = 0
+        zero_ver["proof_id"] = hashlib.sha256(p4i.canonical(zero_ver)).hexdigest()
+        self.assertEqual(p4i.verify_slash_proof(zero_ver), (False, "bad_refund"))
+
+        # Attack 4: honest validly-signed envelopes with fabricated faults -> rejected!
+        c_ok, r_ok, x_ok = self.envs(ref=self.ANSWER, top1=(1, 2, 3), signed=True)
+        fake = json.loads(json.dumps(pr))
+        fake.pop("proof_id")
+        fake["envelopes"] = {"commit": c_ok, "reveal": r_ok, "reexec": x_ok}
+        fake["proof_id"] = hashlib.sha256(p4i.canonical(fake)).hexdigest()
+        self.assertEqual(p4i.verify_slash_proof(fake), (False, "fault_not_proven"))
+
     def test_job_and_party_checks(self):
         c, r, x = self.envs(ref="other")
         with self.assertRaises(ValueError):
             p4i.build_slash_proof(self.JOB, c, {**r, "job_id": "job-2"}, x)
+        same_x = p4i.sign_envelope(SEC_WORKER, "reexec", {"job_id": "job-1", "verifier_pubkey": WORKER, "answer": "other"}, aux=bytes(32))
         with self.assertRaises(ValueError):
-            p4i.build_slash_proof(self.JOB, c, r, {**x, "verifier_pubkey": WORKER})
+            p4i.build_slash_proof(self.JOB, c, r, same_x)
 
     def test_tampered_proof_rejected(self):
         pr = p4i.build_slash_proof(self.JOB, *self.envs(ref="other"))
@@ -206,12 +433,12 @@ class SlashProof(unittest.TestCase):
 class Verification(unittest.TestCase):
     def test_prefill_match(self):
         r = p4i.verify_prefill_argmax([5, 6, 7, 8], [5, 6, 7, 8])
-        self.assertEqual((r["matched"], r["first_mismatch_idx"], r["bit_exact"]), (True, -1, True))
+        self.assertEqual((r["matched"], r["first_mismatch_idx"], r["bit_exact"], r["slashable"]), (True, -1, True, False))
         self.assertEqual(p4i.verify_prefill_argmax([], [])["matched"], True)
 
     def test_prefill_first_mismatch(self):
         r = p4i.verify_prefill_argmax([5, 6, 7, 8], [5, 6, 0, 9])
-        self.assertEqual((r["matched"], r["first_mismatch_idx"], r["bit_exact"]), (False, 2, False))
+        self.assertEqual((r["matched"], r["first_mismatch_idx"], r["bit_exact"], r["slashable"]), (False, 2, False, True))
 
     def test_prefill_length_mismatch(self):
         self.assertEqual(p4i.verify_prefill_argmax([1, 2, 3], [1, 2])["first_mismatch_idx"], 2)
@@ -228,27 +455,108 @@ class Verification(unittest.TestCase):
         for other in ("héllo ", "Héllo", "hello"):
             self.assertFalse(p4i.verify_output_hash_exact("héllo", other)["matched"])
 
-    def test_vrf_never_picks_worker_and_is_deterministic(self):
+    def test_token_ids_hash_injective_and_strict(self):
+        self.assertEqual(p4i.hash_token_ids([1, 2, 3]), p4i.hash_token_ids((1, 2, 3)))
+        self.assertNotEqual(p4i.hash_token_ids([1, 23]), p4i.hash_token_ids([12, 3]))
+        self.assertNotEqual(p4i.hash_token_ids([]), p4i.hash_token_ids([0]))
+        self.assertTrue(p4i.verify_token_ids_hash([10, 20], [10, 20])["matched"])
+        self.assertFalse(p4i.verify_token_ids_hash([10, 20], [10, 21])["matched"])
+        for bad in ([True], [-1], [1.5], ["1"], [1 << 32], "123"):
+            with self.assertRaises(ValueError):
+                p4i.hash_token_ids(bad)
+
+    def test_logit_margin_rules(self):
+        self.assertEqual(p4i.verify_logit_margin(7, 7, 5.0, 5.0)["slashable"], False)
+        self.assertEqual(p4i.verify_logit_margin(7, 7, 5.0, 5.0)["reason"], "exact_argmax_match")
+        # Near-tied FP drift within margin (<= 0.25) MUST NOT slash
+        sub = p4i.verify_logit_margin(8, 7, 5.0, 4.85, epsilon_margin=0.25)
+        self.assertEqual((sub["matched"], sub["slashable"], sub["reason"]), (False, False, "within_fp_margin"))
+        boundary = p4i.verify_logit_margin(8, 7, 5.0, 4.75, epsilon_margin=0.25)
+        self.assertEqual((boundary["matched"], boundary["slashable"], boundary["reason"]), (False, False, "within_fp_margin"))
+        # Strictly above margin (> 0.25) MUST slash
+        over = p4i.verify_logit_margin(8, 7, 5.0, 4.74, epsilon_margin=0.25)
+        self.assertEqual((over["matched"], over["slashable"], over["reason"]), (False, True, "logit_margin_exceeded"))
+
+    def test_verdict_commit_reveal_and_canary(self):
+        c = p4i.commit_verdict(VERIFIER, "OK", "nonce-xyz")
+        self.assertEqual(len(c), 64)
+        self.assertTrue(p4i.verify_verdict_commit(c, VERIFIER, "ok", "nonce-xyz"))
+        self.assertFalse(p4i.verify_verdict_commit(c, VERIFIER, "SLASH", "nonce-xyz"))
+        self.assertFalse(p4i.verify_verdict_commit(c, VERIFIER, "OK", "wrong-nonce"))
+        self.assertFalse(p4i.verify_verdict_commit(c, WORKER, "OK", "nonce-xyz"))
+        with self.assertRaises(ValueError):
+            p4i.commit_verdict(VERIFIER, "BOGUS", "nonce-xyz")
+
+        # Rubber-stamping OK on a planted wrong canary MUST fail & flag verifier slash!
+        bad_v = p4i.verify_canary_verdict(True, True, "OK")
+        self.assertEqual((bad_v["ok"], bad_v["slash_verifier"]), (False, True))
+        # Honest verifier catching planted fault passes
+        good_v = p4i.verify_canary_verdict(True, True, "SLASH")
+        self.assertEqual((good_v["ok"], good_v["slash_verifier"]), (True, False))
+        # Clean canary passed by OK, failed by blind SLASH
+        self.assertEqual((p4i.verify_canary_verdict(True, False, "OK")["ok"], p4i.verify_canary_verdict(True, False, "OK")["slash_verifier"]), (True, False))
+        self.assertEqual((p4i.verify_canary_verdict(True, False, "SLASH")["ok"], p4i.verify_canary_verdict(True, False, "SLASH")["slash_verifier"]), (False, True))
+        # Non-canary never triggers canary slash
+        self.assertEqual((p4i.verify_canary_verdict(False, False, "OK")["ok"], p4i.verify_canary_verdict(False, False, "OK")["slash_verifier"]), (True, False))
+
+    def test_canonical_json_utf8_parity(self):
+        obj = {"text": "héllo — 東京", "a": 1}
+        raw = p4i.canonical(obj)
+        self.assertEqual(raw, '{"a":1,"text":"héllo — 東京"}'.encode("utf-8"))
+        # Legacy ASCII fallback still available for historical reads
+        legacy = p4i.canonical(obj, ensure_ascii=True)
+        self.assertIn(b"\\u2014", legacy)
+
+    def test_post_commit_election_never_picks_worker_and_is_deterministic(self):
         keys = [p4i.pubkey_xonly(hashlib.sha256(b"k%d" % i).digest()).hex() for i in range(12)]
+        bonds = {k: 100_000 for k in keys}
         worker = keys[3]
         seen = set()
         for i in range(60):
-            v = p4i.elect_verifier(hashlib.sha256(b"tip%d" % i).hexdigest(), "job-%d" % i, keys, worker)
+            tip = hashlib.sha256(b"tip%d" % i).hexdigest()
+            commit_h = hashlib.sha256(b"commit%d" % i).hexdigest()
+            v = p4i.elect_verifier(tip, commit_h, bonds, worker)
             self.assertNotEqual(v, worker)
             self.assertIn(v, keys)
-            self.assertEqual(v, p4i.elect_verifier(hashlib.sha256(b"tip%d" % i).hexdigest(), "job-%d" % i, list(reversed(keys)), worker))
+            rev_bonds = {k: 100_000 for k in reversed(keys)}
+            self.assertEqual(v, p4i.elect_verifier(tip, commit_h, rev_bonds, worker))
             seen.add(v)
         self.assertGreater(len(seen), 3)  # spread across the pool, not a fixed favourite
 
-    def test_vrf_formula(self):
-        keys = [BUYER, VERIFIER, WORKER]
-        want = min((k for k in keys if k != WORKER), key=lambda k: hashlib.sha256((TIP + "j" + k).encode()).digest())
-        self.assertEqual(p4i.elect_verifier(TIP, "j", keys, WORKER), want)
+    def test_post_commit_election_formula_and_bond_weighting(self):
+        commit_h = hashlib.sha256(b"worker-output-commit").hexdigest()
+        bonds = {BUYER: 100_000, VERIFIER: 100_000, WORKER: 100_000}
+        want = min((k for k in bonds if k != WORKER), key=lambda k: hashlib.sha256((TIP + commit_h + k).encode()).digest())
+        self.assertEqual(p4i.elect_verifier(TIP, commit_h, bonds, WORKER), want)
 
-    def test_vrf_edge_cases(self):
-        self.assertIsNone(p4i.elect_verifier(TIP, "j", [], WORKER))
-        self.assertIsNone(p4i.elect_verifier(TIP, "j", [WORKER, WORKER.upper()], WORKER))
-        self.assertEqual(p4i.elect_verifier(TIP, "j", [WORKER, VERIFIER], WORKER), VERIFIER)
+        # Rejects pre-commit non-64-hex commit_hash & empty anchor
+        with self.assertRaises(ValueError):
+            p4i.elect_verifier(TIP, "job-1", bonds, WORKER)
+        with self.assertRaises(ValueError):
+            p4i.elect_verifier(TIP, "", bonds, WORKER)
+        with self.assertRaises(ValueError):
+            p4i.elect_verifier("", commit_h, bonds, WORKER)
+
+        # Rejects zero-bond / negative-bond candidates
+        self.assertEqual(p4i.elect_verifier(TIP, commit_h, {BUYER: 0, VERIFIER: 100_000, WORKER: 500_000}, WORKER), VERIFIER)
+        self.assertIsNone(p4i.elect_verifier(TIP, commit_h, {BUYER: 0, VERIFIER: -5, WORKER: 500_000}, WORKER))
+
+        # Proportional bond weighting: 900k vs 100k wins ~90% of elections
+        heavy_wins = 0
+        weighted = {BUYER: 900_000, VERIFIER: 100_000, WORKER: 500_000}
+        for i in range(300):
+            ch = hashlib.sha256(b"weight-test-%d" % i).hexdigest()
+            picked = p4i.elect_verifier(TIP, ch, weighted, WORKER)
+            if picked == BUYER:
+                heavy_wins += 1
+        self.assertGreater(heavy_wins, 230)
+        self.assertLess(heavy_wins, 295)
+
+    def test_election_edge_cases(self):
+        commit_h = hashlib.sha256(b"edge-commit").hexdigest()
+        self.assertIsNone(p4i.elect_verifier(TIP, commit_h, {}, WORKER))
+        self.assertIsNone(p4i.elect_verifier(TIP, commit_h, {WORKER: 100_000}, WORKER))
+        self.assertEqual(p4i.elect_verifier(TIP, commit_h, {WORKER: 100_000, VERIFIER: 100_000}, WORKER), VERIFIER)
 
 
 class SpotMarket(unittest.TestCase):
@@ -336,17 +644,38 @@ class SettlementSplit(unittest.TestCase):
         d = p4i.compute_settlement_split(5000)
         self.assertEqual((d["worker_sats"], d["verifier_sats"], d["pol_crank_sats"], d["miner_crank_sats"]), (3750, 750, 300, 200))
 
-    def test_slashed_full_refund_zero_fee(self):
+    def test_slashed_full_refund_equal_verifier_pay_and_bond_burn(self):
         for s in (0, 1, 25, 99, 100, 777, 5000):
+            honest = p4i.compute_settlement_split(s, slashed=False)
             d = p4i.compute_settlement_split(s, slashed=True)
             self.assertEqual(d["buyer_refund_sats"], s)
-            self.assertEqual(sum(d[k] for k in self.PARTS) + d["protocol_fee_sats"], 0)
+            self.assertEqual(d["worker_sats"], 0)
+            self.assertEqual(d["protocol_fee_sats"], 0)
+            self.assertEqual(d["pol_crank_sats"], 0)
+            self.assertEqual(d["miner_crank_sats"], 0)
+            # Identical verifier_sats whether slashed=True or slashed=False!
+            self.assertEqual(d["verifier_sats"], honest["verifier_sats"])
+            self.assertEqual(d["verifier_sats"], (s * 15) // 100)
+            self.assertTrue(d["verifier_funded_from_bond"])
             self.assertTrue(d["slashed"])
+            # With explicit worker_bond_sats: verifier_sats + bond_burn_sats == worker_bond_sats
+            bond = 100_000
+            db = p4i.compute_settlement_split(s, slashed=True, worker_bond_sats=bond)
+            self.assertEqual(db["verifier_sats"], honest["verifier_sats"])
+            self.assertEqual(db["verifier_sats"] + db["bond_burn_sats"], bond)
+            self.assertEqual(db["buyer_refund_sats"], s)
+        # Insufficient worker bond for verifier_sats raises ValueError
+        with self.assertRaises(ValueError):
+            p4i.compute_settlement_split(1000, slashed=True, worker_bond_sats=149)
+        self.assertEqual(p4i.compute_settlement_split(1000, slashed=True, worker_bond_sats=150)["bond_burn_sats"], 0)
 
     def test_rejects_bad_amounts(self):
         for bad in (-1, 1.5, "10", True, None):
             with self.assertRaises(ValueError):
                 p4i.compute_settlement_split(bad)
+        for bad_bond in (-1, 1.5, "10", True):
+            with self.assertRaises(ValueError):
+                p4i.compute_settlement_split(100, slashed=True, worker_bond_sats=bad_bond)
 
 
 class Mempool(unittest.TestCase):
@@ -430,9 +759,12 @@ class Mempool(unittest.TestCase):
     def test_slashed_settlement_refunds(self):
         mp = p4i.P4IMempool()
         mp.submit_job(ticket("job-s", spent=400, nonce=1))
-        mp.claim_job("job-s", WORKER)
+        mp.claim_job("job-s", WORKER, worker_bond_sats=100_000)
         rc = mp.settle_job("job-s", verifier_pubkey=VERIFIER, slashed=True)
-        self.assertEqual((rc["buyer_refund_sats"], rc["worker_sats"], rc["protocol_fee_sats"], rc["slashed"]), (400, 0, 0, True))
+        self.assertEqual(
+            (rc["buyer_refund_sats"], rc["worker_sats"], rc["verifier_sats"], rc["bond_burn_sats"], rc["protocol_fee_sats"], rc["slashed"]),
+            (400, 0, 60, 99_940, 0, True),
+        )
         self.assertEqual(mp.get_job("job-s")["status"], "slashed")
         self.assertEqual(mp.get_market_snapshot()["slashed_jobs"], 1)
 

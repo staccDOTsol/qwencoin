@@ -810,6 +810,36 @@ class Native(unittest.TestCase):
         finally:
             web_index._p4i = saved
 
+    def test_live_fresh_verifier_pool_preferred_over_offline_historical_keys(self) -> None:
+        # Offline historical whale (300M sats bond) persisted in store MUST NOT steal election from fresh live verifier (100K bond)
+        offline_sec = bytes([0x77]) * 32
+        offline_pub = p4i.pubkey_xonly(offline_sec).hex()
+        self.snap = bonded_snap({WPUB: 100_000, VPUB: 100_000, offline_pub: 300_000_000})
+        st = web_index._store(self.dir)
+        st.providers.add(offline_pub)
+        st.verifiers.add(offline_pub)
+
+        # Live pair (WPUB + VPUB) publishes a fresh ask
+        self.assertEqual(self.post("/infer/ask", ask(25, 0, 4))[0], 200)
+        for idx in range(5):
+            jid = f"job-live-pool-{idx}"
+            cur_spot = self.get("/infer/market.json")[1]["spot_sats"]
+            t = ticket(jid, f"hello-{idx}", cur_spot, nonce=1, sec=bytes([0x80 + idx]) * 32, cap=10_000, max_sats=max(cur_spot, 1000))
+            self.assertEqual(self.post("/infer/submit", {"ticket": t, "prompt": f"hello-{idx}"})[0], 201)
+            code_c, res_c = self.post("/infer/commit", {"job_id": jid, "commit": worker_commit_env(jid, f"ans-{idx}")})
+            self.assertEqual(code_c, 200)
+            self.assertEqual(res_c["assigned_verifier"], VPUB)
+
+        # If all fresh asks expire, fallback still elects from historical bonded pool cleanly
+        st.asks.clear()
+        jid_fb = "job-hist-fallback"
+        fb_spot = self.get("/infer/market.json")[1]["spot_sats"]
+        t_fb = ticket(jid_fb, "fallback", fb_spot, nonce=1, sec=bytes([0x8F]) * 32, cap=10_000, max_sats=max(fb_spot, 2500))
+        self.assertEqual(self.post("/infer/submit", {"ticket": t_fb, "prompt": "fallback"})[0], 201)
+        code_fb, res_fb = self.post("/infer/commit", {"job_id": jid_fb, "commit": worker_commit_env(jid_fb, "ans-fb")})
+        self.assertEqual(code_fb, 200)
+        self.assertIn(res_fb["assigned_verifier"], {VPUB, offline_pub})
+
 
 class Http(unittest.TestCase):
     """The same two-step flow through `web.Handler`: routing, live bonds, 32 KB cap, CORS and OPTIONS preflight."""
@@ -914,6 +944,100 @@ class Http(unittest.TestCase):
         self.assertIn("market", st_j["endpoints"])
         self.assertEqual(st_j["endpoints"]["commit"], "/infer/commit")
         self.assertEqual(self.call("GET", "/robots.txt")[0], 200)
+
+
+class FleetWorkerHttp(unittest.TestCase):
+    """Isolated loopback HTTP E2E for `ergo/local-fleet/p4i_fleet_worker.py` 3-step commit-reveal against `web.Handler`."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        Http.setUpClass.__func__(cls)  # type: ignore[attr-defined]
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        Http.tearDownClass.__func__(cls)  # type: ignore[attr-defined]
+
+    def call(self, method: str, path: str, obj=None, raw: bytes | None = None):
+        return Http.call(self, method, path, obj=obj, raw=raw)  # type: ignore[arg-type]
+
+    def test_fleet_worker_3step_utf8_and_slash_round_trip(self) -> None:
+        fleet_dir = str(ROOT / "ergo" / "local-fleet")
+        if fleet_dir not in sys.path:
+            sys.path.insert(0, fleet_dir)
+        import p4i_fleet_worker as fleet  # noqa: PLC0415
+
+        id1 = {"name": "qwen-worker", "sec": WORKER, "pid": bytes.fromhex(WPUB), "pubkey": WPUB}
+        id2 = {"name": "qwen-verifier", "sec": VERIFIER, "pid": bytes.fromhex(VPUB), "pubkey": VPUB}
+        id_other = {"name": "qwen-other", "sec": VERIFIER2, "pid": bytes.fromhex(V2PUB), "pubkey": V2PUB}
+
+        saved_snap = self.web.Handler.graph.snap
+        self.web.Handler.graph.snap = bonded_snap({V2PUB: 100_000})
+        try:
+            # 1. Unknown bonded worker (never posted /infer/ask) gets retryable commit error with refresh_ask=True
+            t_unk = ticket("job-fleet-unk", "ping", 25, nonce=1, sec=bytes([0x61]) * 32, cap=10000, max_sats=250)
+            self.assertEqual(self.call("POST", "/infer/submit", {"ticket": t_unk, "prompt": "ping"})[0], 201)
+            r_unk = fleet.settle_job_3step(
+                jid="job-fleet-unk", ticket=t_unk, id1=id_other, id2=id2,
+                ans1="pong", ans2="pong", r1={"tokens": 2, "ms": 10}, r2={"tokens": 2, "ms": 10},
+                spot_sats=25, latency_ms=20, host=self.base,
+            )
+            self.assertFalse(r_unk["ok"])
+            self.assertEqual((r_unk["step"], r_unk["status_code"], r_unk["mark_seen"], r_unk["refresh_ask"]), ("commit", 403, False, True))
+
+            # 2. Fleet worker publishes signed /infer/ask via build_signed_ask
+            ask_env = fleet.build_signed_ask(id1, id2, spot=25, busy=0, total_slots=4)
+            st_ask, body_ask = fleet.http_req("POST", self.base + "/infer/ask", ask_env, timeout=10.0)
+            self.assertEqual(st_ask, 200, f"ask failed: {body_ask}")
+
+            # 3. Honest 3-step settlement with UTF-8 non-ASCII prompt & answer ("olá" -> "Olá! — Qwencoin ✓")
+            buyer_utf8 = bytes([0x62]) * 32
+            t_utf8 = ticket("job-fleet-utf8", "olá", 250, nonce=1, sec=buyer_utf8, cap=10000, max_sats=250)
+            sub_c, _, sub_b = self.call("POST", "/infer/submit", {"ticket": t_utf8, "prompt": "olá"})
+            self.assertEqual(sub_c, 201, sub_b)
+            sub_spot = json.loads(sub_b)["spot_sats"]
+            ans_utf8 = "Olá! — Qwencoin ✓"
+            r_ok = fleet.settle_job_3step(
+                jid="job-fleet-utf8", ticket=t_utf8, id1=id1, id2=id2,
+                ans1=ans_utf8, ans2=ans_utf8, r1={"tokens": 6, "ms": 120}, r2={"tokens": 6, "ms": 125},
+                spot_sats=sub_spot, latency_ms=130, host=self.base,
+            )
+            self.assertTrue(r_ok["ok"], f"3-step UTF-8 settle failed: {r_ok}")
+            self.assertEqual((r_ok["step"], r_ok["status_code"], r_ok["slashed"], r_ok["mark_seen"]), ("settle", 200, False, True))
+            job_ok = json.loads(self.call("GET", "/infer/job/job-fleet-utf8")[2])
+            self.assertEqual((job_ok["state"], job_ok["bit_exact"], job_ok["answer"]), ("settled", True, ans_utf8))
+
+            # 4. Mismatching answer slashes cleanly with 100% buyer refund, equal 15% verifier pay, and valid BIP-340 slash_proof
+            t_sl = ticket("job-fleet-slash", "olá 2", sub_spot + 250, nonce=2, sec=buyer_utf8, cap=10000, max_sats=250)
+            sub_c2, _, sub_b2 = self.call("POST", "/infer/submit", {"ticket": t_sl, "prompt": "olá 2"})
+            self.assertEqual(sub_c2, 201, sub_b2)
+            sub_spot2 = json.loads(sub_b2)["spot_sats"]
+            r_sl = fleet.settle_job_3step(
+                jid="job-fleet-slash", ticket=t_sl, id1=id1, id2=id2,
+                ans1="Olá — worker", ans2="Olá — verifier", r1={"tokens": 4, "ms": 100}, r2={"tokens": 4, "ms": 110},
+                spot_sats=sub_spot2, latency_ms=120, host=self.base,
+            )
+            self.assertTrue(r_sl["ok"], f"3-step slash settle failed: {r_sl}")
+            self.assertEqual((r_sl["step"], r_sl["status_code"], r_sl["slashed"], r_sl["mark_seen"]), ("settle", 200, True, True))
+            job_sl = json.loads(self.call("GET", "/infer/job/job-fleet-slash")[2])
+            self.assertEqual(job_sl["state"], "slashed")
+            self.assertEqual(job_sl["settlement"]["buyer_refund_sats"], sub_spot2)
+            self.assertEqual(job_sl["settlement"]["verifier_sats"], (sub_spot2 * 15) // 100)
+            self.assertTrue(job_sl["settlement"]["verifier_funded_from_bond"])
+            self.assertTrue(p4i.verify_slash_proof(job_sl["slash_proof"])[0])
+
+            # 5. External verifier elected -> commits cleanly and yields without impersonating elected verifier
+            t_ext = ticket("job-fleet-ext", "ext check", sub_spot + 250, nonce=3, sec=buyer_utf8, cap=10000, max_sats=250)
+            sub_c3, _, sub_b3 = self.call("POST", "/infer/submit", {"ticket": t_ext, "prompt": "ext check"})
+            self.assertEqual(sub_c3, 201, sub_b3)
+            r_ext = fleet.settle_job_3step(
+                jid="job-fleet-ext", ticket=t_ext, id1=id1, id2=id_other,
+                ans1="hello ext", ans2="hello ext", r1={"tokens": 2, "ms": 50}, r2={"tokens": 2, "ms": 50},
+                spot_sats=json.loads(sub_b3)["spot_sats"], latency_ms=60, host=self.base,
+            )
+            self.assertTrue(r_ext["ok"])
+            self.assertEqual((r_ext["step"], r_ext["assigned_verifier"], r_ext["mark_seen"]), ("commit_external_verifier", VPUB, True))
+        finally:
+            self.web.Handler.graph.snap = saved_snap
 
 
 if __name__ == "__main__":

@@ -165,6 +165,14 @@ _SECP_MIDSTATE_WORDS: dict[str, int] = {
     "BIP0340/nonce": 0x46615B35,
     "BIP0340/aux": 0x24DD3219,
     "BIP0340/challenge": 0x9CECBA11,
+    "secp256k1_ellswift_encode": 0xD1A6524B,
+    "secp256k1_ellswift_create": 0xD29E1BF5,
+    "bip324_ellswift_xonly_ecdh": 0x8C12D730,
+    "MuSig/aux": 0xA19E884B,
+    "MuSig/nonce": 0x07101B64,
+    "MuSig/noncecoef": 0x2C7D5A45,
+    "KeyAgg list": 0xB399D5E0,
+    "KeyAgg coefficient": 0x6EF02C5A,
 }
 
 _HUNK_HDR_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -950,16 +958,24 @@ def _parse_sha256sums(sha256sums: Any) -> dict[str, str]:
             out[k] = v.lower()
         return out
     if isinstance(sha256sums, Path):
-        if not sha256sums.is_file():
+        try:
+            is_f = sha256sums.is_file()
+        except (OSError, ValueError):
+            is_f = False
+        if not is_f:
             raise EnforcementError(f"SHA256SUMS file not found: {sha256sums}")
         text = sha256sums.read_text(encoding="utf-8")
     elif isinstance(sha256sums, str):
         if "\n" not in sha256sums and not _SHA256SUM_LINE_RE.match(sha256sums.strip()):
-            p = Path(sha256sums)
-            if p.is_file():
+            try:
+                p = Path(sha256sums)
+                is_f = p.is_file()
+            except (OSError, ValueError):
+                is_f = False
+            if is_f:
                 text = p.read_text(encoding="utf-8")
             else:
-                raise EnforcementError(f"SHA256SUMS path not found or unparseable: {sha256sums!r}")
+                raise EnforcementError(f"SHA256SUMS path not found or unparseable: {sha256sums[:120]!r}")
         else:
             text = sha256sums
     else:
@@ -1012,7 +1028,11 @@ def scan_binary(
             violations.append(f"{name}: {detail}")
 
     # 1. File readable and non-empty
-    if not path.is_file():
+    try:
+        exists = path.is_file()
+    except (OSError, ValueError):
+        exists = False
+    if not exists:
         record("file_exists", False, f"binary not found: {path}")
         return {"ok": False, "path": str(path), "sha256": "", "checks": checks, "violations": violations}
     data = path.read_bytes()

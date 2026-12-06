@@ -8,6 +8,7 @@ import ast
 import copy
 import hashlib
 import json
+import shutil
 import struct
 import subprocess
 import sys
@@ -1014,6 +1015,82 @@ class TestAdversarialAuditRegressions(unittest.TestCase):
         bad_hf2 = _sample_v2_descriptor()
         bad_hf2["hashfun_launch"]["Premine"] = 1000
         self.assertFalse(rules.validate_rules(bad_hf2)["ok"])
+
+    def test_scan_binary_overlong_sha256sums_string_fails_closed(self):
+        desc = _sample_v2_descriptor()
+        delta = enforce.generate_delta(desc)
+        with tempfile.TemporaryDirectory() as td:
+            binp = _build_fake_binary(Path(td) / "exsfd", delta["manifest"])
+            # >255-char single-line string triggers ENAMETOOLONG on Path.is_file() in Python 3.10-3.12
+            res = enforce.scan_binary(binp, delta["manifest"], sha256sums="not-a-valid-sha256sums-" * 20)
+            self.assertFalse(res["ok"])
+            self.assertTrue(any("sha256sums" in v for v in res["violations"]))
+
+    def test_generate_delta_git_apply_and_cpp20_compile(self):
+        self.assertIsNotNone(shutil.which("git"), "git required")
+        lant = _load_launch("LANT-28a10291.json")
+        v2 = _sample_v2_descriptor(name='Example "Quoted" Softfork')
+        compiler = shutil.which("clang++") or shutil.which("g++")
+
+        for desc in (lant, v2):
+            delta = enforce.generate_delta(desc)
+            with tempfile.TemporaryDirectory() as td:
+                repo = Path(td)
+                subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+                (repo / "src" / "kernel").mkdir(parents=True)
+                (repo / "src" / "script").mkdir(parents=True)
+                (repo / "README.txt").write_text("inquisition-29.4 stub\n", encoding="utf-8")
+                subprocess.run(["git", "add", "README.txt"], cwd=repo, check=True)
+                subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"],
+                    cwd=repo,
+                    check=True,
+                )
+                patch_file = repo / "delta.patch"
+                patch_file.write_text(delta["patch"], encoding="utf-8")
+                chk = subprocess.run(
+                    ["git", "apply", "--check", "--whitespace=error", str(patch_file)],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(chk.returncode, 0, chk.stderr)
+                subprocess.run(["git", "apply", "--whitespace=error", str(patch_file)], cwd=repo, check=True)
+
+                for rel, want_sha in delta["manifest"]["files"].items():
+                    got_sha = hashlib.sha256((repo / rel).read_bytes()).hexdigest()
+                    self.assertEqual(got_sha, want_sha, rel)
+
+                if compiler:
+                    emb = enforce.embed_manifest_bytes(delta["manifest"])
+                    arr = ", ".join(str(b) for b in emb)
+                    driver = repo / "check_headers.cpp"
+                    driver.write_text(
+                        '#include "src/kernel/fork_params_generated.h"\n'
+                        '#include "src/script/op_success_fork_slots.h"\n'
+                        f'static const unsigned char kManifest[] __attribute__((used)) = {{{arr}}};\n'
+                        'static_assert(qwfork::params::FORK_PREMINT == 0);\n'
+                        'static_assert(!qwfork::params::FORK_MINING_DEFAULT_ENABLED);\n'
+                        'int main() { return (qwfork::params::FORK_TICKER.empty() || kManifest[0] != \'Q\') ? 1 : 0; }\n',
+                        encoding="utf-8",
+                    )
+                    out_bin = repo / "fork_check_bin"
+                    cc = subprocess.run(
+                        [compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(repo), str(driver), "-o", str(out_bin)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(cc.returncode, 0, cc.stderr)
+                    self.assertEqual(subprocess.run([str(out_bin)]).returncode, 0)
+                    sha = hashlib.sha256(out_bin.read_bytes()).hexdigest()
+                    scan_ok = enforce.scan_binary(out_bin, delta["manifest"], sha256sums=f"{sha}  {out_bin.name}\n")
+                    self.assertTrue(scan_ok["ok"], scan_ok["violations"])
+                    # 1-byte tamper in real compiled native binary -> rejected
+                    raw_b = bytearray(out_bin.read_bytes())
+                    raw_b[128] ^= 0x01
+                    out_bin.write_bytes(bytes(raw_b))
+                    scan_bad = enforce.scan_binary(out_bin, delta["manifest"], sha256sums=f"{sha}  {out_bin.name}\n")
+                    self.assertFalse(scan_bad["ok"])
 
 
 if __name__ == "__main__":

@@ -720,7 +720,11 @@ def _prepare_context(
     """Validate inputs and derive deterministic fork kit context without mutating canonical descriptor."""
     if isinstance(descriptor, (str, Path)):
         p = Path(descriptor)
-        if not p.is_file():
+        try:
+            exists = p.is_file()
+        except OSError:
+            exists = False
+        if not exists:
             raise GenerationError(f"descriptor file not found: {p}")
         try:
             descriptor = json.loads(p.read_text(encoding="utf-8"))

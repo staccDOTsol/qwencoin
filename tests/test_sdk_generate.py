@@ -777,6 +777,10 @@ class TestTamperDetectionAndFailClosed(unittest.TestCase):
                 with self.assertRaises(generate.GenerationError, msg=f"failed to reject name {bad_name!r}"):
                     generate.generate_fork_kit(d, Path(tmp) / "bad_name")
 
+            # 8. overly long non-path string raises GenerationError (not OSError ENAMETOOLONG on Python 3.10-3.12)
+            with self.assertRaises(generate.GenerationError):
+                generate.generate_fork_kit("x" * 512, Path(tmp) / "long_str")
+
     def test_verify_kit_handles_corrupt_json_and_non_utf8_without_crashing(self):
         corrupt_cases = [
             ("build/targets.json", b"{not valid json"),

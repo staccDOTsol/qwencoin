@@ -63,12 +63,19 @@ def _is_v2_only(obj: dict) -> bool:
     )
 
 
+def _is_existing_file(p: Path) -> bool:
+    try:
+        return p.is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def load_descriptor(source: str | Path | dict[str, Any]) -> tuple[dict[str, Any], str]:
     """Load a fork descriptor dict from a dict, a local JSON path, or a live ticker on the site."""
     if isinstance(source, dict):
         return source, "<dict>"
     p = Path(source)
-    if p.is_file():
+    if _is_existing_file(p):
         return json.loads(p.read_text(encoding="utf-8")), str(p)
     return site.descriptor(str(source)), f"{site.base()}/api/coin/{str(source).upper()}"
 
@@ -295,7 +302,7 @@ def _verify_v2(obj: dict, origin: str, *, check_chains: bool = True, check_site:
 
 def verify(source: str, *, check_chains: bool = True, check_site: bool = True, say=print) -> dict:
     p = Path(source)
-    if p.is_file():
+    if _is_existing_file(p):
         obj, origin = json.loads(p.read_text(encoding="utf-8")), str(p)
     else:
         obj, origin = site.descriptor(source), f"{site.base()}/api/coin/{source.upper()}"

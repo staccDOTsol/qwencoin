@@ -27,6 +27,7 @@ import hmac
 import inspect
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -237,14 +238,28 @@ class NoSyncClient:
     def _url(self, path: str) -> str:
         return self.base_url + (path if path.startswith("/") else "/" + path)
 
-    def _default_fetch(self, url: str) -> tuple[int, bytes]:
+    def _default_fetch(self, url: str, *, tries: int = 3) -> tuple[int, bytes]:
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return int(getattr(resp, "status", 200)), resp.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
-        except urllib.error.HTTPError as e:
-            body = e.read(65536) if e.fp else b""
-            return int(e.code), body
+        last_status = 503
+        last_body = b""
+        for attempt in range(max(1, int(tries))):
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    return int(getattr(resp, "status", 200)), resp.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
+            except urllib.error.HTTPError as e:
+                code = int(e.code)
+                try:
+                    body = e.read(65536) if e.fp else b""
+                finally:
+                    e.close()
+                if code not in (502, 503, 504) or attempt == tries - 1:
+                    return code, body
+                last_status, last_body = code, body
+            except OSError:
+                if attempt == tries - 1:
+                    raise
+            time.sleep(0.5 * (attempt + 1))
+        return last_status, last_body
 
     def _default_post(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> tuple[int, bytes]:
         raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -253,7 +268,10 @@ class NoSyncClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 return int(getattr(resp, "status", 200)), resp.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
         except urllib.error.HTTPError as e:
-            body = e.read(65536) if e.fp else b""
+            try:
+                body = e.read(65536) if e.fp else b""
+            finally:
+                e.close()
             return int(e.code), body
 
     def _unwrap_response(self, raw: Any) -> tuple[int, Any]:
@@ -879,6 +897,38 @@ class NoSyncClient:
                     seconds_since_block = max(0, int(now_ts - parsed_ts))
                     break
 
+        tip_time: int | None = None
+        tip_header_verified = False
+        if seconds_since_block is None and type(tip) is str and crypto.is_hex_lower(tip.lower(), 64):
+            tip_hex = tip.lower()
+            hdr_obj: Any = None
+            hdr_url = self._url(f"/chain/header/{tip_hex}")
+            try:
+                hdr_status, hdr_body, hdr_url = self._fetch_raw(f"/chain/header/{tip_hex}")
+                if 200 <= hdr_status < 300:
+                    if isinstance(hdr_body, dict):
+                        hdr_obj = hdr_body
+                    elif isinstance(hdr_body, (bytes, bytearray)):
+                        hdr_obj = json.loads(bytes(hdr_body).decode("utf-8"))
+                    elif isinstance(hdr_body, str):
+                        hdr_obj = json.loads(hdr_body)
+            except Exception:  # noqa: BLE001  (optional enrichment when /chain/header is unavailable)
+                hdr_obj = None
+
+            if isinstance(hdr_obj, dict) and type(hdr_obj.get("header")) is str:
+                hdr_check = crypto.verify_block_header(
+                    hdr_obj["header"],
+                    expected_hash=tip_hex,
+                    check_pow=False,
+                )
+                if not hdr_check["ok"]:
+                    raise VerificationError(
+                        f"{hdr_url}: tip header verification failed: {'; '.join(hdr_check['errors'])}"
+                    )
+                tip_time = hdr_check["time"]
+                tip_header_verified = True
+                seconds_since_block = max(0, int(now_ts - tip_time))
+
         stall_reasons: list[str] = []
         if chain_obj.get("stalled") is True or status_data.get("stalled") is True or relay_data.get("stalled") is True:
             stall_reasons.append("server reported chain stalled")
@@ -917,6 +967,8 @@ class NoSyncClient:
             "chain": {
                 "height": height,
                 "tip": tip,
+                "tip_time": tip_time,
+                "tip_header_verified": tip_header_verified,
                 "seconds_since_last_block": seconds_since_block,
                 "relay_graph_ready": relay_graph_ready,
                 "peers": node_obj.get("peers", chain_obj.get("peers")),

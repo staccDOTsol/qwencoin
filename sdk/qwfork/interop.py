@@ -654,7 +654,14 @@ def validate_radar_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": len(errors) == 0, "checks": checks, "errors": errors}
 
 
-def build_superchain_snapshot(entries: Sequence[Dict[str, Any]], *, updated: int = 0) -> Dict[str, Any]:
+def build_superchain_snapshot(
+    entries: Sequence[Dict[str, Any]],
+    *,
+    updated: int = 0,
+    scan_sec: float = 0.0,
+    btc_auxpow: Optional[Dict[str, Any]] = None,
+    github_stealth: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Assemble a `superchain.json`-compatible snapshot over validated radar entries."""
     chains = list(entries)
     live_n = sum(1 for c in chains if c.get("live"))
@@ -667,6 +674,7 @@ def build_superchain_snapshot(entries: Sequence[Dict[str, Any]], *, updated: int
             src_counts[s] = src_counts.get(s, 0) + 1
     return {
         "updated": int(updated),
+        "scan_sec": float(scan_sec),
         "live_count": live_n,
         "offline_count": len(chains) - live_n,
         "total_tracked": len(chains),
@@ -675,6 +683,8 @@ def build_superchain_snapshot(entries: Sequence[Dict[str, Any]], *, updated: int
         "utxo_live": utxo_live,
         "sources": src_counts,
         "chains": chains,
+        "btc_auxpow": dict(btc_auxpow) if btc_auxpow is not None else {},
+        "github_stealth": list(github_stealth) if github_stealth is not None else [],
     }
 
 

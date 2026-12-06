@@ -36,10 +36,17 @@ def _write_out(path: str | None, text: str) -> None:
         p.write_text(text, encoding="utf-8")
 
 
+def _is_existing_file(p: Path) -> bool:
+    try:
+        return p.is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _load_json_arg(raw: str) -> Any:
     """Load JSON either from an existing file path or directly from a JSON string."""
     p = Path(raw)
-    if p.is_file():
+    if _is_existing_file(p):
         return json.loads(p.read_text(encoding="utf-8"))
     try:
         return json.loads(raw)

@@ -417,7 +417,9 @@ if [ "$VERIFY_BASE_ONLY" = "1" ]; then
   exit 0
 fi
 
-mkdir -p "$OUT_DIR"
+if [ "$DRY_RUN" = "0" ]; then
+  mkdir -p "$OUT_DIR"
+fi
 SELECTED=()
 if [ "$TARGET" = "all" ]; then
   SELECTED=("${{PLATFORMS[@]}}")

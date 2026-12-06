@@ -933,6 +933,73 @@ class TestNoSyncClient(unittest.TestCase):
         self.assertEqual(st["chain"]["height"], 14880)
         self.assertTrue(any("145800s" in r for r in st["stall_reasons"]))
 
+        # Live aichat.fyi schema: /graph/status.json has `tip` without `seconds_since_last_block`;
+        # client verifies /chain/header/<tip> and derives exact block age from header timestamp.
+        launch = json.loads((ROOT / "launches" / "XAU-742fe79d.json").read_text(encoding="utf-8"))
+        qwen_hdr = launch["qwen_anchor_header"]
+        qwen_hash = crypto.header_hash(bytes.fromhex(qwen_hdr))
+        qwen_hdr_time = struct.unpack_from("<I", bytes.fromhex(qwen_hdr), 68)[0]
+        tip_routes = {
+            "https://pages.test/graph/relay.json": {"relays": True, "waiting": 0, "queue": 32},
+            "https://pages.test/graph/status.json": {"height": 13164, "tip": qwen_hash, "relay_graph_ready": True},
+            f"https://pages.test/chain/header/{qwen_hash}": {"height": 13164, "hash": qwen_hash, "header": qwen_hdr},
+        }
+        tip_client = nosync.NoSyncClient("https://pages.test", fetcher=lambda u: tip_routes[u])
+        st_fresh = tip_client.get_relay_status(stale_block_seconds=3600, now=qwen_hdr_time + 120)
+        self.assertTrue(st_fresh["chain"]["tip_header_verified"])
+        self.assertEqual(st_fresh["chain"]["tip_time"], qwen_hdr_time)
+        self.assertEqual(st_fresh["chain"]["seconds_since_last_block"], 120)
+        self.assertFalse(st_fresh["stalled"])
+
+        st_stale = tip_client.get_relay_status(stale_block_seconds=3600, now=qwen_hdr_time + 7200)
+        self.assertTrue(st_stale["stalled"])
+        self.assertEqual(st_stale["chain"]["seconds_since_last_block"], 7200)
+
+        # Forged tip header in get_relay_status MUST raise VerificationError (zero-trust)
+        forged_tip_routes = {
+            **tip_routes,
+            f"https://pages.test/chain/header/{qwen_hash}": {"height": 13164, "hash": qwen_hash, "header": "00" * 80},
+        }
+        with self.assertRaises(nosync.VerificationError):
+            nosync.NoSyncClient("https://pages.test", fetcher=lambda u: forged_tip_routes[u]).get_relay_status()
+
+    def test_default_fetch_retries_transient_502_503_but_not_404(self):
+        import io
+        import urllib.error
+        from unittest.mock import patch
+
+        class _Resp(io.BytesIO):
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=30.0):
+            calls.append(req.full_url)
+            if len(calls) < 3:
+                raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, io.BytesIO(b"busy"))
+            return _Resp(b'{"ok":true}')
+
+        client = nosync.NoSyncClient("https://pages.test")
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep", lambda _: None):
+            code, body = client._default_fetch("https://pages.test/content/x")
+        self.assertEqual((code, body), (200, b'{"ok":true}'))
+        self.assertEqual(len(calls), 3)
+
+        calls.clear()
+
+        def fake_404(req, timeout=30.0):
+            calls.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b"nope"))
+
+        with patch("urllib.request.urlopen", side_effect=fake_404), patch("time.sleep", lambda _: None):
+            code, _ = client._default_fetch("https://pages.test/missing")
+        self.assertEqual(code, 404)
+        self.assertEqual(len(calls), 1)
+
     def test_relay_submission_happy_path_and_governance_blocks(self):
         gate = governance.default_gate()
         posted = []

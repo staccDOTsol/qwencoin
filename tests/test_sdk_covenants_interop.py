@@ -635,6 +635,21 @@ class TestInteropLayer(unittest.TestCase):
         snap = I.build_superchain_snapshot(entries, updated=1_800_000_000)
         self.assertEqual(snap["total_tracked"], len(entries))
         self.assertEqual(snap["live_count"], 0)
+        # Exact 12 top-level keys & 23 per-chain keys matching live https://aichat.fyi/graph/superchain.json
+        expected_top = {
+            "btc_auxpow", "chains", "github_stealth", "live_count", "offline_count",
+            "scan_sec", "sha256_live", "sha256_total", "sources", "total_tracked",
+            "updated", "utxo_live",
+        }
+        expected_chain = {
+            "algo", "auxpow", "blocks_24h", "category", "explorer", "hashrate",
+            "hashrate_str", "height", "hrp", "htlc_tier", "is_sha256", "live",
+            "magic", "method", "name", "peer", "port", "rtt_ms", "safe_confs",
+            "segwit", "sources", "subver", "ticker",
+        }
+        self.assertEqual(set(snap.keys()), expected_top)
+        for ent in entries:
+            self.assertTrue(expected_chain.issubset(set(ent.keys())))
 
         # Tampered radar entry rejected (segwit=False with P2WSH, or altered anchor hash)
         bad = copy.deepcopy(entries[0])

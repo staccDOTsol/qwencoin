@@ -1013,6 +1013,14 @@ class TestCliEndToEnd(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
 
+    def test_overlong_inline_json_and_path_safe_on_py310_to_314(self):
+        """Guard against ENAMETOOLONG on Python 3.10-3.12 when inline JSON exceeds 255 bytes."""
+        big = json.dumps({"padding": "x" * 400, "ok": True})
+        self.assertGreater(len(big), 300)
+        self.assertEqual(cli._load_json_arg(big)["ok"], True)
+        self.assertFalse(fork._is_existing_file(Path(big)))
+        self.assertFalse(cli._is_existing_file(Path(big)))
+
 
 if __name__ == "__main__":
     unittest.main()

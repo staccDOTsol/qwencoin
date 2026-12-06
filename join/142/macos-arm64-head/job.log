@@ -1,0 +1,113 @@
+ci-join: head on Darwin 24.6.0 arm64, 3 cpus
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 aarch64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.4MiB)
+ Downloaded hf-xet
+Installed 15 packages in 15ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 493 files:   0%|          | 0/493 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 493 files:   0%|          | 1/493 [00:00<01:30,  5.46it/s]Fetching 493 files:   1%|          | 3/493 [00:00<00:48, 10.13it/s]Fetching 493 files:   1%|▏         | 7/493 [00:00<00:24, 19.61it/s]Fetching 493 files:   2%|▏         | 12/493 [00:00<00:16, 28.53it/s]Fetching 493 files:   3%|▎         | 17/493 [00:00<00:14, 33.34it/s]Fetching 493 files:   4%|▍         | 22/493 [00:00<00:12, 37.59it/s]Fetching 493 files:   5%|▌         | 26/493 [00:00<00:12, 36.74it/s]Fetching 493 files:   6%|▋         | 32/493 [00:00<00:10, 42.91it/s]Fetching 493 files:   8%|▊         | 37/493 [00:01<00:10, 43.49it/s]Fetching 493 files:   9%|▊         | 42/493 [00:01<00:11, 39.00it/s]Fetching 493 files:  10%|▉         | 49/493 [00:01<00:09, 45.96it/s]Fetching 493 files:  11%|█         | 54/493 [00:01<00:09, 44.18it/s]Fetching 493 files:  12%|█▏        | 59/493 [00:01<00:11, 38.19it/s]Fetching 493 files:  13%|█▎        | 64/493 [00:01<00:10, 40.63it/s]Fetching 493 files:  14%|█▍        | 71/493 [00:01<00:10, 40.90it/s]Fetching 493 files:  16%|█▌        | 79/493 [00:02<00:09, 42.49it/s]Fetching 493 files:  18%|█▊        | 87/493 [00:02<00:09, 43.37it/s]Fetching 493 files:  19%|█▉        | 94/493 [00:02<00:08, 46.14it/s]Fetching 493 files:  20%|██        | 99/493 [00:02<00:08, 45.57it/s]Fetching 493 files:  21%|██        | 104/493 [00:02<00:08, 44.45it/s]Fetching 493 files:  22%|██▏       | 109/493 [00:02<00:08, 45.59it/s]Fetching 493 files:  24%|██▎       | 116/493 [00:02<00:07, 49.69it/s]Fetching 493 files:  25%|██▍       | 122/493 [00:02<00:07, 50.00it/s]Fetching 493 files:  26%|██▌       | 129/493 [00:03<00:06, 53.71it/s]Fetching 493 files:  27%|██▋       | 135/493 [00:03<00:06, 54.07it/s]Fetching 493 files:  29%|██▉       | 142/493 [00:03<00:06, 52.63it/s]Fetching 493 files:  30%|███       | 150/493 [00:03<00:06, 54.61it/s]Fetching 493 files:  32%|███▏      | 158/493 [00:03<00:05, 56.32it/s]Fetching 493 files:  34%|███▎      | 166/493 [00:03<00:05, 58.39it/s]Fetching 493 files:  35%|███▌      | 174/493 [00:03<00:05, 59.59it/s]Fetching 493 files:  37%|███▋      | 182/493 [00:04<00:05, 60.01it/s]Fetching 493 files:  39%|███▊      | 190/493 [00:04<00:05, 60.41it/s]Fetching 493 files:  40%|████      | 198/493 [00:04<00:04, 60.73it/s]Fetching 493 files:  42%|████▏     | 205/493 [00:04<00:04, 62.83it/s]Fetching 493 files:  43%|████▎     | 212/493 [00:04<00:04, 60.32it/s]Fetching 493 files:  44%|████▍     | 219/493 [00:04<00:04, 59.02it/s]Fetching 493 files:  46%|████▌     | 225/493 [00:04<00:04, 58.42it/s]Fetching 493 files:  47%|████▋     | 231/493 [00:04<00:04, 58.64it/s]Fetching 493 files:  48%|████▊     | 237/493 [00:04<00:04, 52.91it/s]Fetching 493 files:  50%|████▉     | 245/493 [00:05<00:05, 45.10it/s]Fetching 493 files:  51%|█████▏    | 253/493 [00:05<00:04, 49.20it/s]Fetching 493 files:  53%|█████▎    | 260/493 [00:05<00:04, 49.43it/s]Fetching 493 files:  54%|█████▍    | 267/493 [00:05<00:04, 51.88it/s]Fetching 493 files:  55%|█████▌    | 273/493 [00:05<00:04, 47.23it/s]Fetching 493 files:  57%|█████▋    | 279/493 [00:05<00:04, 45.46it/s]Fetching 493 files:  58%|█████▊    | 285/493 [00:06<00:04, 45.44it/s]Fetching 493 files:  59%|█████▉    | 291/493 [00:06<00:04, 44.78it/s]Fetching 493 files:  60%|██████    | 296/493 [00:06<00:04, 44.53it/s]Fetching 493 files:  61%|██████    | 301/493 [00:06<00:04, 41.27it/s]Fetching 493 files:  62%|██████▏   | 306/493 [00:06<00:05, 37.29it/s]Fetching 493 files:  63%|██████▎   | 310/493 [00:06<00:05, 35.19it/s]Fetching 493 files:  64%|██████▍   | 315/493 [00:06<00:05, 34.33it/s]Fetching 493 files:  65%|██████▌   | 321/493 [00:07<00:04, 36.54it/s]Fetching 493 files:  66%|██████▌   | 325/493 [00:07<00:05, 32.60it/s]Fetching 493 files:  67%|██████▋   | 329/493 [00:07<00:05, 28.80it/s]Fetching 493 files:  68%|██████▊   | 335/493 [00:07<00:04, 35.23it/s]Fetching 493 files:  69%|██████▉   | 339/493 [00:07<00:05, 26.32it/s]Fetching 493 files:  70%|██████▉   | 343/493 [00:08<00:06, 22.05it/s]Fetching 493 files:  70%|███████   | 346/493 [00:08<00:07, 21.00it/s]Fetching 493 files:  71%|███████   | 351/493 [00:08<00:05, 26.17it/s]Fetching 493 files:  72%|███████▏  | 357/493 [00:08<00:04, 30.23it/s]Fetching 493 files:  73%|███████▎  | 361/493 [00:08<00:04, 29.11it/s]Fetching 493 files:  74%|███████▍  | 367/493 [00:08<00:03, 32.71it/s]Fetching 493 files:  76%|███████▌  | 374/493 [00:08<00:03, 36.36it/s]Fetching 493 files:  77%|███████▋  | 378/493 [00:08<00:03, 35.09it/s]Fetching 493 files:  77%|███████▋  | 382/493 [00:09<00:03, 35.83it/s]Fetching 493 files:  78%|███████▊  | 386/493 [00:09<00:02, 36.39it/s]Fetching 493 files:  80%|███████▉  | 392/493 [00:09<00:02, 41.38it/s]Fetching 493 files:  81%|████████  | 397/493 [00:09<00:02, 40.66it/s]Fetching 493 files:  82%|████████▏ | 402/493 [00:09<00:02, 41.88it/s]Fetching 493 files:  83%|████████▎ | 409/493 [00:09<00:01, 46.22it/s]Fetching 493 files:  85%|████████▍ | 417/493 [00:09<00:01, 50.70it/s]Fetching 493 files:  86%|████████▌ | 423/493 [00:09<00:01, 52.63it/s]Fetching 493 files:  87%|████████▋ | 429/493 [00:10<00:01, 51.37it/s]Fetching 493 files:  88%|████████▊ | 435/493 [00:10<00:01, 50.26it/s]Fetching 493 files:  90%|████████▉ | 443/493 [00:10<00:00, 52.75it/s]Fetching 493 files:  91%|█████████▏| 451/493 [00:10<00:00, 56.29it/s]Fetching 493 files:  93%|█████████▎| 459/493 [00:10<00:00, 57.00it/s]Fetching 493 files:  95%|█████████▍| 467/493 [00:10<00:00, 57.54it/s]Fetching 493 files:  96%|█████████▋| 475/493 [00:10<00:00, 56.87it/s]Fetching 493 files:  98%|█████████▊| 483/493 [00:11<00:00, 53.18it/s]Fetching 493 files: 100%|█████████▉| 491/493 [00:11<00:00, 53.28it/s]Fetching 493 files: 100%|██████████| 493/493 [00:11<00:00, 44.05it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-arm64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-06 20:52:01 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Apple M1 (Virtual), 3 threads
+memory: 7 GB
+disk free here: 43G
+os: macOS 15.8.2, arm64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch build: macOS
+Resolved 10 packages in 235ms
+Downloading networkx (2.0MiB)
+Downloading sympy (6.0MiB)
+Downloading torch (121.4MiB)
+ Downloaded networkx
+ Downloaded sympy
+ Downloaded torch
+Prepared 7 packages in 3.05s
+Installed 10 packages in 224ms
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + jinja2==3.1.6
+ + markupsafe==3.0.4
+ + mpmath==1.3.0
+ + networkx==3.7
+ + setuptools==84.2.1
+ + sympy==1.14.0
+ + torch==2.14.1
+ + typing-extensions==4.16.0
+Resolved 31 packages in 314ms
+Downloading pygments (1.2MiB)
+Downloading transformers (12.4MiB)
+Downloading pydantic-core (2.0MiB)
+Downloading numpy (5.3MiB)
+Downloading tokenizers (3.0MiB)
+ Downloaded pydantic-core
+ Downloaded pygments
+ Downloaded tokenizers
+ Downloaded numpy
+ Downloaded transformers
+Prepared 16 packages in 761ms
+Installed 28 packages in 78ms
+ + annotated-doc==0.0.7
+ + annotated-types==0.8.0
+ + anyio==4.16.0
+ + click==8.5.1
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + markdown-it-py==4.3.0
+ + mdurl==0.1.2
+ + numpy==2.5.5
+ + packaging==26.4
+ + pydantic==2.14.4
+ + pydantic-core==2.50.5
+ + pygments==2.21.0
+ + pyyaml==6.0.4
+ + regex==2026.12.6
+ + rich==15.0.0
+ + safetensors==0.8.0
+ + shellingham==1.5.4
+ + tokenizers==0.23.3
+ + tqdm==4.70.1
+ + transformers==5.22.2
+ + truststore==0.10.5
+ + typer==0.29.3
+ + typing-inspection==0.4.5
+python 3.12.10 | torch 2.14.1 | transformers 5.22.2 | cuda False
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 16 ms; one SHA-256 in the circuit's executor 4.7 ms; one fsync 0.2 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+20:52:16 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+20:52:18 nodes answer; heights [0]
+20:52:19 ord 1 has indexed its node's chain
+20:52:20 n1's wallet is ready; it mines to bc1pt8aymcg6sgmsnzp4p2d2gef79knyaf9cz38jyy2kvpv8ypt7m5mqhy9sps
+20:52:20 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+20:52:21 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+20:52:22 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+20:52:22 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+20:52:22 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-27567ed9  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the stand-alone hasher: compiled here, compared with the published build
+W1206 20:52:33.393000 2168 .venv/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+dist/qwensha: {'layers': 5, 'dims': 803, 'key_heads': 15, 'value_heads': 20, 'units': 1473, 'units_per_mlp': {1: 431, 2: 515, 3: 98, 4: 168, 5: 261}, 'heads_per_attn': {1: 4, 2: 10, 3: 1}}, hidden 832, 328M parameters, 34314 nonzero layer weights
+   model.safetensors sha256 ec5f7cb21e9c95bfc82576cb52a8a0f01cf3b09b7ccaa22cf6f8e6aa86b2320c: bit for bit the build the node's executor was generated from
+== probe: which kernels on this machine run the chip exactly
+{"platform": "macOS-15.8.2-arm64-arm-64bit", "machine": "arm64", "python": "3.12.10", "torch": "2.14.1", "threads": 3, "mps": true}
+W1206 20:52:56.434000 2465 .venv/lib/python3.12/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+stand-alone checkpoint built in 26s (hidden 832)
+{"backend": "cpu/bfloat16", "matmul": {"one_token": {"ms": 3.35, "gflops": 21.1}, "512_tokens": {"ms": 1099.1, "gflops": 33.0}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 32.6}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 611.2}, "bf16_matmul_equals_fp32_rounded": 0.9998}

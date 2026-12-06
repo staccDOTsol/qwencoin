@@ -729,7 +729,7 @@ ORD_PREFIXES = {"static", "content", "preview", "inscription", "inscriptions", "
                 "child", "parent", "bounties", "faq", "input", "ordinal", "range", "update", "decode", "attributes",
                 "trending", "offers", "offer", "blockinfo", "sats", "address", "addresses"}
 RESERVED = {"graph", "post", "u", "ord", "fun", "mine", "infer", "log", "address", "node", "model.log", "llms.txt", "robots.txt", "sitemap.xml",
-            "favicon.ico", "install.sh", "env", "v1", "buzz", "lab", "run.sh", "health"} | ORD_PREFIXES
+            "favicon.ico", "install.sh", "env", "v1", "buzz", "lab", "run.sh", "health", "rails"} | ORD_PREFIXES
 
 
 def slug(snap: dict, key: str):
@@ -8243,7 +8243,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(503, "hosted gateway unavailable\n", "text/plain; charset=utf-8")
             gw.handle_ws_upgrade(self, u.path)
             return
-        if u.path in ("/", "/index.html", "/buzz", "/run.sh", "/health", "/v1/models", "/v1/pow-challenge", "/v1/health"):
+        if u.path in ("/", "/index.html", "/buzz", "/run.sh", "/health", "/rails", "/v1/models", "/v1/rails", "/v1/pow-challenge", "/v1/health"):
             gw = _init_hosted_gateway()
             if gw is not None and gw.handle_http_get(self, u.path):
                 return

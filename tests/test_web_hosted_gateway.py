@@ -258,7 +258,34 @@ def main() -> None:
             # Non-WS GET on /v1/stream returns 426 Upgrade Required
             st_426, _, _ = _http_req(port, "GET", "/v1/stream")
             assert st_426 == 426
-            print("PASS 4: tools/web.py WS /v1/stream (payment_required, meta->delta->done, cancel, 426 guard) verified")
+
+            # Worker token enforcement on WS /v1/workers/connect (401 on missing/bad token, 101 on matching Bearer)
+            orig_tok = web_mod.HOSTED_GATEWAY[0].worker_token
+            try:
+                web_mod.HOSTED_GATEWAY[0].worker_token = "test-secret-worker-token"
+                try:
+                    connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", timeout=3.0)
+                    raise AssertionError("Unauthenticated worker connect must fail with 401")
+                except RuntimeError as exc:
+                    assert "401" in str(exc), f"Expected 401, got {exc}"
+                try:
+                    connect_websocket_client(
+                        f"ws://127.0.0.1:{port}/v1/workers/connect",
+                        headers={"Authorization": "Bearer wrong-token"},
+                        timeout=3.0,
+                    )
+                    raise AssertionError("Wrong worker token must fail with 401")
+                except RuntimeError as exc:
+                    assert "401" in str(exc), f"Expected 401, got {exc}"
+                ws_ok = connect_websocket_client(
+                    f"ws://127.0.0.1:{port}/v1/workers/connect",
+                    headers={"Authorization": "Bearer test-secret-worker-token"},
+                    timeout=3.0,
+                )
+                ws_ok.close()
+            finally:
+                web_mod.HOSTED_GATEWAY[0].worker_token = orig_tok
+            print("PASS 4: tools/web.py WS /v1/stream + WS /v1/workers/connect Bearer token enforcement (401/101) verified")
 
             # 5. Preserved existing tools/web.py routes (untouched!)
             st_r, _, raw_r = _http_req(port, "GET", "/robots.txt")

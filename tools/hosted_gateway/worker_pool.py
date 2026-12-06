@@ -5,6 +5,7 @@ import http.client
 import json
 import queue
 import secrets
+import sys
 import threading
 import time
 import urllib.parse
@@ -295,17 +296,20 @@ class OutboundWorkerClient:
         models: list[str],
         infer_fn: Any,
         max_concurrent: int = 2,
+        auth_token: str | None = None,
     ) -> None:
         self.gateway_ws_url = gateway_ws_url
         self.worker_id = worker_id
         self.models = models
         self.infer_fn = infer_fn
         self.max_concurrent = max_concurrent
+        self.auth_token = (auth_token or "").strip() or None
         self._stop = threading.Event()
         self._ws: WSConnection | None = None
 
     def run_once(self) -> None:
-        ws = connect_websocket_client(self.gateway_ws_url, timeout=10.0)
+        hdrs = {"Authorization": f"Bearer {self.auth_token}"} if self.auth_token else None
+        ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs, timeout=10.0)
         self._ws = ws
         try:
             ws.send_json(
@@ -351,3 +355,18 @@ class OutboundWorkerClient:
         self._stop.set()
         if self._ws is not None:
             self._ws.close()
+
+    def serve_forever(self, *, reconnect_delay: float = 2.0, max_delay: float = 15.0) -> None:
+        delay = max(0.5, float(reconnect_delay))
+        while not self._stop.is_set():
+            try:
+                self.run_once()
+                delay = max(0.5, float(reconnect_delay))
+            except Exception as exc:  # noqa: BLE001
+                if self._stop.is_set():
+                    break
+                sys.stderr.write(f"[qwencoin-worker] reconnect in {delay:.1f}s ({type(exc).__name__}: {exc})\n")
+                sys.stderr.flush()
+            if self._stop.wait(delay):
+                break
+            delay = min(max_delay, delay * 1.5)

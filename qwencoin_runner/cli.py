@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Canonical `qwencoin` CLI: run, doctor, verify, hardware."""
+"""Canonical `qwencoin` CLI: run, doctor, verify, hardware, rails, worker."""
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
+import socket
 import sys
 from pathlib import Path
 
@@ -105,6 +108,106 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if res["ok"] else 1
 
 
+def _cmd_rails(args: argparse.Namespace) -> int:
+    from rails.nontraditional.registry import list_rails, run_rail, verify_all_rails
+
+    action = args.rails_action
+    if action == "list":
+        rows = list_rails()
+        if args.json:
+            print(json.dumps({"ok": True, "enabled_count": sum(1 for r in rows if r["enabled"]), "data": rows}, indent=2))
+        else:
+            for r in rows:
+                print(f"#{r['rank']:>2}  {r['cell']:<5}  {r['axis']:<7}  [ON]  {r['name']}  |  {r['top_mutation']}")
+        return 0
+
+    if action == "run":
+        try:
+            res = run_rail(args.cell_id, timeout=args.timeout)
+        except KeyError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            status = "PASS" if res["ok"] else "FAIL"
+            print(f"[qwencoin rails run] {status} {res['cell']} ({res['name']}) in {res['elapsed_s']}s (rc={res['returncode']})")
+            if res["stdout"]:
+                print(res["stdout"].rstrip())
+            if res["stderr"]:
+                print(res["stderr"].rstrip(), file=sys.stderr)
+        return 0 if res["ok"] else 1
+
+    if action == "verify":
+        res = verify_all_rails(timeout_per_rail=args.timeout)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            status = "PASS" if res["ok"] else "FAIL"
+            print(f"[qwencoin rails verify] {status} {res['passed']}/{res['total']} in {res['elapsed_s']}s")
+            for item in res["results"]:
+                tag = "PASS" if item["ok"] else "FAIL"
+                print(f"  #{item['rank']:>2} {item['cell']} ({item['name']}): {tag} ({item['elapsed_s']}s, rc={item['returncode']})")
+        return 0 if res["ok"] else 1
+
+    print(f"Unknown rails action: {action}", file=sys.stderr)
+    return 2
+
+
+def _cmd_worker(args: argparse.Namespace) -> int:
+    from tools.hosted_gateway.worker_pool import OutboundWorkerClient, WorkerPool
+
+    if args.models:
+        models = [m.strip() for m in str(args.models).split(",") if m.strip()]
+    else:
+        models = [select_model_for_hardware(detect_hardware()).repo_id]
+    if not models:
+        print("At least one model ID is required (--models).", file=sys.stderr)
+        return 2
+
+    worker_id = (args.worker_id or "").strip() or f"worker-{socket.gethostname()}-{os.getpid()}"
+    auth_token = os.environ.get(str(args.auth_token_env or "QWEN_WORKER_TOKEN"), "").strip() or None
+    upstream = str(args.upstream).rstrip("/")
+    pool_helper = WorkerPool()
+
+    def _infer_fn(job_msg: dict) -> object:
+        return pool_helper._iter_http_upstream(
+            upstream,
+            model_id=str(job_msg.get("model") or models[0]),
+            messages=list(job_msg.get("messages") or []),
+            max_tokens=int(job_msg.get("max_tokens") or 512),
+            temperature=job_msg.get("temperature"),
+            tools=job_msg.get("tools"),
+            timeout=float(args.timeout),
+        )
+
+    client = OutboundWorkerClient(
+        args.gateway,
+        worker_id=worker_id,
+        models=models,
+        infer_fn=_infer_fn,
+        max_concurrent=max(1, int(args.max_concurrent)),
+        auth_token=auth_token,
+    )
+
+    def _handle_sig(_signum: int, _frame: object) -> None:
+        client.stop()
+
+    signal.signal(signal.SIGINT, _handle_sig)
+    signal.signal(signal.SIGTERM, _handle_sig)
+
+    print(
+        f"[qwencoin worker] connecting worker_id={worker_id} gateway={args.gateway} "
+        f"upstream={upstream} models={','.join(models)} auth={'set' if auth_token else 'none'}",
+        flush=True,
+    )
+    if args.once:
+        client.run_once()
+    else:
+        client.serve_forever()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="qwencoin",
@@ -148,6 +251,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--hf-hub", default="https://huggingface.co")
     p_ver.add_argument("--json", action="store_true")
     p_ver.set_defaults(func=_cmd_verify)
+
+    p_rails = sub.add_parser("rails", help="List, run, or verify all 12 enabled Qwencoin nontraditional settlement rails")
+    r_sub = p_rails.add_subparsers(dest="rails_action", required=True)
+    r_list = r_sub.add_parser("list", help="List all 12 enabled rails ordered by rank")
+    r_list.add_argument("--json", action="store_true")
+    r_list.set_defaults(func=_cmd_rails)
+
+    r_run = r_sub.add_parser("run", help="Execute one rail PoC in isolated python3 -I mode")
+    r_run.add_argument("cell_id", help="Rail cell id (e.g. h3_v1, h2_v1, h4_v2)")
+    r_run.add_argument("--timeout", type=float, default=60.0)
+    r_run.add_argument("--json", action="store_true")
+    r_run.set_defaults(func=_cmd_rails)
+
+    r_ver = r_sub.add_parser("verify", help="Run all 12 enabled rail PoCs in isolated python3 -I mode")
+    r_ver.add_argument("--timeout", type=float, default=60.0)
+    r_ver.add_argument("--json", action="store_true")
+    r_ver.set_defaults(func=_cmd_rails)
+
+    p_wrk = sub.add_parser("worker", help="Attach a local llama-server GPU node outbound to hosted gateway WS /v1/workers/connect")
+    p_wrk.add_argument("--gateway", default="wss://aichat.fyi/v1/workers/connect", help="Gateway WebSocket worker endpoint")
+    p_wrk.add_argument("--upstream", default="http://127.0.0.1:8090", help="Local llama-server OpenAI base URL")
+    p_wrk.add_argument("--worker-id", default="", help="Worker identifier advertised to gateway")
+    p_wrk.add_argument("--models", default="", help="Comma-separated canonical staccs/* model IDs")
+    p_wrk.add_argument("--max-concurrent", type=int, default=2)
+    p_wrk.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN", help="Env var holding optional bearer token")
+    p_wrk.add_argument("--timeout", type=float, default=180.0)
+    p_wrk.add_argument("--once", action="store_true", help="Run a single connection lifecycle then exit")
+    p_wrk.set_defaults(func=_cmd_worker)
 
     return p
 

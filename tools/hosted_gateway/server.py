@@ -6,7 +6,9 @@ Works both standalone (`create_hosted_gateway`) and mounted inside `tools/web.py
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
+import os
 import select
 import sys
 import tempfile
@@ -24,8 +26,8 @@ from .billing import (
     PaymentLedger,
     build_402_payload,
 )
-from .catalog import HERO_TIERS, ModelTierSpec
-from .web_pages import render_buzz_html, render_home_html, render_lab_html, render_run_sh
+from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
+from .web_pages import render_buzz_html, render_home_html, render_lab_html, render_rails_html, render_run_sh
 from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
@@ -59,6 +61,7 @@ class HostedGatewayApp:
         spot_sats: int = DEFAULT_SPOT_SATS,
         http_upstreams: dict[str, str] | None = None,
         allow_test_settle: bool = False,
+        worker_token: str | None = None,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -69,6 +72,8 @@ class HostedGatewayApp:
         self.ledger = PaymentLedger(eff_db)
         self.pool = WorkerPool(http_upstreams=http_upstreams)
         self.allow_test_settle = allow_test_settle
+        raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
+        self.worker_token = str(raw_wt or "").strip()
 
     def resolve_model(self, requested: str | None) -> ModelTierSpec:
         req = (requested or "").strip()
@@ -284,6 +289,17 @@ class HostedGatewayApp:
                 extra_headers={"Upgrade": "websocket"},
             )
             return True
+        if path == "/v1/workers/connect" and self.worker_token:
+            auth = str(handler.headers.get("Authorization") or "").strip()
+            expected = f"Bearer {self.worker_token}"
+            if not hmac.compare_digest(auth, expected):
+                self._send_json(
+                    handler,
+                    401,
+                    {"error": "worker_auth_required", "message": "Valid Authorization: Bearer token required"},
+                    extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
+                )
+                return True
         ws = accept_websocket_handshake(handler)
         if ws is None:
             return True
@@ -306,6 +322,21 @@ class HostedGatewayApp:
 
         if p == "/v1/models":
             self._send_json(handler, 200, {"object": "list", "data": self.list_models_payload()})
+            return True
+
+        if p == "/v1/rails":
+            rails_data = list_nontraditional_rails()
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "object": "list",
+                    "enabled_count": sum(1 for r in rails_data if r.get("enabled")),
+                    "total_count": len(rails_data),
+                    "data": rails_data,
+                },
+            )
             return True
 
         if p == "/v1/pow-challenge":
@@ -335,6 +366,15 @@ class HostedGatewayApp:
                 handler,
                 200,
                 render_lab_html(public_base_url=self.public_base_url),
+                "text/html; charset=utf-8",
+            )
+            return True
+
+        if p == "/rails":
+            self._send_text(
+                handler,
+                200,
+                render_rails_html(list_nontraditional_rails(), public_base_url=self.public_base_url),
                 "text/html; charset=utf-8",
             )
             return True

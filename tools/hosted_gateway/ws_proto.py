@@ -223,15 +223,19 @@ def connect_websocket_client(
         sock = raw_sock
 
     ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+    host_hdr = host if (use_tls and port == 443) or (not use_tls and port == 80) else f"{host}:{port}"
     hdr_lines = [
         f"GET {path} HTTP/1.1",
-        f"Host: {host}:{port}",
+        f"Host: {host_hdr}",
         "Upgrade: websocket",
         "Connection: Upgrade",
         f"Sec-WebSocket-Key: {ws_key}",
         "Sec-WebSocket-Version: 13",
     ]
-    for hk, hv in (headers or {}).items():
+    caller_hdrs = dict(headers or {})
+    if not any(k.lower() == "user-agent" for k in caller_hdrs):
+        hdr_lines.append("User-Agent: qwencoin-worker/0.2")
+    for hk, hv in caller_hdrs.items():
         hdr_lines.append(f"{hk}: {hv}")
     sock.sendall(("\r\n".join(hdr_lines) + "\r\n\r\n").encode("ascii"))
 

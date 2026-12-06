@@ -424,7 +424,8 @@ def tooling(web: bool = True) -> str:
         *sorted((ROOT / "tools" / "hosted_gateway").glob("*.py")),
     ] if web else []
     for f in ([ROOT / "tools" / "net.py", ROOT / "tools" / "chain.py", ROOT / "tools" / "fun.py", ROOT / "tools" / "blob_transport.py"] + web_files
-              + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))):
+              + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))
+              + sorted((ROOT / "rails" / "nontraditional").glob("*.py"))):
         if not f.exists():
             continue
         c = zlib.crc32(f.read_bytes(), c)

@@ -20,4 +20,4 @@ qwencoin-gateway = "tools.hosted_gateway.server:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["qwencoin_runner*", "tools", "tools.hosted_gateway*"]
+include = ["qwencoin_runner*", "rails*", "tools", "tools.hosted_gateway*"]

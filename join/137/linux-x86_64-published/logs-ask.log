@@ -1,0 +1,19 @@
+dist/qwen08-sha on cpu as bfloat16, driving node 1 (a call that moves coins asks first)
+
+> How many coins does this node have?
+<tool_call>
+<function=wallet_balance>
+</function>
+</tool_call>
+<tool_response>
+{"error":"ord1 wallet ('balance',): error: `ord server` 476 blocks behind `bitcoind`, consider using `--no-sync` to ignore this error"}
+</tool_response>
+I'm unable to access the node's wallet balance directly. The error indicates that the node is behind the bitcoind server, which requires using the `--no-sync` flag to ignore the sync error.
+
+To get the correct balance, you would need to run:
+```
+wallet_balance --no-sync
+```
+
+This will bypass the sync error and return the node's current coin balance in sats.
+   [97 tokens (0 of them the hash), 1 calls, 1563s]

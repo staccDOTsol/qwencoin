@@ -1,0 +1,13 @@
+18:48:47 n1 loading qwen08-sha (2 threads); spending limit: 100000000; temperature of its wording: 0.8
+18:48:50 n1 loaded; the functions in its template: ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions']
+18:49:00 n1 its wallet has 0 outputs: the node lists them in 0.0s, `ord wallet balance` takes 10s
+18:49:00 n1 height 247: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:49:32 n1 height 394: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:50:04 n1 height 559: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:50:34 n1 height 708: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:51:05 n1 height 868: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:51:36 n1 height 1023: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:52:06 n1 height 1180: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:52:37 n1 height 1345: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:53:07 n1 height 1511: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)
+18:53:38 n1 height 1676: no spendable coins yet (a node's first coins mature 100 blocks after it mines them)

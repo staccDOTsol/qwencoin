@@ -1768,6 +1768,7 @@ def build_job(job_id: str, mempool_dir: Path | str | None = None) -> dict[str, A
     if state in ("settled", "slashed", "verifier_slashed") and res:
         for k in ("answer", "bit_exact", "fp_margin_tolerated", "verify_mode", "worker", "verifier",
                   "output_sha256", "latency_ms", "settlement", "settled_ts", "slash_proof",
+                  "deterministic_fault", "covenant_burn_tx",
                   "verifier_slashed", "slash_verifier", "canary"):
             if k in res:
                 out[k] = res[k]
@@ -1810,7 +1811,7 @@ def _handle_ask(
     ask = dict(obj.get("ask")) if isinstance(obj.get("ask"), dict) else dict(obj)
     if "provider_pubkey" not in ask and "pubkey" in ask:
         ask["provider_pubkey"] = ask.pop("pubkey")
-    if ask.get("v") != _p4i.VERSION or ask.get("op") != _p4i.OP_ASK:
+    if ask.get("v") not in _p4i.SUPPORTED_VERSIONS or ask.get("op") != _p4i.OP_ASK:
         raise _Reject(400, "bad_op")
     if not ask.get("sig"):
         raise _Reject(400, "unsigned_ask")
@@ -1877,12 +1878,71 @@ def _handle_ask(
     }
 
 
+_FUNDING_402_REASONS = frozenset((
+    "unverified_deposit",
+    "unverified_ln_hold_invoice",
+    "deposit_below_cap",
+    "deposit_utxo_spent",
+    "deposit_utxo_missing_or_spent",
+    "deposit_unconfirmed",
+    "utxo_rpc_error",
+    "utxo_verifier_error",
+    "ln_verifier_error",
+))
+
+
+def _resolve_utxo_verifier(source: Any, utxo_verifier: Any) -> Any:
+    """Return explicit `utxo_verifier`, or a live node RPC UTXO verifier if `source` exposes one."""
+    if utxo_verifier is not None:
+        return utxo_verifier
+    if isinstance(source, dict) and callable(source.get("utxo_verifier")):
+        return source["utxo_verifier"]
+    if source is not None and callable(getattr(source, "utxo_verifier", None)):
+        return getattr(source, "utxo_verifier")
+    if source is not None and hasattr(source, "node") and isinstance(getattr(source, "node", None), int):
+        node_idx = getattr(source, "node")
+        try:
+            import net as _net
+
+            def _rpc_verify(txid: str, cap_sats: int, _buyer: str, ticket: dict[str, Any]) -> tuple[bool, str]:
+                vout = int(ticket.get("deposit_vout", 0))
+                return _p4i.verify_utxo_via_rpc(
+                    lambda *a: _net.cli(node_idx, *a),
+                    txid,
+                    cap_sats,
+                    vout=vout,
+                )
+
+            return _rpc_verify
+        except Exception:
+            return None
+    return None
+
+
+def _resolve_bond_info(source: Any, bond_lookup: Any, worker_pubkey: str) -> dict[str, Any] | None:
+    """Resolve `{bond, outpoint, stage}` for a worker's live L1 covenant bond, if available."""
+    wpk = worker_pubkey.lower()
+    if callable(bond_lookup):
+        info = bond_lookup(wpk)
+        return info if isinstance(info, dict) else None
+    if isinstance(bond_lookup, dict):
+        info = bond_lookup.get(wpk)
+        return info if isinstance(info, dict) else None
+    if isinstance(source, dict) and isinstance(source.get("bond_utxos"), dict):
+        info = source["bond_utxos"].get(wpk)
+        return info if isinstance(info, dict) else None
+    return None
+
+
 def _handle_submit(
     st: _P4IStore,
     source: Any,
     obj: dict[str, Any],
     *,
     allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+    utxo_verifier: Any = None,
+    ln_verifier: Any = None,
+    require_funding_proof: bool | None = None,
 ) -> tuple[int, dict[str, Any]]:
     ticket = obj.get("ticket") if "ticket" in obj else (obj if obj.get("op") == _p4i.OP_TICKET else None)
     if isinstance(ticket, str):
@@ -1908,19 +1968,30 @@ def _handle_submit(
         if canary_obj["is_canary"]:
             canary_meta = {"is_canary": True, "planted_fault": bool(canary_obj.get("planted_fault", False))}
 
+    eff_utxo_verifier = _resolve_utxo_verifier(source, utxo_verifier)
+    eff_ln_verifier = ln_verifier or (source.get("ln_verifier") if isinstance(source, dict) else getattr(source, "ln_verifier", None))
+
     buyer = ticket.get("buyer_pubkey") if isinstance(ticket.get("buyer_pubkey"), str) else ""
     with st.lock:
         if st.mp.get_job(job_id) is not None:
             raise _Reject(409, "job_exists")
         prev = st.buyers.get(buyer, (-1, 0))
-    # shape, BIP340, Tier-1 greedy decoding spec, nonce monotonic, step <= max_sats, spent <= cap
-    ok, why = _p4i.verify_spend_cap_ticket(ticket, prev[0], prev[1])
+    # shape (+ placeholder txid reject), BIP340, Tier-1 greedy decoding, fail-closed funding proof (v3), nonce, cap
+    ok, why = _p4i.verify_spend_cap_ticket(
+        ticket,
+        prev[0],
+        prev[1],
+        utxo_verifier=eff_utxo_verifier,
+        ln_verifier=eff_ln_verifier,
+        require_funding_proof=require_funding_proof,
+    )
     if not ok:
         extra: dict[str, Any] = {}
         if why in ("nonce_not_monotonic", "spent_below_prev_plus_cost", "exceeds_max_sats", "overdraft"):
             m0 = _market(st, source)
             extra = {"spot_sats": m0["spot_sats"], "buyer_spent_sats": prev[1], "buyer_nonce": prev[0]}
-        raise _Reject(400, why, **extra)
+        status_code = 402 if why in _FUNDING_402_REASONS else 400
+        raise _Reject(status_code, why, **extra)
     if not _prompt_hash_ok(prompt, messages, ticket["prompt_sha256"]):
         raise _Reject(400, "prompt_hash_mismatch")
     now = int(time.time())
@@ -1929,13 +2000,21 @@ def _handle_submit(
             raise _Reject(409, "job_exists")
         cur = st.buyers.get(buyer, (-1, 0))
         if cur != prev:  # the tab moved while the signature was being checked
-            ok, why = _p4i.verify_spend_cap_ticket(ticket, cur[0], cur[1])
+            ok, why = _p4i.verify_spend_cap_ticket(
+                ticket,
+                cur[0],
+                cur[1],
+                utxo_verifier=eff_utxo_verifier,
+                ln_verifier=eff_ln_verifier,
+                require_funding_proof=require_funding_proof,
+            )
             if not ok:
                 extra2: dict[str, Any] = {}
                 if why in ("nonce_not_monotonic", "spent_below_prev_plus_cost", "exceeds_max_sats", "overdraft"):
                     m0 = _market(st, source, now)
                     extra2 = {"spot_sats": m0["spot_sats"], "buyer_spent_sats": cur[1], "buyer_nonce": cur[0]}
-                raise _Reject(400, why, **extra2)
+                status_code = 402 if why in _FUNDING_402_REASONS else 400
+                raise _Reject(status_code, why, **extra2)
             prev = cur
         # Check ticket headroom strictly against pre-enqueue clearing spot (never counting incoming ticket against itself)
         m = _market(st, source, now)
@@ -1957,13 +2036,22 @@ def _handle_submit(
             )
         try:
             try:
-                st.mp.submit_job(ticket, now_ts=now, prev_nonce=prev[0], prev_spent=prev[1])
+                st.mp.submit_job(
+                    ticket,
+                    now_ts=now,
+                    prev_nonce=prev[0],
+                    prev_spent=prev[1],
+                    utxo_verifier=eff_utxo_verifier,
+                    ln_verifier=eff_ln_verifier,
+                    require_funding_proof=require_funding_proof,
+                )
             except TypeError:  # an older graph.p4i that checks every job from scratch
                 if prev != (-1, 0):
                     raise _Reject(503, "mempool_api_outdated") from None
                 st.mp.submit_job(ticket, now_ts=now)
         except ValueError as exc:
-            raise _Reject(400, str(exc)) from None
+            why_s = str(exc)
+            raise _Reject(402 if why_s in _FUNDING_402_REASONS else 400, why_s) from None
         # Verifier is NEVER elected pre-commit; election happens post-commit in `/infer/commit`.
         meta: dict[str, Any] = {
             "prompt": prompt if isinstance(prompt, str) else None,
@@ -2005,7 +2093,7 @@ def _handle_verdict_commit(
     job_id = obj.get("job_id") or vc_env.get("job_id")
     if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id) or vc_env.get("job_id") != job_id:
         raise _Reject(400, "bad_job_id")
-    if vc_env.get("v") != _p4i.VERSION or vc_env.get("op") != _p4i.OP_VERDICT_COMMIT:
+    if vc_env.get("v") not in _p4i.SUPPORTED_VERSIONS or vc_env.get("op") != _p4i.OP_VERDICT_COMMIT:
         raise _Reject(400, "bad_verdict_commit")
     verifier = vc_env.get("verifier_pubkey")
     vc_hex = vc_env.get("verdict_commit")
@@ -2081,7 +2169,7 @@ def _handle_commit(
     job_id = obj.get("job_id") or commit_env.get("job_id")
     if not isinstance(job_id, str) or not _JOB_ID_RE.match(job_id) or commit_env.get("job_id") != job_id:
         raise _Reject(400, "bad_job_id")
-    if commit_env.get("v") != _p4i.VERSION or commit_env.get("op") != _p4i.OP_COMMIT:
+    if commit_env.get("v") not in _p4i.SUPPORTED_VERSIONS or commit_env.get("op") != _p4i.OP_COMMIT:
         raise _Reject(400, "bad_commit")
     worker = commit_env.get("worker_pubkey")
     if not _is_hex(worker, 64):
@@ -2196,6 +2284,9 @@ def _handle_settle(
     obj: dict[str, Any],
     *,
     allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+    bond_lookup: Any = None,
+    qwork_eval: Any = None,
+    leanify_verify: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     job_id = obj.get("job_id")
     reveal, reexec = obj.get("reveal"), obj.get("reexec")
@@ -2206,7 +2297,7 @@ def _handle_settle(
     if not isinstance(reexec, dict):
         raise _Reject(400, "missing_reexec")
     for op, env in (("reveal", reveal), ("reexec", reexec)):
-        if env.get("v") != _p4i.VERSION or env.get("op") != op or env.get("job_id") != job_id:
+        if env.get("v") not in _p4i.SUPPORTED_VERSIONS or env.get("op") != op or env.get("job_id") != job_id:
             raise _Reject(400, "bad_" + op)
     worker, verifier = reveal.get("worker_pubkey"), reexec.get("verifier_pubkey")
     if not _is_hex(worker, 64) or not _is_hex(verifier, 64):
@@ -2390,6 +2481,25 @@ def _handle_settle(
     except ValueError as exc:
         raise _Reject(400, "bad_reexec", detail=str(exc)[:120]) from None
 
+    # Deterministic p4i/v3 fault check (sha256_lie, qwork_mismatch, leanify_warrant_mismatch)
+    det_raw = obj.get("deterministic_fault") if isinstance(obj.get("deterministic_fault"), dict) else reexec.get("deterministic_fault")
+    det_verified: dict[str, Any] | None = None
+    covenant_burn_tx: dict[str, Any] | None = None
+    if det_raw is not None:
+        ok_det, why_det, det_data = _p4i.verify_deterministic_fault(
+            dict(det_raw, job_id=det_raw.get("job_id") or job_id),
+            worker_pubkey=worker,
+            verifier_pubkey=verifier,
+            qwork_eval=qwork_eval,
+            leanify_verify=leanify_verify,
+        )
+        if not ok_det:
+            raise _Reject(400, why_det)
+        det_verified = det_data
+        tag = f"deterministic_fault:{det_data['kind']}"
+        if tag not in faults:
+            faults.append(tag)
+
     slashable = bool(faults)
     tokens, top1 = reveal.get("tokens"), reexec.get("top1_tokens")
     bit_exact = (not slashable) and (commit_env.get("output_sha256") in (None, delivered)) and (ref == delivered)
@@ -2410,17 +2520,49 @@ def _handle_settle(
     proof = None
     if slashable:
         try:
-            proof = _p4i.build_slash_proof(
-                dict(job, spot_sats=spot, worker_bond_sats=worker_bond),
-                commit_env,
-                reveal,
-                reexec,
-                worker_bond_sats=worker_bond,
-                epsilon_margin=float(eps),
-            )
-            ok_p, why_p = _p4i.verify_slash_proof(proof, epsilon_margin=float(eps))
-            if not ok_p:
-                raise ValueError(why_p)
+            # Build cryptographic slash proof when standard commit/reveal/reexec faults exist;
+            # for pure deterministic faults where answer text matched, construct a deterministic slash record.
+            base_faults, _ = _p4i._detect_slash_faults(commit_env, reveal, reexec, epsilon_margin=float(eps))
+            if base_faults:
+                proof = _p4i.build_slash_proof(
+                    dict(job, spot_sats=spot, worker_bond_sats=worker_bond),
+                    commit_env,
+                    reveal,
+                    reexec,
+                    worker_bond_sats=worker_bond,
+                    epsilon_margin=float(eps),
+                )
+                ok_p, why_p = _p4i.verify_slash_proof(proof, epsilon_margin=float(eps))
+                if not ok_p:
+                    raise ValueError(why_p)
+            else:
+                proof = {
+                    "v": _p4i.VERSION_V3,
+                    "op": _p4i.OP_SLASH,
+                    "job_id": job_id,
+                    "buyer_pubkey": job.get("buyer_pubkey"),
+                    "worker_pubkey": worker,
+                    "verifier_pubkey": verifier,
+                    "faults": list(faults),
+                    "burn_worker_bond": True,
+                    "protocol_fee_sats": 0,
+                    "buyer_refund_sats": expect["buyer_refund_sats"],
+                    "verifier_sats": expect["verifier_sats"],
+                    "bond_burn_sats": expect["bond_burn_sats"],
+                    "settlement": expect,
+                    "deterministic_fault": det_verified,
+                }
+                proof["proof_id"] = _p4i._sha(_p4i.canonical(proof)).hex()
+            if det_verified is not None:
+                bond_info = _resolve_bond_info(source, bond_lookup, worker)
+                if bond_info is not None and bond_info.get("bond") is not None and bond_info.get("outpoint"):
+                    covenant_burn_tx = _p4i.build_covenant_slash_tx(
+                        det_verified,
+                        bond_info["bond"],
+                        str(bond_info["outpoint"]),
+                        int(bond_info.get("stage", 1)),
+                    )
+                    proof["covenant_burn_tx"] = covenant_burn_tx
         except ValueError as exc:
             raise _Reject(400, "slash_unprovable", detail=str(exc)[:120]) from None
 
@@ -2443,6 +2585,10 @@ def _handle_settle(
         result["canary"] = canary_res
     if proof is not None:
         result["slash_proof"] = proof
+    if det_verified is not None:
+        result["deterministic_fault"] = det_verified
+    if covenant_burn_tx is not None:
+        result["covenant_burn_tx"] = covenant_burn_tx
     with st.lock:
         if not slashable and st.buyers.get(job["buyer_pubkey"], (-1, 0))[1] + spot > job["cap_sats"]:
             raise _Reject(409, "cap_exhausted")  # settled jobs may never overdraw the buyer's deposit cap
@@ -2475,6 +2621,7 @@ def _handle_settle(
         "latency_ms": latency,
         "settlement": expect,
         "slash_proof_id": proof["proof_id"] if proof else None,
+        "covenant_burn_tx": covenant_burn_tx,
         "verifier_slashed": False,
         "canary": canary_res if is_canary else None,
         "fixture_mode": bool(allow_unbonded_fixture),
@@ -2502,6 +2649,12 @@ def dispatch_infer_post(
     *,
     mempool_dir: Path | str | None = None,
     allow_unbonded_fixture: bool = DEFAULT_ALLOW_UNBONDED_FIXTURE,
+    utxo_verifier: Any = None,
+    ln_verifier: Any = None,
+    require_funding_proof: bool | None = None,
+    bond_lookup: Any = None,
+    qwork_eval: Any = None,
+    leanify_verify: Any = None,
 ) -> tuple[int, bytes, str, dict[str, str]] | None:
     """Route `POST /infer/*` for `tools/web.py`: `(http_code, body_bytes, content_type, extra_headers)`,
     or `None` if `path` is not under `/infer/`. Never raises."""
@@ -2516,7 +2669,20 @@ def dispatch_infer_post(
             return _json_reply(404, {"ok": False, "error": "not found", "post_routes": sorted(_POST_ROUTES)})
         if len(body) > MAX_POST_BYTES:
             return _json_reply(413, {"ok": False, "error": "body too large", "max_bytes": MAX_POST_BYTES})
-        code, payload = fn(_store(mempool_dir), source, _parse_obj(body), allow_unbonded_fixture=allow_unbonded_fixture)
+        extra_kw: dict[str, Any] = {"allow_unbonded_fixture": allow_unbonded_fixture}
+        if norm_path == "/infer/submit":
+            extra_kw.update(
+                utxo_verifier=utxo_verifier,
+                ln_verifier=ln_verifier,
+                require_funding_proof=require_funding_proof,
+            )
+        elif norm_path == "/infer/settle":
+            extra_kw.update(
+                bond_lookup=bond_lookup,
+                qwork_eval=qwork_eval,
+                leanify_verify=leanify_verify,
+            )
+        code, payload = fn(_store(mempool_dir), source, _parse_obj(body), **extra_kw)
         return _json_reply(code, payload)
     except _Reject as rj:
         return _json_reply(rj.code, {"ok": False, "error": rj.reason, **rj.extra})

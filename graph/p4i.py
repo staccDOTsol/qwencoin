@@ -43,8 +43,12 @@ from typing import Any, Sequence
 from .e2ee import G, N, P, _point_add, _point_mul, lift_x, pubkey_xonly
 
 VERSION = "p4i/v2"
+VERSION_V3 = "p4i/v3"
+SUPPORTED_VERSIONS = (VERSION, VERSION_V3)
 OP_TICKET, OP_ASK, OP_BATCH, OP_SLASH = "p4i_ticket", "p4i_ask", "p4i_batch", "p4i_slash"
 OP_COMMIT, OP_REVEAL, OP_REEXEC, OP_VERDICT_COMMIT = "commit", "reveal", "reexec", "verdict_commit"
+DETERMINISTIC_FAULT_KINDS = ("sha256_lie", "qwork_mismatch", "leanify_warrant_mismatch")
+FUNDING_RAILS = ("l1_utxo", "ln_hold")
 EPOCH_BLOCKS = 12  # same epoch length as graph.protocol.EPOCH_BLOCKS (kept local: no covenant/numpy import)
 ASK_TTL_S = 60
 IDLE_FLOOR_SATS = 25
@@ -148,16 +152,19 @@ def _envelope_signer_field(op: str) -> str:
     return "pubkey"
 
 
-def sign_envelope(sec: bytes, op: str, env: dict[str, Any], aux: bytes | None = None) -> dict[str, Any]:
-    """Return a copy of `env` stamped with `v=p4i/v2`, `op`, signer pubkey, and a valid BIP-340 `sig`."""
+def sign_envelope(sec: bytes, op: str, env: dict[str, Any], aux: bytes | None = None, *, version: str | None = None) -> dict[str, Any]:
+    """Return a copy of `env` stamped with `v` (`p4i/v2` or `p4i/v3`), `op`, signer pubkey, and a valid BIP-340 `sig`."""
     if not isinstance(env, dict):
         raise ValueError("envelope must be a dict")
     if not isinstance(op, str) or not op:
         raise ValueError("op must be a non-empty string")
+    ver = version or env.get("v") or VERSION
+    if ver not in SUPPORTED_VERSIONS:
+        raise ValueError(f"unsupported version: {ver}")
     pub_hex = pubkey_xonly(sec).hex()
     field = _envelope_signer_field(op)
     out = {k: v for k, v in env.items() if k != "sig"}
-    out["v"] = VERSION
+    out["v"] = ver
     out["op"] = op
     existing = out.get(field)
     if existing is None:
@@ -171,10 +178,10 @@ def sign_envelope(sec: bytes, op: str, env: dict[str, Any], aux: bytes | None = 
 
 
 def verify_envelope(op: str, env: Any, expected_pubkey: str | None = None) -> tuple[bool, str]:
-    """Verify BIP-340 Schnorr signature and shape of a `p4i/v2` envelope."""
+    """Verify BIP-340 Schnorr signature and shape of a `p4i/v2` or `p4i/v3` envelope."""
     if not isinstance(env, dict):
         return False, "not_object"
-    if env.get("v") != VERSION:
+    if env.get("v") not in SUPPORTED_VERSIONS:
         return False, "bad_version"
     if env.get("op") != op:
         return False, "bad_op"
@@ -197,6 +204,113 @@ def verify_envelope(op: str, env: Any, expected_pubkey: str | None = None) -> tu
 # ---------------- 1. spend-cap ticket (optimistic rollup voucher) ----------------
 TICKET_FIELDS = ("v", "op", "job_id", "buyer_pubkey", "cap_sats", "spent_sats", "nonce", "prompt_sha256",
                  "max_sats", "decoding_spec", "deposit_txid", "ts")
+V3_TICKET_EXTRA_FIELDS = ("funding_rail", "deposit_vout", "ln_payment_hash")
+
+
+def is_placeholder_txid(txid: Any, *, strict: bool = False) -> bool:
+    """Detect synthetic/fake 64-hex txids or payment hashes.
+
+    Always rejects all-zero (`00..00`) and all-FF (`ff..ff`) values. When `strict=True` (default
+    for `p4i/v3`), also rejects any single- or two-nibble repeating placeholder such as `bbbb..`
+    or `abab..`.
+    """
+    if not _is_hex(txid, 64):
+        return True
+    if txid == "0" * 64 or txid == "f" * 64:
+        return True
+    if strict and len(set(txid)) <= 2:
+        return True
+    return False
+
+
+def verify_utxo_via_rpc(
+    cli_fn: Any,
+    deposit_txid: str,
+    cap_sats: int,
+    *,
+    vout: int = 0,
+    min_confirmations: int = 1,
+) -> tuple[bool, str]:
+    """Verify an L1 funding UTXO against a live node RPC (`gettxout`). Fail-closed on any error."""
+    if is_placeholder_txid(deposit_txid, strict=True):
+        return False, "placeholder_deposit_txid"
+    if not _is_uint(vout) or not _is_uint(cap_sats) or cap_sats <= 0:
+        return False, "bad_deposit_params"
+    try:
+        out = cli_fn("gettxout", deposit_txid, int(vout), False)
+    except Exception:
+        return False, "utxo_rpc_error"
+    if not isinstance(out, dict):
+        return False, "deposit_utxo_missing_or_spent"
+    confs = out.get("confirmations", 0)
+    if type(confs) is not int or confs < min_confirmations:
+        return False, "deposit_unconfirmed"
+    raw_val = out.get("value")
+    if not _is_real_num(raw_val) or raw_val <= 0:
+        return False, "bad_deposit_value"
+    val_sats = round(float(raw_val) * 1e8)
+    if val_sats < cap_sats:
+        return False, "deposit_below_cap"
+    return True, "ok"
+
+
+def verify_ticket_funding(
+    ticket: dict[str, Any],
+    *,
+    utxo_verifier: Any = None,
+    ln_verifier: Any = None,
+    strict_placeholder: bool = True,
+) -> tuple[bool, str]:
+    """Fail-closed funding proof verification for a spend-cap ticket (L1 UTXO or LN hold invoice)."""
+    rail = str(ticket.get("funding_rail") or ("ln_hold" if ticket.get("ln_payment_hash") else "l1_utxo")).strip().lower()
+    cap = ticket.get("cap_sats")
+    buyer = ticket.get("buyer_pubkey")
+    if rail not in FUNDING_RAILS:
+        return False, "bad_funding_rail"
+
+    if rail == "ln_hold":
+        phash = ticket.get("ln_payment_hash")
+        if not _is_hex(phash, 64) or is_placeholder_txid(phash, strict=strict_placeholder):
+            return False, "placeholder_ln_payment_hash"
+        if ln_verifier is None:
+            return False, "unverified_ln_hold_invoice"
+        try:
+            res = ln_verifier(phash, cap, buyer, ticket)
+        except Exception:
+            return False, "ln_verifier_error"
+        if isinstance(res, tuple) and len(res) == 2:
+            return bool(res[0]), str(res[1])
+        if isinstance(res, dict):
+            if not res.get("ok"):
+                return False, str(res.get("reason") or "unverified_ln_hold_invoice")
+            amt = res.get("amount_sats")
+            if amt is not None and (not _is_uint(amt) or amt < cap):
+                return False, "deposit_below_cap"
+            return True, "ok"
+        return (True, "ok") if res else (False, "unverified_ln_hold_invoice")
+
+    # L1 UTXO funding rail
+    txid = ticket.get("deposit_txid")
+    if is_placeholder_txid(txid, strict=strict_placeholder):
+        return False, "placeholder_deposit_txid"
+    if utxo_verifier is None:
+        return False, "unverified_deposit"
+    try:
+        res = utxo_verifier(txid, cap, buyer, ticket)
+    except Exception:
+        return False, "utxo_verifier_error"
+    if isinstance(res, tuple) and len(res) == 2:
+        return bool(res[0]), str(res[1])
+    if isinstance(res, dict):
+        if not res.get("ok"):
+            return False, str(res.get("reason") or "unverified_deposit")
+        val_sats = res.get("value_sats")
+        if val_sats is not None and (not _is_uint(val_sats) or val_sats < cap):
+            return False, "deposit_below_cap"
+        if res.get("unspent") is False:
+            return False, "deposit_utxo_spent"
+        return True, "ok"
+    return (True, "ok") if res else (False, "unverified_deposit")
 
 
 def validate_tier1_decoding_spec(decoding_spec: Any) -> tuple[bool, str]:
@@ -240,17 +354,71 @@ def validate_tier1_decoding_spec(decoding_spec: Any) -> tuple[bool, str]:
 
 def ticket_digest(ticket: dict) -> bytes:
     body = {k: ticket.get(k) for k in TICKET_FIELDS}
+    if ticket.get("v") == VERSION_V3:
+        for k in V3_TICKET_EXTRA_FIELDS:
+            if k in ticket:
+                body[k] = ticket[k]
     return _sha(TAG_TICKET + canonical(body))
 
 
 def build_ticket(sec: bytes, job_id: str, cap_sats: int, spent_sats: int, nonce: int, prompt_sha256: str,
                  max_sats: int, decoding_spec: dict, deposit_txid: str, ts: int | None = None,
-                 aux: bytes | None = None) -> dict:
+                 aux: bytes | None = None, *, version: str = VERSION) -> dict:
     """A signed `p4i_ticket` for the buyer holding `sec` (its x-only pubkey becomes buyer_pubkey)."""
-    t = {"v": VERSION, "op": OP_TICKET, "job_id": job_id, "buyer_pubkey": pubkey_xonly(sec).hex(),
+    if version not in SUPPORTED_VERSIONS:
+        raise ValueError(f"unsupported version: {version}")
+    t = {"v": version, "op": OP_TICKET, "job_id": job_id, "buyer_pubkey": pubkey_xonly(sec).hex(),
          "cap_sats": cap_sats, "spent_sats": spent_sats, "nonce": nonce, "prompt_sha256": prompt_sha256,
          "max_sats": max_sats, "decoding_spec": decoding_spec, "deposit_txid": deposit_txid,
          "ts": int(time.time()) if ts is None else ts}
+    t["sig"] = schnorr_sign(sec, ticket_digest(t), aux).hex()
+    return t
+
+
+def build_v3_ticket(
+    sec: bytes,
+    job_id: str,
+    cap_sats: int,
+    spent_sats: int,
+    nonce: int,
+    prompt_sha256: str,
+    max_sats: int,
+    decoding_spec: dict,
+    *,
+    deposit_txid: str | None = None,
+    deposit_vout: int = 0,
+    ln_payment_hash: str | None = None,
+    ts: int | None = None,
+    aux: bytes | None = None,
+) -> dict:
+    """Build a BIP-340 signed `p4i/v3` ticket funded by either an L1 UTXO or a Lightning hold invoice."""
+    if ln_payment_hash is not None:
+        funding_rail = "ln_hold"
+        dep = deposit_txid if deposit_txid is not None else ln_payment_hash
+    elif deposit_txid is not None:
+        funding_rail = "l1_utxo"
+        dep = deposit_txid
+    else:
+        raise ValueError("either deposit_txid or ln_payment_hash is required")
+    t: dict[str, Any] = {
+        "v": VERSION_V3,
+        "op": OP_TICKET,
+        "job_id": job_id,
+        "buyer_pubkey": pubkey_xonly(sec).hex(),
+        "cap_sats": cap_sats,
+        "spent_sats": spent_sats,
+        "nonce": nonce,
+        "prompt_sha256": prompt_sha256,
+        "max_sats": max_sats,
+        "decoding_spec": decoding_spec,
+        "deposit_txid": dep,
+        "funding_rail": funding_rail,
+        "ts": int(time.time()) if ts is None else ts,
+    }
+    if funding_rail == "l1_utxo":
+        t["deposit_vout"] = int(deposit_vout)
+    else:
+        t["ln_payment_hash"] = ln_payment_hash
     t["sig"] = schnorr_sign(sec, ticket_digest(t), aux).hex()
     return t
 
@@ -259,7 +427,7 @@ def _ticket_shape(t) -> str | None:
     """None when the ticket is well formed, else the reason."""
     if not isinstance(t, dict):
         return "not_object"
-    if t.get("v") != VERSION:
+    if t.get("v") not in SUPPORTED_VERSIONS:
         return "bad_version"
     if t.get("op") != OP_TICKET:
         return "bad_op"
@@ -268,6 +436,18 @@ def _ticket_shape(t) -> str | None:
     for k, n in (("buyer_pubkey", 64), ("prompt_sha256", 64), ("deposit_txid", 64), ("sig", 128)):
         if not _is_hex(t.get(k), n):
             return "bad_field:" + k
+    # Always reject zero / all-FF fake deposit_txid across both v2 and v3
+    if is_placeholder_txid(t["deposit_txid"], strict=(t.get("v") == VERSION_V3)):
+        return "placeholder_deposit_txid"
+    if t.get("v") == VERSION_V3:
+        rail = t.get("funding_rail", "l1_utxo")
+        if rail not in FUNDING_RAILS:
+            return "bad_field:funding_rail"
+        if rail == "l1_utxo" and "deposit_vout" in t and not _is_uint(t["deposit_vout"]):
+            return "bad_field:deposit_vout"
+        if rail == "ln_hold":
+            if not _is_hex(t.get("ln_payment_hash"), 64) or is_placeholder_txid(t.get("ln_payment_hash"), strict=True):
+                return "placeholder_ln_payment_hash"
     for k in ("cap_sats", "spent_sats", "nonce", "max_sats", "ts"):
         if not _is_uint(t.get(k)):
             return "bad_field:" + k
@@ -276,9 +456,19 @@ def _ticket_shape(t) -> str | None:
     return None
 
 
-def verify_spend_cap_ticket(ticket: dict, prev_nonce: int, prev_spent: int, cost_sats: int = 0,
-                            *, require_tier1: bool = True) -> tuple[bool, str]:
-    """(ok, reason). Order: shape, BIP340 signature, Tier-1 greedy decoding spec, nonce > prev_nonce,
+def verify_spend_cap_ticket(
+    ticket: dict,
+    prev_nonce: int,
+    prev_spent: int,
+    cost_sats: int = 0,
+    *,
+    require_tier1: bool = True,
+    utxo_verifier: Any = None,
+    ln_verifier: Any = None,
+    require_funding_proof: bool | None = None,
+) -> tuple[bool, str]:
+    """(ok, reason). Order: shape (+ placeholder txid reject), BIP340 signature, Tier-1 greedy decoding spec,
+    fail-closed funding proof (mandatory on `p4i/v3` or when `require_funding_proof=True`), nonce > prev_nonce,
     spent >= prev_spent + cost, this step's price <= max_sats, spent <= cap. Pass prev_nonce=-1,
     prev_spent=0 for a job's first ticket."""
     bad = _ticket_shape(ticket)
@@ -290,6 +480,16 @@ def verify_spend_cap_ticket(ticket: dict, prev_nonce: int, prev_spent: int, cost
         ok_dec, why_dec = validate_tier1_decoding_spec(ticket["decoding_spec"])
         if not ok_dec:
             return False, why_dec
+    need_funding = (ticket.get("v") == VERSION_V3) if require_funding_proof is None else bool(require_funding_proof)
+    if need_funding or utxo_verifier is not None or ln_verifier is not None:
+        ok_fund, why_fund = verify_ticket_funding(
+            ticket,
+            utxo_verifier=utxo_verifier,
+            ln_verifier=ln_verifier,
+            strict_placeholder=(ticket.get("v") == VERSION_V3 or need_funding),
+        )
+        if not ok_fund:
+            return False, why_fund
     if ticket["nonce"] <= prev_nonce:
         return False, "nonce_not_monotonic"
     if ticket["spent_sats"] < prev_spent + cost_sats:
@@ -996,7 +1196,7 @@ def verify_slash_proof(proof: dict, *, epsilon_margin: float = DEFAULT_EPSILON_M
         if not _is_real_num(epsilon_margin) or epsilon_margin < 0:
             return False, "bad_epsilon_margin"
         body = {k: v for k, v in proof.items() if k != "proof_id"}
-        if body.get("op") != OP_SLASH or body.get("v") != VERSION:
+        if body.get("op") != OP_SLASH or body.get("v") not in SUPPORTED_VERSIONS:
             return False, "bad_op"
         if _sha(canonical(body)).hex() != proof.get("proof_id"):
             return False, "bad_proof_id"
@@ -1044,6 +1244,185 @@ def verify_slash_proof(proof: dict, *, epsilon_margin: float = DEFAULT_EPSILON_M
         return False, "malformed"
 
 
+# ---------------- 1d. p4i/v3 deterministic fault verification & covenant v3/P2A burn tx ----------------
+def _job_id_hash32(job_id: str) -> bytes:
+    return _sha(b"p4i/v3/job:" + str(job_id).encode("utf-8"))
+
+
+def verify_deterministic_fault(
+    fault: dict[str, Any],
+    *,
+    worker_pubkey: str | None = None,
+    verifier_pubkey: str | None = None,
+    qwork_eval: Any = None,
+    leanify_verify: Any = None,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Verify an objective deterministic p4i/v3 fault claim suitable for L1 covenant burning.
+
+    Supported kinds:
+      - `sha256_lie`:               worker signed `covenant.hash_msg(x, claimed_y)` (`len(x) <= 80`)
+                                    where `SHA256(x) != claimed_y` (verifiable via `Bond.slash_lie`).
+      - `qwork_mismatch`:           worker signed `covenant.p4i_claim_msg(job_id_32, claimed_32)` and
+                                    assigned verifier signed `covenant.p4i_fault_msg(job_id_32, claimed_32, expected_32)`
+                                    proving QWork/1 output mismatch (`claimed_32 != expected_32`).
+      - `leanify_warrant_mismatch`: worker signed a claimed Lean 4 `nanoda` warrant digest that fails
+                                    deterministic verification (`claimed_32 != expected_32`), signed by verifier.
+    """
+    if not isinstance(fault, dict):
+        return False, "bad_deterministic_fault", {}
+    kind = str(fault.get("kind") or "").strip().lower()
+    if kind not in DETERMINISTIC_FAULT_KINDS:
+        return False, "unsupported_fault_kind", {}
+
+    from . import covenant as C
+
+    wpk_hex = str(worker_pubkey or fault.get("worker_pubkey") or "").lower()
+    if not _is_hex(wpk_hex, 64):
+        return False, "bad_worker_pubkey", {}
+    wpk = bytes.fromhex(wpk_hex)
+
+    if kind == "sha256_lie":
+        x_hex = fault.get("x_hex")
+        y_hex = fault.get("claimed_y")
+        sig_hex = fault.get("worker_sig")
+        if not isinstance(x_hex, str) or not _is_hex(y_hex, 64) or not _is_hex(sig_hex, 128):
+            return False, "bad_sha256_lie_fields", {}
+        try:
+            x_b = bytes.fromhex(x_hex)
+            y_b = bytes.fromhex(y_hex)
+            sig_b = bytes.fromhex(sig_hex)
+        except ValueError:
+            return False, "bad_sha256_lie_hex", {}
+        if len(x_b) > C.MAX_X:
+            return False, "x_exceeds_tapscript_max", {}
+        real_y = _sha(x_b)
+        if real_y == y_b:
+            return False, "not_a_sha256_lie", {}
+        if not C.verify(wpk, sig_b, C.hash_msg(x_b, y_b)):
+            return False, "bad_worker_lie_signature", {}
+        return True, "ok", {
+            "kind": kind,
+            "worker_pubkey": wpk_hex,
+            "x_hex": x_b.hex(),
+            "claimed_y": y_b.hex(),
+            "expected_y": real_y.hex(),
+            "worker_sig": sig_b.hex(),
+        }
+
+    # qwork_mismatch or leanify_warrant_mismatch (uses consensus p4i_fault Tapscript leaf)
+    vpk_hex = str(verifier_pubkey or fault.get("verifier_pubkey") or "").lower()
+    if not _is_hex(vpk_hex, 64) or vpk_hex == wpk_hex:
+        return False, "bad_verifier_pubkey", {}
+    vpk = bytes.fromhex(vpk_hex)
+
+    job_id = str(fault.get("job_id") or "")
+    if not job_id:
+        return False, "missing_job_id", {}
+    job_id_32 = bytes.fromhex(fault["job_id_32"]) if _is_hex(fault.get("job_id_32"), 64) else _job_id_hash32(job_id)
+
+    claimed_hex = fault.get("claimed_digest") or fault.get("claimed_work_hex") or fault.get("claimed_warrant_digest")
+    expected_hex = fault.get("expected_digest") or fault.get("expected_work_hex") or fault.get("expected_warrant_digest")
+    wsig_hex = fault.get("worker_sig")
+    vsig_hex = fault.get("verifier_sig")
+    if not (_is_hex(claimed_hex, 64) and _is_hex(expected_hex, 64) and _is_hex(wsig_hex, 128) and _is_hex(vsig_hex, 128)):
+        return False, "bad_deterministic_fault_fields", {}
+
+    if kind == "qwork_mismatch" and qwork_eval is not None:
+        hdr_hex = fault.get("header_hex")
+        nonce = fault.get("nonce")
+        if not isinstance(hdr_hex, str) or not _is_uint(nonce):
+            return False, "missing_qwork_inputs", {}
+        try:
+            computed = qwork_eval(bytes.fromhex(hdr_hex), int(nonce))
+            computed_hex = computed.hex() if isinstance(computed, (bytes, bytearray)) else str(computed).lower()
+        except Exception:
+            return False, "qwork_eval_error", {}
+        if computed_hex != expected_hex:
+            return False, "expected_qwork_mismatch", {}
+    elif kind == "leanify_warrant_mismatch" and leanify_verify is not None:
+        warrant_hex = fault.get("warrant_hex")
+        theorem_hash = fault.get("theorem_hash")
+        if not isinstance(warrant_hex, str) or not _is_hex(theorem_hash, 64):
+            return False, "missing_leanify_inputs", {}
+        try:
+            res = leanify_verify(bytes.fromhex(warrant_hex), theorem_hash)
+        except Exception:
+            return False, "leanify_verify_error", {}
+        if isinstance(res, dict):
+            if res.get("valid") is True:
+                return False, "warrant_actually_valid", {}
+            exp_d = res.get("expected_digest")
+            if exp_d is not None and str(exp_d).lower() != expected_hex:
+                return False, "expected_leanify_digest_mismatch", {}
+        elif res is True:
+            return False, "warrant_actually_valid", {}
+
+    if claimed_hex == expected_hex:
+        return False, "no_deterministic_mismatch", {}
+
+    clm_b = bytes.fromhex(claimed_hex)
+    exp_b = bytes.fromhex(expected_hex)
+    wsig_b = bytes.fromhex(wsig_hex)
+    vsig_b = bytes.fromhex(vsig_hex)
+    if not C.verify(wpk, wsig_b, C.p4i_claim_msg(job_id_32, clm_b)):
+        return False, "bad_worker_claim_signature", {}
+    if not C.verify(vpk, vsig_b, C.p4i_fault_msg(job_id_32, clm_b, exp_b)):
+        return False, "bad_verifier_fault_signature", {}
+
+    return True, "ok", {
+        "kind": kind,
+        "job_id": job_id,
+        "job_id_32": job_id_32.hex(),
+        "worker_pubkey": wpk_hex,
+        "verifier_pubkey": vpk_hex,
+        "claimed_digest": claimed_hex,
+        "expected_digest": expected_hex,
+        "worker_sig": wsig_hex,
+        "verifier_sig": vsig_hex,
+    }
+
+
+def build_covenant_slash_tx(
+    fault_data: dict[str, Any],
+    bond: Any,
+    outpoint: str,
+    stage: int = 1,
+) -> dict[str, Any]:
+    """Build a real TRUC v3 + 0-sat P2A (`51024e73`) L1 covenant burn transaction for a verified deterministic fault."""
+    from . import covenant as C
+
+    kind = str(fault_data.get("kind") or "").strip().lower()
+    if kind == "sha256_lie":
+        x_b = bytes.fromhex(fault_data["x_hex"])
+        y_b = bytes.fromhex(fault_data["claimed_y"])
+        wsig_b = bytes.fromhex(fault_data["worker_sig"])
+        tx = bond.slash_lie(outpoint, stage, x_b, y_b, wsig_b)
+    elif kind in ("qwork_mismatch", "leanify_warrant_mismatch"):
+        jid_b = bytes.fromhex(fault_data["job_id_32"])
+        clm_b = bytes.fromhex(fault_data["claimed_digest"])
+        exp_b = bytes.fromhex(fault_data["expected_digest"])
+        wsig_b = bytes.fromhex(fault_data["worker_sig"])
+        vsig_b = bytes.fromhex(fault_data["verifier_sig"])
+        tx = bond.slash_p4i_fault(outpoint, stage, jid_b, clm_b, wsig_b, exp_b, vsig_b)
+    else:
+        raise ValueError(f"unsupported deterministic fault kind for covenant burn: {kind}")
+
+    p2a_vout = C.P2A_VOUT if len(tx.vout) > C.P2A_VOUT and bytes(tx.vout[C.P2A_VOUT].scriptPubKey) == bytes(C.P2A_SCRIPT) else None
+    return {
+        "fault_kind": kind,
+        "txid": tx.rehash(),
+        "tx_hex": C.tx_hex(tx),
+        "version": int(tx.version),
+        "outpoint": outpoint,
+        "stage": int(stage),
+        "burn_sats": int(tx.vout[0].nValue),
+        "burn_spk": bytes(tx.vout[0].scriptPubKey).hex(),
+        "p2a_vout": p2a_vout,
+        "p2a_spk": C.P2A_SCRIPT.hex() if p2a_vout is not None else None,
+        "vsize": int(tx.get_vsize()),
+    }
+
+
 # ---------------- 3. utilization curve + reverse auction ----------------
 # (load in basis points of total slots, sats): idle 25 -> 50 -> 100 -> 250 -> 500 -> 1000 -> 2500
 CURVE = ((0, IDLE_FLOOR_SATS), (2500, 50), (5000, 100), (7500, 250), (10000, 500), (15000, 1000), (20000, 2500))
@@ -1067,8 +1446,10 @@ def ask_digest(ask: dict) -> bytes:
     return _sha(TAG_ASK + canonical({k: ask.get(k) for k in ("v", "op", "provider_pubkey", "ask_sats", "ts")}))
 
 
-def build_ask(sec: bytes, ask_sats: int, ts: int | None = None, aux: bytes | None = None) -> dict:
-    a = {"v": VERSION, "op": OP_ASK, "provider_pubkey": pubkey_xonly(sec).hex(), "ask_sats": ask_sats,
+def build_ask(sec: bytes, ask_sats: int, ts: int | None = None, aux: bytes | None = None, *, version: str = VERSION) -> dict:
+    if version not in SUPPORTED_VERSIONS:
+        raise ValueError(f"unsupported version: {version}")
+    a = {"v": version, "op": OP_ASK, "provider_pubkey": pubkey_xonly(sec).hex(), "ask_sats": ask_sats,
          "ts": int(time.time()) if ts is None else ts}
     a["sig"] = schnorr_sign(sec, ask_digest(a), aux).hex()
     return a
@@ -1183,7 +1564,8 @@ class P4IMempool:
 
     # -- API --
     def submit_job(self, ticket: dict, now_ts: int | None = None, prev_nonce: int | None = None,
-                   prev_spent: int | None = None) -> dict:
+                   prev_spent: int | None = None, *, utxo_verifier: Any = None, ln_verifier: Any = None,
+                   require_funding_proof: bool | None = None) -> dict:
         """Verify and store a `p4i_ticket`. A later ticket for the same job_id must be monotone
         (nonce and spent_sats up, never past cap). For a NEW job_id, `prev_nonce`/`prev_spent` (default
         -1 / 0) are the buyer's running tab from earlier jobs, so one buyer-wide ticket chain can span
@@ -1201,7 +1583,14 @@ class P4IMempool:
                 p_spent = 0 if prev_spent is None else prev_spent
                 if type(p_nonce) is not int or not _is_uint(p_spent):
                     raise ValueError("bad_prev")
-            ok, why = verify_spend_cap_ticket(ticket, p_nonce, p_spent)
+            ok, why = verify_spend_cap_ticket(
+                ticket,
+                p_nonce,
+                p_spent,
+                utxo_verifier=utxo_verifier,
+                ln_verifier=ln_verifier,
+                require_funding_proof=require_funding_proof,
+            )
             if not ok:
                 raise ValueError(why)
             self._append({"k": "ticket", "ticket": ticket, "base_spent": p_spent,

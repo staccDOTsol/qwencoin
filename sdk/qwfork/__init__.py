@@ -13,6 +13,10 @@ Core properties:
   BIP-340 messages (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually
   countersigned RFQ locks (`RFQBook`), scoped `K_bond` -> `K_session` delegation with Tor isolation,
   and human-governed bounded `SessionBudget` + zero-trust `MeshClient` (qwfork.mesh).
+- Human-governed node provisioning ("Birth v2"): fail-closed `ProvisionPolicy` (mining/selling/spending
+  OFF, `tdx_verified=False`, zero self-replication or untrusted remote host keys), binary/PCR image
+  verification, local `0o600` BIP-340 keygen excluded from manifests, `SHA256SUMS` bundle verification,
+  and clean walk-away `run/STOP` kill-switch (qwfork.provision).
 - Interop by default: dual Bitcoin + Qwencoin anchors, superchain HTLC tiering and radar entries,
   cross-fork HTLC swap planning, and BTC unit-of-account pricing with strict 3-fact separation
   [price, route, counterparty] (qwfork.interop).
@@ -50,6 +54,7 @@ _SUBMODULES = (
     "links",
     "mesh",
     "nosync",
+    "provision",
     "rules",
     "site",
 )
@@ -61,7 +66,9 @@ _SYMBOL_MAP = {
     "HumanApproval": ("governance", "HumanApproval"),
     "MeshClient": ("mesh", "MeshClient"),
     "NoSyncClient": ("nosync", "NoSyncClient"),
+    "NodeStoppedError": ("provision", "NodeStoppedError"),
     "Proposal": ("governance", "Proposal"),
+    "ProvisionPolicy": ("provision", "ProvisionPolicy"),
     "QuoteFact": ("interop", "QuoteFact"),
     "RFQBook": ("mesh", "RFQBook"),
     "RouteFact": ("interop", "RouteFact"),
@@ -70,6 +77,9 @@ _SYMBOL_MAP = {
     "jcs_dumps": ("mesh", "jcs_dumps"),
     "jcs_hash": ("mesh", "jcs_hash"),
     "jcs_loads_strict": ("mesh", "jcs_loads_strict"),
+    "provision_node": ("provision", "provision_node"),
+    "stop_node": ("provision", "stop_node"),
+    "verify_provisioned_node": ("provision", "verify_provisioned_node"),
 }
 
 __all__ = [

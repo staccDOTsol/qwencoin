@@ -57,6 +57,7 @@ from qwfork import (  # noqa: E402
     links,
     mesh,
     nosync,
+    provision,
     rules,
     site,
 )
@@ -239,10 +240,11 @@ class TestStdlibOnlyAndPackageWiring(unittest.TestCase):
             f"import sys; sys.path.insert(0, {str(SDK_DIR)!r}); "
             "import qwfork; "
             "mods = ['base','chains','cli','covenants','crypto','enforce','fork','generate',"
-            "'governance','interop','links','mesh','nosync','rules','site']; "
+            "'governance','interop','links','mesh','nosync','provision','rules','site']; "
             "assert all(getattr(qwfork, m) is not None for m in mods); "
             "syms = ['NoSyncClient','MeshClient','RFQBook','SessionBudget','jcs_dumps',"
-            "'jcs_loads_strict','jcs_hash','GovernanceGate','GovernancePolicy','Proposal',"
+            "'jcs_loads_strict','jcs_hash','ProvisionPolicy','NodeStoppedError','provision_node',"
+            "'verify_provisioned_node','stop_node','GovernanceGate','GovernancePolicy','Proposal',"
             "'HumanApproval','default_gate','QuoteFact','RouteFact','CounterpartyFact','SITE','__version__']; "
             "assert all(getattr(qwfork, s) is not None for s in syms); "
             "print('ISOLATED_IMPORT_OK', qwfork.__version__)"
@@ -617,7 +619,7 @@ class TestCliEndToEnd(unittest.TestCase):
         # --help
         r = _run_cli("--help")
         self.assertEqual(r.returncode, 0, r.stderr)
-        for sub in ("base", "rules", "enforce", "covenant", "interop", "generate", "read", "relay", "propose", "mesh", "links", "plan", "verify", "inspect"):
+        for sub in ("base", "rules", "enforce", "covenant", "interop", "generate", "read", "relay", "propose", "mesh", "provision", "links", "plan", "verify", "inspect"):
             self.assertIn(sub, r.stdout)
 
         # base --offline
@@ -1669,6 +1671,189 @@ class TestCapabilityMeshM1M2EndToEnd(unittest.TestCase):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+    def test_cli_and_e2e_m3_human_governed_provisioning_and_kill_switch(self):
+        """M3 Exit Gate E2E: `qwfork provision init|verify|status|stop`, binary/PCR check, approved job step, run/STOP & tamper."""
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            # Prepare stamped node binary + manifest + SHA256SUMS + weight artifact
+            delta = enforce.generate_delta(self.norm_rules)
+            manifest_p = td_p / "delta_manifest.json"
+            manifest_p.write_text(json.dumps(delta["manifest"], indent=2, sort_keys=True), encoding="utf-8")
+            bin_p = td_p / "lantd"
+            bin_bytes = b"\x7fELF\x02\x01\x01\x00LANT_NODE" + enforce.embed_manifest_bytes(delta["manifest"])
+            bin_p.write_bytes(bin_bytes)
+            sums_p = td_p / "BIN_SHA256SUMS"
+            sums_p.write_text(f"{hashlib.sha256(bin_bytes).hexdigest()}  {bin_p.name}\n", encoding="utf-8")
+            weight_p = td_p / "qsha_circuit.bin"
+            weight_p.write_bytes(b"QSHA-DETERMINISTIC-CIRCUIT-WEIGHTS-V1")
+            expected_pcr = provision.compute_pcr_digest([weight_p])["pcr_digest"]
+
+            node_dir = td_p / "node-owned"
+
+            # 1. Adversarial refusals before clean init (zero writes to fresh dirs)
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-remote"),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+                "--remote-untrusted-host",
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-remote").exists())
+
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-agent"),
+                "--operator", "agent",
+                "--allow-unscanned-offline",
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-agent").exists())
+
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(td_p / "bad-env"),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+                env_extra={"AUTO_MINE": "1"},
+            )
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse((td_p / "bad-env").exists())
+
+            for bad_env_key in ("ALLOW_SELF_REPLICATION", "TDX_VERIFIED", "QWFORK_AUTO_SPAWN"):
+                r = _run_cli(
+                    "provision", "init", self.lant_path,
+                    "--out", str(td_p / f"bad-{bad_env_key.lower()}"),
+                    "--operator", "alice-human",
+                    "--allow-unscanned-offline",
+                    env_extra={bad_env_key: "1"},
+                )
+                self.assertEqual(r.returncode, 2, f"expected refusal for {bad_env_key}=1")
+                self.assertFalse((td_p / f"bad-{bad_env_key.lower()}").exists())
+
+            # 2. Clean `qwfork provision init` with scanned binary + pinned weight PCR
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(node_dir),
+                "--operator", "alice-human",
+                "--binary", str(bin_p),
+                "--binary-manifest", str(manifest_p),
+                "--binary-sha256sums", str(sums_p),
+                "--weight", str(weight_p),
+                "--expected-pcr", expected_pcr,
+                "--cap", "qwork.int16.verify",
+                "--max-sats", "25000",
+                "--expiry-height", "50000",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            init_out = json.loads(r.stdout)
+            self.assertTrue(init_out["ok"])
+            self.assertFalse(init_out["policy"]["mining_enabled"])
+            self.assertFalse(init_out["policy"]["selling_enabled"])
+            self.assertFalse(init_out["policy"]["spending_enabled"])
+            self.assertFalse(init_out["policy"]["tdx_verified"])
+            self.assertTrue(init_out["image_verification"]["binary_scanned"])
+            self.assertTrue(init_out["image_verification"]["weights_verified"])
+
+            # Non-destructive second init without --overwrite-keys MUST refuse
+            r = _run_cli(
+                "provision", "init", self.lant_path,
+                "--out", str(node_dir),
+                "--operator", "alice-human",
+                "--allow-unscanned-offline",
+            )
+            self.assertEqual(r.returncode, 2)
+
+            # 3. `qwfork provision verify` & `qwfork provision status` pass cleanly
+            r = _run_cli("provision", "verify", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ver_out = json.loads(r.stdout)
+            self.assertTrue(ver_out["ok"])
+            self.assertFalse(ver_out["stopped"])
+
+            r = _run_cli("provision", "status", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            st_out = json.loads(r.stdout)
+            self.assertTrue(st_out["ok"])
+            self.assertFalse(st_out["stopped"])
+            self.assertEqual(st_out["k_bond_pubkey"], init_out["k_bond_pubkey"])
+
+            # 4. Execute 1 human-approved M1/M2 job step inside provisioned node
+            gate = governance.default_gate()
+            _, worker_pub = _keypair(b"m3-e2e-worker")
+            budget = mesh.SessionBudget.create(
+                approver="alice-human",
+                max_btc_sats_per_epoch=5_000,
+                allowlisted_cap_ids=["qwork.int16.verify"],
+                allowlisted_counterparties=[worker_pub.hex()],
+                expiry_height=50_000,
+                gate=gate,
+            )
+            job_prop = gate.propose(
+                "SIGN",
+                {"cap_id": "qwork.int16.verify", "amount_sats": 1_000},
+                "Execute approved M1/M2 job step",
+                target="work_escrow",
+            )
+            job_appr = gate.approve(job_prop, approver="alice-human", confirm_digest=job_prop.digest)
+            step_res = provision.run_approved_job_step(
+                node_dir,
+                proposal=job_prop,
+                approval=job_appr,
+                action_fn=lambda: {"settled": True, "amount_sats": 1_000},
+                gate=gate,
+                budget=budget,
+                spend_kwargs={
+                    "amount_sats": 1_000,
+                    "cap_id": "qwork.int16.verify",
+                    "counterparty": worker_pub.hex(),
+                    "current_height": 20_000,
+                    "action": "micro_settle",
+                },
+            )
+            self.assertTrue(step_res["ok"])
+            self.assertEqual(step_res["result"]["amount_sats"], 1_000)
+
+            # 5. Trigger clean walk-away via `qwfork provision stop`
+            r = _run_cli("provision", "stop", str(node_dir), "--reason", "operator_walkaway")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            stop_out = json.loads(r.stdout)
+            self.assertTrue(stop_out["stopped"])
+            self.assertFalse(stop_out["spawned_or_migrated"])
+
+            # Status reports stopped=True and run_approved_job_step fails closed with NodeStoppedError
+            r = _run_cli("provision", "status", str(node_dir))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            st_stopped = json.loads(r.stdout)
+            self.assertTrue(st_stopped["stopped"])
+            self.assertEqual(st_stopped["stop_info"]["reason"], "operator_walkaway")
+
+            with self.assertRaises(provision.NodeStoppedError):
+                provision.run_approved_job_step(
+                    node_dir,
+                    proposal=job_prop,
+                    approval=job_appr,
+                    action_fn=lambda: {"should_not_run": True},
+                    gate=gate,
+                )
+
+            # Generated start-node.sh --check-only halts cleanly when run/STOP exists
+            sh_res = subprocess.run(
+                ["bash", str(node_dir / "start-node.sh"), "--check-only"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(sh_res.returncode, 0, sh_res.stderr)
+            self.assertIn("HALTED", sh_res.stdout)
+
+            # 6. 1-byte tamper in node.json causes `qwfork provision verify` to fail closed (exit 1)
+            nj = node_dir / "node.json"
+            nj.write_text(nj.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            r = _run_cli("provision", "verify", str(node_dir))
+            self.assertEqual(r.returncode, 1)
+            self.assertFalse(json.loads(r.stdout)["ok"])
 
 
 if __name__ == "__main__":

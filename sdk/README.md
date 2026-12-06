@@ -72,7 +72,13 @@ qwfork mesh delegate --verify signed_cert.json --action-channel tor/v3 --cap-id 
 qwfork mesh budget --approver alice-human --max-btc-sats 5000 --cap qwork.int16.verify --counterparty <hex64> --expiry-height 20000
 qwfork mesh read --site https://aichat.fyi --path /graph/feed.json
 
-# 10. Existing FUN launch & stable deeplink commands (fully preserved)
+# 10. Human-governed node provisioning ("Birth v2": fail-closed defaults, local 0o600 keys, run/STOP kill-switch)
+qwfork provision init launches/LANT-28a10291.json --out ./my-node --operator alice-human --binary ./lantd --binary-manifest manifest.json --binary-sha256sums SHA256SUMS
+qwfork provision verify ./my-node
+qwfork provision status ./my-node
+qwfork provision stop   ./my-node --reason operator_walkaway
+
+# 11. Existing FUN launch & stable deeplink commands (fully preserved)
 qwfork anchors
 qwfork terms --qwen-total 300
 qwfork board
@@ -95,6 +101,7 @@ Every module in `sdk/qwfork/` uses Python 3.10+ standard library only:
 | `qwfork.chains` | Quorum public-chain reader (two independent Bitcoin Esplora operators + public Qwencoin `/chain/header` / `/r/blockinfo` + optional `NodeRPC`), verifying every header hashes to its block hash. |
 | `qwfork.covenants` | Shared unsigned covenant library across 6 families (`bonds_and_vouches` incl. v2 Verifier Bond `delay >= 576` + `rule_equiv` burn, `launches`, `perps`, `swaps`, `pegs`, `work_escrow` Profile 1 `work_escrow_mech` + Profile 2 3-stage exact signer-subset `work_escrow_dispute` + 1-round `OP_CHECKSIGADD` Taproot Spillman channels with `1 OP_CSV` buyer change): exact Taproot/CTV/CSFS script trees, unspendable `OP_RETURN` zero-profit burns (`maxburnamount` RPC metadata), zero operator keys, full Taproot Merkle reconstruction (blocks hidden leaves), and opcode compatibility gating (`check_compatibility`). |
 | `qwfork.mesh` | Capability Mesh v2 board & RFQ protocol: strict integer-only RFC 8785 JCS (`jcs_dumps`, `jcs_loads_strict`, `jcs_hash`, byte-for-byte Node.js UTF-8 parity), domain-separated BIP-340 messages (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually countersigned RFQ locks (`RFQBook`), scoped `K_bond -> K_session` delegation (`qwm/delegate/v1`) with Tor/onion key isolation, human-governed revocable `SessionBudget`, and zero-trust `MeshClient`. |
+| `qwfork.provision` | Human-governed node provisioning ("Birth v2"): fail-closed `ProvisionPolicy` (mining/selling/spending OFF, `tdx_verified=False`, zero self-replication or remote host keys), `enforce.scan_binary()` + iterated SHA-256 PCR verification (`verify_image_and_weights`), local `0o600` BIP-340 keygen strictly excluded from manifests (`generate_local_identity`), verifiable node bundle (`provision_node`, `verify_provisioned_node`, `node_status`), and atomic `run/STOP` kill-switch (`stop_node`, `run_approved_job_step`). |
 | `qwfork.interop` | Interop by default: dual BTC+QWEN anchor bundles, HTLC capability & `superchain.json` radar tier classification (`P2WSH`/`P2SH`/`P2SH-FORKID`/`NON-HTLC`), radar entry generation/validation, cross-fork HTLC swap planning, and BTC unit-of-account pricing with strict 3-fact separation (`QuoteFact` `[price]`, `RouteFact` `[route]`, `CounterpartyFact` `[counterparty]`). |
 | `qwfork.crypto` | Pure-stdlib secp256k1 + BIP340 Schnorr verify/sign, exact byte-for-byte `graph/protocol.py` + `graph/covenant.py` message serializers & work proofs (`qwg/post-work/1`), 80-byte header PoW verification, and Merkle/content-hash checks. |
 | `qwfork.nosync` | Zero-trust no-sync client (`NoSyncClient`): reads `/post/<N>.json`, `/graph/id/<KEY>.json`, `/chain/header/<ref>`, and `/graph/relay.json`; verifies every BIP340 signature, canonical statement hash, and 80-byte header locally (never trusts a pages server); keeps posts, bonds, and vouches separate; submits writes via `/graph/relay` only after local verification and human approval. |

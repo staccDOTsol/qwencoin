@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from . import (
     links,
     mesh,
     nosync,
+    provision,
     rules,
     site,
 )
@@ -448,6 +450,37 @@ def _build_parser() -> argparse.ArgumentParser:
     mr.add_argument("--now-ts", type=int, default=None, help="optional unix timestamp for cap.ask expiry checks")
     mr.add_argument("--current-height", type=int, default=None, help="optional block height for cap.fill_lock expiry checks")
     mr.add_argument("--allow-partial", action="store_true", help="return verified + rejected items instead of failing closed on first invalid item")
+
+    # --- M3 Human-Governed Node Provisioning ("Birth v2") ---
+    pv = sub.add_parser("provision", help="human-governed node provisioning (fail-closed defaults, binary/PCR check, local 0o600 keys, run/STOP kill-switch)")
+    pvsub = pv.add_subparsers(dest="prov_cmd", required=True)
+
+    pvi = pvsub.add_parser("init", help="provision a fail-closed, human-governed node directory on owned local hardware")
+    pvi.add_argument("descriptor", help="path to Fork Descriptor v2 or legacy launches/*.json file")
+    pvi.add_argument("--out", required=True, help="output directory for the provisioned node bundle")
+    pvi.add_argument("--operator", required=True, help="explicit human operator identifier (non-human names rejected)")
+    pvi.add_argument("--binary", default="", help="optional path to built node binary to verify with enforce.scan_binary()")
+    pvi.add_argument("--binary-manifest", default="", help="optional path to expected delta manifest JSON for --binary")
+    pvi.add_argument("--binary-sha256sums", default="", help="optional path to SHA256SUMS for --binary")
+    pvi.add_argument("--weight", action="append", default=[], help="path to weight/circuit artifact for deterministic PCR verification (repeatable)")
+    pvi.add_argument("--expected-pcr", default="", help="optional expected 64-hex PCR digest over --weight files")
+    pvi.add_argument("--allow-unscanned-offline", action="store_true", help="allow offline provisioning when neither --binary nor --weight is provided (records binary_scanned=False)")
+    pvi.add_argument("--remote-untrusted-host", action="store_true", help="declare untrusted remote host target (always refused fail-closed)")
+    pvi.add_argument("--channel-scope", default="http_pages", help="channel scope for delegated session key (default: http_pages)")
+    pvi.add_argument("--cap", action="append", default=[], help="allowlisted capability id for delegation cert (repeatable)")
+    pvi.add_argument("--max-sats", type=int, default=10_000, help="delegation cap in integer BTC sats (default: 10000)")
+    pvi.add_argument("--expiry-height", type=int, default=100_000, help="delegation expiry block height (default: 100000)")
+    pvi.add_argument("--overwrite-keys", action="store_true", help="explicitly permit overwriting existing keys/k_bond.key & keys/k_session.key")
+
+    pvv = pvsub.add_parser("verify", help="verify SHA256SUMS, MANIFEST.json, fail-closed policy, 0o600 keys, and zero secret leaks in a provisioned node")
+    pvv.add_argument("node_dir", help="path to provisioned node directory")
+
+    pvs = pvsub.add_parser("stop", help="trigger clean walk-away kill-switch (writes run/STOP atomically; never spawns or migrates)")
+    pvs.add_argument("node_dir", help="path to provisioned node directory")
+    pvs.add_argument("--reason", default="operator_stop", help="human-readable stop reason recorded in run/STOP")
+
+    pvst = pvsub.add_parser("status", help="inspect verification, fail-closed policy, pubkeys, and run/STOP state of a provisioned node")
+    pvst.add_argument("node_dir", help="path to provisioned node directory")
 
     return ap
 
@@ -1057,6 +1090,82 @@ def main(argv=None) -> int:
                 _print(res)
                 return 0 if res["ok"] else 1
 
+        elif a.cmd == "provision":
+            if a.prov_cmd == "init":
+                bin_manifest = _load_json_arg(a.binary_manifest) if a.binary_manifest else None
+                if bin_manifest is not None and not isinstance(bin_manifest, dict):
+                    raise provision.ProvisionError("--binary-manifest must be a JSON object")
+                caps = list(a.cap) if a.cap else ["qwork.int16.verify"]
+                env_prefixes = (
+                    "qwfork_",
+                    "qwm_",
+                    "qwencoin_",
+                    "fork_",
+                    "auto_",
+                    "arm_",
+                    "mine",
+                    "mining",
+                    "spawn",
+                    "lease_",
+                    "selling_",
+                    "spending_",
+                    "remote_",
+                    "self_",
+                    "procreate",
+                    "bypass_",
+                    "silent_",
+                    "force_",
+                )
+                env_audit: dict[str, str] = {}
+                for k, v in os.environ.items():
+                    ck = provision._canonical_key_name(k)
+                    stripped = ck
+                    for ns in ("qwfork_", "qwm_", "qwencoin_", "fork_"):
+                        if stripped.startswith(ns):
+                            stripped = stripped[len(ns) :]
+                            break
+                    if (
+                        ck in provision._FORBIDDEN_PROVISION_KEYS
+                        or stripped in provision._FORBIDDEN_PROVISION_KEYS
+                        or ck.startswith(env_prefixes)
+                    ):
+                        env_audit[k] = v
+                        if stripped != ck and stripped in provision._FORBIDDEN_PROVISION_KEYS:
+                            env_audit[stripped] = v
+                res = provision.provision_node(
+                    a.descriptor,
+                    a.out,
+                    operator_name=a.operator,
+                    binary_path=a.binary or None,
+                    binary_manifest=bin_manifest,
+                    binary_sha256sums=a.binary_sha256sums or None,
+                    weight_files=a.weight or None,
+                    expected_pcr=a.expected_pcr or None,
+                    remote_untrusted_host=bool(a.remote_untrusted_host),
+                    allow_unscanned_offline=bool(a.allow_unscanned_offline),
+                    channel_scope=a.channel_scope,
+                    cap_allowlist=caps,
+                    max_sats=a.max_sats,
+                    expiry_height=a.expiry_height,
+                    gate=governance.default_gate(),
+                    env=env_audit or None,
+                    overwrite_keys=bool(a.overwrite_keys),
+                )
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "verify":
+                res = provision.verify_provisioned_node(a.node_dir)
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "stop":
+                res = provision.stop_node(a.node_dir, reason=a.reason)
+                _print(res)
+                return 0 if res["ok"] else 1
+            elif a.prov_cmd == "status":
+                res = provision.node_status(a.node_dir)
+                _print(res)
+                return 0 if res["ok"] else 1
+
     except (
         base.BaseRefused,
         site.SiteRefused,
@@ -1069,6 +1178,7 @@ def main(argv=None) -> int:
         mesh.MeshError,
         nosync.VerificationError,
         nosync.RelayError,
+        provision.ProvisionError,
         governance.GovernanceError,
         generate.GenerationError,
         OSError,

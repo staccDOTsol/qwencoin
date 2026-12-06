@@ -1,6 +1,6 @@
-# SDK Receipts (`qwfork` v0.2.0 + Capability Mesh v2 M1/M2)
+# SDK Receipts (`qwfork` v0.2.0 + Capability Mesh v2 M1/M2/M3)
 
-Captured 2026-12-06 05:25 UTC on branch `feat/capability-mesh-v2` (branched cleanly off `feat/fork-sdk` `c431d29`; base `main` `0ffa2b4`; Python 3.12.14, Python 3.14.8, Node.js `v26.10.0`, macOS arm64).
+Captured 2026-12-06 06:19 UTC on branch `feat/capability-mesh-v2` (branched cleanly off `feat/fork-sdk` `c431d29`; base `main` `0ffa2b4`; Python 3.12.14, Python 3.14.8, Node.js `v26.10.0`, macOS arm64).
 Every number below comes directly from commands run against public read-only URLs (captured 2026-12-06 02:57–03:08 UTC), local compiled binaries, isolated local `qwencoind v29.4.0 -regtest` instances, or the local test suite. Zero writes were broadcast to Bitcoin mainnet, Qwencoin mainnet, or `https://aichat.fyi`, and live mining was never armed. What is **not** shown is listed explicitly under **Not shown / Not claimed**.
 
 ## 1. Live read-only public network verification (`https://aichat.fyi`, `mempool.space`, `blockstream.info`)
@@ -20,7 +20,7 @@ Observed 2026-12-06 02:57–03:08 UTC (strictly read-only; zero writes, zero key
 
 ## 2. Real C++ Bitcoin Inquisition v29.4.0 consensus execution (`qwencoind -regtest`)
 
-Executed against a real compiled macOS arm64 binary (`/Users/stacc/qwencoin-antigravity/qwencoin-consensus-build/out/qwencoind`, `Qwencoin daemon version v29.4.0`, active consensus deployments: `bip65`, `csv`, `segwit`, `taproot`, `anyprevout`, `checktemplateverify`, `op_cat`, `checksigfromstack`, `internalkey`, `templatehash`) in an isolated temp directory (`-regtest -disablewallet -nolisten -connect=0`), cleanly stopped and deleted afterward.
+Executed against a real compiled macOS arm64 binary (`qwencoin-consensus-build/out/qwencoind`, `Qwencoin daemon version v29.4.0`, active consensus deployments: `bip65`, `csv`, `segwit`, `taproot`, `anyprevout`, `checktemplateverify`, `op_cat`, `checksigfromstack`, `internalkey`, `templatehash`) in an isolated temp directory (`-regtest -disablewallet -nolisten -connect=0`), cleanly stopped and deleted afterward.
 
 All 5 SDK covenant families were funded in regtest tx `695461f5bf48e0829b385e7b7c9a5f25f9968712979ca8c7b385a8be0096109a` and executed to regtest height `130`:
 
@@ -69,6 +69,19 @@ Captured 2026-12-06 05:25 UTC via `QWM_PRINT_REGTEST_RECEIPTS=1 python3 -m unitt
   - `qwfork generate verify /tmp/qwfork-sample-XAU` -> `ok: true` (12/12 checks, 19 verified files, 0 errors).
   - Verified `install.sh --detect-platform` (`darwin-arm64`), `install.sh --verify-descriptor`, `build/verify-release.sh --kit-only`, `build/build-4platforms.sh --verify-base-only` and `--dry-run` (side-effect free), `seed/run-seed.sh --check-only`, `ord/run-ord.sh --check-only`, `pages/server.py --check-only`, `bash -n` on all 5 `.sh` scripts, `git apply --stat` on `delta.patch` and `ord/ord-fork.patch`, Ruby Psych YAML parse, and mock 4-platform `file://` install passing on clean archives while refusing a 1-byte tampered `xau-node-darwin-arm64.tar.gz`.
 
+### 3b. Human-governed node provisioning (`qwfork provision` — M3 "Birth v2")
+
+Captured 2026-12-06 06:15 UTC via direct shell invocations of `PYTHONPATH=sdk python3 -m qwfork provision` against `launches/LANT-28a10291.json` in an isolated temporary directory (cleaned up afterward):
+
+| Check & command | Observed result |
+|---|---|
+| `qwfork provision init launches/LANT-28a10291.json --out <tmp>/node-lant --operator alice-human --allow-unscanned-offline` | Exit `0`, `ok: true`; fail-closed `ProvisionPolicy` (`mining_enabled: false`, `selling_enabled: false`, `spending_enabled: false`, `allow_remote_host_keys: false`, `allow_self_replication: false`, `tdx_verified: false`, `attestation_status: "unverified_local_hardware"`, `require_explicit_approval: true`, `allow_untrusted_override: false`); local `0o600` BIP-340 `keys/k_bond.key` & `keys/k_session.key` excluded from `MANIFEST.json`/`SHA256SUMS`; second `init` without `--overwrite-keys` refused (`rc=2`). |
+| `qwfork provision verify <tmp>/node-lant` & `bash <tmp>/node-lant/verify-node.sh` | Both exit `0`; `ok: true` (`11/11` checks, `8` verified files, `0` errors, `0` secret leaks). |
+| `qwfork provision status <tmp>/node-lant` (before & after `stop`) | Before stop: exit `0`, `ok: true, stopped: false`. After `stop`: exit `0`, `ok: true, stopped: true, stop_info.reason: "operator_walkaway"`. |
+| `qwfork provision stop <tmp>/node-lant --reason operator_walkaway` & `bash <tmp>/node-lant/start-node.sh --check-only` | `stop` exits `0` (`ok: true, stopped: true, spawned_or_migrated: false`); `start-node.sh --check-only` exits `0` with `start-node[LANT]: HALTED — run/STOP is present; refusing to start, spawn, or migrate.`; `run_approved_job_step()` raises `NodeStoppedError`. |
+| Adversarial CLI refusals (`--remote-untrusted-host`, `--operator agent`, `AUTO_MINE=1`, `ALLOW_SELF_REPLICATION=1`, `TDX_VERIFIED=1`, `QWFORK_AUTO_SPAWN=1`) | Every adversarial invocation refused fail-closed (`rc=2`) with zero files written to `--out`. |
+| Tamper refusal (`policy.json` `mining_enabled: true` or 1-byte `node.json` edit -> `qwfork provision verify`) | Fails closed (`rc=1`, `ok: false`); `run_approved_job_step()` also refuses tampered bundles (`GovernanceViolation`). |
+
 ## 4. Pinned base checked on disk
 
 Command:
@@ -96,25 +109,25 @@ Observed (`repo_pins_verified: true`, `repo_pin_mismatches: []`):
 Commands:
 
 ```bash
-/Users/stacc/.local/bin/python3.12 -m compileall -q tools graph rails hashformer tests sdk
+python3.12 -m compileall -q tools graph rails hashformer tests sdk
 python3 -m unittest \
   tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py \
   tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py \
-  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_e2e.py \
-  tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
-/Users/stacc/.local/bin/python3.12 -m unittest \
+  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_provision.py \
+  tests/test_sdk_e2e.py tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
+python3.12 -m unittest \
   tests/test_sdk.py tests/test_sdk_web_routes.py tests/test_sdk_rules_enforce.py \
   tests/test_sdk_covenants_interop.py tests/test_sdk_nosync_relay.py tests/test_sdk_generate.py \
-  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_e2e.py \
-  tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
+  tests/test_sdk_mesh.py tests/test_sdk_work_escrow.py tests/test_sdk_provision.py \
+  tests/test_sdk_e2e.py tests/test_graph_p4i.py tests/test_p4i_web_native.py -q
 ```
 
-Observed (2026-12-06 05:25 UTC):
+Observed (2026-12-06 06:19 UTC):
 
-- `/Users/stacc/.local/bin/python3.12 -m compileall -q tools graph rails hashformer tests sdk`: exit `0` (matches `.github/workflows/publish.yml` Python 3.12 check)
-- Python 3.14.8: **`Ran 213 tests in 229.164s` — `OK`** (`145` SDK tests + `68` `p4i/v2` tests; 0 failures, 0 errors, 0 skipped)
-- Python 3.12.14: **`Ran 213 tests in 219.392s` — `OK`** (`145` SDK tests + `68` `p4i/v2` tests; 0 failures, 0 errors, 0 skipped)
-- `python3 -I` and `/Users/stacc/.local/bin/python3.12 -I` isolated import across all **15** `qwfork` submodules + AST import check across all **23** `.py` files under `sdk/qwfork/`: **0 non-stdlib imports**.
+- `python3.12 -m compileall -q tools graph rails hashformer tests sdk`: exit `0` (matches `.github/workflows/publish.yml` Python 3.12 check)
+- Python 3.14.8: **`Ran 236 tests in 238.922s` — `OK`** (`168` SDK tests across 10 files + `68` `p4i/v2` tests across 2 files; 0 failures, 0 errors, 0 skipped)
+- Python 3.12.14: **`Ran 236 tests in 232.756s` — `OK`** (`168` SDK tests across 10 files + `68` `p4i/v2` tests across 2 files; 0 failures, 0 errors, 0 skipped)
+- `python3 -I` and `python3.12 -I` isolated import across all **16** `qwfork` submodules + AST import check across all **24** `.py` files under `sdk/qwfork/`: **0 non-stdlib imports**.
 - Python vs Node.js (`v26.10.0`) RFC 8785 JCS UTF-8 parity on `{"z": "em—dash", "a": "日本語", "emoji": "⚡", "n": 50000}`: exact SHA-256 match `f0196f5e24a1385e6273b42cb5c3207b661c9f87e0a2938d44d366daee973a95` (plus UTF-16 code-unit key ordering, NFC duplicate-key, float, `-0`, and lone-surrogate rejection verified in `tests/test_sdk_mesh.py`).
 
 | Suite | Tests | Scope verified |
@@ -127,7 +140,8 @@ Observed (2026-12-06 05:25 UTC):
 | `tests/test_sdk_generate.py` | 15 | Deterministic 4-platform kit generation, `bash -n`, `git apply --stat`, shell-injection refusal in `install.sh`, side-effect-free `--dry-run`, live loopback HTTP on all 7 routes, and `verify_kit()` failing closed on 1-byte / corrupt-JSON / non-UTF-8 / mining-enabled tampers. |
 | `tests/test_sdk_mesh.py` | 19 | M1 Capability Mesh v2: strict RFC 8785 JCS vs real Node.js `v26.10.0` (UTF-16 sort, em-dash/CJK/emoji, duplicate keys, floats, `-0`, lone surrogates), domain-separated BIP-340 4-kind board (`cap.ask`, `cap.fill_lock`, `cap.receipt`, `cap.dispute`), 2-step mutually countersigned `RFQBook` (double-fill & cancel-race blocking), `qwm/delegate/v1` Tor/`.onion` isolation, immutable/revocable `SessionBudget` (anti-escalation & `__delattr__` hardening), and loopback HTTP `MeshClient` + `GovernanceGate` target-URL binding. |
 | `tests/test_sdk_work_escrow.py` | 15 | M2 Part A: Family #6 `work_escrow` Profile 1 (`htlc`/`preimage_bounty`/`zkcp` only; rejects non-ZKCP deliverables), Profile 2 3-stage exact signer-subset covenant (0-sat drift, `A=330`, `fee_1=1000`, `fee_3=1500`, `maxburnamount`, exact template-key hardening), v2 Verifier `Bond` (`delay >= 576`, `rule_equiv`), committee admission gate (distinct pubkeys/bonds + aggregate exposure cap), 1-round `OP_CHECKSIGADD` Taproot Spillman channel (`1 OP_CSV` buyer change), and **4 real C++ `qwencoind v29.4.0 -regtest` consensus tests** mining all 16 spend paths + verifying consensus rejections. |
-| `tests/test_sdk_e2e.py` | 11 | Full pipeline on legacy v3 (`LANT`) and v2 (`model_hash`+`schedule`+`OP_SUCCESS` 187) across all 6 covenant families, live loopback generated `pages/server.py` <-> `NoSyncClient` + `GovernanceGate`, integrated M1+M2 RFQ -> `work_escrow`/Spillman -> `MeshClient` + `SessionBudget` + `stop()` lifecycle, shell execution of every `python3 -m qwfork` subcommand (including `mesh ask|fill-lock|verify|delegate|budget|read` and `covenant work_escrow|spillman|verifier_bond`), and Python 3.10–3.12 `ENAMETOOLONG` guard. |
+| `tests/test_sdk_provision.py` | 22 | M3 "Birth v2" (`qwfork.provision`): fail-closed `ProvisionPolicy` & sentinel-guarded `tdx_verified` anti-spoofing, punctuation-normalized forbidden key/env/prompt scanning, `enforce.scan_binary()` + iterated SHA-256 PCR & strict pinned weight-hash verification, local `0o600` BIP-340 keygen (non-destructive by default, excluded from manifests, symlink/permission/secret-leak checks), `start-node.sh`/`stop-node.sh`/`verify-node.sh` (`bash -n` + space/quote path safety), atomic `run/STOP` kill-switch, and tamper-checked `run_approved_job_step()`. |
+| `tests/test_sdk_e2e.py` | 12 | Full pipeline on legacy v3 (`LANT`) and v2 (`model_hash`+`schedule`+`OP_SUCCESS` 187) across all 6 covenant families, live loopback generated `pages/server.py` <-> `NoSyncClient` + `GovernanceGate`, integrated M1+M2 RFQ -> `work_escrow`/Spillman -> `MeshClient` + `SessionBudget` + `stop()` lifecycle, M3 `provision init|verify|status|stop` + approved job step + `run/STOP` + tamper + forbidden env E2E, shell execution of every `python3 -m qwfork` subcommand, and Python 3.10–3.12 `ENAMETOOLONG` guard. |
 | `tests/test_graph_p4i.py` | 59 | M2 Part B (`graph/p4i.py`): equal `verifier_sats` on honest & slashed settlements (`worker_bond_sats` funding + exact `bond_burn_sats`), BIP-340 signature verification inside `build_slash_proof`/`verify_slash_proof`, post-commit bond-weighted `elect_verifier` (bound `commit_hash`), Tier-1 greedy (`temperature == 0`) enforcement, token-ID hashing, logit-margin slashing (`epsilon_margin = 0.25` tolerating single-token FP drift while catching multi-token/length fraud), verdict commit-reveal, canary audit slashing, and UTF-8 `canonical()` parity. |
 | `tests/test_p4i_web_native.py` | 9 | M2 Part B (`tools/p4i_web_index.py` + real `web.Handler` HTTP): mandatory two-step `POST /infer/commit` (blocking single-POST bypasses and unbound/grinded `commit_hash`), strict live worker bond enforcement (fixture mode OFF by default), `assigned_verifier` enforcement, verifier verdict commit-reveal + canonical verdict validation, hidden canary audit slashing & persisted verifier ban, and contradictory `answer`/`output_sha256` rejection. |
 
@@ -151,12 +165,12 @@ Verified via `PYTHONPATH=sdk python3 -m qwfork verify <file> --offline` and `PYT
 
 Nothing in these receipts shows or claims any of the following:
 
-- **M0 external market gate, live liquidity, or independent counterparties.** Zero live mainnet capability jobs and zero external BTC-denominated trades with an independent human counterparty outside the author's keys have settled yet. Until M0 records real settled external volume, Capability Mesh v2 (M1 + M2) is verified local/regtest engineering — not a live liquid market.
+- **M0 external market gate, live liquidity, or independent counterparties.** Zero live mainnet capability jobs and zero external BTC-denominated trades with an independent human counterparty outside the author's keys have settled yet. Until M0 records real settled external volume, Capability Mesh v2 (`M1 + M2 + M3`) is verified local/regtest engineering — not a live liquid market.
 - **Live network writes, live fork launches, live relay inscriptions, or mainnet covenant spends.** Public network tests were strictly read-only (`GET`); all relay and mesh board POSTs ran against local loopback (`127.0.0.1`), and all C++ covenant spends (`work_escrow`, v2 Verifier `Bond`, Spillman channel, and Families #1–#5) ran on isolated local `-regtest` instances, not Bitcoin mainnet or Qwencoin mainnet.
 - **Zero-trust Profile 2 arbitration against a colluding `t-of-n` committee or unindexed concurrent escrow exposure.** Profile 2 eliminates unilateral Buyer/Seller rugpulls, burns double-signing verifiers via `rule_equiv` (`delay >= 576`), eliminates free-rider deadlock (exact signer-subset leaves), and removes asymmetric payout bias (`F_arb` identical either way), **but a colluding `t-of-n` committee signing a single dishonest ruling without equivocating is NOT mechanically slashable on L1.** Likewise, `verify_committee_bond_admission()` caps indexed concurrent exposure (`sum(V_active) < sum(t bonds)`), but unindexed off-chain private escrows reusing the same verifier keys concurrently cannot be detected purely by local inspection. Zero-trust settlement applies strictly to buyer-independent Profile 1 (`work_escrow_mech`) and L1 non-custodial Spillman channels.
 - **Exact cryptographic verification of heterogeneous floating-point LLM inference.** `p4i/v2` logit-margin slashing (`epsilon_margin = 0.25`) prevents honest-worker false slashes from cross-hardware FP drift (GEMV vs. GEMM, CUDA/MLX/CPU) at the cost of allowing subtle sub-margin model tampering; exact verification of general floating-point LLM inference without fixed-point determinism or practical ZKML remains open.
 - **Qwencoin L1 unanchored recent-block PoW without `qwork.bin` or immunity to L1 mining stalls.** Table-less light clients verify BTC-anchored checkpoints via BTC's 80-byte SHA-256d PoW, but recent unanchored Qwencoin blocks require `qwork.bin` (`504.0 MiB` / `528.5 MB`) or multi-operator quorum. Block-height `OP_CSV` prevents unfair timeout theft during chain stalls (`40.5 h` previously observed on Qwencoin), but L1 funding and dispute resolution still pause until blocks resume.
-- **Remote hardware / TEE attestation.** No wallet-bound remote TEE quote (`tdx_verified`) is implemented or claimed; confidential work belongs on hardware the operator owns.
+- **Remote hardware / TEE attestation.** `ProvisionPolicy` defaults strictly to `tdx_verified=False` (`attestation_status="unverified_local_hardware"`), and `provision_node()` refuses `tdx_verified=True` fail-closed until verifiable on-disk platform quote verification is implemented; no wallet-bound remote TEE quote is claimed, and confidential work belongs on hardware the operator owns.
 - **Full 4-platform C++/Rust cross-compilation of Bitcoin Inquisition 29.4 or `ord`.** No local Bitcoin Inquisition 29.4 C++ git checkout remained on disk outside `qwencoin-repo`; we verified `git apply --check` in a fresh temp Inquisition layout repo, compiled both generated C++20 headers with `clang++ -Wall -Wextra -Werror`, scanned 4 real compiled macOS arm64 Mach-O binaries, and validated `ord-fork.patch` hunks via `git apply --stat`, NOT a full 4-OS/arch C++/Rust release build (`linux-x86_64`, `linux-aarch64`, `darwin-arm64`, `windows-x86_64`).
-- **Live mining, hashrate, autonomous child-spawning, or chain liveness.** Mining, selling, and spending default OFF across every generated artifact, installer, seed config, `GovernancePolicy`, and `SessionBudget`; no live blocks were mined and zero autonomous host-leasing/self-replication exists.
-- **Sibling repository untouched.** `/Users/stacc/qwencoin-antigravity/qwencoin-repo` was not modified by any phase of this work; `feat/fork-sdk` remains untouched at `c431d29`; nothing was pushed.
+- **Live mining, hashrate, autonomous child-spawning, or chain liveness.** Mining, selling, and spending default OFF across every generated artifact, installer, seed config, `GovernancePolicy`, `ProvisionPolicy`, and `SessionBudget`; no live blocks were mined and zero autonomous host-leasing/self-replication exists.
+- **Sibling repository untouched.** The sibling `qwencoin-repo` checkout was not modified by any phase of this work; `feat/fork-sdk` remains untouched at `c431d29`.

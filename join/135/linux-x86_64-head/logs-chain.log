@@ -1,0 +1,21 @@
+02:35:29 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+Traceback (most recent call last):
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/chain.py", line 1133, in <module>
+    up(int(sys.argv[2]) if len(sys.argv) > 2 else max(4, len(addrs())))
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/chain.py", line 465, in up
+    net.up(n)
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/net.py", line 265, in up
+    (RUN / "transport.json").write_text(json.dumps(seed_transport_plan(), indent=2) + "\n")
+                                                   ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/net.py", line 70, in seed_transport_plan
+    return ts.resolve_dial_plan(root=ROOT, run_dir=RUN)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 1217, in resolve_dial_plan
+    return qwencoind_tor_plan(
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 1119, in qwencoind_tor_plan
+    gate = verify_channel_certificate(cert, peer_addr=ep, channel_action=move)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/_temp/qwencoin-join/qwencoin/tools/tor_seed.py", line 360, in verify_channel_certificate
+    from leanify import games as _games
+ModuleNotFoundError: No module named 'leanify'

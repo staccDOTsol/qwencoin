@@ -1,0 +1,124 @@
+ci-join: published on Linux 7.0.0-1018-aws x86_64, 4 cpus
+ci-join: curl -fsSL https://huggingface.co/staccs/qwencoin/resolve/main/install.sh | bash
+== qwencoin: uv (it installs Python and packages), into /home/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-unknown-linux-gnu
+installing to /home/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /home/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 4ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 511 files:   0%|          | 0/511 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 511 files:   0%|          | 1/511 [00:00<01:26,  5.88it/s]Fetching 511 files:   1%|▏         | 7/511 [00:00<00:17, 28.65it/s]Fetching 511 files:   3%|▎         | 13/511 [00:00<00:14, 35.43it/s]Fetching 511 files:   4%|▎         | 18/511 [00:00<00:12, 38.67it/s]Fetching 511 files:   5%|▍         | 24/511 [00:00<00:11, 43.53it/s]Fetching 511 files:   6%|▌         | 29/511 [00:00<00:11, 42.38it/s]Fetching 511 files:   7%|▋         | 34/511 [00:00<00:10, 44.24it/s]Fetching 511 files:   8%|▊         | 39/511 [00:00<00:10, 45.75it/s]Fetching 511 files:   9%|▊         | 44/511 [00:01<00:11, 39.65it/s]Fetching 511 files:  10%|█         | 52/511 [00:01<00:09, 48.15it/s]Fetching 511 files:  11%|█▏        | 58/511 [00:01<00:09, 47.19it/s]Fetching 511 files:  12%|█▏        | 63/511 [00:01<00:09, 47.71it/s]Fetching 511 files:  13%|█▎        | 68/511 [00:01<00:09, 48.15it/s]Fetching 511 files:  14%|█▍        | 73/511 [00:01<00:09, 44.50it/s]Fetching 511 files:  15%|█▌        | 79/511 [00:01<00:08, 48.37it/s]Fetching 511 files:  16%|█▋        | 84/511 [00:01<00:09, 46.33it/s]Fetching 511 files:  17%|█▋        | 89/511 [00:02<00:09, 46.52it/s]Fetching 511 files:  18%|█▊        | 94/511 [00:02<00:09, 45.26it/s]Fetching 511 files:  20%|█▉        | 100/511 [00:02<00:09, 44.93it/s]Fetching 511 files:  21%|██        | 107/511 [00:02<00:08, 50.03it/s]Fetching 511 files:  22%|██▏       | 113/511 [00:02<00:08, 46.16it/s]Fetching 511 files:  23%|██▎       | 118/511 [00:02<00:08, 46.00it/s]Fetching 511 files:  24%|██▍       | 124/511 [00:02<00:08, 43.73it/s]Fetching 511 files:  26%|██▌       | 132/511 [00:03<00:08, 44.69it/s]Fetching 511 files:  27%|██▋       | 140/511 [00:03<00:08, 45.91it/s]Fetching 511 files:  29%|██▉       | 147/511 [00:03<00:07, 50.99it/s]Fetching 511 files:  30%|██▉       | 153/511 [00:03<00:07, 48.24it/s]Fetching 511 files:  31%|███       | 158/511 [00:03<00:07, 46.92it/s]Fetching 511 files:  32%|███▏      | 164/511 [00:03<00:07, 44.95it/s]Fetching 511 files:  33%|███▎      | 171/511 [00:03<00:06, 48.68it/s]Fetching 511 files:  34%|███▍      | 176/511 [00:03<00:06, 48.14it/s]Fetching 511 files:  35%|███▌      | 181/511 [00:04<00:07, 44.59it/s]Fetching 511 files:  36%|███▋      | 186/511 [00:04<00:07, 44.09it/s]Fetching 511 files:  38%|███▊      | 193/511 [00:04<00:07, 43.89it/s]Fetching 511 files:  39%|███▉      | 200/511 [00:04<00:06, 47.69it/s]Fetching 511 files:  40%|████      | 205/511 [00:04<00:06, 47.69it/s]Fetching 511 files:  41%|████      | 210/511 [00:04<00:06, 45.79it/s]Fetching 511 files:  42%|████▏     | 216/511 [00:04<00:06, 48.92it/s]Fetching 511 files:  43%|████▎     | 221/511 [00:04<00:06, 46.61it/s]Fetching 511 files:  44%|████▍     | 226/511 [00:05<00:06, 45.81it/s]Fetching 511 files:  46%|████▌     | 233/511 [00:05<00:06, 46.29it/s]Fetching 511 files:  47%|████▋     | 239/511 [00:05<00:05, 49.48it/s]Fetching 511 files:  48%|████▊     | 245/511 [00:05<00:05, 49.10it/s]Fetching 511 files:  49%|████▉     | 250/511 [00:05<00:05, 46.62it/s]Fetching 511 files:  50%|█████     | 256/511 [00:05<00:05, 49.52it/s]Fetching 511 files:  51%|█████▏    | 262/511 [00:05<00:07, 35.00it/s]Fetching 511 files:  52%|█████▏    | 267/511 [00:06<00:07, 32.20it/s]Fetching 511 files:  53%|█████▎    | 271/511 [00:06<00:08, 28.97it/s]Fetching 511 files:  54%|█████▍    | 278/511 [00:06<00:07, 32.10it/s]Fetching 511 files:  56%|█████▌    | 285/511 [00:06<00:06, 36.02it/s]Fetching 511 files:  57%|█████▋    | 290/511 [00:06<00:05, 38.36it/s]Fetching 511 files:  58%|█████▊    | 295/511 [00:06<00:05, 39.32it/s]Fetching 511 files:  59%|█████▊    | 300/511 [00:06<00:05, 36.91it/s]Fetching 511 files:  60%|█████▉    | 305/511 [00:07<00:05, 35.68it/s]Fetching 511 files:  61%|██████    | 311/511 [00:07<00:04, 41.07it/s]Fetching 511 files:  62%|██████▏   | 316/511 [00:07<00:04, 39.27it/s]Fetching 511 files:  63%|██████▎   | 321/511 [00:07<00:04, 38.48it/s]Fetching 511 files:  64%|██████▎   | 325/511 [00:07<00:04, 38.61it/s]Fetching 511 files:  65%|██████▍   | 331/511 [00:07<00:04, 40.33it/s]Fetching 511 files:  66%|██████▌   | 336/511 [00:07<00:04, 39.76it/s]Fetching 511 files:  67%|██████▋   | 341/511 [00:07<00:04, 40.23it/s]Fetching 511 files:  68%|██████▊   | 346/511 [00:08<00:04, 39.17it/s]Fetching 511 files:  69%|██████▉   | 352/511 [00:08<00:03, 42.38it/s]Fetching 511 files:  70%|██████▉   | 357/511 [00:08<00:03, 40.01it/s]Fetching 511 files:  71%|███████   | 362/511 [00:08<00:03, 40.11it/s]Fetching 511 files:  72%|███████▏  | 367/511 [00:08<00:03, 37.52it/s]Fetching 511 files:  73%|███████▎  | 373/511 [00:08<00:03, 42.48it/s]Fetching 511 files:  74%|███████▍  | 379/511 [00:08<00:02, 45.52it/s]Fetching 511 files:  75%|███████▌  | 384/511 [00:09<00:03, 41.23it/s]Fetching 511 files:  76%|███████▋  | 390/511 [00:09<00:02, 40.63it/s]Fetching 511 files:  78%|███████▊  | 398/511 [00:09<00:02, 41.99it/s]Fetching 511 files:  79%|███████▉  | 406/511 [00:09<00:02, 44.67it/s]Fetching 511 files:  81%|████████  | 414/511 [00:09<00:02, 45.83it/s]Fetching 511 files:  83%|████████▎ | 422/511 [00:09<00:01, 46.96it/s]Fetching 511 files:  84%|████████▍ | 430/511 [00:10<00:01, 47.49it/s]Fetching 511 files:  86%|████████▌ | 438/511 [00:10<00:01, 46.52it/s]Fetching 511 files:  87%|████████▋ | 446/511 [00:10<00:01, 47.49it/s]Fetching 511 files:  89%|████████▊ | 453/511 [00:10<00:01, 51.28it/s]Fetching 511 files:  90%|████████▉ | 459/511 [00:10<00:01, 49.20it/s]Fetching 511 files:  91%|█████████ | 465/511 [00:10<00:00, 46.21it/s]Fetching 511 files:  92%|█████████▏| 470/511 [00:10<00:00, 45.74it/s]Fetching 511 files:  93%|█████████▎| 477/511 [00:11<00:00, 45.37it/s]Fetching 511 files:  95%|█████████▍| 485/511 [00:11<00:00, 45.95it/s]Fetching 511 files:  96%|█████████▋| 492/511 [00:11<00:00, 51.11it/s]Fetching 511 files:  97%|█████████▋| 498/511 [00:11<00:00, 49.22it/s]Fetching 511 files:  99%|█████████▊| 504/511 [00:11<00:00, 49.22it/s]Fetching 511 files: 100%|█████████▉| 510/511 [00:11<00:00, 46.51it/s]Fetching 511 files: 100%|██████████| 511/511 [00:11<00:00, 43.62it/s]
+
+=== qwencoin pipeline 2026-12-06 20:52:01 in /home/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Xeon(R) 6975P-C, 4 threads
+cpu flags: amx_bf16 avx2 avx512_bf16 avx512f 
+memory: 15 GB
+disk free here: 88G
+os: Ubuntu 24.04.5 LTS, glibc 2.39, kernel 7.0.0-1018-aws
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.3 interpreter at: /usr/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: .venv/bin/activate
+   torch build: cpu
+Resolved 10 packages in 224ms
+Downloading setuptools (1.2MiB)
+Downloading sympy (6.0MiB)
+Downloading networkx (2.0MiB)
+Downloading torch (187.2MiB)
+ Downloaded setuptools
+ Downloaded networkx
+ Downloaded sympy
+ Downloaded torch
+Prepared 10 packages in 1.48s
+Installed 10 packages in 129ms
+ + filelock==4.2.4
+ + fsspec==2026.9.0
+ + jinja2==3.1.6
+ + markupsafe==3.0.3
+ + mpmath==1.3.0
+ + networkx==3.7
+ + setuptools==78.1.0
+ + sympy==1.14.0
+ + torch==2.14.1+cpu
+ + typing-extensions==4.16.0
+Resolved 31 packages in 326ms
+Downloading pygments (1.2MiB)
+Downloading numpy (15.0MiB)
+Downloading pydantic-core (2.2MiB)
+Downloading tokenizers (3.2MiB)
+Downloading transformers (12.4MiB)
+ Downloaded pygments
+ Downloaded pydantic-core
+ Downloaded tokenizers
+ Downloaded numpy
+ Downloaded transformers
+Prepared 16 packages in 286ms
+Installed 28 packages in 60ms
+ + annotated-doc==0.0.7
+ + annotated-types==0.8.0
+ + anyio==4.16.0
+ + click==8.5.1
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + markdown-it-py==4.3.0
+ + mdurl==0.1.2
+ + numpy==2.5.5
+ + packaging==26.4
+ + pydantic==2.14.4
+ + pydantic-core==2.50.5
+ + pygments==2.21.0
+ + pyyaml==6.0.4
+ + regex==2026.12.6
+ + rich==15.0.0
+ + safetensors==0.8.0
+ + shellingham==1.5.4
+ + tokenizers==0.23.3
+ + tqdm==4.70.1
+ + transformers==5.22.2
+ + truststore==0.10.5
+ + typer==0.29.3
+ + typing-inspection==0.4.5
+python 3.12.3 | torch 2.14.1+cpu | transformers 5.22.2 | cuda False
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 28 ms; one SHA-256 in the circuit's executor 3.4 ms; one fsync 0.6 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+20:52:13 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+20:52:15 nodes answer; heights [0]
+20:52:16 ord 1 has indexed its node's chain
+20:52:16 n1's wallet is ready; it mines to bc1p6ck2yka58pqe836nq2gm3jy5dphgwufkmznz9aqeymg7amp3kkgswpcdzv
+20:52:16 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+20:52:17 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+20:52:18 fun: hashfun v0.2.0 is in /home/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+20:52:18 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+20:52:18 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-225586eb  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the stand-alone hasher: compiled here, compared with the published build
+dist/qwensha: {'layers': 5, 'dims': 803, 'key_heads': 15, 'value_heads': 20, 'units': 1473, 'units_per_mlp': {1: 431, 2: 515, 3: 98, 4: 168, 5: 261}, 'heads_per_attn': {1: 4, 2: 10, 3: 1}}, hidden 832, 328M parameters, 34314 nonzero layer weights
+   model.safetensors sha256 ec5f7cb21e9c95bfc82576cb52a8a0f01cf3b09b7ccaa22cf6f8e6aa86b2320c: bit for bit the build the node's executor was generated from
+== probe: which kernels on this machine run the chip exactly
+{"platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39", "machine": "x86_64", "python": "3.12.3", "torch": "2.14.1+cpu", "threads": 2, "mps": false}
+stand-alone checkpoint built in 8s (hidden 832)
+{"backend": "cpu/bfloat16", "matmul": {"one_token": {"ms": 4.23, "gflops": 16.7}, "512_tokens": {"ms": 51.84, "gflops": 699.1}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 3.1}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 73.3}, "bf16_matmul_equals_fp32_rounded": 0.9997}
+{"backend": "cpu/float32", "matmul": {"one_token": {"ms": 4.14, "gflops": 17.1}, "512_tokens": {"ms": 218.53, "gflops": 165.8}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 7.5}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 88.3}}
+done
+== the published checkpoint https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin (nothing is merged here)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+downloaded staccs/Qwen3.5-0.8B-qwencoin -> /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwen08-sha (anonymous)
+== that checkpoint on this machine (cpu as bfloat16): a hash asked for in plain words, computed by its weights, against hashlib
+== tests/check_published.py (2026-12-06 20:54:42)
+qwen08-sha: 2.18B parameters, hidden 2240, on cpu as bfloat16, loaded in 2s; its template declares ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions'] functions
+  'What is the SHA-256 of the bytes 616263?'
+     no hash was computed in the stream; it called [('aichat_exec', {'action': 'sha256', 'args': '{"input": "616263"}'})]  (0 tokens of the hash machine among 110 new tokens, 52s, 474 ms per token)
+     answer: 'The SHA-256 hash of the bytes `616263` is `5c2e3e3e4e5e6e7e8e9f0a1b2c3d4e5f67890abcdef`.'

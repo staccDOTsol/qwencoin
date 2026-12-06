@@ -2122,14 +2122,32 @@ def _handle_commit(
         if worker_bond < min_bond:
             raise _Reject(403, "insufficient_worker_bond", required_sats=min_bond, worker_bond_sats=worker_bond)
 
-        pool_keys = (st.verifiers | st.providers) - {worker} - st.slashed_verifiers
-        candidates: dict[str, int] = {}
-        for pk in pool_keys:
-            b = live_bonds.get(pk, 0)
-            if b > 0:
-                candidates[pk] = b
-            elif allow_unbonded_fixture:
-                candidates[pk] = FIXTURE_BOND_SATS
+        fresh = _p4i.fresh_asks(list(st.asks.values()), now)
+        live_pool_keys: set[str] = set()
+        for ask_rec in fresh:
+            apk = ask_rec.get("provider_pubkey")
+            if isinstance(apk, str) and apk:
+                live_pool_keys.add(apk)
+            avpk = ask_rec.get("verifier_pubkey")
+            if isinstance(avpk, str) and avpk:
+                live_pool_keys.add(avpk)
+        live_pool_keys -= {worker}
+        live_pool_keys -= st.slashed_verifiers
+
+        def _bond_candidates(keys: set[str]) -> dict[str, int]:
+            out_c: dict[str, int] = {}
+            for pk in keys:
+                b = live_bonds.get(pk, 0)
+                if b > 0:
+                    out_c[pk] = b
+                elif allow_unbonded_fixture:
+                    out_c[pk] = FIXTURE_BOND_SATS
+            return out_c
+
+        candidates = _bond_candidates(live_pool_keys)
+        if not candidates:
+            pool_keys = (st.verifiers | st.providers) - {worker} - st.slashed_verifiers
+            candidates = _bond_candidates(pool_keys)
 
         _h, tip = _chain_tip(source)
         anchor = tip.lower() if _is_hex(tip.lower(), 64) else "0" * 64

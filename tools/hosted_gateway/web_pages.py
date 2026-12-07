@@ -705,18 +705,29 @@ function isSafeHref(rawUrl) {{
 
 function appendInlineMarkdown(parent, text) {{
   const s = String(text || "");
-  const tokenRe = /`([^`\\n]+)`|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|\\*\\*([^*\\n]+)\\*\\*|__([^_\\n]+)__|\\*([^*\\n]+)\\*|_([^_\\n]+)_/g;
+  const tokenRe = /(`+)([^`\\n]+?)\\1|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|\\*\\*([^*\\n]+)\\*\\*|__([^_\\n]+)__|\\*([^*\\n]+)\\*|_([^_\\n]+)_/g;
   let last = 0;
   let m;
   while ((m = tokenRe.exec(s)) !== null) {{
+    const isUnderscore = m[6] !== undefined || m[8] !== undefined;
+    if (isUnderscore) {{
+      const prevCh = m.index > 0 ? s[m.index - 1] : "";
+      const nextCh = tokenRe.lastIndex < s.length ? s[tokenRe.lastIndex] : "";
+      if (/[A-Za-z0-9_]/.test(prevCh) || /[A-Za-z0-9_]/.test(nextCh)) {{
+        parent.appendChild(document.createTextNode(s.slice(last, m.index + 1)));
+        last = m.index + 1;
+        tokenRe.lastIndex = last;
+        continue;
+      }}
+    }}
     if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
-    if (m[1] !== undefined) {{
+    if (m[2] !== undefined) {{
       const code = document.createElement("code");
       code.className = "md-code";
-      code.textContent = m[1];
+      code.textContent = m[2];
       parent.appendChild(code);
-    }} else if (m[2] !== undefined && m[3] !== undefined) {{
-      const safe = isSafeHref(m[3]);
+    }} else if (m[3] !== undefined && m[4] !== undefined) {{
+      const safe = isSafeHref(m[4]);
       if (safe) {{
         const a = document.createElement("a");
         a.className = "md-link";
@@ -725,18 +736,18 @@ function appendInlineMarkdown(parent, text) {{
           a.target = "_blank";
           a.rel = "noopener noreferrer";
         }}
-        a.textContent = m[2];
+        a.textContent = m[3];
         parent.appendChild(a);
       }} else {{
-        parent.appendChild(document.createTextNode(m[2]));
+        parent.appendChild(document.createTextNode(m[3]));
       }}
-    }} else if (m[4] !== undefined || m[5] !== undefined) {{
+    }} else if (m[5] !== undefined || m[6] !== undefined) {{
       const strong = document.createElement("strong");
-      appendInlineMarkdown(strong, m[4] !== undefined ? m[4] : m[5]);
+      appendInlineMarkdown(strong, m[5] !== undefined ? m[5] : m[6]);
       parent.appendChild(strong);
-    }} else if (m[6] !== undefined || m[7] !== undefined) {{
+    }} else if (m[7] !== undefined || m[8] !== undefined) {{
       const em = document.createElement("em");
-      appendInlineMarkdown(em, m[6] !== undefined ? m[6] : m[7]);
+      appendInlineMarkdown(em, m[7] !== undefined ? m[7] : m[8]);
       parent.appendChild(em);
     }}
     last = tokenRe.lastIndex;
@@ -752,21 +763,27 @@ function renderMarkdownInto(container, rawText) {{
   root.className = "md-root";
   const lines = src.split("\\n");
   let i = 0;
+  const FENCE_RE = /^\\s*```([^`\\n]*)$/;
+  const HEADING_RE = /^\\s*(#{{1,4}})\\s+(\\S.*)$/;
+  const HR_RE = /^\\s*(?:---+|\\*\\*\\*+|___+)\\s*$/;
+  const QUOTE_RE = /^\\s*>\\s?/;
+  const UL_RE = /^\\s*[-*+]\\s+/;
+  const OL_RE = /^\\s*\\d+\\.\\s+/;
   const isBlockStart = (ln) =>
-    /^\\s*```/.test(ln) ||
-    /^\\s*#{{1,4}}\\s+/.test(ln) ||
-    /^\\s*[-*+]\\s+/.test(ln) ||
-    /^\\s*\\d+\\.\\s+/.test(ln) ||
-    /^\\s*>\\s?/.test(ln) ||
-    /^\\s*(?:---+|\\*\\*\\*+|___+)\\s*$/.test(ln);
+    FENCE_RE.test(ln) ||
+    HEADING_RE.test(ln) ||
+    UL_RE.test(ln) ||
+    OL_RE.test(ln) ||
+    QUOTE_RE.test(ln) ||
+    HR_RE.test(ln);
 
   while (i < lines.length) {{
     const line = lines[i];
     if (!line.trim()) {{ i++; continue; }}
 
-    const fence = line.match(/^\\s*```([^\\s`]*)\\s*$/);
+    const fence = line.match(FENCE_RE);
     if (fence) {{
-      const lang = (fence[1] || "").slice(0, 24);
+      const lang = (fence[1] || "").trim().split(/\\s+/)[0].slice(0, 24);
       const codeLines = [];
       i++;
       while (i < lines.length && !/^\\s*```\\s*$/.test(lines[i])) {{
@@ -803,18 +820,19 @@ function renderMarkdownInto(container, rawText) {{
       continue;
     }}
 
-    const hMatch = line.match(/^\\s*(#{{1,4}})\\s+(.+?)\\s*#*$/);
+    const hMatch = line.match(HEADING_RE);
     if (hMatch) {{
       const lvl = Math.min(4, hMatch[1].length);
       const h = document.createElement("h" + lvl);
       h.className = "md-h" + lvl;
-      appendInlineMarkdown(h, hMatch[2]);
+      const hText = hMatch[2].replace(/\\s+#+\\s*$/, "").trim() || hMatch[2].trim();
+      appendInlineMarkdown(h, hText);
       root.appendChild(h);
       i++;
       continue;
     }}
 
-    if (/^\\s*(?:---+|\\*\\*\\*+|___+)\\s*$/.test(line)) {{
+    if (HR_RE.test(line)) {{
       const hr = document.createElement("hr");
       hr.className = "md-hr";
       root.appendChild(hr);
@@ -822,12 +840,12 @@ function renderMarkdownInto(container, rawText) {{
       continue;
     }}
 
-    if (/^\\s*>\\s?/.test(line)) {{
+    if (QUOTE_RE.test(line)) {{
       const q = document.createElement("blockquote");
       q.className = "md-quote";
       const qLines = [];
-      while (i < lines.length && /^\\s*>\\s?/.test(lines[i])) {{
-        qLines.push(lines[i].replace(/^\\s*>\\s?/, ""));
+      while (i < lines.length && QUOTE_RE.test(lines[i])) {{
+        qLines.push(lines[i].replace(QUOTE_RE, ""));
         i++;
       }}
       qLines.forEach((ql, idx) => {{
@@ -838,12 +856,12 @@ function renderMarkdownInto(container, rawText) {{
       continue;
     }}
 
-    if (/^\\s*[-*+]\\s+/.test(line)) {{
+    if (UL_RE.test(line)) {{
       const ul = document.createElement("ul");
       ul.className = "md-ul";
-      while (i < lines.length && /^\\s*[-*+]\\s+/.test(lines[i])) {{
+      while (i < lines.length && UL_RE.test(lines[i])) {{
         const li = document.createElement("li");
-        appendInlineMarkdown(li, lines[i].replace(/^\\s*[-*+]\\s+/, ""));
+        appendInlineMarkdown(li, lines[i].replace(UL_RE, ""));
         ul.appendChild(li);
         i++;
       }}
@@ -851,12 +869,12 @@ function renderMarkdownInto(container, rawText) {{
       continue;
     }}
 
-    if (/^\\s*\\d+\\.\\s+/.test(line)) {{
+    if (OL_RE.test(line)) {{
       const ol = document.createElement("ol");
       ol.className = "md-ol";
-      while (i < lines.length && /^\\s*\\d+\\.\\s+/.test(lines[i])) {{
+      while (i < lines.length && OL_RE.test(lines[i])) {{
         const li = document.createElement("li");
-        appendInlineMarkdown(li, lines[i].replace(/^\\s*\\d+\\.\\s+/, ""));
+        appendInlineMarkdown(li, lines[i].replace(OL_RE, ""));
         ol.appendChild(li);
         i++;
       }}
@@ -865,10 +883,10 @@ function renderMarkdownInto(container, rawText) {{
     }}
 
     const pLines = [];
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {{
+    do {{
       pLines.push(lines[i]);
       i++;
-    }}
+    }} while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i]));
     const p = document.createElement("p");
     p.className = "md-p";
     pLines.forEach((pl, idx) => {{

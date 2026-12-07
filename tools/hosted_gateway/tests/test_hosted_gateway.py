@@ -518,19 +518,22 @@ def main() -> None:
                     res = subprocess.run([node_bin, "--check", str(chk_path)], capture_output=True, text=True, check=False)
                     assert res.returncode == 0, f"node --check failed for {label}: {res.stderr}"
 
-                # Execute home's renderMarkdownInto against a minimal DOM shim to verify Markdown + XSS safety
-                md_start = home_js.index("function isSafeHref(")
-                md_end = home_js.index("function addMsg(")
-                md_fn_src = home_js[md_start:md_end]
-                harness = f"""
+                # Execute BOTH home and infer renderMarkdownInto against a minimal DOM shim:
+                # verifies Markdown formatting, XSS safety, snake_case preservation, fence info strings,
+                # inline triple backticks, bare streaming headings ("## "), and every streaming prefix slice!
+                home_md_src = home_js[home_js.index("function isSafeHref("):home_js.index("function addMsg(")]
+                infer_md_src = infer_js[infer_js.index("function isSafeHref("):infer_js.index("function revealTextProgressive(")]
+                for label, md_fn_src in (("home", home_md_src), ("infer", infer_md_src)):
+                    harness = f"""
 class Node {{
-  constructor(tag) {{ this.tag = tag; this.children = []; this.attrs = {{}}; this.className = ""; this._text = ""; }}
+  constructor(tag) {{ this.tag = tag; this.children = []; this.attrs = {{}}; this.className = ""; this._text = ""; this.href = ""; }}
   get firstChild() {{ return this.children[0] || null; }}
   appendChild(ch) {{ this.children.push(ch); return ch; }}
   removeChild(ch) {{ const i = this.children.indexOf(ch); if (i >= 0) this.children.splice(i, 1); }}
   set textContent(v) {{ this._text = String(v); this.children = []; }}
   get textContent() {{ return this._text + this.children.map(c => c.textContent).join(""); }}
-  setAttribute(k, v) {{ this.attrs[k] = String(v); }}
+  setAttribute(k, v) {{ this.attrs[k] = String(v); if (k === "href") this.href = String(v); }}
+  addEventListener() {{}}
 }}
 const document = {{
   createElement: (tag) => new Node(tag),
@@ -538,14 +541,37 @@ const document = {{
 }};
 const navigator = {{ clipboard: null }};
 function flashCopied() {{}}
+function copyText() {{}}
+function clearEl(n) {{ while (n.firstChild) n.removeChild(n.firstChild); }}
+function el(t, a) {{
+  const n = document.createElement(t);
+  if (a) {{
+    for (const k of Object.keys(a)) {{
+      const v = a[k];
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "className") n.className = String(v);
+      else if (k === "text") n.textContent = String(v);
+      else n.setAttribute(k, v === true ? "" : String(v));
+    }}
+  }}
+  for (let j = 2; j < arguments.length; j++) {{
+    const c = arguments[j];
+    if (c === undefined || c === null || c === false) continue;
+    n.appendChild((typeof c === "string" || typeof c === "number") ? document.createTextNode(String(c)) : c);
+  }}
+  return n;
+}}
 {md_fn_src}
-const box = new Node("div");
+function walk(n, acc=[]) {{ acc.push(n); for (const c of n.children) walk(c, acc); return acc; }}
+
 const md = [
   "## \\uD83D\\uDEE1\\uFE0F Sybil Attack",
   "",
-  "A **bold** and *italic* test with `sha256` plus [aichat](https://aichat.fyi) and [rails](/rails).",
+  "A **bold** and *italic* and _emph_ test with `sha256` plus [aichat](https://aichat.fyi) and [rails](/rails).",
+  "Snake case: amount_sats and worker_id_v2 and __init__ must stay plain.",
   "Bad links: [xss1](javascript:alert(1)) and [xss2](data:text/html,<script>alert(1)</script>).",
   "Raw HTML: <img src=x onerror=alert(1)> <script>alert(1)</script>",
+  "Inline triple: ```hello``` done.",
   "",
   "- item one",
   "- item **two**",
@@ -553,31 +579,62 @@ const md = [
   "1. first",
   "2. second",
   "",
-  "```python",
+  "```python title=demo",
   "print('<b>safe</b>')",
   "```",
 ].join("\\n");
+
+// 1. Adversarial standalone inputs that previously caused infinite loops
+for (const edge of ["## ", "### ", "####   ", "```python title=demo\\nx = 1\\n```", "```hello```", "```", "```py title=a b"]) {{
+  const eb = new Node("div");
+  renderMarkdownInto(eb, edge);
+}}
+
+// 2. Prefix-by-prefix streaming simulation (every k from 0..md.length)
+for (let k = 0; k <= md.length; k++) {{
+  const sb = new Node("div");
+  renderMarkdownInto(sb, md.slice(0, k));
+}}
+
+// 3. Full render DOM + XSS + snake_case + fence language verification
+const box = new Node("div");
 renderMarkdownInto(box, md);
-function walk(n, acc=[]) {{ acc.push(n); for (const c of n.children) walk(c, acc); return acc; }}
 const all = walk(box);
 const tags = new Set(all.map(n => n.tag));
-if (!tags.has("h2") || !tags.has("strong") || !tags.has("em") || !tags.has("code") || !tags.has("ul") || !tags.has("ol") || !tags.has("pre") || !tags.has("button")) {{
-  throw new Error("Missing expected Markdown tags: " + Array.from(tags).join(","));
+for (const need of ["h2", "strong", "em", "code", "ul", "ol", "pre", "button"]) {{
+  if (!tags.has(need)) throw new Error("Missing tag " + need + " in {label}");
 }}
 if (tags.has("script") || tags.has("img")) {{
-  throw new Error("XSS tag created in DOM!");
+  throw new Error("XSS tag created in DOM for {label}!");
+}}
+const ems = all.filter(n => n.tag === "em").map(n => n.textContent);
+if (ems.some(t => t.includes("sats") || t.includes("worker"))) {{
+  throw new Error("snake_case corrupted into <em> in {label}: " + JSON.stringify(ems));
+}}
+if (!ems.includes("italic") || !ems.includes("emph")) {{
+  throw new Error("Expected *italic* and _emph_ in {label}, got: " + JSON.stringify(ems));
+}}
+if (!box.textContent.includes("amount_sats and worker_id_v2")) {{
+  throw new Error("snake_case text lost in {label}");
+}}
+const langNode = all.find(n => n.className === "md-pre-lang");
+if (!langNode || langNode.textContent !== "python") {{
+  throw new Error("Expected fence lang 'python' in {label}, got " + (langNode && langNode.textContent));
 }}
 const links = all.filter(n => n.tag === "a");
-if (links.length !== 2) throw new Error("Expected exactly 2 safe links, got " + links.length);
+if (links.length !== 2) throw new Error("Expected exactly 2 safe links in {label}, got " + links.length);
 for (const a of links) {{
-  if (!/^https?:\\/\\//i.test(a.href) && !a.href.startsWith("/")) throw new Error("Unsafe href: " + a.href);
+  const href = a.href || a.attrs.href || "";
+  if (!/^https?:\\/\\//i.test(href) && !href.startsWith("/")) throw new Error("Unsafe href in {label}: " + href);
 }}
-console.log("MD_DOM_OK:" + all.length);
+console.log("MD_DOM_OK:{label}:" + all.length);
 """
-                h_path = Path(td) / "md_harness.js"
-                h_path.write_text(harness, encoding="utf-8")
-                res_dom = subprocess.run([node_bin, str(h_path)], capture_output=True, text=True, check=False)
-                assert res_dom.returncode == 0 and "MD_DOM_OK:" in res_dom.stdout, f"Markdown DOM harness failed: {res_dom.stdout} {res_dom.stderr}"
+                    h_path = Path(td) / f"md_harness_{label}.js"
+                    h_path.write_text(harness, encoding="utf-8")
+                    res_dom = subprocess.run([node_bin, str(h_path)], capture_output=True, text=True, timeout=5, check=False)
+                    assert res_dom.returncode == 0 and f"MD_DOM_OK:{label}:" in res_dom.stdout, (
+                        f"Markdown DOM harness failed for {label}: {res_dom.stdout} {res_dom.stderr}"
+                    )
             print(f"PASS 8: XSS-safe DOM Markdown renderer verified on / and /infer (node_checked={bool(node_bin)})")
 
             print("\nALL 8 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")

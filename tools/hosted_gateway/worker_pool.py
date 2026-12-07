@@ -5,6 +5,7 @@ import http.client
 import json
 import queue
 import secrets
+import select
 import sys
 import threading
 import time
@@ -340,7 +341,7 @@ class OutboundWorkerClient:
             hdrs.update(build_bip340_worker_headers(self.bip340_seckey_hex, path=ws_path))
         ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs or None, timeout=10.0)
         self._ws = ws
-        conn_done = threading.Event()
+        out_q: queue.Queue[dict[str, Any]] = queue.Queue()
         try:
             ws.send_json(
                 {
@@ -358,19 +359,44 @@ class OutboundWorkerClient:
             except OSError:
                 pass
 
-            def _heartbeat() -> None:
-                while not self._stop.is_set() and not conn_done.wait(self.heartbeat_interval):
-                    if self._stop.is_set():
-                        break
-                    try:
-                        ws.send_json({"type": "ping", "ts": int(time.time())})
-                    except (WebSocketClosed, OSError):
-                        break
+            last_rx = time.monotonic()
+            last_ping = last_rx
 
-            threading.Thread(target=_heartbeat, daemon=True).start()
+            def _run_job(job_msg: dict[str, Any], job_id: str) -> None:
+                try:
+                    for ev in self.infer_fn(job_msg):
+                        out = dict(ev)
+                        out["job_id"] = job_id
+                        out_q.put(out)
+                except Exception as exc:  # noqa: BLE001
+                    out_q.put({"type": "error", "job_id": job_id, "error": f"{type(exc).__name__}: {exc}"})
 
+            # Single I/O thread owns all SSLSocket reads + writes (OpenSSL SSL* is not thread-safe for concurrent read/write)
             while not self._stop.is_set():
+                # 1. Drain any outbound job deltas/errors queued by worker threads
+                while True:
+                    try:
+                        item = out_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    ws.send_json(item)
+
+                now = time.monotonic()
+                if now - last_rx >= self.read_timeout:
+                    raise TimeoutError(f"worker keepalive pong timeout ({int(now - last_rx)}s)")
+                if now - last_ping >= self.heartbeat_interval:
+                    ws.send_json({"type": "ping", "ts": int(time.time())})
+                    last_ping = now
+
+                pending_fn = getattr(ws.sock, "pending", None)
+                has_buffered = bool(callable(pending_fn) and pending_fn() > 0)
+                if not has_buffered:
+                    rdy, _, _ = select.select([ws.sock], [], [], 0.05)
+                    if not rdy:
+                        continue
+
                 msg = ws.recv_json()
+                last_rx = time.monotonic()
                 if not isinstance(msg, dict):
                     continue
                 mtype = str(msg.get("type") or "")
@@ -382,24 +408,10 @@ class OutboundWorkerClient:
                 if mtype != "infer":
                     continue
                 jid = str(msg.get("job_id") or "")
-
-                def _run_job(job_msg: dict[str, Any], job_id: str) -> None:
-                    try:
-                        for ev in self.infer_fn(job_msg):
-                            out = dict(ev)
-                            out["job_id"] = job_id
-                            ws.send_json(out)
-                    except Exception as exc:  # noqa: BLE001
-                        try:
-                            ws.send_json({"type": "error", "job_id": job_id, "error": f"{type(exc).__name__}: {exc}"})
-                        except WebSocketClosed:
-                            pass
-
                 threading.Thread(target=_run_job, args=(msg, jid), daemon=True).start()
         except (WebSocketClosed, OSError):
             pass
         finally:
-            conn_done.set()
             ws.close()
             self._ws = None
 

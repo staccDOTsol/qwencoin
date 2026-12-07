@@ -134,6 +134,7 @@ def main() -> None:
             assert st == 200
             p_obj = json.loads(raw)
             assert p_obj["ok"] is True and p_obj["clearnet_count"] >= 1 and p_obj["onion_count"] >= 2
+            assert p_obj["genesis_hash"] == "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
             assert all(not ep.startswith(("127.", "10.", "192.168.")) for ep in p_obj["peers"])
             print("PASS 1: /health, /v1/peers, outbound WS worker registration, and canonical staccs/* /v1/models verified")
 

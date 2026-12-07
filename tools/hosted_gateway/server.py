@@ -356,16 +356,18 @@ class HostedGatewayApp:
 
         if not clearnet:
             _add_ep("157.157.221.30:21561")
-        if not onions:
-            _add_ep("wjxo4fevfdakpue4uyym34nshe4qnylto77fpkaycbxysp5zmpdfiqad.onion:8733")
-            _add_ep("ymwiw5vf5cmmxgrwbczht5uwu3z32o4zfi5pbiclb6vii5jr3hf5u2id.onion:8733")
+        for default_onion in (
+            "wjxo4fevfdakpue4uyym34nshe4qnylto77fpkaycbxysp5zmpdfiqad.onion:8733",
+            "ymwiw5vf5cmmxgrwbczht5uwu3z32o4zfi5pbiclb6vii5jr3hf5u2id.onion:8733",
+        ):
+            _add_ep(default_onion)
 
         all_clearnet = list(dict.fromkeys(clearnet + active_peers))
         return {
             "ok": True,
             "service": "qwencoin-hosted-gateway",
             "network": "mainnet",
-            "genesis_hash": "51ebb1f3e07b29c17787e8f0f9823c94a595c0cf0353b31026595b45c6ce3cf5",
+            "genesis_hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
             "clearnet_seeds": clearnet,
             "onion_seeds": onions,
             "active_peers": active_peers,

@@ -1,0 +1,89 @@
+ci-join: head on Darwin 24.6.0 x86_64, 4 cpus
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 141ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 526 files:   0%|          | 0/526 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 526 files:   0%|          | 1/526 [00:00<01:47,  4.88it/s]Fetching 526 files:   2%|▏         | 8/526 [00:00<00:17, 29.07it/s]Fetching 526 files:   2%|▏         | 12/526 [00:00<00:16, 31.74it/s]Fetching 526 files:   3%|▎         | 18/526 [00:00<00:14, 36.21it/s]Fetching 526 files:   5%|▍         | 25/526 [00:00<00:11, 45.08it/s]Fetching 526 files:   6%|▌         | 30/526 [00:00<00:10, 46.46it/s]Fetching 526 files:   7%|▋         | 35/526 [00:00<00:10, 45.82it/s]Fetching 526 files:   8%|▊         | 42/526 [00:01<00:10, 46.87it/s]Fetching 526 files:   9%|▉         | 49/526 [00:01<00:09, 50.37it/s]Fetching 526 files:  11%|█         | 56/526 [00:01<00:08, 54.16it/s]Fetching 526 files:  12%|█▏        | 62/526 [00:01<00:09, 50.76it/s]Fetching 526 files:  13%|█▎        | 68/526 [00:01<00:09, 49.54it/s]Fetching 526 files:  14%|█▍        | 74/526 [00:01<00:08, 51.27it/s]Fetching 526 files:  15%|█▌        | 80/526 [00:01<00:08, 53.16it/s]Fetching 526 files:  16%|█▋        | 86/526 [00:01<00:08, 52.74it/s]Fetching 526 files:  17%|█▋        | 92/526 [00:01<00:08, 50.37it/s]Fetching 526 files:  19%|█▊        | 98/526 [00:02<00:08, 50.31it/s]Fetching 526 files:  20%|█▉        | 104/526 [00:02<00:08, 52.62it/s]Fetching 526 files:  21%|██        | 110/526 [00:02<00:07, 52.27it/s]Fetching 526 files:  22%|██▏       | 116/526 [00:02<00:08, 49.50it/s]Fetching 526 files:  23%|██▎       | 122/526 [00:02<00:08, 48.95it/s]Fetching 526 files:  25%|██▍       | 129/526 [00:02<00:08, 47.35it/s]Fetching 526 files:  26%|██▌       | 136/526 [00:02<00:07, 52.54it/s]Fetching 526 files:  27%|██▋       | 142/526 [00:02<00:07, 52.09it/s]Fetching 526 files:  28%|██▊       | 148/526 [00:03<00:07, 49.79it/s]Fetching 526 files:  29%|██▉       | 154/526 [00:03<00:07, 47.98it/s]Fetching 526 files:  30%|███       | 160/526 [00:03<00:07, 48.09it/s]Fetching 526 files:  32%|███▏      | 167/526 [00:03<00:07, 48.20it/s]Fetching 526 files:  33%|███▎      | 174/526 [00:03<00:06, 52.36it/s]Fetching 526 files:  34%|███▍      | 180/526 [00:03<00:06, 50.13it/s]Fetching 526 files:  35%|███▌      | 186/526 [00:03<00:06, 49.86it/s]Fetching 526 files:  37%|███▋      | 192/526 [00:04<00:07, 47.58it/s]Fetching 526 files:  38%|███▊      | 199/526 [00:04<00:06, 50.89it/s]Fetching 526 files:  39%|███▉      | 206/526 [00:04<00:05, 55.09it/s]Fetching 526 files:  40%|████      | 212/526 [00:04<00:06, 51.81it/s]Fetching 526 files:  41%|████▏     | 218/526 [00:04<00:06, 50.23it/s]Fetching 526 files:  43%|████▎     | 224/526 [00:04<00:06, 48.29it/s]Fetching 526 files:  44%|████▍     | 231/526 [00:04<00:05, 50.90it/s]Fetching 526 files:  45%|████▌     | 239/526 [00:04<00:05, 50.77it/s]Fetching 526 files:  47%|████▋     | 247/526 [00:05<00:05, 50.99it/s]Fetching 526 files:  48%|████▊     | 255/526 [00:05<00:05, 51.85it/s]Fetching 526 files:  50%|████▉     | 261/526 [00:05<00:04, 53.52it/s]Fetching 526 files:  51%|█████     | 267/526 [00:05<00:05, 45.07it/s]Fetching 526 files:  52%|█████▏    | 272/526 [00:05<00:06, 40.35it/s]Fetching 526 files:  53%|█████▎    | 277/526 [00:05<00:06, 38.02it/s]Fetching 526 files:  53%|█████▎    | 281/526 [00:05<00:06, 35.93it/s]Fetching 526 files:  54%|█████▍    | 285/526 [00:06<00:08, 28.30it/s]Fetching 526 files:  55%|█████▍    | 289/526 [00:06<00:08, 29.29it/s]Fetching 526 files:  56%|█████▌    | 293/526 [00:06<00:08, 27.66it/s]Fetching 526 files:  56%|█████▋    | 296/526 [00:06<00:09, 24.90it/s]Fetching 526 files:  57%|█████▋    | 300/526 [00:06<00:09, 24.70it/s]Fetching 526 files:  58%|█████▊    | 303/526 [00:06<00:09, 22.61it/s]Fetching 526 files:  59%|█████▊    | 308/526 [00:07<00:08, 24.99it/s]Fetching 526 files:  59%|█████▉    | 311/526 [00:07<00:08, 25.16it/s]Fetching 526 files:  60%|█████▉    | 314/526 [00:07<00:08, 24.43it/s]Fetching 526 files:  60%|██████    | 317/526 [00:07<00:08, 25.14it/s]Fetching 526 files:  61%|██████    | 321/526 [00:07<00:07, 27.75it/s]Fetching 526 files:  62%|██████▏   | 324/526 [00:07<00:07, 27.76it/s]Fetching 526 files:  62%|██████▏   | 327/526 [00:07<00:07, 25.01it/s]Fetching 526 files:  63%|██████▎   | 330/526 [00:07<00:07, 25.07it/s]Fetching 526 files:  63%|██████▎   | 333/526 [00:08<00:07, 25.52it/s]Fetching 526 files:  64%|██████▍   | 337/526 [00:08<00:06, 27.79it/s]Fetching 526 files:  65%|██████▌   | 342/526 [00:08<00:05, 31.49it/s]Fetching 526 files:  66%|██████▌   | 346/526 [00:08<00:06, 25.87it/s]Fetching 526 files:  66%|██████▋   | 349/526 [00:08<00:06, 25.56it/s]Fetching 526 files:  67%|██████▋   | 352/526 [00:08<00:06, 25.34it/s]Fetching 526 files:  67%|██████▋   | 355/526 [00:08<00:06, 24.55it/s]Fetching 526 files:  69%|██████▊   | 361/526 [00:09<00:06, 26.65it/s]Fetching 526 files:  70%|██████▉   | 367/526 [00:09<00:05, 28.11it/s]Fetching 526 files:  71%|███████   | 371/526 [00:09<00:08, 18.56it/s]Fetching 526 files:  71%|███████▏  | 375/526 [00:09<00:07, 21.43it/s]Fetching 526 files:  72%|███████▏  | 378/526 [00:09<00:06, 22.68it/s]Fetching 526 files:  73%|███████▎  | 383/526 [00:10<00:06, 23.09it/s]Fetching 526 files:  74%|███████▍  | 389/526 [00:10<00:04, 29.76it/s]Fetching 526 files:  75%|███████▍  | 393/526 [00:10<00:04, 31.02it/s]Fetching 526 files:  75%|███████▌  | 397/526 [00:10<00:04, 30.82it/s]Fetching 526 files:  76%|███████▋  | 402/526 [00:10<00:04, 29.85it/s]Fetching 526 files:  77%|███████▋  | 407/526 [00:10<00:03, 33.90it/s]Fetching 526 files:  78%|███████▊  | 412/526 [00:10<00:03, 37.20it/s]Fetching 526 files:  79%|███████▉  | 416/526 [00:11<00:03, 33.49it/s]Fetching 526 files:  80%|████████  | 421/526 [00:11<00:02, 36.30it/s]Fetching 526 files:  81%|████████  | 426/526 [00:11<00:02, 38.41it/s]Fetching 526 files:  82%|████████▏ | 431/526 [00:11<00:02, 32.05it/s]Fetching 526 files:  83%|████████▎ | 435/526 [00:11<00:03, 27.22it/s]Fetching 526 files:  83%|████████▎ | 439/526 [00:11<00:02, 29.27it/s]Fetching 526 files:  84%|████████▍ | 443/526 [00:11<00:02, 28.37it/s]Fetching 526 files:  85%|████████▌ | 448/526 [00:12<00:02, 32.72it/s]Fetching 526 files:  86%|████████▌ | 452/526 [00:12<00:02, 32.18it/s]Fetching 526 files:  87%|████████▋ | 456/526 [00:12<00:02, 31.11it/s]Fetching 526 files:  87%|████████▋ | 460/526 [00:12<00:02, 32.99it/s]Fetching 526 files:  88%|████████▊ | 464/526 [00:12<00:01, 32.81it/s]Fetching 526 files:  89%|████████▉ | 469/526 [00:12<00:01, 36.66it/s]Fetching 526 files:  90%|████████▉ | 473/526 [00:12<00:01, 30.94it/s]Fetching 526 files:  91%|█████████ | 477/526 [00:13<00:01, 26.93it/s]Fetching 526 files:  92%|█████████▏| 483/526 [00:13<00:01, 32.06it/s]Fetching 526 files:  93%|█████████▎| 487/526 [00:13<00:01, 33.75it/s]Fetching 526 files:  93%|█████████▎| 491/526 [00:13<00:01, 31.07it/s]Fetching 526 files:  94%|█████████▍| 497/526 [00:13<00:00, 33.36it/s]Fetching 526 files:  95%|█████████▌| 502/526 [00:13<00:00, 36.35it/s]Fetching 526 files:  96%|█████████▌| 506/526 [00:13<00:00, 26.57it/s]Fetching 526 files:  97%|█████████▋| 510/526 [00:14<00:01, 15.60it/s]Fetching 526 files:  98%|█████████▊| 513/526 [00:14<00:00, 17.34it/s]Fetching 526 files:  98%|█████████▊| 517/526 [00:14<00:00, 18.65it/s]Fetching 526 files:  99%|█████████▉| 523/526 [00:14<00:00, 25.43it/s]Fetching 526 files: 100%|██████████| 526/526 [00:20<00:00, 26.27it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-07 19:53:09 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 107G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 205ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 973ms
+Installed 16 packages in 113ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.1
+ + httpx2==2.18.1
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 82 ms; one SHA-256 in the circuit's executor 11.7 ms; one fsync 0.6 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+19:53:20 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+19:53:26 nodes answer; heights [0]
+19:53:27 ord 1 has indexed its node's chain
+19:53:29 n1's wallet is ready; it mines to bc1p8qkj2tmu0vq4y4epcyz5xkesv24szlz0an5u8x4rk0knxudk33zsr4vaza
+19:53:29 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+19:53:29 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+19:53:30 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+19:53:30 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+19:53:30 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-3941af16  height      0  tip 51ebb1f392844e41  peers 2  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-3941af16  height      0  tip 51ebb1f392844e41  peers 2  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-07 19:53:36, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+19:53:37 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+  n1 qwen-3941af16  height      0  tip 51ebb1f392844e41  peers 2  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+ci-join: the installer has joined after 56s
+ci-join: height 0, the best a peer has 17206, peers 2 (0s)
+ci-join: height 0, the best a peer has 17206, peers 2 (20s)
+ci-join: height 0, the best a peer has 17206, peers 2 (40s)
+ci-join: height 0, the best a peer has 17206, peers 2 (60s)
+ci-join: height 0, the best a peer has 17206, peers 2 (81s)
+ci-join: height 0, the best a peer has 17206, peers 2 (101s)
+ci-join: height 0, the best a peer has 17206, peers 2 (121s)
+ci-join: height 0, the best a peer has 17206, peers 2 (141s)
+ci-join: height 0, the best a peer has 17206, peers 2 (162s)
+ci-join: height 0, the best a peer has 17206, peers 2 (182s)
+ci-join: height 0, the best a peer has 17206, peers 2 (202s)
+ci-join: height 0, the best a peer has 17206, peers 2 (222s)
+ci-join: height 0, the best a peer has 17206, peers 2 (243s)

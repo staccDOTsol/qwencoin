@@ -39,7 +39,7 @@ except ImportError:
 
         @property
         def local_cmd(self) -> str:
-            return f"uvx qwencoin run {self.repo_id}"
+            return f"uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run {self.repo_id}"
 
         @property
         def llama_cmd(self) -> str:

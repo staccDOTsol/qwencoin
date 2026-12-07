@@ -136,7 +136,7 @@ class HostedGatewayApp:
             f"SHA-256, QWork, and Leanify/1 circuits, a BIP-340 slashable on-chain social graph, "
             f"12 verifiable rails at {base}/rails, the Buzz desktop plugin at {base}/buzz, "
             f"and the full explorer, markets, hashfun, and pay-for-inference lab at {base}/lab and {base}/infer. "
-            f"Anyone can run open weights locally for $0 via `curl -fsSL {base}/run.sh | sh` or `uvx qwencoin run`, "
+            f"Anyone can run open weights locally for $0 via `curl -fsSL {base}/run.sh | sh` or `uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run`, "
             f"or browse weights and source at https://huggingface.co/staccs/qwencoin.{hype_note} "
             f"Be concise, helpful, and candid: Qwencoin and {base} are experimental open-source research software "
             f"with no financial, investment, or uptime guarantees. Format replies in clean Markdown when helpful."
@@ -195,6 +195,7 @@ class HostedGatewayApp:
                     "live_workers": self.pool.live_worker_count_for(spec.repo_id),
                 }
             )
+        out.sort(key=lambda m: (0 if m["live_workers"] > 0 else 1, -int(m["live_workers"]), -int(m["ram_gb"])))
         return out
 
     def l402_status_payload(self) -> dict[str, Any]:
@@ -662,6 +663,25 @@ class HostedGatewayApp:
             self._send_json(handler, 400, {"error": "messages list is required"})
             return
 
+        if self.pool.live_worker_count_for(spec.repo_id) == 0:
+            live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+            self._send_json(
+                handler,
+                503,
+                {
+                    "error": f"no_live_worker_for_model:{spec.repo_id}",
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "available_live_models": live_models,
+                },
+                extra_headers={
+                    "X-Qwencoin-HF-Repo": spec.repo_id,
+                    "X-Qwencoin-Run-Local": spec.local_cmd,
+                },
+            )
+            return
+
         raw_mt = req.get("max_tokens")
         req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
         ok_auth, auth_res = self.authorize_request(
@@ -873,6 +893,16 @@ class HostedGatewayApp:
                 messages = msg.get("messages")
                 if not isinstance(messages, list) or not messages:
                     _ws_err("messages list is required")
+                    continue
+
+                if self.pool.live_worker_count_for(spec.repo_id) == 0:
+                    live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+                    _ws_err(
+                        f"no_live_worker_for_model:{spec.repo_id}",
+                        hf_repo=spec.repo_id,
+                        local_cmd=spec.local_cmd,
+                        available_live_models=live_models,
+                    )
                     continue
 
                 raw_mt = msg.get("max_tokens")

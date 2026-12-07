@@ -126,7 +126,8 @@ def main() -> None:
             by_id = {m["id"]: m for m in m_list}
             m9b = by_id["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"]
             assert m9b["huggingface_url"] == "https://huggingface.co/staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-            assert m9b["local_cmd"] == "uvx qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+            assert m9b["local_cmd"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+            assert m_list[0]["live_workers"] > 0, "live models must sort ahead of 0-worker models"
             assert m9b["ram_gb"] == 16 and m9b["live_workers"] == 1
             print("PASS 1: /health, outbound WS worker registration, and canonical staccs/* /v1/models verified")
 
@@ -154,7 +155,7 @@ def main() -> None:
             assert st == 402
             obj402 = json.loads(raw)
             assert obj402["hf_repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-            assert obj402["local_cmd"] == "uvx qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+            assert obj402["local_cmd"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
             assert obj402["invoice"]["bolt11"].startswith("lnbc")
             assert obj402["bolt11"] == obj402["invoice"]["bolt11"]
             assert obj402["amount_sats"] == obj402["invoice"]["amount_sats"]
@@ -163,7 +164,18 @@ def main() -> None:
             assert obj402["doors"]["top_up_instant"]["taproot_l1_address"].startswith("bc1p")
             assert obj402["doors"]["run_locally_free"]["huggingface_url"].startswith("https://huggingface.co/staccs/")
             assert "www-authenticate" in hdrs and hdrs["x-qwencoin-hf-repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-            print("PASS 3: HTTP 402 dual-door HF graduation + L402/Taproot L1 invoice payload verified")
+            # 3b. Requesting a 0-worker model MUST fail fast with HTTP 503 (never demand 402 payment first!)
+            st_off, _, raw_off = http_req(
+                port,
+                "POST",
+                "/v1/chat/completions",
+                {"model": "staccs/Qwen3-4B-Instruct-2507-Qwencoin", "messages": [{"role": "user", "content": "hi"}]},
+            )
+            assert st_off == 503, f"expected 503 for 0-worker model, got {st_off}"
+            obj_off = json.loads(raw_off)
+            assert "no_live_worker_for_model" in obj_off["error"]
+            assert "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF" in obj_off["available_live_models"]
+            print("PASS 3: HTTP 402 dual-door HF graduation + pre-402 HTTP 503 zero-worker guard verified")
 
             # 4. Adaptive PoW free tier (POST non-stream + SSE) -> enforces max_tokens <= 512, emits HF headers, blocks PoW replay
             st, _, raw_ch = http_req(port, "GET", "/v1/pow-challenge")
@@ -188,7 +200,7 @@ def main() -> None:
             assert ns["choices"][0]["message"]["content"] == "Hello from Qwencoin worker!"
             assert seen_jobs[-1]["max_tokens"] == FREE_TIER_MAX_TOKENS
             assert hdrs["x-qwencoin-hf-repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-            assert hdrs["x-qwencoin-run-local"] == "uvx qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+            assert hdrs["x-qwencoin-run-local"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
             assert hdrs["x-aichat-rail"] == "x402_qwork_pow" and hdrs["x-aichat-cost-sats"] == "0"
 
             # Replaying same PoW stamp MUST fail with 402
@@ -278,7 +290,7 @@ def main() -> None:
                 pr = ws.recv_json()
                 assert pr["type"] == "payment_required"
                 assert pr["hf_repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-                assert pr["local_cmd"] == "uvx qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+                assert pr["local_cmd"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
                 assert pr["invoice"]["bolt11"].startswith("lnbc")
                 assert pr["bolt11"] == pr["invoice"]["bolt11"] and pr["amount_sats"] == pr["invoice"]["amount_sats"]
                 assert pr["address"] == pr["invoice"]["taproot_l1_address"] and isinstance(pr["summary"], str)
@@ -313,7 +325,7 @@ def main() -> None:
                 assert "".join(deltas) == "Hello from Qwencoin worker!"
                 assert done_msg is not None
                 assert done_msg["hf_repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-                assert done_msg["local_cmd"] == "uvx qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
+                assert done_msg["local_cmd"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
                 assert done_msg["receipt"]["rail"] == "x402_qwork_pow"
 
                 # 6c. WS idle cancel + mid-stream cancel handled cleanly + WS error includes both `error` and `message`
@@ -400,7 +412,7 @@ def main() -> None:
             sent_msgs = seen_jobs[-1]["messages"]
             assert len(sent_msgs) == 2 and sent_msgs[0]["role"] == "system"
             sys_txt = sent_msgs[0]["content"]
-            for needle in ("aichat.fyi", "Qwencoin", "staccoverflow", "/rails", "/buzz", "/lab", "/run.sh", "uvx qwencoin run", "huggingface.co/staccs/qwencoin"):
+            for needle in ("aichat.fyi", "Qwencoin", "staccoverflow", "/rails", "/buzz", "/lab", "/run.sh", "qwencoin run", "huggingface.co/staccs/qwencoin"):
                 assert needle in sys_txt, f"default system prompt missing {needle!r}"
             assert "\u2014" not in sys_txt and "\u2013" not in sys_txt
             assert len(sys_txt.split()) < 220, f"default system prompt too long: {len(sys_txt.split())} words"

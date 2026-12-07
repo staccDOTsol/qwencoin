@@ -348,6 +348,7 @@ _OUT = "target=_blank rel=noopener"
 BLENDER_DESTINATION = "https://torosol.fun/blender/"
 PROJECT_LINKS = (
     "<nav class='x-project-links' aria-label='Related projects'>"
+    "<a href='https://noflowers.fyi/'>No Flowers</a>"
     "<a href='https://torosol.fun/'>toroSOL</a>"
     f"<a href='{BLENDER_DESTINATION}'>Blender</a>"
     "<a href='https://surebets.fun/'>Surebets</a>"

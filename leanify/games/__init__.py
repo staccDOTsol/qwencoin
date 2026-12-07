@@ -24,7 +24,8 @@ from typing import Any, Sequence
 from . import ref
 from .ref import Game, encode_game, game_hash
 
-PUBLIC_CLEARNET_SEED = "157.157.221.29:56877"
+PUBLIC_CLEARNET_SEED = "157.157.221.30:21561"
+KNOWN_CLEARNET_SEEDS = ("157.157.221.30:21561", "157.157.221.29:56877")
 TRANSPORT_DEFAULT = "tor"
 VALID_TRANSPORTS = ("tor", "clearnet")
 VALID_CHANNEL_KINDS = (
@@ -283,7 +284,8 @@ def validate_position_certificate(
         is_clearnet_move = (
             move in CLEARNET_MOVES
             or ch_kind == "addr_gossip"
-            or PUBLIC_CLEARNET_SEED in endpoint
+            or any(s in endpoint for s in KNOWN_CLEARNET_SEEDS)
+            or (bool(endpoint) and ".onion" not in endpoint.lower() and ":" in endpoint)
         )
         if is_clearnet_move and transport != "clearnet":
             errors.append("clearnet_move_must_write_clearnet")

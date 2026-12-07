@@ -4,12 +4,30 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qwencoin"
-version = "0.2.0"
-description = "Unified local runner, hardware auto-sizer, weight-circuit verifier, and OpenRouter-compatible hosted gateway for staccs/* Qwencoin models on Hugging Face."
+version = "0.3.0"
+description = "Unified local runner, zero-redownload GGUF bridge, local circuit proxy, seed resilience auditor, hardware auto-sizer, weight-circuit verifier, and OpenRouter-compatible hosted gateway for staccs/* Qwencoin models on Hugging Face."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+authors = [{ name = "Jarett Dunn (stacc)" }]
+keywords = ["qwencoin", "gguf", "llama-cpp", "ollama", "lmstudio", "huggingface", "circuits", "lean4", "bitcoin"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://aichat.fyi"
+Repository = "https://github.com/staccDOTsol/qwencoin"
+Models = "https://huggingface.co/staccs"
 
 [project.optional-dependencies]
 circuits = ["numpy>=1.24"]

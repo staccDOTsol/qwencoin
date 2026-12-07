@@ -70,6 +70,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
+    if getattr(args, "node_preflight", False):
+        from .node_doctor import format_confirmation_table, run_node_doctor
+
+        rep = run_node_doctor(
+            aichat_url=args.aichat_url,
+            confirm_seconds=args.confirm_seconds,
+            timeout=args.timeout,
+            offline=args.offline,
+        )
+        if args.json:
+            print(json.dumps(rep, indent=2))
+        else:
+            print(format_confirmation_table(rep))
+        return 0 if rep["ok"] else 1
+
     res = run_doctor(
         base_url=args.url,
         repo_id=args.repo,
@@ -87,6 +102,24 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         if res["errors"]:
             print("Errors: " + "; ".join(res["errors"]))
     return 0 if res["ok"] else 1
+
+
+def _cmd_bridge(args: argparse.Namespace) -> int:
+    from .bridge import main as bridge_main
+
+    return int(bridge_main(list(args.bridge_args or ["plan"])))
+
+
+def _cmd_proxy(args: argparse.Namespace) -> int:
+    from .circuit_proxy import main as proxy_main
+
+    return int(proxy_main(list(args.proxy_args or [])))
+
+
+def _cmd_seed_audit(args: argparse.Namespace) -> int:
+    from .seed_resilience import main as seed_main
+
+    return int(seed_main(list(args.seed_args or [])))
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -271,14 +304,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
-    p_doc = sub.add_parser("doctor", help="10-second self-test against local /v1 runner")
+    p_doc = sub.add_parser("doctor", help="10-second self-test against local /v1 runner or preflight node doctor")
     p_doc.add_argument("repo", nargs="?", default=None)
     p_doc.add_argument("--url", default="http://127.0.0.1:8089")
     p_doc.add_argument("--upstream-url", default=None)
     p_doc.add_argument("--leanify", action="store_true")
+    p_doc.add_argument("--node-preflight", action="store_true", help="Run full HF cache, local backend, seed, and chain preflight doctor")
+    p_doc.add_argument("--aichat-url", default="https://aichat.fyi")
+    p_doc.add_argument("--confirm-seconds", type=float, default=15.0)
+    p_doc.add_argument("--offline", action="store_true")
     p_doc.add_argument("--timeout", type=float, default=10.0)
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=_cmd_doctor)
+
+    p_br = sub.add_parser("bridge", help="Zero-redownload sidecar attaching local HF/LM Studio/Ollama GGUFs to aichat.fyi")
+    p_br.add_argument("bridge_args", nargs=argparse.REMAINDER)
+    p_br.set_defaults(func=_cmd_bridge)
+
+    p_prx = sub.add_parser("proxy", help="Localhost OpenAI-compatible GGUF circuit and tool proxy (127.0.0.1:8787)")
+    p_prx.add_argument("proxy_args", nargs=argparse.REMAINDER)
+    p_prx.set_defaults(func=_cmd_proxy)
+
+    p_sa = sub.add_parser("seed-audit", help="Live TCP/Tor/P2P seed health monitor and behind-NAT peer-boost generator")
+    p_sa.add_argument("seed_args", nargs=argparse.REMAINDER)
+    p_sa.set_defaults(func=_cmd_seed_audit)
 
     p_ver = sub.add_parser("verify", help="Verify HF repo Qwencoin (and optional Leanify) circuits without pulling base weights")
     p_ver.add_argument("repo", help="Hugging Face repo_id (e.g. staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF)")
@@ -324,8 +373,21 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "bridge":
+        from .bridge import main as bridge_main
+
+        return int(bridge_main(raw[1:] or ["plan"]))
+    if raw and raw[0] == "proxy":
+        from .circuit_proxy import main as proxy_main
+
+        return int(proxy_main(raw[1:]))
+    if raw and raw[0] == "seed-audit":
+        from .seed_resilience import main as seed_main
+
+        return int(seed_main(raw[1:]))
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
     return int(args.func(args))
 
 

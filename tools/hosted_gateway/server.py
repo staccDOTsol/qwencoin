@@ -105,6 +105,8 @@ class HostedGatewayApp:
             self.allow_unauthenticated_workers = os.environ.get("QWEN_ALLOW_ANON_WORKERS", "0") == "1"
         else:
             self.allow_unauthenticated_workers = bool(allow_unauthenticated_workers)
+        self.community_workers_enabled = os.environ.get("QWEN_COMMUNITY_WORKERS", "0").strip() in ("1", "true", "yes")
+        self.community_max_workers = max(1, int(os.environ.get("QWEN_COMMUNITY_MAX_WORKERS", "16") or "16"))
 
     def _resolve_worker_pubkeys(self) -> set[str]:
         if self._explicit_pubkeys is not None:
@@ -268,6 +270,12 @@ class HostedGatewayApp:
                 "fail_closed": not self.allow_unauthenticated_workers,
                 "bearer_configured": bool(self.worker_token),
                 "bip340_pubkeys_count": len(pubkeys),
+                "community_lane": {
+                    "enabled": self.community_workers_enabled,
+                    "max_workers": self.community_max_workers,
+                    "env_flag": "QWEN_COMMUNITY_WORKERS=1",
+                    "auth": "bip340_signed_self_enroll",
+                },
             },
         }
 
@@ -480,6 +488,16 @@ class HostedGatewayApp:
                     ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
                     if ok_b:
                         authed = True
+            if not authed and self.community_workers_enabled:
+                cur_workers = int((self.pool.stats() or {}).get("ws_workers") or 0)
+                if cur_workers < (len(self.worker_pubkeys) + self.community_max_workers):
+                    ok_c, _why_c, _pub_c = self.bip340_verifier.verify_community_bip340(
+                        handler.headers,
+                        path,
+                        client_ip=self._client_ip(handler),
+                    )
+                    if ok_c:
+                        authed = True
             if not authed:
                 self._send_json(
                     handler,
@@ -488,6 +506,8 @@ class HostedGatewayApp:
                         "error": "worker_auth_required",
                         "message": "Valid Bearer token or allowlisted BIP-340 worker signature required",
                         "methods": ["bearer", "bip340"],
+                        "community_lane_enabled": self.community_workers_enabled,
+                        "local_bridge_cmd": "curl -fsSL https://aichat.fyi/run.sh | sh -s -- --reuse-local-gguf",
                     },
                     extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
                 )

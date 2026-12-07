@@ -58,7 +58,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-PUBLIC_CLEARNET_SEED = "157.157.221.29:56877"
+PUBLIC_CLEARNET_SEED = "157.157.221.30:21561"
 DEFAULT_P2P_PORT = 8733
 DEFAULT_WEB_PORT = 8080
 DEFAULT_TOR_SOCKS_HOST = os.environ.get("QWEN_TOR_SOCKS_HOST", "127.0.0.1")

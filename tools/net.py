@@ -178,9 +178,22 @@ def conf(i, n):
     csds = seeds()
     qwen_seeds_none = os.environ.get("QWEN_SEEDS", "").strip().lower() == "none"
 
-    # Select remote seeds: Tor onion seeds first when transport=tor and onion seeds exist;
-    # fall back to clearnet SEEDS otherwise (explicitly recorded as clearnet in transport metadata).
-    if req_transport == "tor" and osds:
+    # Activate Tor-by-default flags when QWEN_TOR=1, or when a local Tor SOCKS5 proxy is
+    # actually reachable (preventing behind-NAT desktops without Tor installed from getting
+    # trapped on `onlynet=onion` with 0 peers when `ONION_SEEDS` is populated).
+    tor_flag = os.environ.get("QWEN_TOR", "").strip().lower()
+    ts = _tor_seed_mod()
+    tor_socks_ready = bool(ts is not None and not qwen_seeds_none and ts.tor_socks_probe())
+    tor_active = False
+    if tor_flag in ("1", "true", "yes", "on"):
+        tor_active = True
+    elif tor_flag not in ("0", "false", "no", "off"):
+        if not qwen_seeds_none and req_transport == "tor" and tor_socks_ready:
+            tor_active = True
+
+    # Select remote seeds: Tor onion seeds when Tor is active and onion seeds exist;
+    # fall back cleanly to clearnet SEEDS when local Tor SOCKS5 is unavailable.
+    if req_transport == "tor" and osds and tor_active:
         remote_seeds = list(osds)
         if os.environ.get("QWEN_ALLOW_CLEARNET_FALLBACK") == "1":
             remote_seeds += [s for s in csds if s not in remote_seeds]
@@ -189,25 +202,14 @@ def conf(i, n):
     else:
         remote_seeds = list(csds)
 
-    # Activate Tor-by-default flags when QWEN_TOR=1, or when onion seeds are configured,
-    # or when a local Tor SOCKS5 proxy is reachable on non-private networks (preserving
-    # 100% backward compatibility with isolated regtest/unit tests using QWEN_SEEDS=none).
-    tor_flag = os.environ.get("QWEN_TOR", "").strip().lower()
-    ts = _tor_seed_mod()
-    tor_active = False
-    if tor_flag in ("1", "true", "yes", "on"):
-        tor_active = True
-    elif tor_flag not in ("0", "false", "no", "off"):
-        if osds:
-            tor_active = True
-        elif not qwen_seeds_none and req_transport == "tor" and ts is not None and ts.tor_socks_probe():
-            tor_active = True
+    natpmp_flag = os.environ.get("QWEN_NATPMP", "").strip().lower()
+    natpmp_val = "0" if (natpmp_flag in ("0", "false", "no", "off") or qwen_seeds_none or tor_active) else "1"
 
     lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}",
              f"maxmempool={maxmempool}", f"maxconnections={maxconnections}", "listen=1",
              f"port={port(i)}", f"rpcport={rpcport(i)}", f"bind={bind}", "rpcbind=127.0.0.1",
              "rpcallowip=127.0.0.1", f"rpcthreads={rpcthreads}", f"rpcworkqueue={rpcworkqueue}",
-             "natpmp=0", "par=1",
+             f"natpmp={natpmp_val}", "par=1",
              "maxtxfee=1", "datacarriersize=100000", "minrelaytxfee=0.00001", f"qwork={QWORK}"]
 
     if tor_active and ts is not None:
@@ -232,7 +234,9 @@ def conf(i, n):
     # one link per pair of this machine's nodes: a node dials the ones before it (each dialing every other gave a
     # pair two connections, and a node among four others showed 7 peers)
     lines += [f"addnode=127.0.0.1:{port(j)}" for j in range(1, i)]
-    lines += [f"addnode={s}" for s in remote_seeds]
+    for s in remote_seeds:
+        lines.append(f"seednode={s}")
+        lines.append(f"addnode={s}")
     if i == 1 and os.environ.get("QWEN_EXTERNAL"):  # host:port under which others reach node 1 (a mapped port, say)
         lines.append(f"externalip={os.environ['QWEN_EXTERNAL']}")
     return "\n".join(lines) + "\n"
@@ -330,17 +334,31 @@ def refresh_seeds(timeout: int = 15) -> list:
         new = [x for x in text.replace(",", " ").split() if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+:[0-9]{2,5}", x)][:8]
         if new and new != seeds():
             (ROOT / "SEEDS").write_text("\n".join(new) + "\n")
-        # Opportunistically refresh Tor v3 ONION_SEEDS alongside clearnet SEEDS
+        # Opportunistically refresh Tor v3 ONION_SEEDS from HF or aichat.fyi/api/v1/transport
         if not os.environ.get("QWEN_ONION_SEEDS"):
+            onew = []
             try:
                 oreq = urllib.request.Request(f"https://huggingface.co/{origin}/qwencoin/resolve/main/ONION_SEEDS", headers={"User-Agent": "qwencoin-node/1"})
                 with urllib.request.urlopen(oreq, timeout=timeout) as orsp:
                     otext = orsp.read(4000).decode("utf-8", "replace")
                 onew = [x.lower() for x in otext.replace(",", " ").split() if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", x.lower())][:8]
-                if onew and onew != onion_seeds():
-                    (ROOT / "ONION_SEEDS").write_text("\n".join(onew) + "\n")
             except Exception:  # noqa: BLE001
                 pass
+            if not onew:
+                try:
+                    treq = urllib.request.Request("https://aichat.fyi/api/v1/transport", headers={"User-Agent": "qwencoin-node/1", "Accept": "application/json"})
+                    with urllib.request.urlopen(treq, timeout=timeout) as trsp:
+                        tdata = json.loads(trsp.read(16384).decode("utf-8", "replace"))
+                    for raw_o in (tdata.get("live_onions") or []):
+                        h = str(raw_o).strip().lower()
+                        if re.fullmatch(r"[a-z2-7]{56}\.onion", h):
+                            ep = f"{h}:8733"
+                            if ep not in onew:
+                                onew.append(ep)
+                except Exception:  # noqa: BLE001
+                    pass
+            if onew and onew != onion_seeds():
+                (ROOT / "ONION_SEEDS").write_text("\n".join(onew) + "\n")
     except Exception:  # noqa: BLE001  (no way out, or the project has no public node now: the list stays as it is)
         pass
     return seeds()

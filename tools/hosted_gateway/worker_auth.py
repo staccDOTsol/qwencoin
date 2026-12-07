@@ -256,3 +256,66 @@ class WorkerBip340Verifier:
                 return False, "worker_nonce_replayed"
             self._seen[cache_key] = cur
         return True, "ok"
+
+    def verify_community_bip340(
+        self,
+        headers: Mapping[str, Any],
+        path: str,
+        *,
+        client_ip: str = "127.0.0.1",
+        max_per_ip_per_min: int = 12,
+        now: float | None = None,
+    ) -> tuple[bool, str, str]:
+        """Verify any valid fresh BIP-340 Schnorr handshake for the opt-in rate-limited community lane."""
+        def _hdr(name: str) -> str:
+            val = headers.get(name)
+            if val is None:
+                low = name.lower()
+                for hk, hv in headers.items():
+                    if str(hk).lower() == low:
+                        val = hv
+                        break
+            return str(val or "").strip()
+
+        pub_hex = _hdr("X-Worker-Pubkey").lower()
+        ts_raw = _hdr("X-Worker-Ts")
+        nonce = _hdr("X-Worker-Nonce").lower()
+        sig_hex = _hdr("X-Worker-Sig").lower()
+
+        if not _HEX64.fullmatch(pub_hex):
+            return False, "invalid_worker_pubkey", ""
+        if not ts_raw or not re.fullmatch(r"-?[0-9]{1,12}", ts_raw):
+            return False, "invalid_worker_ts", pub_hex
+        ts_val = int(ts_raw)
+        cur = time.time() if now is None else float(now)
+        if abs(cur - ts_val) > self.max_skew_s:
+            return False, "worker_ts_expired", pub_hex
+        if not _HEX_NONCE.fullmatch(nonce):
+            return False, "invalid_worker_nonce", pub_hex
+        if not _HEX128.fullmatch(sig_hex):
+            return False, "invalid_worker_sig_format", pub_hex
+
+        ip_key = f"ip:{client_ip}"
+        with self._lock:
+            if not hasattr(self, "_ip_hits"):
+                self._ip_hits: dict[str, list[float]] = {}
+            hits = [t for t in self._ip_hits.get(ip_key, []) if (cur - t) <= 60.0]
+            if len(hits) >= max(1, int(max_per_ip_per_min)):
+                self._ip_hits[ip_key] = hits
+                return False, "community_worker_rate_limited", pub_hex
+            hits.append(cur)
+            self._ip_hits[ip_key] = hits
+
+        digest = worker_auth_digest(path, ts_val, nonce)
+        if not schnorr_verify(bytes.fromhex(pub_hex), bytes.fromhex(sig_hex), digest):
+            return False, "worker_bip340_sig_invalid", pub_hex
+
+        cache_key = f"community:{pub_hex}:{nonce}"
+        with self._lock:
+            cutoff = cur - (self.max_skew_s * 2)
+            if len(self._seen) >= self.max_cache:
+                self._seen = {k: v for k, v in self._seen.items() if v >= cutoff}
+            if cache_key in self._seen and self._seen[cache_key] >= cutoff:
+                return False, "worker_nonce_replayed", pub_hex
+            self._seen[cache_key] = cur
+        return True, "community_bip340_ok", pub_hex

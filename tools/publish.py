@@ -269,7 +269,7 @@ def hub(logs, full: bool = True) -> bool:
     (stage / "README.md").write_text(cards.hub_card(who, logs, [r for r in published(logs) if r != repo], receipts=summary))
     # (HASHFUN, HASHFUNPKG, FUNBTC: the hashfun site the nodes follow, the hashfun release they run, where a node that is
     # that site reads Bitcoin: tools/fun.py. An installed node asks for them again at every start, as it does for SEEDS.)
-    for f in ("RESULTS.md", "MODELS", "SEEDS", "WEB", "HASHFUN", "HASHFUNPKG", "FUNBTC"):
+    for f in ("RESULTS.md", "MODELS", "SEEDS", "ONION_SEEDS", "WEB", "HASHFUN", "HASHFUNPKG", "FUNBTC"):
         if (ROOT / f).exists() and (ROOT / f).read_text().strip():
             shutil.copy(ROOT / f, stage / f)
     (stage / "ORIGIN").write_text(who + "\n")  # the account the checkpoints are under: `pipeline.sh join` fetches from it

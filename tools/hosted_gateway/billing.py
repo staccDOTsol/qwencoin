@@ -155,6 +155,8 @@ class AdaptivePoWGate:
             ok, _dig = verify_pow_stamp(ch, nonce, req_bits)
             if not ok:
                 return False, f"insufficient_pow_bits_need_{req_bits}"
+            if len(self._used_stamps) >= 50_000:
+                self._used_stamps.clear()
             self._used_stamps.add(stamp_key)
             self._challenges.pop(ch, None)
             dq.append(now)

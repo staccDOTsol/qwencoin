@@ -279,8 +279,12 @@ class Index:
             if net.cli(self.node, "getblockhash", k["anchor"][0]) != k["anchor"][1]:
                 self.why = f"the chain does not have the block it was kept under ({k['anchor'][0]})"
                 return
+            legacy_v2 = k["reading"] in READ_ALIKE
             for rec in k["records"]:
                 if rec["id"] not in self.seen:
+                    if legacy_v2 and isinstance(rec.get("m"), dict) and rec["m"].get("op") in ("id", "vouch") and rec.get("born"):
+                        rec.setdefault("bond_version", 2)
+                        rec.setdefault("bond_p2a", False)
                     self._apply(rec)
             self.taken_up = self._kept[1] = len(k["records"])
         except Exception as e:  # noqa: BLE001  (another chain, a block that is not there, a file cut short: everything is read again)
@@ -337,11 +341,19 @@ class Index:
         if m is None:
             return rec
         if m["op"] in ("id", "vouch"):
-            bond = P.bond_of(m)
+            cands = P.bond_candidates(m)
             reveal = net.ord_get(self.node, f"/tx/{iid[:64]}")
             out0 = reveal["transaction"]["output"][0]
-            rec["born"] = bool(iid[64:] == "i0" and reveal["inscription_count"] == 1
-                               and out0["script_pubkey"] == bond.spk(1).hex() and out0["value"] == bond.amount)
+            matched = None
+            if iid[64:] == "i0" and reveal["inscription_count"] == 1:
+                for cand in cands:
+                    if out0["value"] == cand.amount and out0["script_pubkey"] == cand.spk(1).hex():
+                        matched = cand
+                        break
+            rec["born"] = matched is not None
+            if matched is not None:
+                rec["bond_version"] = matched.version
+                rec["bond_p2a"] = matched.p2a
         elif m["op"] == "attest":
             rec["ok"] = bool(sha256(bytes.fromhex(m["x"])) == bytes.fromhex(m["y"]))  # recomputed in this node's weights
         return rec
@@ -366,7 +378,8 @@ class Index:
         pid = bytes.fromhex(m["id"] if m["op"] != "vouch" else m["to"])
         if m["op"] in ("id", "vouch"):
             frm = bytes.fromhex(m["from"]) if m["op"] == "vouch" else None
-            self.stakes[iid] = Stake(iid, m["op"], P.bond_of(m), frm, m.get("name", ""), number, bytes.fromhex(m["sig"]), rec["born"])
+            bond = P.bond_of(m, version=rec.get("bond_version"), p2a=rec.get("bond_p2a"))
+            self.stakes[iid] = Stake(iid, m["op"], bond, frm, m.get("name", ""), number, bytes.fromhex(m["sig"]), rec["born"])
         elif m["op"] == "head":
             self.heads.setdefault((pid, int(m["epoch"])), {})[bytes.fromhex(m["root"])] = bytes.fromhex(m["sig"])
         elif m["op"] == "attest":
@@ -543,6 +556,9 @@ class Index:
         if proof.kind == "equiv":
             return st.bond.slash_equivocation(st.outpoint, st.stage, d["epoch"], d["root_a"], d["sig_a"],
                                               d["root_b"], d["sig_b"])
+        if proof.kind == "p4i_fault":
+            return st.bond.slash_p4i_fault(st.outpoint, st.stage, d["job_id_32"], d["claimed_32"], d["worker_sig"],
+                                           d["expected_32"], d["verifier_sig"])
         return st.bond.slash_lie(st.outpoint, st.stage, d["x"], d["y"], d["sig"])
 
     # ------------------------------------------------------------------ scores

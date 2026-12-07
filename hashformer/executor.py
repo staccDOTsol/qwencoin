@@ -1,13 +1,16 @@
 """ctypes binding of the executor (exec/qsha.c)."""
+from __future__ import annotations
 
 import ctypes
 import shutil
 import subprocess
 from pathlib import Path
-
-import numpy as np
+from typing import TYPE_CHECKING
 
 from . import spec as S
+
+if TYPE_CHECKING:
+    import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "exec" / "libqsha.so"
@@ -73,6 +76,8 @@ class Session:
         return None if t < 0 else t
 
     def residual(self) -> np.ndarray:
+        import numpy as np
+
         return np.ctypeslib.as_array(self.L.qsha_residual(self.p), (self.n,)).copy()
 
     def run(self, host: list, until: int) -> tuple:

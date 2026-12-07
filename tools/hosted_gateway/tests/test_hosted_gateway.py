@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -372,7 +375,212 @@ def main() -> None:
                 ws.close()
             print("PASS 6: Native WS /v1/stream (payment_required flat+nested, meta->delta->done, cancel, error.message, payment_token) verified")
 
-            print("\nALL 6 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
+            # 7. Default aichat.fyi self-awareness system prompt (HTTP + WS), custom system preservation,
+            #    invalid invoice validation, and worker reconnect race safety
+            # 7a. HTTP request without system prompt injects compact aichat.fyi self-awareness system message
+            st_ch7, _, raw_ch7 = http_req(port, "GET", "/v1/pow-challenge")
+            assert st_ch7 == 200
+            ch7 = json.loads(raw_ch7)
+            pow7 = solve_pow_stamp(ch7["challenge"], ch7["bits"])
+            seen_jobs.clear()
+            st7, _, _ = http_req(
+                port,
+                "POST",
+                "/v1/chat/completions",
+                {
+                    "model": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
+                    "messages": [{"role": "user", "content": "What is aichat.fyi?"}],
+                    "stream": False,
+                },
+                headers={"X-Qwencoin-Work": f"{pow7['challenge']}:{pow7['nonce']}"},
+            )
+            assert st7 == 200 and seen_jobs
+            sent_msgs = seen_jobs[-1]["messages"]
+            assert len(sent_msgs) == 2 and sent_msgs[0]["role"] == "system"
+            sys_txt = sent_msgs[0]["content"]
+            for needle in ("aichat.fyi", "Qwencoin", "staccoverflow", "/rails", "/buzz", "/lab", "/run.sh", "uvx qwencoin run", "huggingface.co/staccs/qwencoin"):
+                assert needle in sys_txt, f"default system prompt missing {needle!r}"
+            assert "\u2014" not in sys_txt and "\u2013" not in sys_txt
+            assert len(sys_txt.split()) < 220, f"default system prompt too long: {len(sys_txt.split())} words"
+
+            # 7b. Caller-supplied system prompt is strictly preserved untouched on HTTP
+            st_ch7b, _, raw_ch7b = http_req(port, "GET", "/v1/pow-challenge")
+            ch7b = json.loads(raw_ch7b)
+            pow7b = solve_pow_stamp(ch7b["challenge"], ch7b["bits"])
+            seen_jobs.clear()
+            custom_sys = "You are a terse pirate."
+            st7b, _, _ = http_req(
+                port,
+                "POST",
+                "/v1/chat/completions",
+                {
+                    "model": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
+                    "messages": [
+                        {"role": "system", "content": custom_sys},
+                        {"role": "user", "content": "ahoy"},
+                    ],
+                    "stream": False,
+                },
+                headers={"X-Qwencoin-Work": f"{pow7b['challenge']}:{pow7b['nonce']}"},
+            )
+            assert st7b == 200 and seen_jobs
+            assert seen_jobs[-1]["messages"][0] == {"role": "system", "content": custom_sys}
+            assert len(seen_jobs[-1]["messages"]) == 2
+
+            # 7c. WS /v1/stream also injects default system prompt when absent and preserves custom system
+            ws7 = connect_websocket_client(f"ws://127.0.0.1:{port}/v1/stream", timeout=5.0)
+            try:
+                ws7.send_json({"type": "pow_challenge"})
+                ch_w1 = ws7.recv_json()
+                pow_w1 = solve_pow_stamp(ch_w1["challenge"], ch_w1["bits"])
+                seen_jobs.clear()
+                ws7.send_json(
+                    {
+                        "type": "chat",
+                        "model": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
+                        "messages": [{"role": "user", "content": "What is aichat.fyi?"}],
+                        "pow": pow_w1,
+                    }
+                )
+                while ws7.recv_json().get("type") != "done":
+                    pass
+                assert seen_jobs[-1]["messages"][0]["role"] == "system"
+                assert "Qwencoin" in seen_jobs[-1]["messages"][0]["content"]
+
+                ws7.send_json({"type": "pow_challenge"})
+                ch_w2 = ws7.recv_json()
+                pow_w2 = solve_pow_stamp(ch_w2["challenge"], ch_w2["bits"])
+                seen_jobs.clear()
+                ws7.send_json(
+                    {
+                        "type": "chat",
+                        "model": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
+                        "messages": [
+                            {"role": "system", "content": custom_sys},
+                            {"role": "user", "content": "keep custom"},
+                        ],
+                        "pow": pow_w2,
+                    }
+                )
+                while ws7.recv_json().get("type") != "done":
+                    pass
+                assert seen_jobs[-1]["messages"][0] == {"role": "system", "content": custom_sys}
+            finally:
+                ws7.close()
+
+            # 7d. Invalid amount_sats on POST /v1/invoices returns HTTP 400 (never 500 or negative)
+            for bad_amt in (-5, 0, "abc", True):
+                st_bad, _, _ = http_req(port, "POST", "/v1/invoices", {"amount_sats": bad_amt})
+                assert st_bad == 400, f"expected 400 for amount_sats={bad_amt!r}, got {st_bad}"
+
+            # 7e. Worker reconnect race: reconnecting with same worker_id keeps new worker registered when old closes
+            worker2 = OutboundWorkerClient(
+                f"ws://127.0.0.1:{port}/v1/workers/connect",
+                worker_id="amd-z13-test-1",
+                models=["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"],
+                infer_fn=mock_worker_infer,
+                max_concurrent=4,
+                auth_token=test_bearer,
+            )
+            w2_th = threading.Thread(target=worker2.run_once, daemon=True)
+            w2_th.start()
+            time.sleep(0.25)
+            worker.stop()
+            w_th.join(timeout=3.0)
+            time.sleep(0.15)
+            assert app.pool.stats()["ws_workers"] == 1, f"old worker disconnect evicted replacement: {app.pool.stats()}"
+            worker2.stop()
+            w2_th.join(timeout=3.0)
+            print("PASS 7: Default aichat.fyi self-awareness prompt (HTTP+WS), custom system preservation, /v1/invoices validation & reconnect safety verified")
+
+            # 8. Safe DOM Markdown rendering + XSS safety on / and /infer (+ Node.js syntax & DOM execution check)
+            st_h, _, raw_h = http_req(port, "GET", "/")
+            assert st_h == 200
+            home_html = raw_h.decode("utf-8")
+            scripts = re.findall(r"<script[^>]*>(.*?)</script>", home_html, re.S | re.I)
+            assert len(scripts) == 1
+            home_js = scripts[0]
+            assert "innerHTML" not in home_js, "render_home_html inline script must never use innerHTML"
+            assert "renderMarkdownInto" in home_js and "isSafeHref" in home_js
+
+            infer_html = (ROOT / "tools" / "pay4inference_dash.html").read_text(encoding="utf-8")
+            infer_scripts = re.findall(r"<script[^>]*>(.*?)</script>", infer_html, re.S | re.I)
+            assert infer_scripts
+            infer_js = "\n".join(infer_scripts)
+            assert "innerHTML" not in infer_js, "pay4inference_dash.html script must never use innerHTML"
+            assert "renderMarkdownInto" in infer_js and "isSafeHref" in infer_js
+
+            node_bin = shutil.which("node")
+            if node_bin:
+                for label, js_src in (("home", home_js), ("infer", infer_js)):
+                    chk_path = Path(td) / f"{label}_check.js"
+                    chk_path.write_text(js_src, encoding="utf-8")
+                    res = subprocess.run([node_bin, "--check", str(chk_path)], capture_output=True, text=True, check=False)
+                    assert res.returncode == 0, f"node --check failed for {label}: {res.stderr}"
+
+                # Execute home's renderMarkdownInto against a minimal DOM shim to verify Markdown + XSS safety
+                md_start = home_js.index("function isSafeHref(")
+                md_end = home_js.index("function addMsg(")
+                md_fn_src = home_js[md_start:md_end]
+                harness = f"""
+class Node {{
+  constructor(tag) {{ this.tag = tag; this.children = []; this.attrs = {{}}; this.className = ""; this._text = ""; }}
+  get firstChild() {{ return this.children[0] || null; }}
+  appendChild(ch) {{ this.children.push(ch); return ch; }}
+  removeChild(ch) {{ const i = this.children.indexOf(ch); if (i >= 0) this.children.splice(i, 1); }}
+  set textContent(v) {{ this._text = String(v); this.children = []; }}
+  get textContent() {{ return this._text + this.children.map(c => c.textContent).join(""); }}
+  setAttribute(k, v) {{ this.attrs[k] = String(v); }}
+}}
+const document = {{
+  createElement: (tag) => new Node(tag),
+  createTextNode: (t) => {{ const n = new Node("#text"); n._text = String(t); return n; }},
+}};
+const navigator = {{ clipboard: null }};
+function flashCopied() {{}}
+{md_fn_src}
+const box = new Node("div");
+const md = [
+  "## \\uD83D\\uDEE1\\uFE0F Sybil Attack",
+  "",
+  "A **bold** and *italic* test with `sha256` plus [aichat](https://aichat.fyi) and [rails](/rails).",
+  "Bad links: [xss1](javascript:alert(1)) and [xss2](data:text/html,<script>alert(1)</script>).",
+  "Raw HTML: <img src=x onerror=alert(1)> <script>alert(1)</script>",
+  "",
+  "- item one",
+  "- item **two**",
+  "",
+  "1. first",
+  "2. second",
+  "",
+  "```python",
+  "print('<b>safe</b>')",
+  "```",
+].join("\\n");
+renderMarkdownInto(box, md);
+function walk(n, acc=[]) {{ acc.push(n); for (const c of n.children) walk(c, acc); return acc; }}
+const all = walk(box);
+const tags = new Set(all.map(n => n.tag));
+if (!tags.has("h2") || !tags.has("strong") || !tags.has("em") || !tags.has("code") || !tags.has("ul") || !tags.has("ol") || !tags.has("pre") || !tags.has("button")) {{
+  throw new Error("Missing expected Markdown tags: " + Array.from(tags).join(","));
+}}
+if (tags.has("script") || tags.has("img")) {{
+  throw new Error("XSS tag created in DOM!");
+}}
+const links = all.filter(n => n.tag === "a");
+if (links.length !== 2) throw new Error("Expected exactly 2 safe links, got " + links.length);
+for (const a of links) {{
+  if (!/^https?:\\/\\//i.test(a.href) && !a.href.startsWith("/")) throw new Error("Unsafe href: " + a.href);
+}}
+console.log("MD_DOM_OK:" + all.length);
+"""
+                h_path = Path(td) / "md_harness.js"
+                h_path.write_text(harness, encoding="utf-8")
+                res_dom = subprocess.run([node_bin, str(h_path)], capture_output=True, text=True, check=False)
+                assert res_dom.returncode == 0 and "MD_DOM_OK:" in res_dom.stdout, f"Markdown DOM harness failed: {res_dom.stdout} {res_dom.stderr}"
+            print(f"PASS 8: XSS-safe DOM Markdown renderer verified on / and /infer (node_checked={bool(node_bin)})")
+
+            print("\nALL 8 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
         finally:
             worker.stop()
             srv.shutdown()

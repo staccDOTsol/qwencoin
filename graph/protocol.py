@@ -49,16 +49,27 @@ def epoch_of(height: int) -> int:
 
 
 def _bond_fields(b: C.Bond) -> dict:
-    return {"bond": b.amount, "delay": b.delay, "fee": b.fee}
+    d = {"bond": b.amount, "delay": b.delay, "fee": b.fee}
+    if b.p4i_verifier is not None:
+        d["p4i_verifier"] = b.p4i_verifier.hex()
+    return d
 
 
 def _bond_bytes(b: C.Bond) -> bytes:
-    return b.pid + b.own + b.amount.to_bytes(8, "big") + b.delay.to_bytes(4, "big") + b.fee.to_bytes(4, "big")
+    raw = b.pid + b.own + b.amount.to_bytes(8, "big") + b.delay.to_bytes(4, "big") + b.fee.to_bytes(4, "big")
+    if b.p4i_verifier is not None:
+        raw += b.p4i_verifier
+    return raw
 
 
-def bond_of(m: dict) -> C.Bond:
+def bond_of(m: dict, *, version: int | None = None, p2a: bool | None = None) -> C.Bond:
     """The bond an id / vouch message describes (whose address must hold the inscription).
-    Raises unless it is one this graph counts: the standard fee, a real stake, a real delay."""
+    Raises unless it is one this graph counts: the standard fee, a real stake, a real delay.
+
+    Defaults to TRUC v3 + 0-sat P2A (`version=3, p2a=True`) unless overridden by `version`/`p2a`
+    or explicitly declared in `m`. Historical v2 stakes (`version=2, p2a=False`) are matched via
+    `bond_candidates(m)` during chain indexing.
+    """
     pid = bytes.fromhex(m["id"] if m["op"] == "id" else m["to"])
     own = bytes.fromhex(m["own"])
     amount, delay, fee = m["bond"], m["delay"], m["fee"]
@@ -66,7 +77,37 @@ def bond_of(m: dict) -> C.Bond:
         raise ValueError("malformed bond")
     if fee != C.FEE or amount < MIN_BOND or not MIN_DELAY <= delay <= MAX_DELAY:
         raise ValueError("not a bond this graph counts")
-    return C.Bond(pid, own, amount, delay, fee)
+    p4i_raw = m.get("p4i_verifier")
+    if p4i_raw is None:
+        p4i_verifier = None
+    elif type(p4i_raw) is str and len(p4i_raw) == 64:
+        p4i_verifier = bytes.fromhex(p4i_raw)
+    else:
+        raise ValueError("malformed p4i_verifier")
+    eff_ver = version if version is not None else m.get("version", C.TX_VERSION)
+    if type(eff_ver) is not int or eff_ver not in (2, 3):
+        raise ValueError("unsupported bond version")
+    eff_p2a = p2a if p2a is not None else m.get("p2a", eff_ver >= 3)
+    if type(eff_p2a) is not bool:
+        raise ValueError("malformed bond p2a flag")
+    if p4i_verifier is not None and eff_ver < 3:
+        raise ValueError("p4i_verifier requires v3 covenant")
+    return C.Bond(pid, own, amount, delay, fee, version=eff_ver, p2a=eff_p2a, p4i_verifier=p4i_verifier)
+
+
+def bond_candidates(m: dict) -> tuple[C.Bond, ...]:
+    """All consensus-valid covenant `Bond` variants an id / vouch inscription may have been born on.
+
+    Checks new TRUC v3 + P2A (`version=3, p2a=True`, plus optional `p4i_verifier`) first and
+    historical v2 (`version=2, p2a=False`) second when `m` does not pin explicit covenant flags.
+    """
+    if "version" in m or "p2a" in m:
+        return (bond_of(m),)
+    v3 = bond_of(m, version=C.TX_VERSION, p2a=True)
+    if v3.p4i_verifier is not None:
+        return (v3,)
+    v2 = bond_of(m, version=2, p2a=False)
+    return (v3, v2)
 
 
 def id_bytes(b: C.Bond, name: str, nonce: bytes) -> bytes:

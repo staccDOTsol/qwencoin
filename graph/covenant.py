@@ -185,6 +185,19 @@ class Bond:
     p2a: bool = True  # attach 0-sat P2A ephemeral anchor (51024e73) to every CTV/covenant spend
     p4i_verifier: bytes | None = None  # optional 32B verifier x-only key for deterministic p4i/v3 fault slashing
 
+    def __post_init__(self) -> None:
+        if self.version not in (2, 3):
+            raise ValueError(f"unsupported covenant tx version: {self.version}")
+        if self.p4i_verifier is not None and len(self.p4i_verifier) != 32:
+            raise ValueError("p4i_verifier must be 32 bytes")
+        if self.p4i_verifier is not None and self.version < 3:
+            raise ValueError("p4i_verifier leaf requires TRUC v3 covenant")
+
+    @classmethod
+    def legacy_v2(cls, pid: bytes, own: bytes, amount: int, delay: int = 144, fee: int = FEE) -> "Bond":
+        """Historical pre-TRUC covenant (version=2, p2a=False, no p4i_verifier)."""
+        return cls(pid, own, amount, delay, fee, version=2, p2a=False, p4i_verifier=None)
+
     def _burn_outs(self, amount: int) -> list:
         return burn_outputs(amount, include_p2a=self.p2a)
 

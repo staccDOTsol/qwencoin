@@ -36,7 +36,7 @@ class WorkerPool:
         self._lock = threading.Lock()
         self._workers: dict[str, ConnectedWorker] = {}
         self._job_queues: dict[str, queue.Queue[dict[str, Any]]] = {}
-        self._job_worker: dict[str, str] = {}
+        self._job_worker: dict[str, ConnectedWorker] = {}
         self._http_upstreams: dict[str, str] = dict(http_upstreams or {})
 
     def set_http_upstream(self, model_id: str, base_url: str) -> None:
@@ -89,6 +89,7 @@ class WorkerPool:
     def handle_worker_connection(self, ws: WSConnection) -> None:
         """Serve an outbound worker WebSocket session until disconnect."""
         worker_id = ""
+        cw: ConnectedWorker | None = None
         try:
             reg = ws.recv_json()
             if not isinstance(reg, dict) or reg.get("type") != "register":
@@ -132,11 +133,12 @@ class WorkerPool:
         except (WebSocketClosed, OSError, json.JSONDecodeError):
             pass
         finally:
-            if worker_id:
+            if worker_id and cw is not None:
                 with self._lock:
-                    self._workers.pop(worker_id, None)
-                    for jid, wid in list(self._job_worker.items()):
-                        if wid == worker_id:
+                    if self._workers.get(worker_id) is cw:
+                        self._workers.pop(worker_id, None)
+                    for jid, owner in list(self._job_worker.items()):
+                        if owner is cw:
                             q = self._job_queues.get(jid)
                             if q is not None:
                                 q.put({"type": "error", "job_id": jid, "error": "worker_disconnected"})
@@ -181,7 +183,7 @@ class WorkerPool:
             q: queue.Queue[dict[str, Any]] = queue.Queue()
             with self._lock:
                 self._job_queues[job_id] = q
-                self._job_worker[job_id] = ws_worker.worker_id
+                self._job_worker[job_id] = ws_worker
 
             def _iter_ws() -> Iterator[dict[str, Any]]:
                 try:
@@ -211,7 +213,7 @@ class WorkerPool:
                         yield ev
                         if et in ("done", "error"):
                             return
-                except WebSocketClosed as exc:
+                except (WebSocketClosed, OSError) as exc:
                     yield {"type": "error", "error": f"worker_closed: {exc}"}
                 finally:
                     with self._lock:

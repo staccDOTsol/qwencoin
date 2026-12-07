@@ -30,7 +30,14 @@ import copy, json, os, re, sys, time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import torch
+try:
+    import torch
+except ModuleNotFoundError:  # allow unit tests of Session._run & parsing without torch installed
+    torch = None  # type: ignore[assignment]
+
+
+def _no_grad():
+    return torch.no_grad() if torch is not None else (lambda fn: fn)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -63,6 +70,8 @@ class Session:
     def __init__(self, model_dir, node: Node | None = None, device: str | None = None, dtype: str | None = None,
                  echo=None, temperature: float = 0.0, top_p: float = 0.9, seed: int | None = None,
                  warrant_mode: bool | None = None) -> None:
+        if torch is None:
+            raise ModuleNotFoundError("torch is required to load a model checkpoint in rails.runtime.Session")
         from transformers import AutoModelForCausalLM, AutoTokenizer
         from transformers.utils import logging
 
@@ -95,7 +104,7 @@ class Session:
         self.rng = torch.Generator().manual_seed(seed if seed is not None else int.from_bytes(os.urandom(6), "big"))
         self.drawn = 0  # tokens that were not the likeliest one
 
-    @torch.no_grad()
+    @_no_grad()
     def _feed(self, ids: list, wording: bool = False) -> int:
         """Append tokens to the stream; returns the model's next token: the likeliest one, or, where the model is
         wording something and the session has a temperature, one drawn from the smallest set of likeliest tokens

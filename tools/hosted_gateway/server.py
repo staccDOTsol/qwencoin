@@ -94,6 +94,40 @@ class HostedGatewayApp:
             return set(self._explicit_pubkeys)
         return load_worker_pubkeys(json_path=self.worker_pubkeys_path)
 
+    def default_system_prompt(self, spec: ModelTierSpec) -> str:
+        """Compact, accurate, candid self-awareness system prompt for aichat.fyi chats."""
+        base = self.public_base_url or "https://aichat.fyi"
+        live = self.pool.live_worker_count_for(spec.repo_id)
+        worker_note = f"{live} live worker(s) online" if live > 0 else "hosted gateway standby"
+        return (
+            f"You are an AI assistant served on {base}, the public front door for Qwencoin "
+            f"(created by x.com/staccoverflow). "
+            f"Active model: {spec.repo_id} ({worker_note}). "
+            f"Qwencoin is a Bitcoin-derived QWork/1 proof-of-work chain with weight-resident "
+            f"SHA-256, QWork, and Leanify/1 circuits, a BIP-340 slashable on-chain social graph, "
+            f"12 verifiable rails at {base}/rails, the Buzz desktop plugin at {base}/buzz, "
+            f"and the full explorer, markets, hashfun, and pay-for-inference lab at {base}/lab and {base}/infer. "
+            f"Anyone can run open weights locally for $0 via `curl -fsSL {base}/run.sh | sh` or `uvx qwencoin run`, "
+            f"or browse weights and source at https://huggingface.co/staccs/qwencoin. "
+            f"Be concise, helpful, and candid: Qwencoin and {base} are experimental open-source research software "
+            f"with no financial, investment, or uptime guarantees. Format replies in clean Markdown when helpful."
+        )
+
+    def _prepare_messages(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        spec: ModelTierSpec,
+    ) -> list[dict[str, Any]]:
+        """Inject the compact aichat.fyi system prompt iff the caller did not supply a system/developer message."""
+        has_system = any(
+            isinstance(m, dict) and str(m.get("role") or "").strip().lower() in ("system", "developer")
+            for m in messages
+        )
+        if has_system:
+            return list(messages)
+        return [{"role": "system", "content": self.default_system_prompt(spec)}, *messages]
+
     def resolve_model(self, requested: str | None) -> ModelTierSpec:
         req = (requested or "").strip()
         if req in self.catalog:
@@ -443,7 +477,14 @@ class HostedGatewayApp:
             return True
 
         if p == "/v1/invoices":
-            amt = int(body.get("amount_sats") or self.spot_sats)
+            raw_amt = body.get("amount_sats")
+            if raw_amt is None:
+                amt = self.spot_sats
+            elif isinstance(raw_amt, bool) or not isinstance(raw_amt, int) or raw_amt <= 0:
+                self._send_json(handler, 400, {"ok": False, "error": "invalid_amount_sats"})
+                return True
+            else:
+                amt = raw_amt
             memo = str(body.get("memo") or "aichat.fyi inference")
             inv = self.ledger.create_invoice(amt, memo=memo)
             self._send_json(handler, 200, {"ok": True, "invoice": inv})
@@ -505,10 +546,11 @@ class HostedGatewayApp:
             )
             return
 
+        eff_messages = self._prepare_messages(messages, spec=spec)
         try:
             worker_id, ev_iter = self.pool.stream_chat(
                 model_id=spec.repo_id,
-                messages=messages,
+                messages=eff_messages,
                 max_tokens=int(auth_res["max_tokens"]),
                 temperature=req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None,
                 tools=req.get("tools") if isinstance(req.get("tools"), list) else None,
@@ -720,10 +762,11 @@ class HostedGatewayApp:
                     _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
                     continue
 
+                eff_messages = self._prepare_messages(messages, spec=spec)
                 try:
                     worker_id, ev_iter = self.pool.stream_chat(
                         model_id=spec.repo_id,
-                        messages=messages,
+                        messages=eff_messages,
                         max_tokens=int(auth_res["max_tokens"]),
                         temperature=msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None,
                         tools=msg.get("tools") if isinstance(msg.get("tools"), list) else None,

@@ -136,7 +136,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
   #chat.is-empty #log {{ display:none; }}
 
   .msg {{
-    max-width:100%; line-height:1.62; font-size:15px; white-space:pre-wrap; word-break:break-word;
+    max-width:100%; line-height:1.62; font-size:15px; word-break:break-word; overflow-wrap:anywhere;
     animation:msgIn 240ms var(--spring) both;
   }}
   .msg.user {{
@@ -146,6 +146,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
     border:1px solid rgba(255,255,255,0.12);
     box-shadow:0 6px 24px rgba(0,0,0,0.28);
   }}
+  .msg.user .msg-body {{ white-space:pre-wrap; }}
   .msg.assistant {{
     align-self:flex-start; width:100%; color:#f3f4f6;
     padding:4px 2px; border-radius:12px; transition:background 420ms ease;
@@ -153,12 +154,72 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
   .msg.assistant.just-done {{
     animation:doneFlash 720ms ease-out;
   }}
-  .msg-body {{ white-space:pre-wrap; }}
+  .msg-body {{ white-space:normal; }}
   .msg.assistant.is-streaming .msg-body::after {{
     content:""; display:inline-block; width:7px; height:15px; margin-left:4px; vertical-align:-2px;
     border-radius:2px; background:linear-gradient(180deg, var(--cyan), var(--emerald));
     box-shadow:0 0 12px rgba(34,211,238,0.9);
     animation:caretBlink 0.72s steps(2, start) infinite;
+  }}
+
+  /* Safe DOM Markdown styling (desktop + mobile) */
+  .md-root {{ display:flex; flex-direction:column; gap:10px; min-width:0; }}
+  .md-p {{ margin:0; line-height:1.65; color:#f3f4f6; }}
+  .md-h1, .md-h2, .md-h3, .md-h4 {{
+    margin:6px 0 2px; font-weight:650; letter-spacing:-0.02em; color:#ffffff; line-height:1.3;
+  }}
+  .md-h1 {{ font-size:1.28em; }}
+  .md-h2 {{ font-size:1.15em; color:#e0f2fe; }}
+  .md-h3 {{ font-size:1.05em; color:#ddd6fe; }}
+  .md-h4 {{ font-size:0.98em; color:#d1d5db; }}
+  .md-ul, .md-ol {{ margin:0; padding-left:22px; display:flex; flex-direction:column; gap:5px; }}
+  .md-ul li, .md-ol li {{ line-height:1.6; color:#f3f4f6; }}
+  .md-ul li::marker {{ color:var(--cyan); }}
+  .md-ol li::marker {{ color:var(--violet); font-weight:600; }}
+  .md-code {{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.86em;
+    color:#a5f3fc; background:rgba(34,211,238,0.09); border:1px solid rgba(34,211,238,0.2);
+    padding:1px 5px; border-radius:6px; overflow-wrap:anywhere;
+  }}
+  .md-pre-wrap {{
+    width:100%; border-radius:12px; overflow:hidden;
+    background:rgba(10,12,19,0.92); border:1px solid rgba(255,255,255,0.11);
+    box-shadow:0 6px 20px rgba(0,0,0,0.32);
+  }}
+  .md-pre-head {{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:6px 11px; border-bottom:1px solid rgba(255,255,255,0.08);
+    background:rgba(255,255,255,0.03); font-size:11.5px; color:var(--muted);
+  }}
+  .md-pre-lang {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; text-transform:lowercase; }}
+  .md-pre-copy {{
+    font:inherit; font-size:11px; color:var(--subtle); background:rgba(255,255,255,0.04);
+    border:1px solid var(--line); border-radius:6px; padding:2px 8px; cursor:pointer;
+    transition:color 140ms ease, border-color 140ms ease, background 140ms ease;
+  }}
+  .md-pre-copy:hover {{ color:#ffffff; border-color:rgba(34,211,238,0.5); background:rgba(34,211,238,0.1); }}
+  .md-pre-copy.copied {{ color:#6ee7b7; border-color:rgba(52,211,153,0.65); background:rgba(52,211,153,0.14); }}
+  .md-pre {{
+    margin:0; padding:11px 13px; overflow-x:auto; -webkit-overflow-scrolling:touch;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12.5px;
+    line-height:1.55; color:#e5e7eb; white-space:pre;
+  }}
+  .md-quote {{
+    margin:0; padding:6px 12px; border-left:2.5px solid rgba(167,139,250,0.65);
+    background:rgba(167,139,250,0.06); border-radius:0 8px 8px 0; color:#d1d5db;
+  }}
+  .md-link {{
+    color:#67e8f9; text-decoration:none; border-bottom:1px solid rgba(103,232,249,0.38);
+    transition:color 140ms ease, border-color 140ms ease;
+  }}
+  .md-link:hover {{ color:#ffffff; border-color:#22d3ee; }}
+  .md-hr {{ border:none; border-top:1px solid var(--line); margin:4px 0; }}
+  @media (max-width: 600px) {{
+    header {{ padding:0 14px; }}
+    nav {{ gap:13px; }}
+    main {{ padding:0 12px 14px; }}
+    .msg {{ font-size:14.5px; }}
+    .md-pre {{ font-size:12px; padding:10px 11px; }}
   }}
 
   .footer-cta {{
@@ -565,7 +626,7 @@ toggleBtn.onclick = (e) => {{
   toggleBtn.setAttribute("aria-expanded", String(next));
 }};
 sel.onchange = () => {{
-  toggleBtn.innerHTML = `${{shortName(sel.value)}} &#9662;`;
+  toggleBtn.textContent = `${{shortName(sel.value)}} \\u25be`;
   pop.classList.remove("open");
   toggleBtn.setAttribute("aria-expanded", "false");
 }};
@@ -634,6 +695,191 @@ async function solvePow(ch, bits) {{
   }}
   throw new Error("PoW budget exceeded");
 }}
+function isSafeHref(rawUrl) {{
+  const u = String(rawUrl || "").trim();
+  if (!u || /[\\u0000-\\u001f\\s]/.test(u)) return "";
+  if (/^https?:\\/\\//i.test(u)) return u;
+  if (u.startsWith("/") && !u.startsWith("//")) return u;
+  return "";
+}}
+
+function appendInlineMarkdown(parent, text) {{
+  const s = String(text || "");
+  const tokenRe = /`([^`\\n]+)`|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|\\*\\*([^*\\n]+)\\*\\*|__([^_\\n]+)__|\\*([^*\\n]+)\\*|_([^_\\n]+)_/g;
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(s)) !== null) {{
+    if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+    if (m[1] !== undefined) {{
+      const code = document.createElement("code");
+      code.className = "md-code";
+      code.textContent = m[1];
+      parent.appendChild(code);
+    }} else if (m[2] !== undefined && m[3] !== undefined) {{
+      const safe = isSafeHref(m[3]);
+      if (safe) {{
+        const a = document.createElement("a");
+        a.className = "md-link";
+        a.href = safe;
+        if (/^https?:\\/\\//i.test(safe)) {{
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+        }}
+        a.textContent = m[2];
+        parent.appendChild(a);
+      }} else {{
+        parent.appendChild(document.createTextNode(m[2]));
+      }}
+    }} else if (m[4] !== undefined || m[5] !== undefined) {{
+      const strong = document.createElement("strong");
+      appendInlineMarkdown(strong, m[4] !== undefined ? m[4] : m[5]);
+      parent.appendChild(strong);
+    }} else if (m[6] !== undefined || m[7] !== undefined) {{
+      const em = document.createElement("em");
+      appendInlineMarkdown(em, m[6] !== undefined ? m[6] : m[7]);
+      parent.appendChild(em);
+    }}
+    last = tokenRe.lastIndex;
+  }}
+  if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+}}
+
+function renderMarkdownInto(container, rawText) {{
+  while (container.firstChild) container.removeChild(container.firstChild);
+  const src = String(rawText || "").replace(/\\r\\n?/g, "\\n");
+  if (!src) return;
+  const root = document.createElement("div");
+  root.className = "md-root";
+  const lines = src.split("\\n");
+  let i = 0;
+  const isBlockStart = (ln) =>
+    /^\\s*```/.test(ln) ||
+    /^\\s*#{{1,4}}\\s+/.test(ln) ||
+    /^\\s*[-*+]\\s+/.test(ln) ||
+    /^\\s*\\d+\\.\\s+/.test(ln) ||
+    /^\\s*>\\s?/.test(ln) ||
+    /^\\s*(?:---+|\\*\\*\\*+|___+)\\s*$/.test(ln);
+
+  while (i < lines.length) {{
+    const line = lines[i];
+    if (!line.trim()) {{ i++; continue; }}
+
+    const fence = line.match(/^\\s*```([^\\s`]*)\\s*$/);
+    if (fence) {{
+      const lang = (fence[1] || "").slice(0, 24);
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !/^\\s*```\\s*$/.test(lines[i])) {{
+        codeLines.push(lines[i]);
+        i++;
+      }}
+      if (i < lines.length && /^\\s*```\\s*$/.test(lines[i])) i++;
+      const codeText = codeLines.join("\\n");
+      const wrap = document.createElement("div");
+      wrap.className = "md-pre-wrap";
+      const head = document.createElement("div");
+      head.className = "md-pre-head";
+      const langSpan = document.createElement("span");
+      langSpan.className = "md-pre-lang";
+      langSpan.textContent = lang || "code";
+      const cpBtn = document.createElement("button");
+      cpBtn.type = "button";
+      cpBtn.className = "md-pre-copy";
+      cpBtn.textContent = "Copy";
+      cpBtn.onclick = () => {{
+        if (navigator.clipboard) navigator.clipboard.writeText(codeText).catch(() => {{}});
+        flashCopied(cpBtn, "Copy");
+      }};
+      head.appendChild(langSpan);
+      head.appendChild(cpBtn);
+      const pre = document.createElement("pre");
+      pre.className = "md-pre";
+      const codeEl = document.createElement("code");
+      codeEl.textContent = codeText;
+      pre.appendChild(codeEl);
+      wrap.appendChild(head);
+      wrap.appendChild(pre);
+      root.appendChild(wrap);
+      continue;
+    }}
+
+    const hMatch = line.match(/^\\s*(#{{1,4}})\\s+(.+?)\\s*#*$/);
+    if (hMatch) {{
+      const lvl = Math.min(4, hMatch[1].length);
+      const h = document.createElement("h" + lvl);
+      h.className = "md-h" + lvl;
+      appendInlineMarkdown(h, hMatch[2]);
+      root.appendChild(h);
+      i++;
+      continue;
+    }}
+
+    if (/^\\s*(?:---+|\\*\\*\\*+|___+)\\s*$/.test(line)) {{
+      const hr = document.createElement("hr");
+      hr.className = "md-hr";
+      root.appendChild(hr);
+      i++;
+      continue;
+    }}
+
+    if (/^\\s*>\\s?/.test(line)) {{
+      const q = document.createElement("blockquote");
+      q.className = "md-quote";
+      const qLines = [];
+      while (i < lines.length && /^\\s*>\\s?/.test(lines[i])) {{
+        qLines.push(lines[i].replace(/^\\s*>\\s?/, ""));
+        i++;
+      }}
+      qLines.forEach((ql, idx) => {{
+        if (idx > 0) q.appendChild(document.createElement("br"));
+        appendInlineMarkdown(q, ql);
+      }});
+      root.appendChild(q);
+      continue;
+    }}
+
+    if (/^\\s*[-*+]\\s+/.test(line)) {{
+      const ul = document.createElement("ul");
+      ul.className = "md-ul";
+      while (i < lines.length && /^\\s*[-*+]\\s+/.test(lines[i])) {{
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, lines[i].replace(/^\\s*[-*+]\\s+/, ""));
+        ul.appendChild(li);
+        i++;
+      }}
+      root.appendChild(ul);
+      continue;
+    }}
+
+    if (/^\\s*\\d+\\.\\s+/.test(line)) {{
+      const ol = document.createElement("ol");
+      ol.className = "md-ol";
+      while (i < lines.length && /^\\s*\\d+\\.\\s+/.test(lines[i])) {{
+        const li = document.createElement("li");
+        appendInlineMarkdown(li, lines[i].replace(/^\\s*\\d+\\.\\s+/, ""));
+        ol.appendChild(li);
+        i++;
+      }}
+      root.appendChild(ol);
+      continue;
+    }}
+
+    const pLines = [];
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i])) {{
+      pLines.push(lines[i]);
+      i++;
+    }}
+    const p = document.createElement("p");
+    p.className = "md-p";
+    pLines.forEach((pl, idx) => {{
+      if (idx > 0) p.appendChild(document.createElement("br"));
+      appendInlineMarkdown(p, pl);
+    }});
+    root.appendChild(p);
+  }}
+  container.appendChild(root);
+}}
+
 function addMsg(role, text) {{
   if (chat.classList.contains("is-empty")) {{
     chat.classList.remove("is-empty");
@@ -644,7 +890,8 @@ function addMsg(role, text) {{
   div.className = "msg " + role;
   const body = document.createElement("div");
   body.className = "msg-body";
-  body.textContent = text;
+  if (role === "assistant") renderMarkdownInto(body, text);
+  else body.textContent = text;
   div.appendChild(body);
   logEl.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
@@ -687,10 +934,11 @@ sendBtn.onclick = async () => {{
       const d = JSON.parse(ev.data);
       if (d.type === "delta") {{
         acc += d.content || "";
-        aMsg.body.textContent = acc;
+        renderMarkdownInto(aMsg.body, acc);
         fx.tokenPulse();
         chat.scrollTop = chat.scrollHeight;
       }} else if (d.type === "done") {{
+        renderMarkdownInto(aMsg.body, acc);
         aMsg.div.classList.remove("is-streaming");
         aMsg.div.classList.add("just-done");
         setActiveVisual("idle");

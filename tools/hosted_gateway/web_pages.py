@@ -9,18 +9,28 @@ import urllib.parse as _urlparse
 from typing import Any
 
 
+DEFAULT_HYPE_URL = "https://noflowers.fyi"
+DEFAULT_HYPE_LABEL = "No Flowers"
+DEFAULT_HYPE_CA = "0xF761f24d99Df4717DE6ba8d5543b39440a6B726b"
+DEFAULT_HYPE_MARKET_URL = "https://montramarkets.xyz/token/0xf761f24d99df4717de6ba8d5543b39440a6b726b"
+
+
 def resolve_hype_link(
     hype_url: str | None = None,
     hype_label: str | None = None,
 ) -> tuple[str, str] | None:
-    """Resolve optional bidirectional Elysium/HYPE pitch link (`AICHAT_HYPE_URL` + `AICHAT_HYPE_LABEL`).
+    """Resolve bidirectional Elysium/HYPE pitch link (`AICHAT_HYPE_URL` + `AICHAT_HYPE_LABEL`).
 
+    Defaults to No Flowers (`https://noflowers.fyi`). Set `AICHAT_HYPE_URL=""` or `"off"` to disable.
     Strictly requires `https://` with a valid host and zero control/HTML/whitespace chars.
-    Returns `(url, label)` or `None` when unset or invalid.
+    Returns `(url, label)` or `None` when disabled or invalid.
     """
-    raw_u = os.environ.get("AICHAT_HYPE_URL", "") if hype_url is None else hype_url
+    if hype_url is None:
+        raw_u = os.environ["AICHAT_HYPE_URL"] if "AICHAT_HYPE_URL" in os.environ else DEFAULT_HYPE_URL
+    else:
+        raw_u = hype_url
     u = str(raw_u or "").strip()
-    if not u or _re.search(r'[\x00-\x1f\x7f\s<>"\']', u):
+    if not u or u.lower() in ("off", "none", "0") or _re.search(r'[\x00-\x1f\x7f\s<>"\']', u):
         return None
     try:
         parsed = _urlparse.urlsplit(u)
@@ -28,8 +38,11 @@ def resolve_hype_link(
         return None
     if parsed.scheme.lower() != "https" or not parsed.netloc:
         return None
-    raw_l = os.environ.get("AICHAT_HYPE_LABEL", "") if hype_label is None else hype_label
-    lbl = str(raw_l or "").replace("\u2014", "-").replace("\u2013", "-").strip()[:24] or "Elysium"
+    if hype_label is None:
+        raw_l = os.environ.get("AICHAT_HYPE_LABEL", "")
+    else:
+        raw_l = hype_label
+    lbl = str(raw_l or "").replace("\u2014", "-").replace("\u2013", "-").strip()[:24] or DEFAULT_HYPE_LABEL
     return u, lbl
 
 

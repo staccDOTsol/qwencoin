@@ -639,12 +639,21 @@ console.log("MD_DOM_OK:{label}:" + all.length);
                     )
             print(f"PASS 8: XSS-safe DOM Markdown renderer verified on / and /infer (node_checked={bool(node_bin)})")
 
-            # 9. Optional env-configured bidirectional HYPE/Elysium nav link (AICHAT_HYPE_URL + AICHAT_HYPE_LABEL)
+            # 9. Bidirectional HYPE/Elysium nav link (defaults to https://noflowers.fyi + live CA; disable with AICHAT_HYPE_URL="")
             clean_env = {k: v for k, v in os.environ.items() if k not in ("AICHAT_HYPE_URL", "AICHAT_HYPE_LABEL")}
             with mock.patch.dict(os.environ, clean_env, clear=True):
+                expected_def = '<a href="https://noflowers.fyi" target="_blank" rel="noopener noreferrer">No Flowers</a>'
+                for pg in ("/", "/buzz", "/rails", "/lab"):
+                    st_d, _, raw_d = http_req(port, "GET", pg)
+                    txt_d = raw_d.decode("utf-8")
+                    assert st_d == 200 and expected_def in txt_d, f"{pg} missing default No Flowers link"
+                sp_def = app.default_system_prompt(app.resolve_model(""))
+                assert "https://noflowers.fyi" in sp_def and "0xF761f24d99Df4717DE6ba8d5543b39440a6B726b" in sp_def
+
+            with mock.patch.dict(os.environ, {**clean_env, "AICHAT_HYPE_URL": ""}, clear=True):
                 st0, _, raw0 = http_req(port, "GET", "/")
-                assert st0 == 200 and "elysium.aichat.fyi" not in raw0.decode("utf-8")
-                assert "elysium.aichat.fyi" not in app.default_system_prompt(app.resolve_model(""))
+                assert st0 == 200 and "noflowers.fyi" not in raw0.decode("utf-8")
+                assert "noflowers.fyi" not in app.default_system_prompt(app.resolve_model(""))
 
             with mock.patch.dict(
                 os.environ,

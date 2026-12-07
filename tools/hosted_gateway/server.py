@@ -28,6 +28,8 @@ from .billing import (
 )
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
 from .web_pages import (
+    DEFAULT_HYPE_CA,
+    DEFAULT_HYPE_MARKET_URL,
     render_buzz_html,
     render_home_html,
     render_lab_html,
@@ -107,9 +109,12 @@ class HostedGatewayApp:
         live = self.pool.live_worker_count_for(spec.repo_id)
         worker_note = f"{live} live worker(s) online" if live > 0 else "hosted gateway standby"
         hype = resolve_hype_link()
+        hype_ca = os.environ.get("AICHAT_HYPE_CA", DEFAULT_HYPE_CA).strip()
+        hype_mkt = os.environ.get("AICHAT_HYPE_MARKET_URL", DEFAULT_HYPE_MARKET_URL).strip()
+        ca_bit = f" (NOFLOWERS on Elysium 99901, CA {hype_ca}, Montra market {hype_mkt})" if hype_ca else ""
         hype_note = (
-            f" Optional Elysium/HYPE onramp discovery page ({hype[1]}): {hype[0]} "
-            f"(explicitly an upfront discovery funnel, not equity, a 1:1 QWC bridge, or a roadmap)."
+            f" Elysium/HYPE onramp discovery hub ({hype[1]}): {hype[0]}{ca_bit} "
+            f"- explicitly an upfront discovery funnel, not equity, a 1:1 QWC bridge, or a roadmap."
             if hype is not None
             else ""
         )

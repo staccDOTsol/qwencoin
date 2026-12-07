@@ -325,7 +325,7 @@ def hub(logs, full: bool = True) -> bool:
 
 
 # what a merge to main changes: the pods follow all of these but sdk/ (tools/runpod.py), every ten minutes
-CODE = ["tools", "graph", "rails", "hashformer", "leanify", "bake", "vendor/qwenputer", "tests", "sdk"]
+CODE = ["tools", "qwencoin_runner", "graph", "rails", "hashformer", "leanify", "bake", "vendor/qwenputer", "tests", "sdk"]
 
 
 def code() -> bool:

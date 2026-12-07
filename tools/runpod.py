@@ -192,7 +192,7 @@ fi
 (while true; do sleep 600
    python3 - <<'PY' || { echo "seed: the project's code could not be looked at; again in ten minutes"; continue; }
 from huggingface_hub import snapshot_download
-snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "graph/*", "rails/*", "hashformer/*", "leanify/*", "tests/*"])
+snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "qwencoin_runner/*", "graph/*", "rails/*", "hashformer/*", "leanify/*", "tests/*"])
 PY
    if ! command -v tor >/dev/null 2>&1; then
      (apt-get -qq update && apt-get -qq install -y --no-install-recommends tor) >/dev/null 2>&1 || true

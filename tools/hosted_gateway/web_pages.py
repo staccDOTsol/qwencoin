@@ -3,7 +3,42 @@ from __future__ import annotations
 
 import html as _html
 import json
+import os
+import re as _re
+import urllib.parse as _urlparse
 from typing import Any
+
+
+def resolve_hype_link(
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> tuple[str, str] | None:
+    """Resolve optional bidirectional Elysium/HYPE pitch link (`AICHAT_HYPE_URL` + `AICHAT_HYPE_LABEL`).
+
+    Strictly requires `https://` with a valid host and zero control/HTML/whitespace chars.
+    Returns `(url, label)` or `None` when unset or invalid.
+    """
+    raw_u = os.environ.get("AICHAT_HYPE_URL", "") if hype_url is None else hype_url
+    u = str(raw_u or "").strip()
+    if not u or _re.search(r'[\x00-\x1f\x7f\s<>"\']', u):
+        return None
+    try:
+        parsed = _urlparse.urlsplit(u)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() != "https" or not parsed.netloc:
+        return None
+    raw_l = os.environ.get("AICHAT_HYPE_LABEL", "") if hype_label is None else hype_label
+    lbl = str(raw_l or "").replace("\u2014", "-").replace("\u2013", "-").strip()[:24] or "Elysium"
+    return u, lbl
+
+
+def _hype_nav_html(hype_url: str | None = None, hype_label: str | None = None) -> str:
+    pair = resolve_hype_link(hype_url, hype_label)
+    if pair is None:
+        return ""
+    u, lbl = pair
+    return f'\n    <a href="{_html.escape(u, quote=True)}" target="_blank" rel="noopener noreferrer">{_html.escape(lbl)}</a>'
 
 CREDITS_CSS = (
     "  .x-credit { width:100%; text-align:center; font-size:11px; line-height:1.5; "
@@ -25,10 +60,17 @@ CREDITS_HTML = (
 )
 
 
-def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "https://aichat.fyi") -> str:
+def render_home_html(
+    models: list[dict[str, Any]],
+    *,
+    public_base_url: str = "https://aichat.fyi",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> str:
     models_json = json.dumps(models, ensure_ascii=False)
     base = _html.escape(public_base_url.rstrip("/"))
     run_cmd = f"curl -fsSL {base}/run.sh | sh"
+    hype_nav = _hype_nav_html(hype_url, hype_label)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -370,7 +412,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
     <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
     <a href="/buzz">Buzz</a>
     <a href="/rails">Rails</a>
-    <a href="/lab">Lab</a>
+    <a href="/lab">Lab</a>{hype_nav}
   </nav>
 </header>
 <main>
@@ -1026,10 +1068,13 @@ def render_buzz_html(
     *,
     repo_url: str = "https://github.com/staccDOTsol/qwencoin-buzz-plugin",
     public_base_url: str = "https://aichat.fyi",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
 ) -> str:
     deep_link = f"buzz://plugin-install?repository={repo_url}&ref=main"
     slug = repo_url.replace("https://github.com/", "").strip("/")
     base = _html.escape(public_base_url.rstrip("/"))
+    hype_nav = _hype_nav_html(hype_url, hype_label)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1127,7 +1172,7 @@ def render_buzz_html(
     <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
     <a href="/buzz">Buzz</a>
     <a href="/rails">Rails</a>
-    <a href="/lab">Lab</a>
+    <a href="/lab">Lab</a>{hype_nav}
   </nav>
 </header>
 <main>
@@ -1159,8 +1204,14 @@ cpBtn.onclick = () => {{
 """
 
 
-def render_lab_html(*, public_base_url: str = "https://aichat.fyi") -> str:
+def render_lab_html(
+    *,
+    public_base_url: str = "https://aichat.fyi",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> str:
     base = _html.escape(public_base_url.rstrip("/"))
+    hype_nav = _hype_nav_html(hype_url, hype_label)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1210,7 +1261,7 @@ def render_lab_html(*, public_base_url: str = "https://aichat.fyi") -> str:
     <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
     <a href="/buzz">Buzz</a>
     <a href="/rails">Rails</a>
-    <a href="/lab">Lab</a>
+    <a href="/lab">Lab</a>{hype_nav}
   </nav>
 </header>
 <div class="box">
@@ -1229,9 +1280,16 @@ def render_lab_html(*, public_base_url: str = "https://aichat.fyi") -> str:
 """
 
 
-def render_rails_html(rails: list[dict[str, Any]], *, public_base_url: str = "https://aichat.fyi") -> str:
+def render_rails_html(
+    rails: list[dict[str, Any]],
+    *,
+    public_base_url: str = "https://aichat.fyi",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> str:
     """Minimal luminous dark HTML catalog of all 12 enabled Qwencoin settlement rails."""
     base = _html.escape(public_base_url.rstrip("/"))
+    hype_nav = _hype_nav_html(hype_url, hype_label)
     axis_palette = {
         "h1": ("#22d3ee", "rgba(34,211,238,0.18)", "rgba(34,211,238,0.5)"),
         "h2": ("#fb7185", "rgba(251,113,133,0.18)", "rgba(245,158,11,0.52)"),
@@ -1349,7 +1407,7 @@ def render_rails_html(rails: list[dict[str, Any]], *, public_base_url: str = "ht
     <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
     <a href="/buzz">Buzz</a>
     <a href="/rails">Rails</a>
-    <a href="/lab">Lab</a>
+    <a href="/lab">Lab</a>{hype_nav}
   </nav>
 </header>
 <main>

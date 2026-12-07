@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent.parent.parent
 sys.path.insert(0, str(ROOT))
@@ -637,7 +639,37 @@ console.log("MD_DOM_OK:{label}:" + all.length);
                     )
             print(f"PASS 8: XSS-safe DOM Markdown renderer verified on / and /infer (node_checked={bool(node_bin)})")
 
-            print("\nALL 8 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
+            # 9. Optional env-configured bidirectional HYPE/Elysium nav link (AICHAT_HYPE_URL + AICHAT_HYPE_LABEL)
+            clean_env = {k: v for k, v in os.environ.items() if k not in ("AICHAT_HYPE_URL", "AICHAT_HYPE_LABEL")}
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                st0, _, raw0 = http_req(port, "GET", "/")
+                assert st0 == 200 and "elysium.aichat.fyi" not in raw0.decode("utf-8")
+                assert "elysium.aichat.fyi" not in app.default_system_prompt(app.resolve_model(""))
+
+            with mock.patch.dict(
+                os.environ,
+                {**clean_env, "AICHAT_HYPE_URL": "https://elysium.aichat.fyi", "AICHAT_HYPE_LABEL": "HYPE"},
+                clear=True,
+            ):
+                expected_a = '<a href="https://elysium.aichat.fyi" target="_blank" rel="noopener noreferrer">HYPE</a>'
+                for pg in ("/", "/buzz", "/rails", "/lab"):
+                    st_p, _, raw_p = http_req(port, "GET", pg)
+                    txt_p = raw_p.decode("utf-8")
+                    assert st_p == 200 and expected_a in txt_p, f"{pg} missing HYPE nav link"
+                    assert "\u2014" not in txt_p and "\u2013" not in txt_p
+                sp_hype = app.default_system_prompt(app.resolve_model(""))
+                assert "https://elysium.aichat.fyi" in sp_hype and "HYPE" in sp_hype
+                assert "\u2014" not in sp_hype and "\u2013" not in sp_hype
+
+            # Unsafe schemes strictly rejected (never rendered in HTML or system prompt)
+            for bad_url in ("javascript:alert(1)", "http://insecure.example/x", "data:text/html,<h1>x</h1>", "https://bad.example/\"><script>"):
+                with mock.patch.dict(os.environ, {**clean_env, "AICHAT_HYPE_URL": bad_url, "AICHAT_HYPE_LABEL": "Bad"}, clear=True):
+                    _, _, raw_b = http_req(port, "GET", "/")
+                    assert bad_url not in raw_b.decode("utf-8") and ">Bad<" not in raw_b.decode("utf-8")
+                    assert bad_url not in app.default_system_prompt(app.resolve_model(""))
+            print("PASS 9: Env-configured AICHAT_HYPE_URL nav link (/, /buzz, /rails, /lab + system prompt + https-only guard) verified")
+
+            print("\nALL 9 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
         finally:
             worker.stop()
             srv.shutdown()

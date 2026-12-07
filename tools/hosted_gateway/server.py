@@ -27,7 +27,14 @@ from .billing import (
     build_402_payload,
 )
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
-from .web_pages import render_buzz_html, render_home_html, render_lab_html, render_rails_html, render_run_sh
+from .web_pages import (
+    render_buzz_html,
+    render_home_html,
+    render_lab_html,
+    render_rails_html,
+    render_run_sh,
+    resolve_hype_link,
+)
 from .worker_auth import WorkerBip340Verifier, load_worker_pubkeys
 from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
@@ -99,6 +106,13 @@ class HostedGatewayApp:
         base = self.public_base_url or "https://aichat.fyi"
         live = self.pool.live_worker_count_for(spec.repo_id)
         worker_note = f"{live} live worker(s) online" if live > 0 else "hosted gateway standby"
+        hype = resolve_hype_link()
+        hype_note = (
+            f" Optional Elysium/HYPE onramp discovery page ({hype[1]}): {hype[0]} "
+            f"(explicitly an upfront discovery funnel, not equity, a 1:1 QWC bridge, or a roadmap)."
+            if hype is not None
+            else ""
+        )
         return (
             f"You are an AI assistant served on {base}, the public front door for Qwencoin "
             f"(created by x.com/staccoverflow). "
@@ -108,7 +122,7 @@ class HostedGatewayApp:
             f"12 verifiable rails at {base}/rails, the Buzz desktop plugin at {base}/buzz, "
             f"and the full explorer, markets, hashfun, and pay-for-inference lab at {base}/lab and {base}/infer. "
             f"Anyone can run open weights locally for $0 via `curl -fsSL {base}/run.sh | sh` or `uvx qwencoin run`, "
-            f"or browse weights and source at https://huggingface.co/staccs/qwencoin. "
+            f"or browse weights and source at https://huggingface.co/staccs/qwencoin.{hype_note} "
             f"Be concise, helpful, and candid: Qwencoin and {base} are experimental open-source research software "
             f"with no financial, investment, or uptime guarantees. Format replies in clean Markdown when helpful."
         )

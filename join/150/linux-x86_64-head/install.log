@@ -1,0 +1,18 @@
+== qwencoin: uv (it installs Python and packages), into /home/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-unknown-linux-gnu
+installing to /home/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /home/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (4.1MiB)
+ Downloaded hf-xet
+Installed 15 packages in 3ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Returning existing local_dir `/home/runner/work/_temp/qwencoin-join/qwencoin` as remote repo cannot be accessed in `snapshot_download` ((Request ID: Root=1-6b16a6b0-0e0fb8d1203c12c30aa97cbc;7acd91f1-1e79-4894-8dae-af94c08863a1)
+
+429 Too Many Requests: you have reached your 'api' rate limit.
+Retry after 148 seconds (0/500 requests remaining in current 300s window).
+Url: https://huggingface.co/api/models/staccs/qwencoin/revision/main.
+We had to rate limit your IP (3.42.157.30). To continue using our service, create a HF account or login to your existing account, and make sure you pass a HF_TOKEN if you're using the API.).
+qwencoin: the download did not arrive

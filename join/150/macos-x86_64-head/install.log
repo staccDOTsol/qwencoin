@@ -1,0 +1,114 @@
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.13 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.7MiB)
+ Downloaded hf-xet
+Installed 15 packages in 27ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 525 files:   0%|          | 0/525 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 525 files:   0%|          | 1/525 [00:00<03:41,  2.36it/s]Fetching 525 files:   1%|▏         | 7/525 [00:00<00:30, 16.74it/s]Fetching 525 files:   2%|▏         | 13/525 [00:00<00:18, 27.42it/s]Fetching 525 files:   3%|▎         | 18/525 [00:00<00:15, 32.65it/s]Fetching 525 files:   5%|▍         | 24/525 [00:00<00:13, 37.97it/s]Fetching 525 files:   6%|▌         | 30/525 [00:00<00:11, 41.62it/s]Fetching 525 files:   7%|▋         | 35/525 [00:01<00:11, 43.81it/s]Fetching 525 files:   8%|▊         | 43/525 [00:01<00:10, 47.29it/s]Fetching 525 files:  10%|▉         | 52/525 [00:01<00:09, 52.33it/s]Fetching 525 files:  11%|█         | 58/525 [00:01<00:08, 53.72it/s]Fetching 525 files:  12%|█▏        | 64/525 [00:01<00:09, 50.67it/s]Fetching 525 files:  13%|█▎        | 70/525 [00:01<00:08, 50.93it/s]Fetching 525 files:  15%|█▍        | 77/525 [00:01<00:08, 53.21it/s]Fetching 525 files:  16%|█▌        | 84/525 [00:01<00:07, 55.15it/s]Fetching 525 files:  17%|█▋        | 90/525 [00:02<00:08, 53.70it/s]Fetching 525 files:  18%|█▊        | 96/525 [00:02<00:08, 52.07it/s]Fetching 525 files:  19%|█▉        | 102/525 [00:02<00:08, 49.42it/s]Fetching 525 files:  21%|██        | 109/525 [00:02<00:07, 53.25it/s]Fetching 525 files:  22%|██▏       | 116/525 [00:02<00:07, 55.72it/s]Fetching 525 files:  23%|██▎       | 122/525 [00:02<00:07, 53.81it/s]Fetching 525 files:  24%|██▍       | 128/525 [00:02<00:07, 50.98it/s]Fetching 525 files:  26%|██▌       | 134/525 [00:02<00:07, 49.82it/s]Fetching 525 files:  27%|██▋       | 141/525 [00:03<00:07, 53.22it/s]Fetching 525 files:  28%|██▊       | 147/525 [00:03<00:06, 54.81it/s]Fetching 525 files:  29%|██▉       | 153/525 [00:03<00:07, 51.22it/s]Fetching 525 files:  30%|███       | 159/525 [00:03<00:07, 51.29it/s]Fetching 525 files:  31%|███▏      | 165/525 [00:03<00:06, 53.43it/s]Fetching 525 files:  33%|███▎      | 171/525 [00:03<00:06, 52.62it/s]Fetching 525 files:  34%|███▎      | 177/525 [00:03<00:06, 51.32it/s]Fetching 525 files:  35%|███▍      | 183/525 [00:03<00:06, 50.58it/s]Fetching 525 files:  36%|███▌      | 190/525 [00:04<00:06, 50.14it/s]Fetching 525 files:  38%|███▊      | 197/525 [00:04<00:05, 54.85it/s]Fetching 525 files:  39%|███▊      | 203/525 [00:04<00:05, 55.22it/s]Fetching 525 files:  40%|███▉      | 209/525 [00:04<00:06, 51.33it/s]Fetching 525 files:  41%|████      | 215/525 [00:04<00:06, 50.66it/s]Fetching 525 files:  42%|████▏     | 222/525 [00:04<00:06, 50.19it/s]Fetching 525 files:  44%|████▍     | 230/525 [00:04<00:05, 51.99it/s]Fetching 525 files:  45%|████▌     | 238/525 [00:04<00:05, 52.17it/s]Fetching 525 files:  47%|████▋     | 246/525 [00:05<00:05, 52.35it/s]Fetching 525 files:  48%|████▊     | 254/525 [00:05<00:05, 52.88it/s]Fetching 525 files:  50%|████▉     | 262/525 [00:05<00:04, 52.76it/s]Fetching 525 files:  51%|█████     | 269/525 [00:05<00:05, 50.91it/s]Fetching 525 files:  53%|█████▎    | 276/525 [00:05<00:05, 49.59it/s]Fetching 525 files:  54%|█████▍    | 284/525 [00:05<00:04, 48.78it/s]Fetching 525 files:  55%|█████▌    | 290/525 [00:06<00:05, 45.58it/s]Fetching 525 files:  56%|█████▋    | 296/525 [00:06<00:05, 42.35it/s]Fetching 525 files:  58%|█████▊    | 302/525 [00:06<00:05, 39.83it/s]Fetching 525 files:  58%|█████▊    | 307/525 [00:06<00:05, 41.92it/s]Fetching 525 files:  59%|█████▉    | 312/525 [00:06<00:05, 35.87it/s]Fetching 525 files:  60%|██████    | 316/525 [00:07<00:10, 20.24it/s]Fetching 525 files:  61%|██████    | 319/525 [00:07<00:10, 20.08it/s]Fetching 525 files:  61%|██████▏   | 322/525 [00:07<00:10, 20.10it/s]Fetching 525 files:  62%|██████▏   | 325/525 [00:07<00:10, 18.39it/s]Fetching 525 files:  62%|██████▏   | 328/525 [00:07<00:11, 17.39it/s]Fetching 525 files:  63%|██████▎   | 332/525 [00:08<00:10, 18.29it/s]Fetching 525 files:  64%|██████▍   | 336/525 [00:08<00:08, 21.36it/s]Fetching 525 files:  65%|██████▍   | 339/525 [00:08<00:10, 17.58it/s]Fetching 525 files:  65%|██████▌   | 342/525 [00:08<00:11, 16.59it/s]Fetching 525 files:  66%|██████▌   | 344/525 [00:08<00:11, 16.33it/s]Fetching 525 files:  66%|██████▌   | 346/525 [00:08<00:10, 16.69it/s]Fetching 525 files:  66%|██████▋   | 348/525 [00:09<00:10, 16.34it/s]Fetching 525 files:  67%|██████▋   | 350/525 [00:09<00:10, 16.46it/s]Fetching 525 files:  67%|██████▋   | 354/525 [00:09<00:08, 19.25it/s]Fetching 525 files:  68%|██████▊   | 356/525 [00:09<00:08, 19.02it/s]Fetching 525 files:  69%|██████▉   | 361/525 [00:09<00:08, 20.22it/s]Fetching 525 files:  70%|██████▉   | 366/525 [00:09<00:06, 25.70it/s]Fetching 525 files:  70%|███████   | 369/525 [00:09<00:06, 22.34it/s]Fetching 525 files:  71%|███████   | 372/525 [00:10<00:07, 21.53it/s]Fetching 525 files:  71%|███████▏  | 375/525 [00:10<00:08, 17.91it/s]Fetching 525 files:  72%|███████▏  | 378/525 [00:10<00:07, 18.90it/s]Fetching 525 files:  73%|███████▎  | 381/525 [00:10<00:10, 14.35it/s]Fetching 525 files:  73%|███████▎  | 383/525 [00:10<00:09, 14.98it/s]Fetching 525 files:  73%|███████▎  | 385/525 [00:11<00:10, 13.22it/s]Fetching 525 files:  74%|███████▍  | 390/525 [00:11<00:06, 19.52it/s]Fetching 525 files:  75%|███████▍  | 393/525 [00:11<00:06, 18.94it/s]Fetching 525 files:  76%|███████▌  | 398/525 [00:11<00:05, 23.53it/s]Fetching 525 files:  77%|███████▋  | 405/525 [00:11<00:04, 28.85it/s]Fetching 525 files:  78%|███████▊  | 411/525 [00:11<00:03, 34.23it/s]Fetching 525 files:  79%|███████▉  | 415/525 [00:11<00:03, 34.01it/s]Fetching 525 files:  80%|███████▉  | 419/525 [00:12<00:03, 28.90it/s]Fetching 525 files:  81%|████████  | 423/525 [00:12<00:03, 27.54it/s]Fetching 525 files:  82%|████████▏ | 430/525 [00:12<00:02, 32.64it/s]Fetching 525 files:  83%|████████▎ | 437/525 [00:12<00:02, 35.88it/s]Fetching 525 files:  84%|████████▍ | 443/525 [00:12<00:02, 40.68it/s]Fetching 525 files:  85%|████████▌ | 448/525 [00:12<00:01, 40.50it/s]Fetching 525 files:  86%|████████▋ | 453/525 [00:13<00:01, 36.79it/s]Fetching 525 files:  87%|████████▋ | 458/525 [00:13<00:01, 36.82it/s]Fetching 525 files:  88%|████████▊ | 464/525 [00:13<00:01, 40.93it/s]Fetching 525 files:  89%|████████▉ | 469/525 [00:13<00:01, 31.94it/s]Fetching 525 files:  90%|█████████ | 473/525 [00:13<00:01, 28.13it/s]Fetching 525 files:  91%|█████████ | 477/525 [00:13<00:01, 28.49it/s]Fetching 525 files:  92%|█████████▏| 482/525 [00:13<00:01, 30.79it/s]Fetching 525 files:  93%|█████████▎| 486/525 [00:14<00:01, 27.36it/s]Fetching 525 files:  94%|█████████▎| 491/525 [00:14<00:01, 27.48it/s]Fetching 525 files:  94%|█████████▍| 495/525 [00:14<00:01, 28.44it/s]Fetching 525 files:  95%|█████████▌| 499/525 [00:14<00:00, 30.24it/s]Fetching 525 files:  96%|█████████▌| 504/525 [00:14<00:00, 33.43it/s]Fetching 525 files:  97%|█████████▋| 509/525 [00:14<00:00, 35.14it/s]Fetching 525 files:  98%|█████████▊| 513/525 [00:15<00:00, 28.02it/s]Fetching 525 files:  98%|█████████▊| 517/525 [00:15<00:00, 21.25it/s]Fetching 525 files:  99%|█████████▉| 520/525 [00:15<00:00, 20.96it/s]Fetching 525 files: 100%|█████████▉| 523/525 [00:15<00:00, 19.66it/s]Fetching 525 files: 100%|██████████| 525/525 [00:22<00:00, 23.61it/s]
+qwencoin: the files of /Users/runner/work/qwencoin/qwencoin are laid over the download
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-07 12:30:02 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 107G
+os: macOS 15.7.9, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 127ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 637ms
+Installed 16 packages in 138ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.3.3
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.0
+ + httpcore2==2.18.0
+ + httpx2==2.18.0
+ + huggingface-hub==2.6.0
+ + idna==3.21
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.4
+ + tqdm==4.70.1
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 85 ms; one SHA-256 in the circuit's executor 9.9 ms; one fsync 0.8 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+12:30:13 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+12:30:19 nodes answer; heights [0]
+12:30:21 ord 1 has indexed its node's chain
+12:30:24 n1's wallet is ready; it mines to bc1pqdy222ngm00dl4xrkpq750qr5g0l6we32u6frfq9y3qpp2039lcqdkyqcq
+12:30:24 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+12:30:25 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+12:30:28 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+12:30:28 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+12:30:28 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-2fe93512  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-2fe93512  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-07 12:30:37, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+12:30:38 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+  n1 qwen-2fe93512  height      0  tip 51ebb1f392844e41  peers 1  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+12:41:57 height     16 4a2856274c0d558c0fc9.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+679.3s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+12:46:06 height     28 3cd93ebd8a85741684f6.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+248.9s)
+12:46:12 height     32 8bb15c726bd03cc0b71f.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.7s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+12:51:18 height     48 07703d148d659c6d6658.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+306.4s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+12:56:29 height     64 aab195d088df143d8f9e.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+310.2s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+13:01:02 height     77 76c069672c45dfc783a2.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+273.2s)
+13:01:07 height     80 37025d8f8251f7222427.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+5.5s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+13:05:24 height     96 94c55c532787a21dc4cb.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+257.0s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732 (error code 
+13:10:17 height    112 60fbfeac001efc82d797.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+292.7s)
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t
+   n1 ('getbestblockhash',): error: timeout on transient error: Could not connect to the server 127.0.0.1:8732
+
+Make sure t

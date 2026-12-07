@@ -973,7 +973,7 @@ def build_402_payload(
 ) -> dict[str, Any]:
     """Multi-door HTTP 402 / WS payment_required payload: LN L402 + live Elysium 99901 HYPE + $0 local via HF."""
     hf_url = f"https://huggingface.co/{hf_repo}"
-    local_cmd = f"uvx qwencoin run {hf_repo}"
+    local_cmd = f"uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run {hf_repo}"
     run_sh = "curl -fsSL https://aichat.fyi/run.sh | sh"
     l1_addr = invoice["taproot_l1_address"]
     ln_live = bool(invoice.get("ln_live"))

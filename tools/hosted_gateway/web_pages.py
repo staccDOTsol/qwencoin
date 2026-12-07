@@ -1046,7 +1046,7 @@ sendBtn.onclick = async () => {{
         setActiveVisual("idle");
         const amt = d.amount_sats || (d.invoice && d.invoice.amount_sats) || 25;
         const bolt11 = d.bolt11 || (d.invoice && d.invoice.bolt11) || "";
-        aMsg.body.textContent = `${{amt}} sats (${{bolt11}}) or run locally: ${{d.local_cmd || "uvx qwencoin run"}}`;
+        aMsg.body.textContent = `${{amt}} sats (${{bolt11}}) or run locally: ${{d.local_cmd || "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run"}}`;
         statusEl.textContent = "Payment required";
         sendBtn.disabled = false;
         ws.close();

@@ -98,7 +98,10 @@ def main() -> None:
         st_h0, _, raw_h0 = _http_req(port, "GET", "/health")
         assert st_h0 == 200
         wa0 = json.loads(raw_h0)["worker_auth"]
-        assert wa0 == {"fail_closed": True, "bearer_configured": False, "bip340_pubkeys_count": 0}, wa0
+        assert wa0["fail_closed"] is True and wa0["bearer_configured"] is False and wa0["bip340_pubkeys_count"] == 0, wa0
+        assert wa0["community_lane"]["enabled"] is False, wa0
+        st_p0, _, raw_p0 = _http_req(port, "GET", "/v1/peers")
+        assert st_p0 == 200 and json.loads(raw_p0)["ok"] is True
         try:
             connect_websocket_client(f"ws://127.0.0.1:{port}/v1/workers/connect", timeout=3.0)
             raise AssertionError("Default fail-closed /v1/workers/connect MUST reject unauthenticated workers with 401")

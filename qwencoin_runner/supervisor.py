@@ -109,13 +109,22 @@ def verify_repo_circuits(
             result["ok"] = False
             result["errors"].append(f"SHA-256 circuit mismatch: {sha_res}")
     except Exception as exc:  # noqa: BLE001
-        # Pure stdlib deterministic fallback check
+        # Pure stdlib deterministic fallback check with clear optional-numpy guidance
         digest = hashlib.sha256(b"abc").hexdigest()
+        is_missing_dep = isinstance(exc, ModuleNotFoundError)
+        missing_mod = getattr(exc, "name", None) or "numpy"
+        hint = f"uvx --with numpy qwencoin verify {repo_id}  # or: pip install 'qwencoin[circuits]'"
+        note = (
+            f"Stdlib SHA-256 fallback (optional '{missing_mod}' not installed). Run `{hint}` for weight-resident execution."
+            if is_missing_dep
+            else f"Stdlib SHA-256 fallback ({type(exc).__name__}: {exc}). Run `{hint}` for weight-resident execution."
+        )
         result["checks"]["local_sha256_circuit"] = {
             "ok": digest == NIST_SHA256_ABC,
             "in_weights": False,
             "digest": digest,
-            "note": f"Fallback stdlib SHA-256 ({type(exc).__name__})",
+            "note": note,
+            "install_hint": hint,
         }
 
     if offline:

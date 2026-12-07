@@ -332,16 +332,35 @@ def refresh_seeds(timeout: int = 15) -> list:
             text = r.read(4000).decode("utf-8", "replace")
         # host:port and nothing else: these lines go into the node's configuration
         new = [x for x in text.replace(",", " ").split() if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+:[0-9]{2,5}", x)][:8]
+        # Supplement with live public peers & Tor v3 seeds from aichat.fyi/v1/peers (helps behind-NAT nodes when getaddr returns 0 peers)
+        peers_onions = []
+        try:
+            preq = urllib.request.Request("https://aichat.fyi/v1/peers", headers={"User-Agent": "qwencoin-node/1", "Accept": "application/json"})
+            with urllib.request.urlopen(preq, timeout=timeout) as prsp:
+                pdata = json.loads(prsp.read(16384).decode("utf-8", "replace"))
+            for ep in list(pdata.get("clearnet_seeds") or []) + list(pdata.get("active_peers") or []):
+                s = str(ep).strip()
+                if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+:[0-9]{2,5}", s) and s not in new and len(new) < 12:
+                    new.append(s)
+            for ep in list(pdata.get("onion_seeds") or []):
+                s = str(ep).strip().lower()
+                if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", s) and s not in peers_onions:
+                    peers_onions.append(s)
+        except Exception:  # noqa: BLE001
+            pass
         if new and new != seeds():
             (ROOT / "SEEDS").write_text("\n".join(new) + "\n")
-        # Opportunistically refresh Tor v3 ONION_SEEDS from HF or aichat.fyi/api/v1/transport
+        # Opportunistically refresh Tor v3 ONION_SEEDS from HF, aichat.fyi/v1/peers, or aichat.fyi/api/v1/transport
         if not os.environ.get("QWEN_ONION_SEEDS"):
-            onew = []
+            onew = list(peers_onions)
             try:
                 oreq = urllib.request.Request(f"https://huggingface.co/{origin}/qwencoin/resolve/main/ONION_SEEDS", headers={"User-Agent": "qwencoin-node/1"})
                 with urllib.request.urlopen(oreq, timeout=timeout) as orsp:
                     otext = orsp.read(4000).decode("utf-8", "replace")
-                onew = [x.lower() for x in otext.replace(",", " ").split() if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", x.lower())][:8]
+                for x in otext.replace(",", " ").split():
+                    xl = x.lower()
+                    if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", xl) and xl not in onew and len(onew) < 8:
+                        onew.append(xl)
             except Exception:  # noqa: BLE001
                 pass
             if not onew:

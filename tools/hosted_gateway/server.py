@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import argparse
 import hmac
+import ipaddress
 import json
 import os
+import re
 import select
 import sys
 import tempfile
 import time
 import urllib.parse
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -83,6 +86,7 @@ class HostedGatewayApp:
         allow_unauthenticated_workers: bool | None = None,
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
+        peers_provider: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -92,6 +96,7 @@ class HostedGatewayApp:
         eff_db = db_path or (Path(tempfile.gettempdir()) / "qwencoin_hosted_gateway.db")
         self.ledger = PaymentLedger(eff_db, ln_backend=ln_backend, elysium_door=elysium_door)
         self.pool = WorkerPool(http_upstreams=http_upstreams)
+        self.peers_provider = peers_provider
         self.allow_test_settle = allow_test_settle
         raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
         self.worker_token = str(raw_wt or "").strip()
@@ -278,6 +283,98 @@ class HostedGatewayApp:
                     "auth": "bip340_signed_self_enroll",
                 },
             },
+        }
+
+    @staticmethod
+    def _is_public_peer_endpoint(addr: str) -> bool:
+        raw = str(addr or "").strip()
+        if not raw or ":" not in raw:
+            return False
+        host, _, port_s = raw.rpartition(":")
+        host = host.strip("[]").lower()
+        if not port_s.isdigit() or not (1 <= int(port_s) <= 65535):
+            return False
+        if re.fullmatch(r"[a-z2-7]{56}\.onion", host):
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+            return bool(ip.is_global)
+        except ValueError:
+            return bool(re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host))
+
+    def peers_payload(self) -> dict[str, Any]:
+        """Return live verified clearnet seeds, Tor v3 onion seeds, and sanitized public peers."""
+        repo_root = Path(__file__).resolve().parent.parent.parent
+        clearnet: list[str] = []
+        onions: list[str] = []
+        active_peers: list[str] = []
+
+        def _add_ep(raw_ep: str, target_active: bool = False) -> None:
+            ep = str(raw_ep or "").strip()
+            if not ep:
+                return
+            low = ep.lower()
+            if ".onion" in low:
+                if ":" not in low:
+                    low = f"{low}:8733"
+                if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", low) and low not in onions:
+                    onions.append(low)
+                return
+            if not self._is_public_peer_endpoint(ep):
+                return
+            if target_active:
+                if ep not in active_peers:
+                    active_peers.append(ep)
+            elif ep not in clearnet:
+                clearnet.append(ep)
+
+        for fname in ("SEEDS", "ONION_SEEDS"):
+            p = repo_root / fname
+            if p.is_file():
+                for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    clean = line.split("#", 1)[0].strip()
+                    for tok in clean.replace(",", " ").split():
+                        _add_ep(tok)
+
+        extra_meta: dict[str, Any] = {}
+        if self.peers_provider is not None:
+            try:
+                prov = self.peers_provider() or {}
+                if isinstance(prov, dict):
+                    for ep in prov.get("clearnet_seeds") or []:
+                        _add_ep(str(ep), target_active=False)
+                    for ep in prov.get("onion_seeds") or []:
+                        _add_ep(str(ep), target_active=False)
+                    for ep in prov.get("active_peers") or []:
+                        _add_ep(str(ep), target_active=True)
+                    if prov.get("height") is not None:
+                        extra_meta["height"] = int(prov["height"])
+                    if prov.get("connected_peers") is not None:
+                        extra_meta["connected_peers"] = int(prov["connected_peers"])
+            except Exception:  # noqa: BLE001
+                pass
+
+        if not clearnet:
+            _add_ep("157.157.221.30:21561")
+        if not onions:
+            _add_ep("wjxo4fevfdakpue4uyym34nshe4qnylto77fpkaycbxysp5zmpdfiqad.onion:8733")
+            _add_ep("ymwiw5vf5cmmxgrwbczht5uwu3z32o4zfi5pbiclb6vii5jr3hf5u2id.onion:8733")
+
+        all_clearnet = list(dict.fromkeys(clearnet + active_peers))
+        return {
+            "ok": True,
+            "service": "qwencoin-hosted-gateway",
+            "network": "mainnet",
+            "genesis_hash": "51ebb1f3e07b29c17787e8f0f9823c94a595c0cf0353b31026595b45c6ce3cf5",
+            "clearnet_seeds": clearnet,
+            "onion_seeds": onions,
+            "active_peers": active_peers,
+            "peers": all_clearnet,
+            "clearnet_count": len(all_clearnet),
+            "onion_count": len(onions),
+            "recommended_min_peers": 6,
+            **extra_meta,
+            "hint": "Combine clearnet_seeds, active_peers, and onion_seeds (via Tor SOCKS5) to connect outbound even if clearnet getaddr returns 0 peers.",
         }
 
     def authorize_request(
@@ -535,6 +632,10 @@ class HostedGatewayApp:
 
         if p == "/v1/models":
             self._send_json(handler, 200, {"object": "list", "data": self.list_models_payload()})
+            return True
+
+        if p == "/v1/peers":
+            self._send_json(handler, 200, self.peers_payload())
             return True
 
         if p == "/v1/rails":

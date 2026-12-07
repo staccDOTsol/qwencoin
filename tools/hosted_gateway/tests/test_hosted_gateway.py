@@ -129,7 +129,13 @@ def main() -> None:
             assert m9b["local_cmd"] == "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
             assert m_list[0]["live_workers"] > 0, "live models must sort ahead of 0-worker models"
             assert m9b["ram_gb"] == 16 and m9b["live_workers"] == 1
-            print("PASS 1: /health, outbound WS worker registration, and canonical staccs/* /v1/models verified")
+
+            st, _, raw = http_req(port, "GET", "/v1/peers")
+            assert st == 200
+            p_obj = json.loads(raw)
+            assert p_obj["ok"] is True and p_obj["clearnet_count"] >= 1 and p_obj["onion_count"] >= 2
+            assert all(not ep.startswith(("127.", "10.", "192.168.")) for ep in p_obj["peers"])
+            print("PASS 1: /health, /v1/peers, outbound WS worker registration, and canonical staccs/* /v1/models verified")
 
             # 2. Web funnel surfaces (/, /buzz, /lab, /run.sh) with zero em/en dashes
             for p_path, marker in [

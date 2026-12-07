@@ -267,6 +267,10 @@ def test_supervisor_doctor_and_verify() -> None:
 
         v_off = verify_repo_circuits("staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF", offline=True)
         assert v_off["ok"] is True and v_off["checks"]["remote_hf_receipts"]["skipped"] is True
+        lsha = v_off["checks"]["local_sha256_circuit"]
+        if not lsha.get("in_weights"):
+            assert "--with numpy" in str(lsha.get("install_hint") or ""), f"Missing numpy hint: {lsha}"
+            assert "ModuleNotFoundError" not in str(lsha.get("note") or ""), f"Raw ModuleNotFoundError in note: {lsha}"
     finally:
         mock_srv.shutdown()
         mock_srv.server_close()
@@ -286,8 +290,9 @@ def test_cli_run_sh_and_pyproject() -> None:
     assert ("/Users/" + "stacc") not in txt and ("192.168." + "2.") not in txt
     subprocess.run(["sh", "-n", str(run_sh)], check=True)
 
-    # 3. CLI dry-run + hardware JSON smoke test
+    # 3. CLI dry-run + hardware JSON + --bench alias smoke test
     assert cli_main(["hardware", "--json"]) == 0
+    assert cli_main(["hardware", "--bench", "--json"]) == 0
     assert cli_main(["run", "--dry-run", "--force", "--json"]) == 0
     assert len(HERO_TIERS) == 4
     print("PASS 4: pyproject.toml, POSIX run.sh (sh -n, zero private paths), and CLI smoke checks verified")

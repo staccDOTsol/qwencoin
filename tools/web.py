@@ -109,12 +109,25 @@ def _init_hosted_gateway():
             up_url = (os.environ.get("QWEN_HOSTED_UPSTREAM") or "").strip()
             upstreams = {"*": up_url} if up_url else None
             pub_url = (os.environ.get("QWEN_PUBLIC_BASE_URL") or base() or "https://aichat.fyi").strip()
+            def _live_peers_provider():
+                g = getattr(Handler, "graph", None)
+                ch = getattr(g, "chain", None) if g is not None else None
+                out = {"clearnet_seeds": net.seeds(), "onion_seeds": net.onion_seeds(), "active_peers": []}
+                if isinstance(ch, dict):
+                    out["active_peers"] = list(ch.get("public_peers") or [])
+                    if ch.get("height") is not None:
+                        out["height"] = ch.get("height")
+                    if ch.get("peers") is not None:
+                        out["connected_peers"] = ch.get("peers")
+                return out
+
             HOSTED_GATEWAY[0] = HostedGatewayApp(
                 db_path=net.RUN / "hosted_gateway" / "gateway.db",
                 public_base_url=pub_url,
                 http_upstreams=upstreams,
                 allow_test_settle=os.environ.get("QWEN_HOSTED_TEST_SETTLE", "0") == "1",
                 allow_unauthenticated_workers=os.environ.get("QWEN_ALLOW_ANON_WORKERS", "0") == "1",
+                peers_provider=_live_peers_provider,
             )
         except Exception:  # noqa: BLE001
             pass
@@ -496,7 +509,18 @@ class Graph:
                     indexed = net.ord_height(self.node)
                 except Exception:  # noqa: BLE001
                     indexed = -1
+                public_peers = []
+                for p in peers:
+                    if not isinstance(p, dict):
+                        continue
+                    # Only expose outbound or explicitly listening public peers (never private LAN/ephemeral ports)
+                    if p.get("inbound"):
+                        continue
+                    addr = str(p.get("addr") or "").strip()
+                    if addr and addr not in public_peers:
+                        public_peers.append(addr)
                 self.chain = {"height": info["blocks"], "headers": info["headers"], "best_known": best, "peers": len(peers),
+                              "public_peers": public_peers[:32],
                               "indexed": indexed, "tip": info["bestblockhash"], "bits": str(info.get("bits") or ""),
                               "difficulty": float(info.get("difficulty") or 0.0), "at": iso(time.time()),
                               "catching_up": bool(info["blocks"] < best - 2 or indexed < info["blocks"] - 2 or (not peers and info["blocks"] == 0))}
@@ -8276,7 +8300,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if u.path in (
             "/", "/index.html", "/buzz", "/run.sh", "/health", "/rails",
-            "/v1/models", "/v1/rails", "/v1/pow-challenge", "/v1/health",
+            "/v1/models", "/v1/peers", "/v1/rails", "/v1/pow-challenge", "/v1/health",
             "/v1/l402", "/v1/l402/status", "/.well-known/elysium.json",
         ) or u.path.startswith("/v1/l402/invoice/"):
             gw = _init_hosted_gateway()

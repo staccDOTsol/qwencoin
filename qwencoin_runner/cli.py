@@ -99,6 +99,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(f"[qwencoin doctor] {status} ({res['elapsed_ms']}ms) url={res['base_url']}")
         for k, v in res["checks"].items():
             print(f"  - {k}: ok={v.get('ok')} { {kk: vv for kk, vv in v.items() if kk not in ('ok', 'body')} }")
+            if isinstance(v, dict) and v.get("in_weights") is False and v.get("install_hint"):
+                print(f"    Tip: {v['install_hint']}")
         if res["errors"]:
             print("Errors: " + "; ".join(res["errors"]))
     return 0 if res["ok"] else 1
@@ -136,6 +138,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print(f"[qwencoin verify] {status} repo={res['repo_id']} leanify={res['include_leanify']}")
         for k, v in res["checks"].items():
             print(f"  - {k}: {v}")
+            if isinstance(v, dict) and v.get("in_weights") is False and v.get("install_hint"):
+                print(f"    Tip: {v['install_hint']}")
         if res["errors"]:
             print("Errors: " + "; ".join(res["errors"]))
     return 0 if res["ok"] else 1
@@ -286,6 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_hw = sub.add_parser("hardware", help="Inspect host RAM/VRAM/disk and recommended staccs/* model tier")
     p_hw.add_argument("--json", action="store_true")
+    p_hw.add_argument("--bench", action="store_true", help="Include host sizing check (compatibility alias)")
     p_hw.set_defaults(func=_cmd_hardware)
 
     p_run = sub.add_parser("run", help="Run a staccs/* model locally on a single supervised OpenAI /v1 port")

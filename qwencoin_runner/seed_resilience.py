@@ -39,6 +39,7 @@ QWENCOIN_GENESIS = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce
 QWENCOIN_P2P_MAGIC = bytes.fromhex("7177e5db")
 DEFAULT_STATUS_URL = "https://aichat.fyi/graph/status.json"
 DEFAULT_TRANSPORT_URL = "https://aichat.fyi/api/v1/transport"
+DEFAULT_PEERS_URL = "https://aichat.fyi/v1/peers"
 DEFAULT_HF_SEEDS_URL = "https://huggingface.co/staccs/qwencoin/raw/main/SEEDS"
 DEFAULT_P2P_PORT = 8733
 TARGET_MIN_PEERS = 6
@@ -384,11 +385,12 @@ def fetch_http_bootstrap(
     *,
     status_url: str = DEFAULT_STATUS_URL,
     transport_url: str = DEFAULT_TRANSPORT_URL,
+    peers_url: str | None = DEFAULT_PEERS_URL,
     hf_seeds_url: str | None = DEFAULT_HF_SEEDS_URL,
     expected_genesis: str = QWENCOIN_GENESIS,
     timeout: float = 5.0,
 ) -> dict[str, Any]:
-    """Bootstrap live chain height, tip, peer count, active `.onion` seeds, and HF SEEDS over HTTPS."""
+    """Bootstrap live chain height, tip, peer count, active `.onion` seeds, `/v1/peers`, and HF SEEDS over HTTPS."""
     s_code, s_body = _http_get_json(status_url, timeout=timeout)
     t_code, t_body = _http_get_json(transport_url, timeout=timeout)
 
@@ -435,7 +437,25 @@ def fetch_http_bootstrap(
     else:
         errors.append(f"transport_http_{t_code}")
 
-    # Secondary clearnet seed source: Hugging Face `staccs/qwencoin/raw/main/SEEDS`
+    # Secondary live peer-list endpoint: https://aichat.fyi/v1/peers (clearnet seeds + active peers + onion seeds)
+    eff_peers_url = peers_url
+    if eff_peers_url == DEFAULT_PEERS_URL and status_url != DEFAULT_STATUS_URL:
+        parsed_s = urllib.parse.urlparse(status_url)
+        if parsed_s.scheme and parsed_s.netloc:
+            eff_peers_url = f"{parsed_s.scheme}://{parsed_s.netloc}/v1/peers"
+    if eff_peers_url:
+        p_code, p_body = _http_get_json(eff_peers_url, timeout=timeout)
+        if p_code == 200 and isinstance(p_body, dict):
+            for o in p_body.get("onion_seeds") or []:
+                if isinstance(o, str):
+                    norm = normalize_onion_seed(o, default_port=DEFAULT_P2P_PORT)
+                    if norm and norm not in discovered_onions:
+                        discovered_onions.append(norm)
+            for peer in list(p_body.get("clearnet_seeds") or []) + list(p_body.get("active_peers") or []) + list(p_body.get("peers") or []):
+                if isinstance(peer, str) and parse_host_port(peer) and peer not in discovered_clearnet:
+                    discovered_clearnet.append(peer)
+
+    # Tertiary clearnet seed source: Hugging Face `staccs/qwencoin/raw/main/SEEDS`
     # (critical when GitHub `SEEDS` holds a stale RunPod port such as 157.157.221.29:56877)
     if hf_seeds_url:
         try:
@@ -457,6 +477,7 @@ def fetch_http_bootstrap(
         "ok": genesis_ok and s_code == 200,
         "status_url": status_url,
         "transport_url": transport_url,
+        "peers_url": peers_url,
         "hf_seeds_url": hf_seeds_url,
         "genesis_ok": genesis_ok,
         "height": height,
@@ -666,6 +687,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         bootstrap = fetch_http_bootstrap(
             status_url=args.status_url,
             transport_url=args.transport_url,
+            peers_url=None if args.no_peers_url else args.peers_url,
             hf_seeds_url=None if args.no_hf_seeds else args.hf_seeds_url,
             timeout=args.timeout,
         )
@@ -720,6 +742,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--onion-seed", action="append", default=[], help="Extra Tor v3 .onion:port seed")
     p.add_argument("--status-url", default=DEFAULT_STATUS_URL)
     p.add_argument("--transport-url", default=DEFAULT_TRANSPORT_URL)
+    p.add_argument("--peers-url", default=DEFAULT_PEERS_URL)
+    p.add_argument("--no-peers-url", action="store_true")
     p.add_argument("--hf-seeds-url", default=DEFAULT_HF_SEEDS_URL)
     p.add_argument("--no-hf-seeds", action="store_true")
     p.add_argument("--offline", action="store_true", help="Skip HTTP bootstrap queries")

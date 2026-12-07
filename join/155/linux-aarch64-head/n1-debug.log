@@ -1,0 +1,232 @@
+
+
+
+
+
+2026-12-07T20:38:14Z Qwencoin version v29.4.0 (release build)
+2026-12-07T20:38:14Z Using the 'qwen3.5-weights(hashformer;1way)' SHA256 implementation
+2026-12-07T20:38:15Z Work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin: checksum 33a548a33925d201, genesis work 0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d
+2026-12-07T20:38:15Z Default data directory /home/runner/.qwencoin
+2026-12-07T20:38:15Z Using data directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-07T20:38:15Z Config file: /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/qwencoin.conf
+2026-12-07T20:38:15Z Config file arg: addnode="157.157.221.30:21561"
+2026-12-07T20:38:15Z Config file arg: bind="0.0.0.0"
+2026-12-07T20:38:15Z Config file arg: datacarriersize="100000"
+2026-12-07T20:38:15Z Config file arg: dbcache="256"
+2026-12-07T20:38:15Z Config file arg: dnsseed="0"
+2026-12-07T20:38:15Z Config file arg: fallbackfee="0.0001"
+2026-12-07T20:38:15Z Config file arg: keypool="5"
+2026-12-07T20:38:15Z Config file arg: listen="1"
+2026-12-07T20:38:15Z Config file arg: listenonion="0"
+2026-12-07T20:38:15Z Config file arg: maxconnections="64"
+2026-12-07T20:38:15Z Config file arg: maxmempool="128"
+2026-12-07T20:38:15Z Config file arg: maxtxfee="1"
+2026-12-07T20:38:15Z Config file arg: minrelaytxfee="0.00001"
+2026-12-07T20:38:15Z Config file arg: natpmp="1"
+2026-12-07T20:38:15Z Config file arg: par="1"
+2026-12-07T20:38:15Z Config file arg: port="8733"
+2026-12-07T20:38:15Z Config file arg: qwork="/home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin"
+2026-12-07T20:38:15Z Config file arg: rpcallowip="127.0.0.1"
+2026-12-07T20:38:15Z Config file arg: rpcbind="127.0.0.1"
+2026-12-07T20:38:15Z Config file arg: rpcport="8732"
+2026-12-07T20:38:15Z Config file arg: rpcthreads="16"
+2026-12-07T20:38:15Z Config file arg: rpcworkqueue="128"
+2026-12-07T20:38:15Z Config file arg: seednode="157.157.221.30:21561"
+2026-12-07T20:38:15Z Config file arg: server="1"
+2026-12-07T20:38:15Z Config file arg: txindex="1"
+2026-12-07T20:38:15Z Command-line arg: daemon=""
+2026-12-07T20:38:15Z Command-line arg: datadir="/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1"
+2026-12-07T20:38:15Z Using at most 64 automatic connections (65536 file descriptors available)
+2026-12-07T20:38:15Z scheduler thread start
+2026-12-07T20:38:15Z Binding RPC on address 127.0.0.1 port 8732
+2026-12-07T20:38:15Z Generated RPC authentication cookie /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/.cookie
+2026-12-07T20:38:15Z Permissions used for cookie: rw-------
+2026-12-07T20:38:15Z Using random cookie authentication.
+2026-12-07T20:38:15Z Starting HTTP server with 16 worker threads
+2026-12-07T20:38:15Z Using wallet directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-07T20:38:15Z init message: Verifying wallet(s)…
+2026-12-07T20:38:15Z Using /16 prefix for IP bucketing
+2026-12-07T20:38:15Z init message: Loading P2P addresses…
+2026-12-07T20:38:15Z Creating peers.dat because the file was not found ("/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/peers.dat")
+2026-12-07T20:38:15Z init message: Loading banlist…
+2026-12-07T20:38:15Z Recreating the banlist database
+2026-12-07T20:38:15Z SetNetworkActive: true
+2026-12-07T20:38:15Z /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fee_estimates.dat is not found. Continue anyway.
+2026-12-07T20:38:15Z Cache configuration:
+2026-12-07T20:38:15Z * Using 2.0 MiB for block index database
+2026-12-07T20:38:15Z * Using 32.0 MiB for transaction index database
+2026-12-07T20:38:15Z * Using 8.0 MiB for chain state database
+2026-12-07T20:38:15Z * Using 214.0 MiB for in-memory UTXO set (plus up to 122.1 MiB of unused mempool space)
+2026-12-07T20:38:15Z Script verification uses 0 additional threads
+2026-12-07T20:38:15Z Using obfuscation key for blocksdir *.dat files (/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks): 'a1790d9fdcd99e01'
+2026-12-07T20:38:15Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index
+2026-12-07T20:38:15Z Opened LevelDB successfully
+2026-12-07T20:38:15Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index: 0000000000000000
+2026-12-07T20:38:15Z Using 16 MiB out of 16 MiB requested for signature cache, able to store 524288 elements
+2026-12-07T20:38:15Z Using 16 MiB out of 16 MiB requested for script execution cache, able to store 524288 elements
+2026-12-07T20:38:15Z init message: Loading block index…
+2026-12-07T20:38:15Z Validating signatures for all blocks.
+2026-12-07T20:38:15Z Setting nMinimumChainWork=0000000000000000000000000000000000000000000000000000000000000000
+2026-12-07T20:38:15Z LoadBlockIndexDB: last block file = 0
+2026-12-07T20:38:15Z LoadBlockIndexDB: last block file info: CBlockFileInfo(blocks=0, size=0, heights=0...0, time=1970-01-01...1970-01-01)
+2026-12-07T20:38:15Z Checking all blk files are present...
+2026-12-07T20:38:15Z Initializing chainstate Chainstate [ibd] @ height -1 (null)
+2026-12-07T20:38:15Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate
+2026-12-07T20:38:15Z Opened LevelDB successfully
+2026-12-07T20:38:15Z Wrote new obfuscate key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate: ee50b95c3040e14a
+2026-12-07T20:38:15Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate: ee50b95c3040e14a
+2026-12-07T20:38:15Z init message: Verifying blocks…
+2026-12-07T20:38:15Z Block index and chainstate loaded
+2026-12-07T20:38:15Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/indexes/txindex
+2026-12-07T20:38:15Z Opened LevelDB successfully
+2026-12-07T20:38:15Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/indexes/txindex: 0000000000000000
+2026-12-07T20:38:15Z Setting NODE_NETWORK on non-prune mode
+2026-12-07T20:38:15Z initload thread start
+2026-12-07T20:38:15Z UpdateTip: new best=51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5 height=0 version=0x00000001 log2_work=8.000000 tx=1 date='2026-11-12T05:06:40Z' progress=1.000000 cache=0.3MiB(0txo)
+2026-12-07T20:38:15Z block tree size = 1
+2026-12-07T20:38:15Z nBestHeight = 0
+2026-12-07T20:38:15Z Failed to open mempool file. Continuing anyway.
+2026-12-07T20:38:15Z initload thread exit
+2026-12-07T20:38:15Z txindex thread start
+2026-12-07T20:38:15Z txindex is enabled at height 0
+2026-12-07T20:38:15Z txindex thread exit
+2026-12-07T20:38:15Z mapport thread start
+2026-12-07T20:38:15Z Bound to 0.0.0.0:8733
+2026-12-07T20:38:15Z 0 block-relay-only anchors will be tried for connections.
+2026-12-07T20:38:15Z init message: Starting network threads…
+2026-12-07T20:38:15Z DNS seeding disabled
+2026-12-07T20:38:15Z net thread start
+2026-12-07T20:38:15Z addcon thread start
+2026-12-07T20:38:15Z opencon thread start
+2026-12-07T20:38:15Z Empty addrman, adding seednode (157.157.221.30:21561) to addrfetch
+2026-12-07T20:38:15Z init message: Done loading
+2026-12-07T20:38:15Z msghand thread start
+2026-12-07T20:38:16Z Using SQLite Version 3.45.1
+2026-12-07T20:38:16Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/ord
+2026-12-07T20:38:16Z init message: Loading wallet…
+2026-12-07T20:38:16Z [ord] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-07T20:38:16Z [ord] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-07T20:38:16Z [ord] Setting minversion to 169900
+2026-12-07T20:38:16Z [ord] Wallet completed loading in               4ms
+2026-12-07T20:38:16Z [ord] setKeyPool.size() = 0
+2026-12-07T20:38:16Z [ord] mapWallet.size() = 0
+2026-12-07T20:38:16Z [ord] m_address_book.size() = 0
+2026-12-07T20:38:16Z New addr-fetch v2 peer connected: version: 70016, blocks=17217, peer=0
+2026-12-07T20:38:16Z [ord] Setting spkMan to active: id = 5eeeb54ef20047e27fabcde619c1c0a04080dfa18d106461dacbb0ca459aeac4, type = bech32m, internal = false
+2026-12-07T20:38:17Z New manual v2 peer connected: version: 70016, blocks=17217, peer=1
+2026-12-07T20:38:17Z [ord] Setting spkMan to active: id = 07710f1d18ffbc76137d33731900f8cb79455b5060e7fb9737d4d8bfd317240c, type = bech32m, internal = true
+2026-12-07T20:38:17Z [ord] RescanFromTime: Rescanning last 1 blocks
+2026-12-07T20:38:17Z [ord] Rescan started from block 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5... (slow variant inspecting all blocks)
+2026-12-07T20:38:17Z [ord] Scanning current mempool transactions.
+2026-12-07T20:38:17Z [ord] Rescan completed in              30ms
+2026-12-07T20:38:18Z Using SQLite Version 3.45.1
+2026-12-07T20:38:18Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fun
+2026-12-07T20:38:18Z init message: Loading wallet…
+2026-12-07T20:38:18Z [fun] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-07T20:38:18Z [fun] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-07T20:38:18Z [fun] Setting minversion to 169900
+2026-12-07T20:38:19Z [fun] Setting spkMan to active: id = 6a0b0a95a980445c6034d755065a35e3bff0bba5846c36e2bb739e2eba38bb77, type = legacy, internal = false
+2026-12-07T20:38:19Z [fun] Setting spkMan to active: id = f1501c2d966224127458f603497e2a96c88628c1d6a8fd2c592283e627354676, type = p2sh-segwit, internal = false
+2026-12-07T20:38:19Z [fun] Setting spkMan to active: id = 29e31e1c07f94c7ad37f983ec04cc0cf5e6185a013b2acc3a910bf2869813b39, type = bech32, internal = false
+2026-12-07T20:38:20Z [fun] Setting spkMan to active: id = 5bf6d62d996180d4493aef832313942ab50e4945e834a750ebef3392462fcdd6, type = bech32m, internal = false
+2026-12-07T20:38:20Z [fun] Setting spkMan to active: id = 3b5c0f13b3aa3e8894e761375b7708c9ed6f3e39d8a1c3b9488bd3b0bb62fd4c, type = legacy, internal = true
+2026-12-07T20:38:20Z [fun] Setting spkMan to active: id = ff1a266d8143730fb342ebe45ed646de71f8361979aaec56e87b6e93279092c2, type = p2sh-segwit, internal = true
+2026-12-07T20:38:20Z [fun] Setting spkMan to active: id = 7ae4aa992e473c675b7b7e8756dacde7b9a226ce8d49f9e257bf5ec3cadaf327, type = bech32, internal = true
+2026-12-07T20:38:20Z [fun] Setting spkMan to active: id = f02829031807ec3798a5b5b5e3b4c2030bec62919d3b489ef9196afb84b85d5f, type = bech32m, internal = true
+2026-12-07T20:38:21Z [fun] Wallet completed loading in            2638ms
+2026-12-07T20:38:21Z [fun] setKeyPool.size() = 40
+2026-12-07T20:38:21Z [fun] mapWallet.size() = 0
+2026-12-07T20:38:21Z [fun] m_address_book.size() = 0
+2026-12-07T20:39:16Z Adding fixed seeds as 60 seconds have passed and addrman is empty for at least one reachable network
+2026-12-07T20:39:16Z Added 0 fixed seeds from reachable networks.
+2026-12-07T20:41:04Z Synchronizing blockheaders, height: 2000 (~36.17%)
+2026-12-07T20:43:51Z Synchronizing blockheaders, height: 4000 (~53.58%)
+2026-12-07T20:43:52Z UpdateTip: new best=1aacedad4eb38a5d44b81ef0ad6c07fe6ac265cb2c460c934373f2405ed8f722 height=1 version=0x20000000 log2_work=9.000000 tx=2 date='2026-11-13T05:58:01Z' progress=1.000000 cache=0.3MiB(1txo)
+2026-12-07T20:43:52Z UpdateTip: new best=f751bf1767771c69e384a73e7bc4c6e4344522dfdaea52501221c022540abb05 height=2 version=0x20000000 log2_work=9.584963 tx=3 date='2026-11-13T05:58:02Z' progress=1.000000 cache=0.3MiB(2txo)
+2026-12-07T20:43:52Z UpdateTip: new best=c6608732bd1fef7e95557902e8c9dee7433cbb9b249388d45a99720485ef004a height=3 version=0x20000000 log2_work=10.000000 tx=4 date='2026-11-13T05:58:05Z' progress=1.000000 cache=0.3MiB(3txo)
+2026-12-07T20:43:52Z UpdateTip: new best=01230d4820821f4f41a4e14f34b7265b52cb4a083dbd5ff059f3947612ab84e0 height=4 version=0x20000000 log2_work=10.321928 tx=5 date='2026-11-13T05:58:08Z' progress=1.000000 cache=0.3MiB(4txo)
+2026-12-07T20:43:52Z UpdateTip: new best=c8291cd4295e3a7228c07f2c95de96ba5618a6ece65e87ae2734f7a420fbd92d height=5 version=0x20000000 log2_work=10.584963 tx=6 date='2026-11-13T05:58:10Z' progress=1.000000 cache=0.3MiB(5txo)
+2026-12-07T20:43:52Z UpdateTip: new best=332412d2d6f16f1a701c0e2ff41a5913fc2ae983e7e30a2576724669130bf4b7 height=6 version=0x20000000 log2_work=10.807355 tx=7 date='2026-11-13T05:58:11Z' progress=1.000000 cache=0.3MiB(6txo)
+2026-12-07T20:43:52Z UpdateTip: new best=2efd56d4d073a5c6eab90dd3247435b8744421a03482b3495b8c746564ae7d0c height=7 version=0x20000000 log2_work=11.000000 tx=8 date='2026-11-13T05:58:15Z' progress=1.000000 cache=0.3MiB(7txo)
+2026-12-07T20:43:52Z UpdateTip: new best=d39dd6e19dcc56100af5e3591e97f2d8db9306b180e32cd4a18c89e6583e46cf height=8 version=0x20000000 log2_work=11.169925 tx=9 date='2026-11-13T05:58:19Z' progress=1.000000 cache=0.3MiB(8txo)
+2026-12-07T20:43:52Z UpdateTip: new best=a53e3c0e0f2368a51c9b5e3abc927f43fb679da5887f22d4af44229921f29e70 height=9 version=0x20000000 log2_work=11.321928 tx=10 date='2026-11-13T05:58:23Z' progress=1.000000 cache=0.3MiB(9txo)
+2026-12-07T20:43:53Z UpdateTip: new best=cdfc007aca33bd3a90521606db004880a29bec653679934f06f535fb307d8f13 height=10 version=0x20000000 log2_work=11.459432 tx=11 date='2026-11-13T05:58:26Z' progress=1.000000 cache=0.3MiB(10txo)
+2026-12-07T20:43:53Z UpdateTip: new best=4551b55810f0d2f134c8a69a9f9786b74a18931e3c73636f7cb07d341e2d1f1a height=11 version=0x20000000 log2_work=11.584963 tx=12 date='2026-11-13T05:58:29Z' progress=1.000000 cache=0.3MiB(11txo)
+2026-12-07T20:43:53Z UpdateTip: new best=075fc52799a353cc8aa3cb3d0533e9cc00c5cb9b0f21116df985865483da073e height=12 version=0x20000000 log2_work=11.700440 tx=13 date='2026-11-13T05:58:32Z' progress=1.000000 cache=0.3MiB(12txo)
+2026-12-07T20:43:53Z UpdateTip: new best=cdf89f371fafa7e03732ee00f39693f9c115b64d2348a4476b3d7a5f7899b9c4 height=13 version=0x20000000 log2_work=11.807355 tx=14 date='2026-11-13T05:58:32Z' progress=1.000000 cache=0.3MiB(13txo)
+2026-12-07T20:43:53Z UpdateTip: new best=c6aaad79ec467d79bbd49a5aef106351b3400ead8a0cb59f392320affa09e7b1 height=14 version=0x20000000 log2_work=11.906891 tx=15 date='2026-11-13T05:58:37Z' progress=1.000000 cache=0.3MiB(14txo)
+2026-12-07T20:43:53Z UpdateTip: new best=63cdb290974ba9e288eaaac42b511699326c4ad3d5298bc1dc95e5002cdab898 height=15 version=0x20000000 log2_work=12.000000 tx=16 date='2026-11-13T05:58:41Z' progress=1.000000 cache=0.3MiB(15txo)
+2026-12-07T20:43:53Z UpdateTip: new best=4a2856274c0d558c0fc987dfd2c9ad3995664a9604e2115a29c10edca313bd42 height=16 version=0x20000000 log2_work=12.087463 tx=17 date='2026-11-13T05:58:45Z' progress=1.000000 cache=0.3MiB(16txo)
+2026-12-07T20:46:43Z Synchronizing blockheaders, height: 6000 (~64.31%)
+2026-12-07T20:46:43Z UpdateTip: new best=988c3e72e54ec6cbae1a3fc8fa94f4316ed3bbde5458963a45e91331c6fb23e3 height=17 version=0x20000000 log2_work=12.169925 tx=18 date='2026-11-13T05:58:52Z' progress=1.000000 cache=0.3MiB(17txo)
+2026-12-07T20:46:43Z UpdateTip: new best=2669efbcfb41235aae6510b18b55421a2360dfff124171ccb236440cec26e0ec height=18 version=0x20000000 log2_work=12.247928 tx=19 date='2026-11-13T05:58:55Z' progress=1.000000 cache=0.3MiB(18txo)
+2026-12-07T20:46:43Z UpdateTip: new best=e4501f4593230fe5cb9a164b622bb60b7c87df9134f9bd03aeb9055066a669da height=19 version=0x20000000 log2_work=12.321928 tx=20 date='2026-11-13T05:58:56Z' progress=1.000000 cache=0.3MiB(19txo)
+2026-12-07T20:46:43Z UpdateTip: new best=69dc1d25903e661656bbc673d45f0126ba6748e74f66e1678aa95b470ee17b2f height=20 version=0x20000000 log2_work=12.392317 tx=21 date='2026-11-13T05:59:02Z' progress=1.000000 cache=0.3MiB(20txo)
+2026-12-07T20:46:43Z UpdateTip: new best=e01733f24d35f28b2f9024c5b8c509ac73c0ddfef2af1ab9690c4026b59774a5 height=21 version=0x20000000 log2_work=12.459432 tx=22 date='2026-11-13T05:59:04Z' progress=1.000000 cache=0.3MiB(21txo)
+2026-12-07T20:46:43Z UpdateTip: new best=ba8a27d98b319bc22fe677423e66b2a0b97f398ff665b5dd0f7a8f38b0d6cb8f height=22 version=0x20000000 log2_work=12.523562 tx=23 date='2026-11-13T05:59:05Z' progress=1.000000 cache=0.3MiB(22txo)
+2026-12-07T20:46:43Z UpdateTip: new best=f011647a3bc757c673df7a21cf67c7b5048cf38b5f8bf3e670b4ed7a72d8ddfe height=23 version=0x20000000 log2_work=12.584963 tx=24 date='2026-11-13T05:59:07Z' progress=1.000000 cache=0.3MiB(23txo)
+2026-12-07T20:46:44Z UpdateTip: new best=1975626d21669cf7d6047d669a36a6ad2995e8bfafcea3af9e04d5748b03bf1b height=24 version=0x20000000 log2_work=12.643856 tx=25 date='2026-11-13T05:59:09Z' progress=1.000000 cache=0.3MiB(24txo)
+2026-12-07T20:46:44Z UpdateTip: new best=d2c25c992485596eaf5a732ad09da20eaadfc8a5b857dfd2d0aac2136e989dd4 height=25 version=0x20000000 log2_work=12.700440 tx=26 date='2026-11-13T05:59:14Z' progress=1.000000 cache=0.3MiB(25txo)
+2026-12-07T20:46:44Z UpdateTip: new best=6e87f173dbc9d9d2b865731deb73e9db3b12e8e9e579fd0ad6906e1056477b22 height=26 version=0x20000000 log2_work=12.754888 tx=27 date='2026-11-13T05:59:16Z' progress=1.000000 cache=0.3MiB(26txo)
+2026-12-07T20:46:44Z UpdateTip: new best=fc1ce403d0ebb5db2f13f1f1fa8ba853c18fb02509770a02b0a67b76f330701f height=27 version=0x20000000 log2_work=12.807355 tx=28 date='2026-11-13T05:59:19Z' progress=1.000000 cache=0.3MiB(27txo)
+2026-12-07T20:46:44Z UpdateTip: new best=3cd93ebd8a85741684f6bcec49fd044d4004389b86410752f6c7c1c61f769dc9 height=28 version=0x20000000 log2_work=12.857981 tx=29 date='2026-11-13T05:59:21Z' progress=1.000000 cache=0.3MiB(28txo)
+2026-12-07T20:46:44Z UpdateTip: new best=f4c210d396f5d97f2546341678b0e4875556f9d1d541b81c60c0128192318f54 height=29 version=0x20000000 log2_work=12.906891 tx=30 date='2026-11-13T05:59:24Z' progress=1.000000 cache=0.3MiB(29txo)
+2026-12-07T20:46:44Z UpdateTip: new best=ac05bec8f9027b465065898c5e120bbe78fcaa4e0f4d4c214e4d025f371fff32 height=30 version=0x20000000 log2_work=12.954196 tx=31 date='2026-11-13T05:59:26Z' progress=1.000000 cache=0.3MiB(30txo)
+2026-12-07T20:46:44Z UpdateTip: new best=3e6b5b3488dded17e7db4e95b08b35bcf926ce5e126be39ca12ebd908c6d02dc height=31 version=0x20000000 log2_work=13.000000 tx=32 date='2026-11-13T05:59:31Z' progress=1.000000 cache=0.3MiB(31txo)
+2026-12-07T20:46:45Z UpdateTip: new best=8bb15c726bd03cc0b71f4ea7fa879535a23c676a06f23287c96fac0cb38af033 height=32 version=0x20000000 log2_work=13.044394 tx=33 date='2026-11-13T05:59:33Z' progress=1.000000 cache=0.3MiB(32txo)
+2026-12-07T20:49:32Z Synchronizing blockheaders, height: 8000 (~73.86%)
+2026-12-07T20:49:32Z UpdateTip: new best=882844d7b05aea3621b4fbae229a4686d370f13d26b8eacca4c57d7a227a9887 height=33 version=0x20000000 log2_work=13.087463 tx=34 date='2026-11-13T05:59:39Z' progress=1.000000 cache=0.3MiB(33txo)
+2026-12-07T20:49:33Z UpdateTip: new best=63954a5e16cfcd115f5e99e3f4dc3381b994fadb3e1c5f596e480c9a1d384a0c height=34 version=0x20000000 log2_work=13.129283 tx=35 date='2026-11-13T05:59:42Z' progress=1.000000 cache=0.3MiB(34txo)
+2026-12-07T20:49:33Z UpdateTip: new best=161eeeeafd9f04fa5fed254212a1cbc12c9078bf21cab86712af97188e69014f height=35 version=0x20000000 log2_work=13.169925 tx=36 date='2026-11-13T05:59:45Z' progress=1.000000 cache=0.3MiB(35txo)
+2026-12-07T20:49:33Z UpdateTip: new best=0722b9717fd03e3e12671584ce0793a2dcb2845599f024a182b1af8b3b7bf03b height=36 version=0x20000000 log2_work=13.209453 tx=37 date='2026-11-13T05:59:48Z' progress=1.000000 cache=0.3MiB(36txo)
+2026-12-07T20:49:33Z UpdateTip: new best=41d42c8138ce36139747345eef4af2e108ce280995c48a96edaf66253ba58c8d height=37 version=0x20000000 log2_work=13.247928 tx=38 date='2026-11-13T05:59:54Z' progress=1.000000 cache=0.3MiB(37txo)
+2026-12-07T20:49:33Z UpdateTip: new best=4d588e9f1319ab6866f5a2ff6e5386aefd2dee8ebc4e4adb74229ca8c3a4e4f7 height=38 version=0x20000000 log2_work=13.285402 tx=39 date='2026-11-13T05:59:55Z' progress=1.000000 cache=0.3MiB(38txo)
+2026-12-07T20:49:33Z UpdateTip: new best=7130af136691990d2f38ecfa6bb180d98ce7b3aaa1057a668e293459d86def6c height=39 version=0x20000000 log2_work=13.321928 tx=40 date='2026-11-13T05:59:57Z' progress=1.000000 cache=0.3MiB(39txo)
+2026-12-07T20:49:33Z UpdateTip: new best=f5e89034db5a4e5d620d3a46c350997c5520225250af97ab38efa42c5203d6bc height=40 version=0x20000000 log2_work=13.357552 tx=41 date='2026-11-13T05:59:58Z' progress=1.000000 cache=0.3MiB(40txo)
+2026-12-07T20:49:33Z UpdateTip: new best=af96de2ed6d81786b3fba0c6d3dfc2def4181c78b27687d9cf69df8689d55216 height=41 version=0x20000000 log2_work=13.392317 tx=42 date='2026-11-13T06:00:02Z' progress=1.000000 cache=0.3MiB(41txo)
+2026-12-07T20:49:34Z UpdateTip: new best=d467898e6998778395a94ec90e8cee5949b5d912cb85a7736c6ddddda35364d1 height=42 version=0x20000000 log2_work=13.426265 tx=43 date='2026-11-13T06:00:06Z' progress=1.000000 cache=0.3MiB(42txo)
+2026-12-07T20:49:34Z UpdateTip: new best=3dd52f90b6c80e9202f8df8263ae399e3120b5e1bf5fcb7dbbe2680e88e34be4 height=43 version=0x20000000 log2_work=13.459432 tx=44 date='2026-11-13T06:00:07Z' progress=1.000000 cache=0.3MiB(43txo)
+2026-12-07T20:49:34Z UpdateTip: new best=2d3bad7f4bbb0e78b5e23b05e747132724cc015e452c4688f75367a76cc49392 height=44 version=0x20000000 log2_work=13.491853 tx=45 date='2026-11-13T06:00:13Z' progress=1.000000 cache=0.3MiB(44txo)
+2026-12-07T20:49:34Z UpdateTip: new best=2f705918bd8d3d699e1a6f4efee25cf0ea653f6e34137729982978e06830374a height=45 version=0x20000000 log2_work=13.523562 tx=46 date='2026-11-13T06:00:19Z' progress=1.000000 cache=0.3MiB(45txo)
+2026-12-07T20:49:34Z UpdateTip: new best=a78a5ab9ae330bc7e7fdfe783302275782ab47bdcfd6475c94de258fa96c449d height=46 version=0x20000000 log2_work=13.554589 tx=47 date='2026-11-13T06:00:22Z' progress=1.000000 cache=0.3MiB(46txo)
+2026-12-07T20:49:34Z UpdateTip: new best=da9913e80e6a23c3c196f23c4e9413543654499efca9e3e5c76993f166fc66e6 height=47 version=0x20000000 log2_work=13.584963 tx=48 date='2026-11-13T06:00:24Z' progress=1.000000 cache=0.3MiB(47txo)
+2026-12-07T20:49:34Z UpdateTip: new best=07703d148d659c6d6658370a662f737510bc1737910736cac4e2792c3d409d18 height=48 version=0x20000000 log2_work=13.614710 tx=49 date='2026-11-13T06:00:29Z' progress=1.000000 cache=0.3MiB(48txo)
+2026-12-07T20:52:22Z Synchronizing blockheaders, height: 10000 (~84.40%)
+2026-12-07T20:52:22Z UpdateTip: new best=91fa14ad48aaa6e51aa1e10b54cd12f6a58c5cc7f7d1eebc0734ce13b6853d1f height=49 version=0x20000000 log2_work=13.643856 tx=50 date='2026-11-13T06:00:31Z' progress=1.000000 cache=0.3MiB(49txo)
+2026-12-07T20:52:22Z UpdateTip: new best=9713ebdb482497dba68f5be25290ba339b67d218387bb4a9098453b6a59fa07d height=50 version=0x20000000 log2_work=13.672425 tx=51 date='2026-11-13T06:00:31Z' progress=1.000000 cache=0.3MiB(50txo)
+2026-12-07T20:52:23Z UpdateTip: new best=29e39c3c61a6b4b9298829c71b8e70759225c04f4dfcc7fd15c80fe2db1d32f7 height=51 version=0x20000000 log2_work=13.700440 tx=52 date='2026-11-13T06:00:35Z' progress=1.000000 cache=0.3MiB(51txo)
+2026-12-07T20:52:23Z UpdateTip: new best=5bc4454da2463c1b6e04b785976a6f6548343e9966d18f15657dcc9dbbee3398 height=52 version=0x20000000 log2_work=13.727920 tx=53 date='2026-11-13T06:00:37Z' progress=1.000000 cache=0.3MiB(52txo)
+2026-12-07T20:52:23Z UpdateTip: new best=c8706c232bff88d864caf5ebcad1cc250dd5683e043c65745db54d2dd4f8a344 height=53 version=0x20000000 log2_work=13.754888 tx=54 date='2026-11-13T06:00:40Z' progress=1.000000 cache=0.3MiB(53txo)
+2026-12-07T20:52:23Z UpdateTip: new best=35fc8df6334d969ab8caf53faf947c3b9431120767f555e30fe1a8a9cdcfaa88 height=54 version=0x20000000 log2_work=13.781360 tx=55 date='2026-11-13T06:00:45Z' progress=1.000000 cache=0.3MiB(54txo)
+2026-12-07T20:52:23Z UpdateTip: new best=44c725866c28600a1e3c8254f115ca9db8488f96c5d676b84a853bf56b66c995 height=55 version=0x20000000 log2_work=13.807355 tx=56 date='2026-11-13T06:00:48Z' progress=1.000000 cache=0.3MiB(55txo)
+2026-12-07T20:52:23Z UpdateTip: new best=7d6b39b66ca400ee94ee80b48c237e8b84a9a7b0fa25622998c1f48f5787184c height=56 version=0x20000000 log2_work=13.832890 tx=57 date='2026-11-13T06:00:50Z' progress=1.000000 cache=0.3MiB(56txo)
+2026-12-07T20:52:23Z UpdateTip: new best=cb2c8d091481b5f1984c0aaf5bc78bfecc801af1e023de61733a0623c96bbb62 height=57 version=0x20000000 log2_work=13.857981 tx=58 date='2026-11-13T06:00:51Z' progress=1.000000 cache=0.3MiB(57txo)
+2026-12-07T20:52:23Z UpdateTip: new best=81ed00a53ed49a4532b12056e09f2d59e5e2b263d9e216f2c40e208edd59188b height=58 version=0x20000000 log2_work=13.882643 tx=59 date='2026-11-13T06:00:56Z' progress=1.000000 cache=0.3MiB(58txo)
+2026-12-07T20:52:24Z UpdateTip: new best=6957a928ece88722534d23fc6626d119ca78feca69811ab08f27fd5a56a76be1 height=59 version=0x20000000 log2_work=13.906891 tx=60 date='2026-11-13T06:00:58Z' progress=1.000000 cache=0.3MiB(59txo)
+2026-12-07T20:52:24Z UpdateTip: new best=e379ebf9b0bcf4fafbd055e3c3439bc42456bdef62dc6c1116a55272e7083af6 height=60 version=0x20000000 log2_work=13.930737 tx=61 date='2026-11-13T06:01:03Z' progress=1.000000 cache=0.3MiB(60txo)
+2026-12-07T20:52:24Z UpdateTip: new best=201662426d476c989de1ba4e25eb5b78f731888858001dfe66aa6008cecfa2d5 height=61 version=0x20000000 log2_work=13.954196 tx=62 date='2026-11-13T06:01:11Z' progress=1.000000 cache=0.3MiB(61txo)
+2026-12-07T20:52:24Z UpdateTip: new best=b57b7a348f81a92800c8733a81b57d4ce5c3b96130fb3e334b4befcb4688a511 height=62 version=0x20000000 log2_work=13.977280 tx=63 date='2026-11-13T06:01:15Z' progress=1.000000 cache=0.3MiB(62txo)
+2026-12-07T20:52:24Z UpdateTip: new best=731f826c1fe753bfae5f8845df34c00470bbfea05a9bcbbb2b6af68be0b93193 height=63 version=0x20000000 log2_work=14.000000 tx=64 date='2026-11-13T06:01:17Z' progress=1.000000 cache=0.3MiB(63txo)
+2026-12-07T20:52:24Z UpdateTip: new best=aab195d088df143d8f9e8450a03cc6c85b81742a2b48b008f22ec5e33e3bcbd0 height=64 version=0x20000000 log2_work=14.022368 tx=65 date='2026-11-13T06:01:20Z' progress=1.000000 cache=0.3MiB(64txo)
+2026-12-07T20:55:12Z Synchronizing blockheaders, height: 12000 (~87.04%)
+2026-12-07T20:55:12Z UpdateTip: new best=f8cf8017b2a6a5d190cc0a092703392cfe0523d05a2b92158850fc251f8911f1 height=65 version=0x20000000 log2_work=14.044394 tx=66 date='2026-11-13T06:01:21Z' progress=1.000000 cache=0.3MiB(65txo)
+2026-12-07T20:55:12Z UpdateTip: new best=23e427221d5a905eba9ddfc3dda64ac1b17e33b51ecf009405f7d8bd762f7afd height=66 version=0x20000000 log2_work=14.066089 tx=67 date='2026-11-13T06:01:26Z' progress=1.000000 cache=0.3MiB(66txo)
+2026-12-07T20:55:12Z UpdateTip: new best=50a78dc12fdab3f90e7ef98cb1ee8bcde7035c24eacc3091bbd03664d4567b84 height=67 version=0x20000000 log2_work=14.087463 tx=68 date='2026-11-13T06:01:26Z' progress=1.000000 cache=0.3MiB(67txo)
+2026-12-07T20:55:12Z UpdateTip: new best=0a6de1abe09e1e30f9ff5e96b8a264a30e2847094cde0bcccdb65abeec01cee8 height=68 version=0x20000000 log2_work=14.108524 tx=69 date='2026-11-13T06:01:27Z' progress=1.000000 cache=0.3MiB(68txo)
+2026-12-07T20:55:12Z UpdateTip: new best=49a63677f70e759f301661e9564811461b2d5342a89552b5f58e19bf534e507a height=69 version=0x20000000 log2_work=14.129283 tx=70 date='2026-11-13T06:01:33Z' progress=1.000000 cache=0.3MiB(69txo)
+2026-12-07T20:55:13Z UpdateTip: new best=d8881efa2b3e8c193ac4ef6e49f1e3ec809ae302231dda0d4bd3fc6cac61e603 height=70 version=0x20000000 log2_work=14.149747 tx=71 date='2026-11-13T06:01:37Z' progress=1.000000 cache=0.3MiB(70txo)
+2026-12-07T20:55:13Z UpdateTip: new best=9fc0ec693aa9cf88203a46bdab28556eea6c1c368fc330e1f108f75cd57b129a height=71 version=0x20000000 log2_work=14.169925 tx=72 date='2026-11-13T06:01:48Z' progress=1.000000 cache=0.3MiB(71txo)
+2026-12-07T20:55:13Z UpdateTip: new best=8545821ae21e20b0407ec73f9107cd438ddc2dc28c6fcc6a98ce764425c396d8 height=72 version=0x20000000 log2_work=14.189825 tx=73 date='2026-11-13T06:01:50Z' progress=1.000000 cache=0.3MiB(72txo)
+2026-12-07T20:55:13Z UpdateTip: new best=9b1a71f91187a0b3deb984db0159dc3a63bcf70e9e0a1c5d9664a1d63e3850a4 height=73 version=0x20000000 log2_work=14.209453 tx=74 date='2026-11-13T06:01:57Z' progress=1.000000 cache=0.3MiB(73txo)
+2026-12-07T20:55:13Z UpdateTip: new best=b655da9949c0fc2d09eeaa60a6f39915ff4c54da2451767f0ff6644ed0c34a9f height=74 version=0x20000000 log2_work=14.228819 tx=75 date='2026-11-13T06:01:58Z' progress=1.000000 cache=0.3MiB(74txo)
+2026-12-07T20:55:13Z UpdateTip: new best=733d9711ea17adf7428d06497063c758608b9a82859c265db3433908b347764a height=75 version=0x20000000 log2_work=14.247928 tx=76 date='2026-11-13T06:02:00Z' progress=1.000000 cache=0.3MiB(75txo)
+2026-12-07T20:55:13Z UpdateTip: new best=3462701296c009e40e6c4a1970fed8e0f363fd59db9ca3be3b572a281f2964cd height=76 version=0x20000000 log2_work=14.266787 tx=77 date='2026-11-13T06:02:02Z' progress=1.000000 cache=0.3MiB(76txo)
+2026-12-07T20:55:13Z UpdateTip: new best=76c069672c45dfc783a204607af558f8659e92fede27e7f797ff7a4c4299a482 height=77 version=0x20000000 log2_work=14.285402 tx=78 date='2026-11-13T06:02:03Z' progress=1.000000 cache=0.3MiB(77txo)
+2026-12-07T20:55:13Z UpdateTip: new best=960e5ea22cbb6cd9163f1f7ae1ef51bddab367838d9669b711cdd45c6ae183d2 height=78 version=0x20000000 log2_work=14.303781 tx=79 date='2026-11-13T06:02:04Z' progress=1.000000 cache=0.3MiB(78txo)
+2026-12-07T20:55:14Z UpdateTip: new best=fde0ea1b80cbd199aa2a9b6571098192f057038fd6d6b83e0d10400363b825c7 height=79 version=0x20000000 log2_work=14.321928 tx=80 date='2026-11-13T06:02:08Z' progress=1.000000 cache=0.3MiB(79txo)
+2026-12-07T20:55:14Z UpdateTip: new best=37025d8f8251f722242732141939bc683145710954a706ca455646d56eb42a4c height=80 version=0x20000000 log2_work=14.339850 tx=81 date='2026-11-13T06:02:09Z' progress=1.000000 cache=0.3MiB(80txo)
+2026-12-07T20:56:49Z mapport thread exit
+2026-12-07T20:56:49Z Shutdown: In progress...
+2026-12-07T20:56:49Z opencon thread exit
+2026-12-07T20:56:49Z addcon thread exit
+2026-12-07T20:56:49Z net thread exit

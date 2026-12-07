@@ -1,0 +1,111 @@
+--- run/n1/debug.log, from the start
+
+
+
+
+
+2026-12-07T20:01:39Z Qwencoin version v29.4.0 (release build)
+2026-12-07T20:01:39Z Using the 'qwen3.5-weights(hashformer;1way)' SHA256 implementation
+2026-12-07T20:01:39Z Using RdSeed as an additional entropy source
+2026-12-07T20:01:39Z Using RdRand as an additional entropy source
+2026-12-07T20:01:39Z Work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin: checksum 33a548a33925d201, genesis work 0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d
+2026-12-07T20:01:39Z Default data directory /home/runner/.qwencoin
+2026-12-07T20:01:39Z Using data directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-07T20:01:39Z Config file: /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/qwencoin.conf
+2026-12-07T20:01:39Z Config file arg: addnode="157.157.221.30:21561"
+2026-12-07T20:01:39Z Config file arg: bind="0.0.0.0"
+2026-12-07T20:01:39Z Config file arg: datacarriersize="100000"
+2026-12-07T20:01:39Z Config file arg: dbcache="256"
+2026-12-07T20:01:39Z Config file arg: dnsseed="0"
+2026-12-07T20:01:39Z Config file arg: fallbackfee="0.0001"
+2026-12-07T20:01:39Z Config file arg: keypool="5"
+2026-12-07T20:01:39Z Config file arg: listen="1"
+2026-12-07T20:01:39Z Config file arg: listenonion="0"
+2026-12-07T20:01:39Z Config file arg: maxconnections="64"
+2026-12-07T20:01:39Z Config file arg: maxmempool="128"
+2026-12-07T20:01:39Z Config file arg: maxtxfee="1"
+2026-12-07T20:01:39Z Config file arg: minrelaytxfee="0.00001"
+2026-12-07T20:01:39Z Config file arg: natpmp="1"
+2026-12-07T20:01:39Z Config file arg: par="1"
+2026-12-07T20:01:39Z Config file arg: port="8733"
+2026-12-07T20:01:39Z Config file arg: qwork="/home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin"
+2026-12-07T20:01:39Z Config file arg: rpcallowip="127.0.0.1"
+2026-12-07T20:01:39Z Config file arg: rpcbind="127.0.0.1"
+2026-12-07T20:01:39Z Config file arg: rpcport="8732"
+2026-12-07T20:01:39Z Config file arg: rpcthreads="16"
+2026-12-07T20:01:39Z Config file arg: rpcworkqueue="128"
+2026-12-07T20:01:39Z Config file arg: seednode="157.157.221.30:21561"
+2026-12-07T20:01:39Z Config file arg: server="1"
+2026-12-07T20:01:39Z Config file arg: txindex="1"
+2026-12-07T20:01:39Z Command-line arg: daemon=""
+2026-12-07T20:01:39Z Command-line arg: datadir="/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1"
+2026-12-07T20:01:39Z Using at most 64 automatic connections (65536 file descriptors available)
+2026-12-07T20:01:39Z scheduler thread start
+2026-12-07T20:01:39Z Binding RPC on address 127.0.0.1 port 8732
+2026-12-07T20:01:39Z Generated RPC authentication cookie /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/.cookie
+2026-12-07T20:01:39Z Permissions used for cookie: rw-------
+2026-12-07T20:01:39Z Using random cookie authentication.
+2026-12-07T20:01:39Z Starting HTTP server with 16 worker threads
+2026-12-07T20:01:39Z Using wallet directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-07T20:01:39Z init message: Verifying wallet(s)…
+2026-12-07T20:01:39Z Using /16 prefix for IP bucketing
+2026-12-07T20:01:39Z init message: Loading P2P addresses…
+2026-12-07T20:01:39Z Creating peers.dat because the file was not found ("/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/peers.dat")
+2026-12-07T20:01:39Z init message: Loading banlist…
+2026-12-07T20:01:39Z Recreating the banlist database
+2026-12-07T20:01:39Z SetNetworkActive: true
+2026-12-07T20:01:39Z /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fee_estimates.dat is not found. Continue anyway.
+2026-12-07T20:01:39Z Cache configuration:
+2026-12-07T20:01:39Z * Using 2.0 MiB for block index database
+2026-12-07T20:01:39Z * Using 32.0 MiB for transaction index database
+2026-12-07T20:01:39Z * Using 8.0 MiB for chain state database
+--- run/n1/debug.log
+2026-12-07T20:01:39Z opencon thread start
+2026-12-07T20:01:39Z Empty addrman, adding seednode (157.157.221.30:21561) to addrfetch
+2026-12-07T20:01:39Z init message: Done loading
+2026-12-07T20:01:39Z msghand thread start
+2026-12-07T20:01:40Z New manual v2 peer connected: version: 70016, blocks=17208, peer=0
+2026-12-07T20:01:41Z Using SQLite Version 3.45.1
+2026-12-07T20:01:41Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/ord
+2026-12-07T20:01:41Z init message: Loading wallet…
+2026-12-07T20:01:41Z [ord] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-07T20:01:41Z [ord] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-07T20:01:41Z [ord] Setting minversion to 169900
+2026-12-07T20:01:41Z [ord] Wallet completed loading in               2ms
+2026-12-07T20:01:41Z [ord] setKeyPool.size() = 0
+2026-12-07T20:01:41Z [ord] mapWallet.size() = 0
+2026-12-07T20:01:41Z [ord] m_address_book.size() = 0
+2026-12-07T20:01:41Z New addr-fetch v2 peer connected: version: 70016, blocks=17208, peer=1
+2026-12-07T20:01:41Z [ord] Setting spkMan to active: id = 06e1b36809ac03cc45602dfed5a76d040472f83e5dec9a91887b2f3c4d4aa02a, type = bech32m, internal = false
+2026-12-07T20:01:41Z [ord] Setting spkMan to active: id = ddd0c6a90fb4a88c6b2f7adc7cdc2ba4ee38ac8e05e259aa53b8df54cb84e6e1, type = bech32m, internal = true
+2026-12-07T20:01:41Z [ord] RescanFromTime: Rescanning last 1 blocks
+2026-12-07T20:01:41Z [ord] Rescan started from block 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5... (slow variant inspecting all blocks)
+2026-12-07T20:01:41Z [ord] Scanning current mempool transactions.
+2026-12-07T20:01:41Z [ord] Rescan completed in              19ms
+2026-12-07T20:01:42Z Using SQLite Version 3.45.1
+2026-12-07T20:01:42Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fun
+2026-12-07T20:01:42Z init message: Loading wallet…
+2026-12-07T20:01:42Z [fun] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-07T20:01:42Z [fun] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-07T20:01:42Z [fun] Setting minversion to 169900
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 70761e5d893e6b733e644fdadd5f7bd74ee7c21a23c06f8703d070056efd8807, type = legacy, internal = false
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 522bae3d9f29ae156470be82e13169da9fe6881f683e38ec3896e68cf0df87d9, type = p2sh-segwit, internal = false
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 182cf4deeed64df1135c9af0a24bda39e5cb8c7155c4529308433f06d2b18a14, type = bech32, internal = false
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 322105986c77106b22ad312359b38ba9f0972a388f00e6709986221e39d35a37, type = bech32m, internal = false
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 1aef8a7e4ac4d5e246d48696fbea8b80e73421882d5334f900001194f7f4be8e, type = legacy, internal = true
+2026-12-07T20:01:43Z [fun] Setting spkMan to active: id = 739fc42d496975fba227cc2983022b054c38b7a9cc3bbd2520e2c351e2faa1ea, type = p2sh-segwit, internal = true
+2026-12-07T20:01:44Z [fun] Setting spkMan to active: id = 538a5d104ba329eceacb4257e093aa91317c335cb88c16470d86bb50a2e5788e, type = bech32, internal = true
+2026-12-07T20:01:44Z [fun] Setting spkMan to active: id = adc0a4db03b7b297522d8efdc8a1d545f157d5335de567526d3fdfe48772c319, type = bech32m, internal = true
+2026-12-07T20:01:44Z [fun] Wallet completed loading in            1350ms
+2026-12-07T20:01:44Z [fun] setKeyPool.size() = 40
+2026-12-07T20:01:44Z [fun] mapWallet.size() = 0
+2026-12-07T20:01:44Z [fun] m_address_book.size() = 0
+--- run/n1/start.log
+Qwencoin starting
+--- run/agent1.log
+20:01:41 qwen-2fd8063f identity 2fd8063f09677f54ade487ed60749e99d771fed03d09e0118e548d42dd3cc2fa
+--- run/fun.log
+20:01:42 n1 fun: the site https://aichat.fyi/fun; limit 100,000,000 sats; 0.05 of one core
+--- run/ord1/server.log
+== ord server started 2026-12-07 20:01:40
+Listening on http://127.0.0.1:18081

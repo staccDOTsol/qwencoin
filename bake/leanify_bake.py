@@ -545,6 +545,12 @@ def build_leanify_marketing_top_bookend(
 | **Actions with the judgment attached** | Spending, custody signing, vote gossip, and game-theoretic position acts require a matching prior `derived` warrant in the same stream. The shard holds no keys; the node refuses to move without the warrant. |
 | **Insurance-grade split** | The proposer is an ordinary open-weights model and is not insurable. The checker is a compiled Lean 4 kernel, dual-oracled against pinned Lean `{LEAN_VERSION}` and `nanoda {NANODA_VERSION}`, replayable without the weights that guessed the term. **You insure the warrant, not the personality.** |
 
+**Beyond "Lean in models" (all 4 reasoning layers, [`spec/00`..`06`]({URL_QWENCOIN_GITHUB}/tree/main/leanify/spec)):**
+- **Construction:** prose is never a verdict; relied-upon sentences must match `canonical(type)` byte-for-byte on a resident SHA-256 verdict ledger, and `reject(rule, idx)` forces repair or withdrawal.
+- **Premise choice:** assumptions stay hash-pinned on `derived[S]` (`admitted[S]` is debt; dropping `S` breaks the trace); `select_axioms` tests consistency, charter coverage, and minimality, returning `no_pick` (intersection only) on ties.
+- **Problem framing & assumption checks:** acts require an explicit finite `Game G` (exact `Rat` payoffs, hidden info sets, off-path leaves, `(channel, collapse, intensity, enforceability)`). Assumptions about other actors or Nature are strategies inside `G`; changing payoffs or dropping branches breaks `SHA-256(encodeGame(G))`.
+- **Solution criteria:** compiled exact-rational `nash_step` (`BestReply(tau) < Dominant < PureNash < MixedNash(k)`) over `Hold` (`live`), `Endorse` (`closing`), and `Exercise` (`done`, only when exercise beats option value), plus custody (`BIP340` + `permitted(payload)`) and `valid_vote` gates.
+
 *The metric is fewer held claims. The demo is a model withdrawing a step it would have kept.*
 {LEANIFY_BOOKEND_TOP_END}"""
 

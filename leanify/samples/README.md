@@ -31,6 +31,15 @@ size_categories:
 - **Actions with the judgment attached:** spending, custody signing, consensus votes, and game-theoretic position acts fire only after a matching in-stream warrant.
 - **Insurance-grade split:** the base LLM is untrusted; the warrant is dual-oracled against pinned Lean `v4.36.0` and `nanoda_bin 0.4.17` and replayable without trusting the proposer.
 
+## Beyond "Lean in Models": How These Traces Check All 4 Reasoning Layers
+
+Leanify/1 is not just a math proof checker bolted onto prose. The 8 trace categories below explicitly test all four stages of agent reasoning ([full specs `00`..`06`](https://github.com/staccDOTsol/qwencoin/tree/main/leanify/spec)):
+
+1. **Reasoning construction (`reject_withdraw`, `derived_pure`, `search_exhausted`):** Free prose never earns self-trust. Every relied-upon sentence must match `canonical(type)` byte-for-byte (a 1-character edit fails `canonical_mismatch`), verdicts chain via resident SHA-256 (`E_0 -> E_1 -> E_2`), and kernel rejections force withdrawal rather than fluent continuation.
+2. **Premise & axiom selection (`derived_axioms`, `admitted_debt`, `axiom_selection`):** Assumptions enter as hashed packages `S`. `admitted[S]` is debt, `derived[S]` refuses to drop `S` later (`dropped_axioms`), and `select_axioms` tests candidate premise sets for fuel-bounded consistency, charter coverage, and minimality, returning `no_pick` (intersection only) when candidates tie with no pinned preference.
+3. **Problem framing & judging assumptions (`positions_transport`):** Strategic problems must be framed as an explicit finite `Game G` (exact `Rat` payoffs, hidden info sets, off-path leaves, `(channel, collapse, intensity, enforceability)`). An assumption about another actor or Nature is a strategy inside `G`; changing payoffs, dropping branches, conflating `queued`/`inscribed` or `mempool`/`spent`, or hiding clearnet transport (`unspecified != tor`) invalidates the trace.
+4. **Criteria for appropriate solutions (`warrant_gate`, `positions_transport`):** No preferred utility lives in the weights. Acts must pass compiled exact-rational `nash_step` (`BestReply(tau) < Dominant < PureNash < MixedNash(k)`) over `Hold` (`live`, normal), `Endorse` (`closing`), or `Exercise` (`done`, only when execution beats option value), and custody/vote gates (`BIP340` + `permitted(payload)` + `valid_vote`) refuse to fire without a matching in-stream warrant.
+
 ---
 
 ## Dataset Contents (`samples.jsonl`)

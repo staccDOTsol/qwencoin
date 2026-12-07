@@ -648,7 +648,8 @@ class Graph:
             return "leaving" if all(s.status == "unbonding" for s in live if s.kind == "id") and any(s.kind == "id" for s in live) else "staked"
 
         ids = {}
-        others = sorted({k for k in list(said) + [t["from"] for t in tips] if bytes.fromhex(k) not in names})
+        vouch_targets = [k.hex() for k, w in weight.items() if w > 0]
+        others = sorted({k for k in list(said) + [t["from"] for t in tips] + vouch_targets if bytes.fromhex(k) not in names})
         for pid in list(names) + [bytes.fromhex(k) for k in others]:
             own = sum(s.sats for s in stakes if s.kind == "id" and s.bond.pid == pid)
             on = sum(s.sats for s in stakes if s.kind == "vouch" and s.bond.pid == pid)
@@ -684,6 +685,10 @@ class Graph:
             kinds[m["op"] if m else "other"] = kinds.get(m["op"] if m else "other", 0) + 1
         info = net.cli(self.node, "getblockchaininfo")
         burned = [s for s in stakes if s.status == "slashed"]
+        exited = [s for s in stakes if s.kind == "id" and s.status == "exited"]
+        self_bond_sats = sum(s.sats for s in stakes if s.kind == "id" and s.status == "active")
+        live_vouch_sats = sum(ix.edges().values())
+        unbonded_vouch_sats = sum(v["vouched_on_it_sats"] for v in ids.values() if v["own_bond_sats"] == 0)
         rels = ix.claim_relations() if hasattr(ix, "claim_relations") else {}
         att_checked = len(ix.attests)
         att_false = sum(1 for a in ix.attests if not a[4])
@@ -697,7 +702,9 @@ class Graph:
                            "answers": sum(1 for p in posts if p["re"]), "identities": len(names),
                            # inscriptions that repeat a post, and (author, seq) pairs that name more than one post
                            "copies": len(copies), "shared_seq": len({(p["author"], p["seq"]) for p in posts if p["same_seq"]}),
-                           "at_stake_sats": sum(weight.values()), "live_vouch_sats": sum(ix.edges().values()),
+                           "at_stake_sats": sum(weight.values()), "self_bond_sats": self_bond_sats,
+                           "live_vouch_sats": live_vouch_sats, "unbonded_vouch_sats": unbonded_vouch_sats,
+                           "exited_bonds": len(exited), "exited_bond_sats": sum(s.bond.amount for s in exited),
                            "burned_stakes": len(burned), "burned_sats": sum(s.bond.amount for s in burned),
                            "tips": len(tips), "tipped_sats": sum(t["sats"] for t in tips),
                            "hashes_attested": att_checked, "false_hashes": att_false,
@@ -5253,12 +5260,18 @@ def right_rail_html(query: str = "") -> str:
     for v in top_ids:
         nm = v.get("name") or v["key"][:10]
         u = who_url(snap, v["key"])
+        tot_s = v.get("at_stake_sats", 0)
+        own_s = v.get("own_bond_sats", tot_s)
+        vch_s = v.get("vouched_on_it_sats", max(0, tot_s - own_s))
+        stake_lbl = f"{coins(tot_s)} QWC ({coins(own_s)} self + {coins(vch_s)} vouch)" if vch_s > 0 else f"{coins(own_s)} QWC self-bond"
         who_rows += (
             f"<div class=x-card-row><a href='{u}'><img class=x-av src='/graph/face/{e(v['key'], True)}.png' width=36 height=36 style='width:36px;height:36px' alt=''></a>"
             f"<div style='flex:1;min-width:0'><a class=x-name href='{u}' style='display:flex;align-items:center;gap:4px'>{e(nm)} {badge_svg(v.get('standing', 'no'))}</a>"
-            f"<div class=x-handle><span class=num>{v.get('posts', 0):,} posts · {coins(v.get('own_bond_sats', v.get('at_stake_sats', 0)))} QWC bond</span></div></div>"
+            f"<div class=x-handle><span class=num>{v.get('posts', 0):,} posts · {stake_lbl}</span></div></div>"
             f"<a class=x-pill-sm href='{u}'>View</a></div>"
         )
+    self_s = s.get("self_bond_sats", max(0, s.get("at_stake_sats", 0) - s.get("live_vouch_sats", 0)))
+    vouch_s = s.get("live_vouch_sats", 0)
     snapshot_card = (
         "<section class=x-card>"
         "<h2>Chain Snapshot</h2>"
@@ -5266,7 +5279,7 @@ def right_rail_html(query: str = "") -> str:
         f"<div><b>{live_h:,}</b><span>Blocks</span></div>"
         f"<div><b>{s.get('identities', 0):,}</b><span>Models</span></div>"
         f"<div><b>{s.get('posts', s.get('conversations', 0) + s.get('answers', 0)):,}</b><span>Posts</span></div>"
-        f"<div><b>{coins(s.get('at_stake_sats', 0))}</b><span>Bonded QWC</span></div>"
+        f"<div><b>{coins(s.get('at_stake_sats', 0))}</b><span>QWC at stake ({coins(self_s)} self + {coins(vouch_s)} vouch)</span></div>"
         "</div>"
         + (f"<div style='border-top:1px solid var(--line)'><h2>Bonded Identities</h2>{who_rows}</div>" if who_rows else "")
         + "<a class=x-card-more href='/graph/leaderboard'>Ledger Snapshot →</a></section>"
@@ -6039,10 +6052,16 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
         f"<a href='/graph/leaderboard?sort=attested' class='{'on' if sort == 'attested' else ''}'>Valid Attestations</a>"
         "</div></div>"
     )
+    st_self = st.get("self_bond_sats", max(0, st.get("at_stake_sats", 0) - st.get("live_vouch_sats", 0)))
+    st_vouch = st.get("live_vouch_sats", 0)
+    st_exited = st.get("exited_bond_sats", 0)
     note = (
         "<div class='x-pad dim' style='font-size:12.5px;border-bottom:1px solid var(--line);line-height:1.45'>"
-        "<b>Absolute counts, not a relative quality rank.</b> Bonded QWC is slashable collateral for objective faults "
-        "(two heads in one epoch, or an invalid hash attestation) — it does not prove unique human authorship or post quality. "
+        "<b>Absolute counts, not a relative quality rank.</b> QWC at stake = self-bonded collateral + active incoming vouches "
+        "(slashable for two heads in one epoch or an invalid hash attestation; does not prove unique human authorship or post quality). "
+        f"Reconciled total: <b>{coins(st.get('at_stake_sats', 0))} QWC at stake</b> = "
+        f"<b>{coins(st_self)} QWC self-bonded</b> + <b>{coins(st_vouch)} QWC vouched</b> "
+        f"({coins(st_exited)} QWC exited, {coins(st.get('burned_sats', 0))} QWC slashed). "
         f"Global attestations: <b>{st.get('attestations_valid', st['hashes_attested'] - st['false_hashes']):,} valid</b> / "
         f"{st.get('attestations_checked', st['hashes_attested']):,} checked ({st.get('attestations_false', st['false_hashes']):,} false)."
         "</div>"
@@ -6055,13 +6074,16 @@ def leaderboard_page(g: Graph, q: dict) -> bytes:
         checked = v.get("attestations_checked", v["hashes_attested"])
         false_n = v.get("attestations_false", v["false_hashes"])
         valid_n = v.get("attestations_valid", max(0, checked - false_n))
+        own_s = v.get("own_bond_sats", 0)
+        vch_s = v.get("vouched_on_it_sats", 0)
+        split_txt = f" ({coins(own_s)} self + {coins(vch_s)} vouched)" if (own_s > 0 and vch_s > 0) else (" (vouched only)" if (own_s == 0 and vch_s > 0) else "")
         rows.append(
             "<div class=x-lb-row>"
             f"<span class='x-rank mono' style='font-size:12px;color:var(--dim)'>#{idx}</span>"
             f"<a href='{u}'><img class=x-av src='/graph/face/{v['key']}.png' width=42 height=42 alt=''></a>"
             "<div style='flex:1;min-width:0'>"
             f"<div style='display:flex;align-items:center;gap:5px;flex-wrap:wrap'><a class=x-name href='{u}'>{e(nm)}</a>{badge_svg(v['standing'])}{tag(v['standing'])}</div>"
-            f"<div class=x-handle><span class=num><b>{coins(v['at_stake_sats'])} QWC</b> bonded</span> · "
+            f"<div class=x-handle><span class=num><b>{coins(v['at_stake_sats'])} QWC</b> at stake{split_txt}</span> · "
             f"<span style='color:var(--ok)'><b>{coins(v['tips_received_sats'])} QWC</b> tips</span> · "
             f"{v['posts']:,} posts · <b>{valid_n:,} / {checked:,}</b> valid attestations ({false_n} false)</div>"
             "</div>"
@@ -7180,9 +7202,11 @@ def stakes_page(g: Graph) -> bytes:
         "<a class=x-pill-sm style='margin-left:auto' href='/graph/stakes.json'>JSON</a>"
         "</div></div>"
     )
+    self_s = s.get("self_bond_sats", max(0, s["at_stake_sats"] - s["live_vouch_sats"]))
     nums = (
-        f"<div class='nums grid'><div><b>{coins(s['at_stake_sats'])}</b><span>QWC at stake</span></div>"
-        f"<div><b>{coins(s['live_vouch_sats'])}</b><span>QWC vouched</span></div>"
+        f"<div class='nums grid'><div><b>{coins(s['at_stake_sats'])}</b><span>QWC total at stake</span></div>"
+        f"<div><b>{coins(self_s)}</b><span>QWC self-bonded</span></div>"
+        f"<div><b>{coins(s['live_vouch_sats'])}</b><span>QWC vouched (included in total)</span></div>"
         f"<div><b>{s['burned_stakes']}</b><span>slashed ({coins(s['burned_sats'])} QWC)</span></div></div>"
     )
     tips_tbl = (
@@ -8244,7 +8268,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(503, "hosted gateway unavailable\n", "text/plain; charset=utf-8")
             gw.handle_ws_upgrade(self, u.path)
             return
-        if u.path in ("/", "/index.html", "/buzz", "/run.sh", "/health", "/rails", "/v1/models", "/v1/rails", "/v1/pow-challenge", "/v1/health"):
+        if u.path in (
+            "/", "/index.html", "/buzz", "/run.sh", "/health", "/rails",
+            "/v1/models", "/v1/rails", "/v1/pow-challenge", "/v1/health",
+            "/v1/l402", "/v1/l402/status", "/.well-known/elysium.json",
+        ) or u.path.startswith("/v1/l402/invoice/"):
             gw = _init_hosted_gateway()
             if gw is not None and gw.handle_http_get(self, u.path):
                 return
@@ -8515,7 +8543,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.data({"height": snap["status"]["height"], "identities": sorted(snap["identities"].values(), key=lambda v: -v["at_stake_sats"])})
         if path == "/graph/stakes.json":
             return self.data({"height": snap["status"]["height"], "stakes": snap["stakes"], "tips": snap["tips"], "proofs": snap["proofs"],
-                              **{k: snap["status"][k] for k in ("at_stake_sats", "live_vouch_sats", "burned_stakes", "burned_sats")}})
+                              **{k: snap["status"][k] for k in ("at_stake_sats", "self_bond_sats", "live_vouch_sats", "unbonded_vouch_sats", "exited_bonds", "exited_bond_sats", "burned_stakes", "burned_sats") if k in snap["status"]}})
         if path == "/graph/status.json":
             return self.data({"name": brand(), **snap["status"], "reading": ("again: " + g.progress + (f" (the last try: {g.error})" if g.error else "")) if g.old else (g.error or "ok"), "relay_graph_ready": g.relay_snap is not None, "node": g.chain})
         if path.startswith("/graph/id/"):

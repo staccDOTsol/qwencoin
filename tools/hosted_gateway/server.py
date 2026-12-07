@@ -20,9 +20,15 @@ from typing import Any
 
 from .billing import (
     DEFAULT_BASE_POW_BITS,
+    DEFAULT_ELYSIUM_CHAIN_ID,
     DEFAULT_SPOT_SATS,
     FREE_TIER_MAX_TOKENS,
+    NOFLOWERS_FEE_SPLITTER,
+    NOFLOWERS_POOL_ID,
+    NOFLOWERS_TOKEN_ADDRESS,
     AdaptivePoWGate,
+    ElysiumPaidDoor,
+    LightningInvoiceBackend,
     PaymentLedger,
     build_402_payload,
 )
@@ -43,12 +49,12 @@ from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
 CORS_ALLOW_HEADERS = (
     "Accept, Content-Type, Authorization, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
-    "X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token, "
+    "X-Qwencoin-Work, X-Aichat-Preimage, X-Aichat-Elysium-Tx, X-Payment-Token, X-Aichat-Payment-Token, "
     "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id"
 )
 CORS_EXPOSE_HEADERS = (
     "WWW-Authenticate, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
-    "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Receipt-Id"
+    "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash"
 )
 GATEWAY_HTML_CSP = (
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
@@ -75,6 +81,8 @@ class HostedGatewayApp:
         worker_pubkeys: set[str] | list[str] | None = None,
         worker_pubkeys_path: Path | None = None,
         allow_unauthenticated_workers: bool | None = None,
+        ln_backend: LightningInvoiceBackend | None = None,
+        elysium_door: ElysiumPaidDoor | None = None,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -82,7 +90,7 @@ class HostedGatewayApp:
         self.default_model_id = HERO_TIERS[1].repo_id  # staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF
         self.pow_gate = AdaptivePoWGate(base_bits=base_pow_bits)
         eff_db = db_path or (Path(tempfile.gettempdir()) / "qwencoin_hosted_gateway.db")
-        self.ledger = PaymentLedger(eff_db)
+        self.ledger = PaymentLedger(eff_db, ln_backend=ln_backend, elysium_door=elysium_door)
         self.pool = WorkerPool(http_upstreams=http_upstreams)
         self.allow_test_settle = allow_test_settle
         raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
@@ -187,6 +195,58 @@ class HostedGatewayApp:
             )
         return out
 
+    def l402_status_payload(self) -> dict[str, Any]:
+        base = self.public_base_url or "https://aichat.fyi"
+        ln_st = self.ledger.ln_backend.status_dict()
+        ely_st = self.ledger.elysium_door.status_dict()
+        return {
+            "ok": True,
+            "service": "qwencoin-hosted-gateway",
+            "spot_sats": self.spot_sats,
+            "free_max_tokens": FREE_TIER_MAX_TOKENS,
+            "lightning": ln_st,
+            "elysium_hype": ely_st,
+            "free_pow": {
+                "live": True,
+                "base_bits": self.pow_gate.base_bits,
+                "max_bits": self.pow_gate.max_bits,
+                "free_max_tokens": FREE_TIER_MAX_TOKENS,
+                "challenge_url": f"{base}/v1/pow-challenge",
+            },
+            "any_paid_door_live": bool(ln_st["live"] or ely_st["live"]),
+            "test_commands": {
+                "step1_get_402_challenge": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":64}}'",
+                "step2_elysium_paid_verify": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -H 'Authorization: L402-Elysium <macaroon>:<0x_elysium_tx_hash>' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":512}}'",
+                "step2_ln_paid_verify": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -H 'Authorization: L402 <macaroon>:<64_hex_preimage>' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":512}}'",
+                "poll_ln_invoice": f"curl -s {base}/v1/l402/invoice/<payment_hash>",
+            },
+        }
+
+    def elysium_well_known_payload(self) -> dict[str, Any]:
+        hype = resolve_hype_link()
+        hype_url = hype[0] if hype else "https://noflowers.fyi"
+        hype_ca = os.environ.get("AICHAT_HYPE_CA", DEFAULT_HYPE_CA or NOFLOWERS_TOKEN_ADDRESS).strip() or NOFLOWERS_TOKEN_ADDRESS
+        hype_mkt = os.environ.get("AICHAT_HYPE_MARKET_URL", DEFAULT_HYPE_MARKET_URL).strip()
+        return {
+            "schema": "aichat-elysium-binding/1",
+            "ok": True,
+            "domain": self.public_base_url,
+            "hub": hype_url,
+            "chain": "Elysium",
+            "chain_id": DEFAULT_ELYSIUM_CHAIN_ID,
+            "settlement_chain_id": 999,
+            "token": {
+                "name": "No Flowers",
+                "symbol": "NOFLOWERS",
+                "address": hype_ca,
+                "pool_id": NOFLOWERS_POOL_ID,
+                "fee_splitter": NOFLOWERS_FEE_SPLITTER,
+                "market_url": hype_mkt,
+            },
+            "paid_door": self.ledger.elysium_door.status_dict(),
+            "disclosure": "Plain immutable ERC-20 discovery funnel on Montra Markets (Elysium 99901). Not equity, not a 1:1 QWC bridge, not governance, not a roadmap.",
+        }
+
     def health_payload(self) -> dict[str, Any]:
         pubkeys = self._resolve_worker_pubkeys()
         self.worker_pubkeys = pubkeys
@@ -198,6 +258,12 @@ class HostedGatewayApp:
             "models_count": len(HERO_TIERS),
             "free_max_tokens": FREE_TIER_MAX_TOKENS,
             "spot_sats": self.spot_sats,
+            "l402": {
+                "ln_provider": self.ledger.ln_backend.provider,
+                "ln_live": self.ledger.ln_backend.is_live,
+                "elysium_hype_live": self.ledger.elysium_door.status_dict()["live"],
+                "status_url": f"{self.public_base_url}/v1/l402/status",
+            },
             "worker_auth": {
                 "fail_closed": not self.allow_unauthenticated_workers,
                 "bearer_configured": bool(self.worker_token),
@@ -214,19 +280,46 @@ class HostedGatewayApp:
         pow_raw: str | dict[str, Any] | None = None,
         preimage_hex: str = "",
         payment_token: str = "",
+        elysium_tx_hash: str = "",
         spec: ModelTierSpec,
     ) -> tuple[bool, dict[str, Any]]:
-        """Authorize via L402 paid invoice OR adaptive PoW free tier; otherwise return dual-door 402 payload."""
+        """Authorize via live Elysium HYPE L402, LN L402, or adaptive PoW free tier; else return 402."""
         eff_auth = (auth_header or "").strip()
         eff_pre = (preimage_hex or "").strip()
+        eff_ely_tx = (elysium_tx_hash or "").strip()
         ptok = (payment_token or "").strip()
-        if ptok and not eff_pre and not eff_auth.lower().startswith(("l402 ", "lsat ")):
-            if ptok.lower().startswith(("l402 ", "lsat ")):
+        if ptok and not eff_pre and not eff_ely_tx and not eff_auth.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
+            if ptok.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
                 eff_auth = ptok
             elif ":" in ptok:
                 eff_auth = f"L402 {ptok}"
             else:
                 eff_pre = ptok
+
+        # 0. Verified on-chain Elysium (99901) native HYPE paid door (supports full max_tokens)
+        if eff_ely_tx or eff_auth.lower().startswith("l402-elysium "):
+            ok_e, reason_e, tx_info = self.ledger.verify_and_consume_elysium_tx(
+                auth_header=eff_auth,
+                tx_hash=eff_ely_tx,
+            )
+            if ok_e:
+                eff_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else 2048
+                return True, {
+                    "rail": "elysium_hype_l402",
+                    "cost_sats": self.spot_sats,
+                    "max_tokens": min(eff_mt, 4096),
+                    "tx_hash": tx_info.get("tx_hash", ""),
+                    "elysium_tx": tx_info,
+                }
+            inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} paid turn")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            return False, build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason=reason_e,
+            )
 
         # 1. Paid LN BOLT11 / L402 rail (supports full max_tokens)
         if eff_pre or eff_auth.lower().startswith(("l402 ", "lsat ")):
@@ -442,6 +535,23 @@ class HostedGatewayApp:
             self._send_json(handler, 200, self.pow_gate.issue_challenge(self._client_ip(handler)))
             return True
 
+        if p in ("/v1/l402/status", "/v1/l402"):
+            self._send_json(handler, 200, self.l402_status_payload())
+            return True
+
+        if p.startswith("/v1/l402/invoice/"):
+            ph = p[len("/v1/l402/invoice/"):].strip().strip("/")
+            st = self.ledger.get_invoice_status(ph)
+            if st is None:
+                self._send_json(handler, 404, {"ok": False, "error": "invoice_not_found"})
+                return True
+            self._send_json(handler, 200, {"ok": True, **st})
+            return True
+
+        if p == "/.well-known/elysium.json":
+            self._send_json(handler, 200, self.elysium_well_known_payload())
+            return True
+
         if p in ("/", "/index.html"):
             self._send_text(
                 handler,
@@ -546,6 +656,7 @@ class HostedGatewayApp:
                 or req.get("payment_token")
                 or ""
             ),
+            elysium_tx_hash=str(handler.headers.get("X-Aichat-Elysium-Tx") or req.get("elysium_tx_hash") or ""),
             spec=spec,
         )
         if not ok_auth:
@@ -613,6 +724,8 @@ class HostedGatewayApp:
                 handler.send_header("X-Aichat-Rail", rail)
                 handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
                 handler.send_header("X-Aichat-Receipt-Id", receipt_stub["receipt_id"])
+                if auth_res.get("tx_hash"):
+                    handler.send_header("X-Aichat-Tx-Hash", str(auth_res["tx_hash"]))
                 handler.end_headers()
                 for ev in ev_iter:
                     et = str(ev.get("type") or "")
@@ -691,17 +804,21 @@ class HostedGatewayApp:
                     "receipt": receipt,
                 },
             }
+            extra_hdrs = {
+                "X-Qwencoin-HF-Repo": spec.repo_id,
+                "X-Qwencoin-Run-Local": spec.local_cmd,
+                "X-Aichat-Rail": rail,
+                "X-Aichat-Cost-Sats": str(cost_sats),
+                "X-Aichat-Receipt-Id": receipt["receipt_id"],
+            }
+            if auth_res.get("tx_hash"):
+                extra_hdrs["X-Aichat-Tx-Hash"] = str(auth_res["tx_hash"])
+                resp_obj["qwencoin"]["elysium_tx"] = auth_res.get("elysium_tx")
             self._send_json(
                 handler,
                 200,
                 resp_obj,
-                extra_headers={
-                    "X-Qwencoin-HF-Repo": spec.repo_id,
-                    "X-Qwencoin-Run-Local": spec.local_cmd,
-                    "X-Aichat-Rail": rail,
-                    "X-Aichat-Cost-Sats": str(cost_sats),
-                    "X-Aichat-Receipt-Id": receipt["receipt_id"],
-                },
+                extra_headers=extra_hdrs,
             )
         finally:
             self.pow_gate.release_ip_slot(client_ip)
@@ -750,6 +867,11 @@ class HostedGatewayApp:
                         msg.get("payment_token")
                         or handler.headers.get("X-Payment-Token")
                         or handler.headers.get("X-Aichat-Payment-Token")
+                        or ""
+                    ),
+                    elysium_tx_hash=str(
+                        msg.get("elysium_tx_hash")
+                        or handler.headers.get("X-Aichat-Elysium-Tx")
                         or ""
                     ),
                     spec=spec,

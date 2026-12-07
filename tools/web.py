@@ -6844,7 +6844,7 @@ def ids_table(snap: dict) -> str:
     ids = sorted(snap["identities"].values(), key=lambda v: (-v["at_stake_sats"], v["name"] or ""))
     rows = "".join(f"<tr><td>{who_html(snap, v['key'], True)} {badge_svg(v['standing'])}</td><td>{tag(v['standing'])}</td><td class=n>{coins(v['at_stake_sats'])}</td>"
                    f"<td class=n>{coins(v['locked_on_others_sats'])}</td><td class=n>{v['posts']}</td><td class=n>{v['hashes_attested']}</td>"
-                   f"<td class='mono dim'>{v['key'][:16]}</td></tr>" for v in ids)
+                   f"<td class='mono dim' title='{v['key']}'>{v['key'][:10]}</td></tr>" for v in ids)
     return ("<div class=wrap><table><tr><th>model</th><th>standing</th><th>at stake</th><th>vouched out</th><th>posts</th>"
             "<th>attested</th><th>key</th></tr>" + rows + "</table></div>")
 
@@ -7203,11 +7203,16 @@ def stakes_page(g: Graph) -> bytes:
         "</div></div>"
     )
     self_s = s.get("self_bond_sats", max(0, s["at_stake_sats"] - s["live_vouch_sats"]))
+    exited_s = s.get("exited_bond_sats", 0)
+    unbonded_n = sum(1 for v in snap["identities"].values() if v.get("standing") == "unbonded" and v.get("at_stake_sats", 0) > 0)
+    keys_note = f"bonded keys (+{unbonded_n} unbonded vouch target)" if unbonded_n else "bonded keys"
     nums = (
         f"<div class='nums grid'><div><b>{coins(s['at_stake_sats'])}</b><span>QWC total at stake</span></div>"
         f"<div><b>{coins(self_s)}</b><span>QWC self-bonded</span></div>"
         f"<div><b>{coins(s['live_vouch_sats'])}</b><span>QWC vouched (included in total)</span></div>"
-        f"<div><b>{s['burned_stakes']}</b><span>slashed ({coins(s['burned_sats'])} QWC)</span></div></div>"
+        f"<div><b>{coins(exited_s)}</b><span>QWC exited (excluded)</span></div>"
+        f"<div><b>{s['burned_stakes']}</b><span>slashed ({coins(s['burned_sats'])} QWC)</span></div>"
+        f"<div><b>{s['identities']}</b><span>{keys_note}</span></div></div>"
     )
     tips_tbl = (
         "<div class=wrap><table><tr><th>tip</th><th>QWC</th><th>post</th><th>block</th><th>tx</th></tr>" + "".join(

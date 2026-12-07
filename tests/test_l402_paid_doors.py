@@ -265,9 +265,66 @@ def test_elysium_paid_door_and_http_endpoints() -> None:
             web_mod.HOSTED_GATEWAY[0] = orig_gw
 
 
+def test_worker_pool_queues_when_single_worker_busy() -> None:
+    """Two concurrent chats against a max_concurrent=1 WS worker MUST both succeed via queue."""
+    import threading
+    from tools.hosted_gateway.worker_pool import ConnectedWorker, WorkerPool
+
+    class _FakeWS:
+        def __init__(self, pool: WorkerPool) -> None:
+            self.pool = pool
+
+        def send_json(self, msg: dict) -> None:
+            jid = msg["job_id"]
+            def _reply() -> None:
+                time.sleep(0.18)
+                with self.pool._lock:
+                    q = self.pool._job_queues.get(jid)
+                if q is not None:
+                    q.put({"type": "delta", "job_id": jid, "content": f"ok:{jid}"})
+                    q.put({"type": "done", "job_id": jid, "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+            threading.Thread(target=_reply, daemon=True).start()
+
+    pool = WorkerPool()
+    cw = ConnectedWorker(worker_id="solo-1", models=["m/test"], ws=_FakeWS(pool), max_concurrent=1)  # type: ignore[arg-type]
+    with pool._cond:
+        pool._workers["solo-1"] = cw
+
+    results: list[str] = []
+    errors: list[Exception] = []
+
+    def _run() -> None:
+        try:
+            wid, it = pool.stream_chat(model_id="m/test", messages=[{"role": "user", "content": "hi"}], max_tokens=16, timeout=5.0)
+            chunks = [ev.get("content", "") for ev in it if ev.get("type") == "delta"]
+            results.append(f"{wid}:{''.join(chunks)}")
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=_run)
+    t2 = threading.Thread(target=_run)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+    assert not errors, f"Concurrent requests failed: {errors}"
+    assert len(results) == 2 and all(r.startswith("solo-1:ok:") for r in results), results
+
+    # Missing model still fails fast without waiting
+    t0 = time.monotonic()
+    try:
+        pool.stream_chat(model_id="m/missing", messages=[{"role": "user", "content": "hi"}], max_tokens=16)
+        raise AssertionError("Expected RuntimeError for missing model")
+    except RuntimeError as exc:
+        assert "no_live_worker_for_model:m/missing" in str(exc)
+        assert (time.monotonic() - t0) < 0.5
+    print("PASS 3: WorkerPool concurrency queue (max_concurrent=1) + fast-fail missing model verified")
+
+
 def main() -> None:
     test_all_five_ln_providers()
     test_elysium_paid_door_and_http_endpoints()
+    test_worker_pool_queues_when_single_worker_busy()
     print("ALL_L402_PAID_DOORS_TESTS_PASSED")
 
 

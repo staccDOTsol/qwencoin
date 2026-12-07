@@ -34,6 +34,7 @@ class WorkerPool:
 
     def __init__(self, *, http_upstreams: dict[str, str] | None = None) -> None:
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._workers: dict[str, ConnectedWorker] = {}
         self._job_queues: dict[str, queue.Queue[dict[str, Any]]] = {}
         self._job_worker: dict[str, ConnectedWorker] = {}
@@ -106,8 +107,9 @@ class WorkerPool:
                 max_concurrent=max_conc,
                 metadata=reg.get("meta") if isinstance(reg.get("meta"), dict) else {},
             )
-            with self._lock:
+            with self._cond:
                 self._workers[worker_id] = cw
+                self._cond.notify_all()
             try:
                 ws.sock.settimeout(90.0)
             except OSError:
@@ -134,7 +136,7 @@ class WorkerPool:
             pass
         finally:
             if worker_id and cw is not None:
-                with self._lock:
+                with self._cond:
                     if self._workers.get(worker_id) is cw:
                         self._workers.pop(worker_id, None)
                     for jid, owner in list(self._job_worker.items()):
@@ -142,23 +144,31 @@ class WorkerPool:
                             q = self._job_queues.get(jid)
                             if q is not None:
                                 q.put({"type": "error", "job_id": jid, "error": "worker_disconnected"})
+                    self._cond.notify_all()
             ws.close()
 
-    def _pick_ws_worker(self, model_id: str) -> ConnectedWorker | None:
+    def _pick_ws_worker(self, model_id: str, *, queue_wait_s: float = 25.0) -> ConnectedWorker | None:
         low = model_id.lower()
-        with self._lock:
-            cands = [
-                w
-                for w in self._workers.values()
-                if w.active_jobs < w.max_concurrent
-                and ("*" in w.models or any(m.lower() == low for m in w.models))
-            ]
-            if not cands:
-                return None
-            cands.sort(key=lambda w: (w.active_jobs, w.last_seen))
-            chosen = cands[0]
-            chosen.active_jobs += 1
-            return chosen
+        deadline = time.monotonic() + max(0.0, float(queue_wait_s))
+        with self._cond:
+            while True:
+                matching = [
+                    w
+                    for w in self._workers.values()
+                    if "*" in w.models or any(m.lower() == low for m in w.models)
+                ]
+                if not matching:
+                    return None
+                cands = [w for w in matching if w.active_jobs < w.max_concurrent]
+                if cands:
+                    cands.sort(key=lambda w: (w.active_jobs, w.last_seen))
+                    chosen = cands[0]
+                    chosen.active_jobs += 1
+                    return chosen
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise RuntimeError(f"worker_busy_timeout:{model_id}")
+                self._cond.wait(timeout=min(1.0, rem))
 
     def stream_chat(
         self,
@@ -216,11 +226,12 @@ class WorkerPool:
                 except (WebSocketClosed, OSError) as exc:
                     yield {"type": "error", "error": f"worker_closed: {exc}"}
                 finally:
-                    with self._lock:
+                    with self._cond:
                         self._job_queues.pop(job_id, None)
                         self._job_worker.pop(job_id, None)
                         if ws_worker.active_jobs > 0:
                             ws_worker.active_jobs -= 1
+                        self._cond.notify_all()
 
             return ws_worker.worker_id, _iter_ws()
 

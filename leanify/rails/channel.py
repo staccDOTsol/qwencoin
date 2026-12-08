@@ -22,6 +22,51 @@ from typing import Any, Callable, Iterable
 from hashformer import executor as _hf_exec
 
 
+PROVENANCE_PROVED_IN_LEAN = "proved_in_lean"
+PROVENANCE_OFFICIAL_RECORD = "official_record"
+PROVENANCE_MECHANICAL_CHECK = "mechanical_check"
+PROVENANCE_DUAL_READING = "dual_reading"
+
+
+def _build_trace_audit_receipt(
+    code: str,
+    message: str,
+    detail: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a human-auditable challenge receipt for a claim-channel TraceViolation (`spec/07` §5)."""
+    fault_map = {
+        "relied_on_reject": ("wrong_reference", "spec/00:reject_not_premise", "Repair the Lean term or emit an explicit withdraw event instead of relying on a rejected declaration."),
+        "debt_not_trust": ("wrong_reference", "spec/00:admitted_is_debt", "Prove the theorem as derived[]/derived[S] instead of relying on admitted[S] debt."),
+        "relied_on_search_exhausted": ("wrong_reference", "spec/02:search_exhausted_not_premise", "Supply a complete term or withdraw the unchecked goal; search_exhausted is never a premise."),
+        "unwarranted_claim": ("dangling_ref", "spec/00:prior_derived_required", "Invoke leanify to emit a derived[] or derived[S] verdict before relying on or invoking a guarded tool."),
+        "unknown_warrant_hash": ("dangling_ref", "spec/02:warrant_hash_in_stream", "Check the 64-hex resident SHA-256 warrant_hash against prior derived verdicts in this stream."),
+        "canonical_mismatch": ("substitution", "spec/02:canonical_byte_equality", "Quote canonical(type) byte-for-byte with zero paraphrase or whitespace edits."),
+        "canonical_mismatch_or_unwarranted": ("dangling_ref", "spec/02:canonical_byte_equality", "Verify a prior derived verdict exists and matches canonical(type) byte-for-byte."),
+        "missing_canonical_print": ("missing_word", "spec/02:canonical_print_attached", "Attach canonical(type) from leanify.canonical before relying on sentence text."),
+        "dropped_axioms": ("missing_word", "spec/00:axiom_set_preserved", "Keep every axiom in S explicitly attached on downstream reliance; never launder derived[S] into derived[]."),
+        "missing_warrant_reference": ("no_antecedent", "spec/00:warrant_reference_required", "Provide name, canonical sentence, or 64-hex warrant_hash."),
+    }
+    fault_kind, rule_applied, challenge = fault_map.get(
+        code,
+        ("wrong_reference", f"spec/00:{code}", "Inspect the stream trace and prior kernel verdicts by hand."),
+    )
+    proposed = str(detail.get("got") or detail.get("sentence") or detail.get("claimed_axioms") or message)
+    official = str(detail.get("expected") or detail.get("required_axioms") or detail.get("verdict", {}).get("token") or "prior derived[]/derived[S] verdict in ClaimChannel.trusted")
+    return {
+        "rule_applied": rule_applied,
+        "site": f"claim_channel:{code}",
+        "fault_kind": fault_kind,
+        "provenance": PROVENANCE_MECHANICAL_CHECK,
+        "strength": "strong",
+        "enters_claim_channel": False,
+        "proposed_excerpt": proposed,
+        "official_target": official,
+        "what_changed": message,
+        "plain_explanation": message,
+        "how_to_challenge": challenge,
+    }
+
+
 class TraceViolation(Exception):
     """Raised when a trace breaks a Leanify/1 claim-channel invariant."""
 
@@ -30,6 +75,7 @@ class TraceViolation(Exception):
         self.code = code
         self.message = message
         self.detail = detail or {}
+        self.audit_receipt: dict[str, Any] = _build_trace_audit_receipt(code, message, self.detail)
 
 
 # Regex patterns for kernel verdict lines and standalone verdict tokens.
@@ -129,6 +175,11 @@ class Verdict:
     @property
     def is_trusted(self) -> bool:
         return self.kind == "derived"
+
+    @property
+    def provenance(self) -> str | None:
+        """Epistemic provenance tier (`spec/07` §1): only `derived` is `proved_in_lean`."""
+        return PROVENANCE_PROVED_IN_LEAN if self.kind == "derived" else None
 
     @property
     def is_pure(self) -> bool:
@@ -325,6 +376,30 @@ class ClaimChannel:
     selected: list[Verdict] = field(default_factory=list)
     dropped: list[dict[str, Any]] = field(default_factory=list)
     history: list[Verdict] = field(default_factory=list)
+    # Diagnostic non-trust channels (`spec/07` §1): strictly segregated from `trusted`.
+    official_records: list[dict[str, Any]] = field(default_factory=list)
+    mechanical_findings: list[dict[str, Any]] = field(default_factory=list)
+    dual_readings: list[dict[str, Any]] = field(default_factory=list)
+
+    def record_non_trust_finding(self, finding: Any) -> str:
+        """Record a non-proved finding (`official_record`, `mechanical_check`, `dual_reading`)
+        without EVER promoting it into `trusted` or `trusted_sentences()` (`spec/07` §1)."""
+        payload = finding.to_dict() if hasattr(finding, "to_dict") else dict(finding)
+        tier = str(payload.get("provenance") or PROVENANCE_MECHANICAL_CHECK)
+        if tier == PROVENANCE_PROVED_IN_LEAN:
+            raise TraceViolation(
+                "non_trust_tier_required",
+                "proved_in_lean verdicts must enter via ingest_verdict with a kernel Verdict token",
+                {"finding": payload},
+            )
+        if tier == PROVENANCE_OFFICIAL_RECORD:
+            self.official_records.append(payload)
+        elif tier == PROVENANCE_DUAL_READING:
+            self.dual_readings.append(payload)
+        else:
+            tier = PROVENANCE_MECHANICAL_CHECK
+            self.mechanical_findings.append(payload)
+        return tier
 
     def ingest_verdict(self, verdict: Verdict) -> bool:
         """Process a kernel verdict token. Returns True iff it enters the trusted claim channel."""
@@ -383,6 +458,27 @@ class ClaimChannel:
         """
         if isinstance(item, Verdict):
             return self.ingest_verdict(item)
+        if hasattr(item, "provenance") and hasattr(item, "to_dict"):
+            d = item.to_dict()
+            prov = str(d.get("provenance") or "")
+            if prov in (PROVENANCE_OFFICIAL_RECORD, PROVENANCE_MECHANICAL_CHECK, PROVENANCE_DUAL_READING):
+                self.record_non_trust_finding(d)
+                self.dropped.append({"reason": "non_proved_tier_cannot_enter_claim_channel", "provenance": prov, "item": d})
+                return False
+        if isinstance(item, dict) and item.get("provenance") in (
+            PROVENANCE_OFFICIAL_RECORD,
+            PROVENANCE_MECHANICAL_CHECK,
+            PROVENANCE_DUAL_READING,
+        ):
+            self.record_non_trust_finding(item)
+            self.dropped.append(
+                {
+                    "reason": "non_proved_tier_cannot_enter_claim_channel",
+                    "provenance": item.get("provenance"),
+                    "item": item,
+                }
+            )
+            return False
         if isinstance(item, str):
             parsed = parse_verdict_line(item)
             if parsed is not None:
@@ -569,7 +665,16 @@ def validate_trace(
                     claimed_pure=bool(ev.get("claimed_pure", False)),
                 )
             except TraceViolation as e:
-                violations.append({"event_index": idx, "event_kind": ek, "code": e.code, "message": e.message, "detail": e.detail})
+                violations.append(
+                    {
+                        "event_index": idx,
+                        "event_kind": ek,
+                        "code": e.code,
+                        "message": e.message,
+                        "detail": e.detail,
+                        "audit_receipt": e.audit_receipt,
+                    }
+                )
             continue
         violations.append({"event_index": idx, "event_kind": ek, "code": "unknown_event", "message": f"unknown event kind {ek!r}"})
 

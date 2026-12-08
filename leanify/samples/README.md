@@ -44,7 +44,7 @@ Leanify/1 is not just a math proof checker bolted onto prose. The 8 trace catego
 
 ## Dataset Contents (`samples.jsonl`)
 
-14 real kernel-checked Leanify/1 traces covering all 8 required categories from `leanify/HANDOFF.md` §6.6 and `leanify/spec/00` through `06`.
+15 real kernel-checked Leanify/1 traces covering all 9 categories from `leanify/HANDOFF.md` §6.6 and `leanify/spec/00` through `07`.
 
 | # | `category` | Count | What it demonstrates |
 |---|---|---:|---|
@@ -56,6 +56,7 @@ Leanify/1 is not just a math proof checker bolted onto prose. The 8 trace catego
 | 6 | `warrant_gate` | 2 | Guarded tool call (`wallet_send`) refused for lacking a prior derived warrant and accepted once warranted, plus live BIP340 + Lean `permitted(payload)` custody gate (warrant hash bound into signed bytes) and Lean `valid_vote` vote gate (rejecting equivocation). |
 | 7 | `axiom_selection` | 2 | Real kernel `select_axioms` emitting `selected[S0]` under a pinned preference, plus the `no_pick` case (two passing candidates, no preference -> no pick; only the intersection holds relative to `candidates_hash`). |
 | 8 | `positions_transport` | 1 | Positions on `tor` vs `clearnet` validated via `leanify.games` + `nash_step`: Tor `Hold` with `PureNash` certificate, honest `clearnet` tagging for the public seed `157.157.221.29:56877`, refusal when clearnet seed is labeled `tor`, refusal when transport is omitted (`unspecified != tor`), and `queued != inscribed` / `mempool != spent`. |
+| 9 | `amendment_lint_provenance` | 1 | Pre-enactment amendment linting (`spec/07`) over H.R. 930 and Qwencoin protocol amendments (original -> typed findings with hand-replayable `AuditReceipt`s -> revised -> `[]`), rollback dangling-ref checks, and strict 4-tier provenance non-escalation (`mechanical_check`/`dual_reading` never enter `ClaimChannel.trusted`). |
 
 ### Provenance & Integrity
 

@@ -10,7 +10,9 @@ LEAN_GITHASH = "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
 LEAN_VERSION = "v4.36.0"
 NANODA_VERSION = "0.4.17"
 LKB_VERSION = 2
-CLEARNET_SEED_ADDR = "157.157.221.29:56877"
+PUBLIC_CLEARNET_SEED = "157.157.221.30:21561"
+CLEARNET_SEED_ADDR = "157.157.221.29:56877"  # historical RunPod clearnet seed retained for backward compatibility
+KNOWN_CLEARNET_SEEDS: tuple[str, ...] = (PUBLIC_CLEARNET_SEED, CLEARNET_SEED_ADDR)
 
 LEANIFY_TOOL: dict = {
     "type": "function",
@@ -60,4 +62,5 @@ LEANIFY_NON_CLAIMS: tuple[str, ...] = (
     "Not a Solana node or chain; only pinned pure slices are baked alongside equivalence theorems.",
     "Not custody keys, consensus replacement, or a new work function; QWork remains the work function.",
     "Not a model that trusts itself more by tone; self-trust grows strictly by kernel-checked theorems and shrinks by hashed rollback.",
+    "Not a proof that natural-language rules or figures agree; mechanical checks, official records, and dual readings stay tagged outside the derived[] claim channel.",
 )

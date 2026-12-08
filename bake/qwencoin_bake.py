@@ -133,6 +133,7 @@ except ImportError:
         "Not a Solana node or chain; only pinned pure slices are baked alongside equivalence theorems.",
         "Not custody keys, consensus replacement, or a new work function; QWork remains the work function.",
         "Not a model that trusts itself more by tone; self-trust grows strictly by kernel-checked theorems and shrinks by hashed rollback.",
+        "Not a proof that natural-language rules or figures agree; mechanical checks, official records, and dual readings stay tagged outside the derived[] claim channel.",
     )
 
 GGML_TO_ST = {

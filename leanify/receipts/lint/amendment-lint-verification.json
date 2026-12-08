@@ -1,0 +1,50 @@
+{
+  "fixtures": {
+    "hr930_original_findings": 7,
+    "hr930_revised_findings": 0,
+    "qwencoin_original_findings": 4,
+    "qwencoin_revised_findings": 0
+  },
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "lean_kernel_checks": {
+    "AmendmentLint.lean": {
+      "ok": true,
+      "provenance": "proved_in_lean"
+    },
+    "Channels.lean": {
+      "ok": true,
+      "provenance": "proved_in_lean"
+    }
+  },
+  "lean_version": "v4.36.0",
+  "nanoda_version": "0.4.17",
+  "repo_self_lint": {
+    "by_kind": {},
+    "by_provenance": {
+      "dual_reading": 0,
+      "mechanical_check": 0,
+      "official_record": 0,
+      "proved_in_lean": 0
+    },
+    "clean": true,
+    "findings": [],
+    "meta": {
+      "checks": [
+        "toolchain_and_spec_parity",
+        "clearnet_seeds_parity",
+        "nontraditional_rails_registry",
+        "leanify_specs_and_links",
+        "runpod_tools_isolation",
+        "catalog_and_channels_parity",
+        "hygiene"
+      ],
+      "repo_name": "qwencoin"
+    },
+    "ok": true,
+    "slip_count": 0,
+    "strong_count": 0,
+    "target": "qwencoin_stack:qwencoin",
+    "total_findings": 0
+  },
+  "spec": "leanify/spec/07-amendment-lint-and-provenance.md"
+}

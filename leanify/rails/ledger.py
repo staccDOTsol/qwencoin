@@ -390,6 +390,136 @@ class VerdictLedger:
     def env_names(self) -> frozenset[str]:
         return frozenset(v.name for v in self._active_env if v.name)
 
+    def lint_extension(self, verdict: Verdict) -> list[dict[str, Any]]:
+        """Pre-enactment lint on a candidate ledger extension (`spec/07` §4).
+
+        Catches non-derived attempts and silent redefinition/shadowing where an active
+        declaration name receives a conflicting `canonical_type`.
+        """
+        findings: list[dict[str, Any]] = []
+        if verdict.kind != "derived":
+            findings.append(
+                {
+                    "kind": "wrong_reference",
+                    "site": verdict.name or verdict.token,
+                    "provenance": "mechanical_check",
+                    "strength": "strong",
+                    "receipt": {
+                        "rule_applied": "spec/02:derived_only_extends_ledger",
+                        "site": verdict.name or verdict.token,
+                        "fault_kind": "wrong_reference",
+                        "provenance": "mechanical_check",
+                        "strength": "strong",
+                        "enters_claim_channel": False,
+                        "proposed_excerpt": verdict.token,
+                        "official_target": "VerdictLedger.active_env (derived[]/derived[S] only)",
+                        "what_changed": f"Non-derived verdict {verdict.token} attempted to extend ledger.",
+                        "plain_explanation": f"Only derived[] or derived[S] verdicts may extend VerdictLedger; {verdict.token} is refused.",
+                        "how_to_challenge": "Check the declaration in leanify until it emits derived[] or derived[S].",
+                    },
+                }
+            )
+            return findings
+        if verdict.name:
+            for existing in self._active_env:
+                if existing.name == verdict.name and existing.canonical_type and verdict.canonical_type:
+                    if existing.canonical_type != verdict.canonical_type:
+                        findings.append(
+                            {
+                                "kind": "conflicting_definitions",
+                                "site": f"ledger:{verdict.name}",
+                                "provenance": "mechanical_check",
+                                "strength": "strong",
+                                "receipt": {
+                                    "rule_applied": "spec/07:no_silent_env_shadowing",
+                                    "site": f"ledger:{verdict.name}",
+                                    "fault_kind": "conflicting_definitions",
+                                    "provenance": "mechanical_check",
+                                    "strength": "strong",
+                                    "enters_claim_channel": False,
+                                    "proposed_excerpt": verdict.canonical_type,
+                                    "official_target": existing.canonical_type,
+                                    "what_changed": f"Active declaration {verdict.name!r} would be shadowed with a different canonical_type.",
+                                    "plain_explanation": f"Declaration {verdict.name!r} is already active with canonical type {existing.canonical_type!r}; extending with {verdict.canonical_type!r} silently repoints downstream references.",
+                                    "how_to_challenge": f"Rollback prior {verdict.name!r} explicitly first or use a distinct declaration name.",
+                                },
+                            }
+                        )
+        return findings
+
+    def lint_rollback(
+        self,
+        target_index: int,
+        *,
+        external_refs: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Pre-enactment rollback impact check (`spec/07` §4): identify retracted declarations and
+        any external consumers (`[{site, target_name}]`) that would become dangling after rollback."""
+        if target_index < 0 or target_index > len(self._entries):
+            return {
+                "ok": False,
+                "target_index": target_index,
+                "retracted_names": [],
+                "findings": [
+                    {
+                        "kind": "dangling_ref",
+                        "site": f"rollback({target_index})",
+                        "provenance": "mechanical_check",
+                        "strength": "strong",
+                        "receipt": {
+                            "rule_applied": "spec/02:valid_rollback_index",
+                            "site": f"rollback({target_index})",
+                            "fault_kind": "dangling_ref",
+                            "provenance": "mechanical_check",
+                            "strength": "strong",
+                            "enters_claim_channel": False,
+                            "proposed_excerpt": f"rollback_to={target_index}",
+                            "official_target": f"valid indices 0..{len(self._entries)}",
+                            "what_changed": "Rollback target index out of range.",
+                            "plain_explanation": f"Index {target_index} is outside 0..{len(self._entries)}.",
+                            "how_to_challenge": f"Select a snapshot index between 0 and {len(self._entries)}.",
+                        },
+                    }
+                ],
+            }
+        cur_names = {v.name for v in self._active_env if v.name}
+        target_names = {v.name for v in self._snapshots[target_index] if v.name}
+        retracted = sorted(cur_names - target_names)
+        retracted_set = set(retracted)
+        findings: list[dict[str, Any]] = []
+        for ref in external_refs or []:
+            site = str(ref.get("site") or "external_consumer")
+            tname = str(ref.get("target_name") or "")
+            if tname in retracted_set:
+                findings.append(
+                    {
+                        "kind": "dangling_ref",
+                        "site": site,
+                        "provenance": "mechanical_check",
+                        "strength": "strong",
+                        "receipt": {
+                            "rule_applied": "spec/07:rollback_ref_integrity",
+                            "site": site,
+                            "fault_kind": "dangling_ref",
+                            "provenance": "mechanical_check",
+                            "strength": "strong",
+                            "enters_claim_channel": False,
+                            "proposed_excerpt": f"rollback to index {target_index} retracts {tname!r}",
+                            "official_target": f"{site} depends on active declaration {tname!r}",
+                            "what_changed": f"Rolling back to {target_index} removes {tname!r}, leaving {site} dangling.",
+                            "plain_explanation": f"External consumer {site} relies on {tname!r}, which disappears after rollback to index {target_index}.",
+                            "how_to_challenge": f"Update or withdraw {site} before rolling back {tname!r}, or rollback only to an index retaining {tname!r}.",
+                        },
+                    }
+                )
+        return {
+            "ok": len(findings) == 0,
+            "target_index": target_index,
+            "retracted_names": retracted,
+            "surviving_count": len(self._snapshots[target_index]),
+            "findings": findings,
+        }
+
     def extend(
         self,
         verdict: Verdict,
@@ -397,17 +527,41 @@ class VerdictLedger:
         env_checker: Callable[[list[Verdict], Verdict, bytes | None], bool | tuple[bool, str] | dict[str, Any]] | None = None,
         lkb_bytes: bytes | None = None,
         fuel: int = 256,
+        strict_lint: bool = False,
     ) -> LedgerEntry:
         """Extend the environment with a ``derived[]`` or ``derived[S]`` verdict.
 
-        Runs contradiction check before extending. Raises ``LedgerError`` (without
-        mutating the ledger or environment) if the verdict is not ``derived`` or
-        if ``env_check`` detects a contradiction.
+        Runs contradiction check (and optional pre-enactment `strict_lint`) before extending.
+        Raises ``LedgerError`` (without mutating the ledger or environment) if the verdict is
+        not ``derived``, if `strict_lint` flags silent shadowing, or if ``env_check`` detects
+        a contradiction.
         """
         if verdict.kind != "derived":
             msg = f"only derived verdicts extend the environment; refused {verdict.token}"
-            self.rejected_extensions.append({"reason": "non_derived", "message": msg, "verdict": verdict.to_dict()})
+            lint_f = self.lint_extension(verdict)
+            self.rejected_extensions.append(
+                {
+                    "reason": "non_derived",
+                    "message": msg,
+                    "verdict": verdict.to_dict(),
+                    "audit_receipt": lint_f[0]["receipt"] if lint_f else None,
+                }
+            )
             raise LedgerError(msg)
+
+        if strict_lint:
+            lint_f = self.lint_extension(verdict)
+            if lint_f:
+                msg = f"pre-enactment lint rejected extension for {verdict.name or verdict.token}: {lint_f[0]['receipt']['plain_explanation']}"
+                self.rejected_extensions.append(
+                    {
+                        "reason": lint_f[0]["kind"],
+                        "message": msg,
+                        "verdict": verdict.to_dict(),
+                        "audit_receipt": lint_f[0]["receipt"],
+                    }
+                )
+                raise LedgerError(msg)
 
         # Contradiction check (spec/02 §7) before extending E.
         if env_checker is not None:
@@ -424,7 +578,26 @@ class VerdictLedger:
 
         if not ok:
             msg = f"contradiction check rejected extension for {verdict.name or verdict.token}: {why}"
-            self.rejected_extensions.append({"reason": "contradiction", "message": msg, "verdict": verdict.to_dict()})
+            self.rejected_extensions.append(
+                {
+                    "reason": "contradiction",
+                    "message": msg,
+                    "verdict": verdict.to_dict(),
+                    "audit_receipt": {
+                        "rule_applied": "spec/02:env_check_consistent",
+                        "site": verdict.name or verdict.token,
+                        "fault_kind": "conflicting_rules",
+                        "provenance": "mechanical_check",
+                        "strength": "strong",
+                        "enters_claim_channel": False,
+                        "proposed_excerpt": verdict.canonical_type or verdict.token,
+                        "official_target": f"active_env ({len(self._active_env)} active verdicts)",
+                        "what_changed": msg,
+                        "plain_explanation": f"Adding {verdict.name or verdict.token} yields a contradiction ({why}) against the active environment.",
+                        "how_to_challenge": "Replay env_check on the LKB closure; retract the conflicting axiom set via rollback or withdraw this span.",
+                    },
+                }
+            )
             raise LedgerError(msg)
 
         v_norm = Verdict.from_dict(verdict.to_dict())

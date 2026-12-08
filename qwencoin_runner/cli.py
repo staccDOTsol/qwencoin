@@ -145,6 +145,108 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if res["ok"] else 1
 
 
+def _cmd_lint(args: argparse.Namespace) -> int:
+    from leanify.lint import (
+        AmendmentOp,
+        Corpus,
+        CorpusNode,
+        CrossRef,
+        RuleCard,
+        build_hr930_fixture,
+        build_qwencoin_amendment_fixture,
+        lint_amendment,
+        lint_qwencoin_stack,
+        verify_lean_lint_module,
+    )
+
+    if args.demo_hr930 or args.demo_qwencoin:
+        if args.demo_hr930:
+            base, bad_ops, fix_ops = build_hr930_fixture()
+            epoch = 2025
+        else:
+            base, bad_ops, fix_ops = build_qwencoin_amendment_fixture()
+            epoch = 100
+        rep_bad = lint_amendment(base, bad_ops, current_epoch=epoch)
+        rep_fix = lint_amendment(base, fix_ops, current_epoch=epoch)
+        out = {
+            "ok": (not rep_bad.clean) and rep_fix.clean,
+            "fixture": base.name,
+            "original": rep_bad.to_dict(),
+            "revised": rep_fix.to_dict(),
+        }
+        if args.verify_lean:
+            out["lean_verification"] = verify_lean_lint_module()
+        if args.json:
+            print(json.dumps(out, indent=2))
+        else:
+            print(f"[qwencoin lint] fixture={base.name}")
+            print(f"  original: {len(rep_bad.findings)} findings ({rep_bad.strong_count} strong, {rep_bad.slip_count} slip)")
+            for f in rep_bad.findings:
+                print(f"    - [{f.provenance}/{f.strength}] {f.kind} @ {f.site}: {f.receipt.plain_explanation}")
+            print(f"  revised : {len(rep_fix.findings)} findings (clean={rep_fix.clean})")
+            if args.verify_lean:
+                lv = out["lean_verification"]
+                print(f"  lean    : ok={lv.get('ok')} available={lv.get('available')} file={lv.get('file')}")
+        return 0 if out["ok"] and (not args.verify_lean or out["lean_verification"].get("ok")) else 1
+
+    if args.amendment:
+        data = json.loads(Path(args.amendment).read_text(encoding="utf-8"))
+        c_raw = data.get("corpus") or {}
+        nodes = [
+            CorpusNode(
+                id=n["id"],
+                title=n.get("title", n["id"]),
+                parent_id=n.get("parent_id", ""),
+                designation=int(n.get("designation", 0)),
+                level=n.get("level", "section"),
+                child_level=n.get("child_level"),
+                concept=n.get("concept", ""),
+                text=n.get("text", ""),
+                active=bool(n.get("active", True)),
+                spent=bool(n.get("spent", False)),
+                refs=[CrossRef(**r) for r in n.get("refs", [])],
+            )
+            for n in c_raw.get("nodes", [])
+        ]
+        rules = [RuleCard(**r) for r in c_raw.get("rules", [])]
+        corpus = Corpus(name=str(c_raw.get("name") or Path(args.amendment).stem), nodes=nodes, rules=rules)
+        ops = [
+            AmendmentOp(op=o["op"], site=o.get("site", ""), target_id=o.get("target_id", ""), payload=o.get("payload", {}))
+            for o in data.get("ops", [])
+        ]
+        epoch = data.get("current_epoch")
+        rep = lint_amendment(corpus, ops, current_epoch=epoch)
+        passed = rep.clean if args.strict else rep.ok
+        out = rep.to_dict()
+        if args.json:
+            print(json.dumps(out, indent=2))
+        else:
+            status = "PASS" if passed else "FAIL"
+            print(f"[qwencoin lint] {status} target={rep.target} findings={len(rep.findings)} (strong={rep.strong_count}, slip={rep.slip_count})")
+            for f in rep.findings:
+                print(f"  - [{f.provenance}/{f.strength}] {f.kind} @ {f.site}: {f.receipt.plain_explanation}")
+                print(f"    rule={f.receipt.rule_applied} | challenge: {f.receipt.how_to_challenge}")
+        return 0 if passed else 1
+
+    rep = lint_qwencoin_stack(Path(args.repo) if args.repo else None)
+    lean_res = verify_lean_lint_module() if args.verify_lean else None
+    passed = (rep.clean if args.strict else rep.ok) and (lean_res is None or bool(lean_res.get("ok")))
+    out = rep.to_dict()
+    if lean_res is not None:
+        out["lean_verification"] = lean_res
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        status = "PASS" if passed else "FAIL"
+        print(f"[qwencoin lint] {status} target={rep.target} findings={len(rep.findings)} (strong={rep.strong_count}, slip={rep.slip_count})")
+        for f in rep.findings:
+            print(f"  - [{f.provenance}/{f.strength}] {f.kind} @ {f.site}: {f.receipt.plain_explanation}")
+            print(f"    rule={f.receipt.rule_applied} | challenge: {f.receipt.how_to_challenge}")
+        if lean_res is not None:
+            print(f"  lean_kernel: ok={lean_res.get('ok')} available={lean_res.get('available')} provenance={lean_res.get('provenance')}")
+    return 0 if passed else 1
+
+
 def _cmd_rails(args: argparse.Namespace) -> int:
     from rails.nontraditional.registry import list_rails, run_rail, verify_all_rails
 
@@ -341,6 +443,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--hf-hub", default="https://huggingface.co")
     p_ver.add_argument("--json", action="store_true")
     p_ver.set_defaults(func=_cmd_verify)
+
+    p_lint = sub.add_parser("lint", help="Pre-enactment amendment lint, 4-tier provenance check, and Qwencoin/Leanify self-audit (spec/07)")
+    p_lint.add_argument("--repo", default=None, help="Repository root to self-lint (defaults to active qwencoin checkout)")
+    p_lint.add_argument("--amendment", default=None, help="Path to a JSON corpus + amendment ops bundle to lint before enactment")
+    p_lint.add_argument("--demo-hr930", action="store_true", help="Run H.R. 930 Stop the Wait Act original vs revised walkthrough")
+    p_lint.add_argument("--demo-qwencoin", action="store_true", help="Run Qwencoin protocol amendment broken vs fixed walkthrough")
+    p_lint.add_argument("--verify-lean", action="store_true", help="Also run pinned Lean 4 kernel on leanify/lint/AmendmentLint.lean")
+    p_lint.add_argument("--strict", action="store_true", help="Fail on slips in addition to strong findings")
+    p_lint.add_argument("--json", action="store_true")
+    p_lint.set_defaults(func=_cmd_lint)
 
     p_rails = sub.add_parser("rails", help="List, run, or verify all 12 enabled Qwencoin nontraditional settlement rails")
     r_sub = p_rails.add_subparsers(dest="rails_action", required=True)

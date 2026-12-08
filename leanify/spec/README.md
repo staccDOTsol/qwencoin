@@ -1,8 +1,8 @@
-# Leanify/1 Formal Specification (`spec/00` through `spec/06`)
+# Leanify/1 Formal Specification (`spec/00` through `spec/07`)
 
 > **A notary inside the forward pass. The model proposes. The shard disposes.**
 
-Do not stop at "Lean verified in models." The Lean 4 kernel is only the notary layer. Together, `spec/00` through `spec/06` define a formal verification architecture covering all four layers of agent reasoning: **reasoning construction**, **premise/axiom selection**, **explicit problem framing and assumption challenging**, and **game-theoretic criteria for when a solution or action is appropriate**.
+Do not stop at "Lean verified in models." The Lean 4 kernel is only the notary layer. Together, `spec/00` through `spec/07` define a formal verification architecture covering all four layers of agent reasoning plus pre-enactment amendment linting: **reasoning construction**, **premise/axiom selection**, **explicit problem framing and assumption challenging**, **game-theoretic criteria for when a solution or action is appropriate**, and **4-tier epistemic provenance with human-auditable amendment/refusal receipts**.
 
 ## Reading Order & What Each Spec Solves
 
@@ -14,7 +14,8 @@ Do not stop at "Lean verified in models." The Lean 4 kernel is only the notary l
 | [`03-nash-agency.md`](03-nash-agency.md) | **Game-Theoretic Agency (`Act G sigma Equilibrium`)** | **Problem Framing, Assumption Testing & Solution Criteria:** No preferred utility lives in the weights. Acting requires writing down a finite `Game G` (exact `Rat` payoffs, info sets, strategies for other actors/Nature) and passing compiled exact-rational `nash_step` (`BestReply(tau) < Dominant < PureNash < MixedNash(k)`). Challenging an assumption is assigning a strategy to another player or Nature inside `G`; changing payoffs or dropping branches breaks `SHA-256(encodeGame(G))`. |
 | [`04-positions.md`](04-positions.md) | **Positions, Optionality & Hidden Info (`Hold` / `Endorse` / `Exercise`)** | **Solution Appropriateness & Hidden Info:** Most certified moves are `live` (`Hold`) or `closing` (`Endorse` on an open trick), not immediate execution. `Exercise` (`done`) is legal only when consuming the option beats the option value destroyed. Hidden info (`closed hand`, `open trick`, `common knowledge`) and off-path leaves are load-bearing in the game hash; unenforceable punishment leaves must carry `offchain`. |
 | [`05-channels.md`](05-channels.md) | **Channels, Tor Default & Identity Collapse** | **Operational Framing:** Positions are channel-scoped (`mempool != spent`, `queued != inscribed`, `silence != signature`). `Collapse` maps which keys/seats belong to one player (a long-lived signature collapses seats even over Tor; smuggling unlinkability is a different game). |
-| [`06-transport-types-and-directive.md`](06-transport-types-and-directive.md) | **Transport Types (`tor \| clearnet`, `unspecified != tor`)** | **Honest Transport Typing:** `tor` is the type default, never a deployment claim. Any clearnet dial (such as the public seed `157.157.221.29:56877`) stamps `clearnet`; omitting transport is `unspecified`, never `tor`. |
+| [`06-transport-types-and-directive.md`](06-transport-types-and-directive.md) | **Transport Types (`tor \| clearnet`, `unspecified != tor`)** | **Honest Transport Typing:** `tor` is the type default, never a deployment claim. Any clearnet dial (such as active seed `157.157.221.30:21561` or historical `157.157.221.29:56877`) stamps `clearnet`; omitting transport is `unspecified`, never `tor`. |
+| [`07-amendment-lint-and-provenance.md`](07-amendment-lint-and-provenance.md) | **Amendment Linting, 4-Tier Provenance & Audit Receipts** | **Pre-Enactment Integrity & Epistemic Hygiene:** Strictly separates `proved_in_lean` (only tier entering `ClaimChannel.trusted`), `official_record`, `mechanical_check`, and `dual_reading`. Applies proposed amendments/rollbacks to a snapshot and verifies cross-references (including silent renumbering repoints), sibling designations, deontic `RuleCard` conflicts, and temporal bounds, attaching hand-replayable `AuditReceipt`s to every finding and refusal. |
 
 ## Live Verification & Traces
 

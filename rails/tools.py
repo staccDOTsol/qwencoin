@@ -396,7 +396,10 @@ class Node:
                 use_custody_module=w.get("use_custody_module", True),
             )
             if not res.allowed:
-                raise Refused(f"custody gate refused {name}: {res.reason}")
+                hint = (res.audit_receipt or {}).get("how_to_challenge", "")
+                rule = (res.audit_receipt or {}).get("rule_applied", "")
+                suffix = f" [rule={rule}; fix: {hint}]" if hint else ""
+                raise Refused(f"custody gate refused {name}: {res.reason}{suffix}")
             return
         from leanify.rails.channel import TraceViolation
         ch, _ = self.ensure_leanify()
@@ -409,7 +412,9 @@ class Node:
                 claimed_pure=bool(w.get("claimed_pure", False)),
             )
         except TraceViolation as e:
-            raise Refused(f"warrant refused for {name}: {e}")
+            hint = e.audit_receipt.get("how_to_challenge", "")
+            suffix = f" [fix: {hint}]" if hint else ""
+            raise Refused(f"warrant refused for {name}: {e}{suffix}")
 
     @contextmanager
     def _spending(self, name: str, what: str, sats: int | None, lock: bool = True, warrant=None):
@@ -447,6 +452,28 @@ class Node:
         from leanify.rails.gates import execute_leanify_fragment
         from leanify.rails.ledger import LedgerError
         ch, led = self.ensure_leanify()
+        if (mode or "check").strip().lower() == "lint":
+            # Pre-enactment LKB/NDJSON structural lint (`spec/07`): strictly diagnostic,
+            # NEVER promoted into ClaimChannel.trusted or VerdictLedger.
+            from leanify.lint import lint_lkb_records
+
+            try:
+                recs = [json.loads(ln) for ln in fragment.splitlines() if ln.strip()]
+            except Exception as e:
+                raise Refused(f"invalid leanify lint NDJSON fragment: {e}")
+            report = lint_lkb_records(recs)
+            for f in report.findings:
+                ch.record_non_trust_finding(f)
+            return {
+                "ok": report.ok,
+                "mode": "lint",
+                "backend": "leanify_lint",
+                "enters_claim_channel": False,
+                "report": report.to_dict(),
+                "ledger_head": led.head_hash,
+                "trusted_count": len(ch.trusted),
+                "mechanical_findings_count": len(ch.mechanical_findings),
+            }
         try:
             res = execute_leanify_fragment(
                 fragment,

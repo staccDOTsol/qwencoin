@@ -171,18 +171,37 @@ def main() -> None:
             assert obj402["doors"]["top_up_instant"]["taproot_l1_address"].startswith("bc1p")
             assert obj402["doors"]["run_locally_free"]["huggingface_url"].startswith("https://huggingface.co/staccs/")
             assert "www-authenticate" in hdrs and hdrs["x-qwencoin-hf-repo"] == "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
-            # 3b. Requesting a 0-worker model MUST fail fast with HTTP 503 (never demand 402 payment first!)
+            # 3b. Unpaid chat returns 402 before any no-worker 503, including a model with zero live workers.
             st_off, _, raw_off = http_req(
                 port,
                 "POST",
                 "/v1/chat/completions",
                 {"model": "staccs/Qwen3-4B-Instruct-2507-Qwencoin", "messages": [{"role": "user", "content": "hi"}]},
             )
-            assert st_off == 503, f"expected 503 for 0-worker model, got {st_off}"
-            obj_off = json.loads(raw_off)
-            assert "no_live_worker_for_model" in obj_off["error"]
-            assert "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF" in obj_off["available_live_models"]
-            print("PASS 3: HTTP 402 dual-door HF graduation + pre-402 HTTP 503 zero-worker guard verified")
+            assert st_off == 402, f"expected 402 before 503 for unpaid 0-worker model, got {st_off}: {raw_off[:200]}"
+            # A solved PoW for that model is checked, then 503, and the stamp is not consumed.
+            st_ch0, _, raw_ch0 = http_req(port, "GET", "/v1/pow-challenge")
+            assert st_ch0 == 200
+            ch0 = json.loads(raw_ch0)
+            stamp0 = solve_pow_stamp(ch0["challenge"], ch0["bits"])
+            st_pow_off, _, raw_pow_off = http_req(
+                port,
+                "POST",
+                "/v1/chat/completions",
+                {"model": "staccs/Qwen3-4B-Instruct-2507-Qwencoin", "messages": [{"role": "user", "content": "hi"}]},
+                headers={"X-Qwencoin-Work": f"{stamp0['challenge']}:{stamp0['nonce']}"},
+            )
+            assert st_pow_off == 503, f"expected 503 after payment check for 0-worker model, got {st_pow_off}"
+            assert "no_live_worker_for_model" in json.loads(raw_pow_off)["error"]
+            st_reuse, _, raw_reuse = http_req(
+                port,
+                "POST",
+                "/v1/chat/completions",
+                {"model": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF", "messages": [{"role": "user", "content": "hi"}]},
+                headers={"X-Qwencoin-Work": f"{stamp0['challenge']}:{stamp0['nonce']}"},
+            )
+            assert st_reuse == 200, f"PoW must not be consumed by the 503 path, got {st_reuse}: {raw_reuse[:200]}"
+            print("PASS 3: HTTP 402 before no-worker 503; unpaid and paid-but-idle paths verified")
 
             # 4. Adaptive PoW free tier (POST non-stream + SSE) -> enforces max_tokens <= 512, emits HF headers, blocks PoW replay
             st, _, raw_ch = http_req(port, "GET", "/v1/pow-challenge")

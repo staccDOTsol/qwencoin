@@ -42,7 +42,7 @@ fi
 PYTHONPATH=. python3 -m hashformer.work info dist/qwork.bin | grep -q "(the chain's table)" || { echo "dist/qwork.bin is not the chain's table"; exit 1; }
 chmod +x bin/* libexec/* lib/ld-linux-*.so.* 2>/dev/null || true
 export QWEN_WEB_PORT="${QWEN_WEB_PORT-8080}" QWEN_WEB_BIND="${QWEN_WEB_BIND:-0.0.0.0}"
-[ -f /status/log ] && export QWEN_WEB_STATUS="${QWEN_WEB_STATUS:-/status}"  # a rented pod's own status files go on being served
+[ -f /status/log ] && export QWEN_WEB_STATUS="${QWEN_WEB_STATUS:-/status}"  # operator-only; /address and /log are not public
 # A public node is where a hashfun site belongs (tools/fun.py): with the files HASHFUNPKG (the hashfun release) and FUNBTC
 # (where Bitcoin is read: electrums://HOST:PORT,HOST:PORT needs no Bitcoin node) in this folder, this node runs the site
 # and the pages above serve it as /fun, lines to its launches' nodes included. FUN_SERVE=0: not here. FUN_CPU=0: the
@@ -75,5 +75,10 @@ if [ "${QWEN_ONION_SEED}" != "0" ] && [ -f tools/tor_seed.py ]; then
     echo "Tor v3 onion seed (transport=tor): unavailable (no Tor ControlPort on 127.0.0.1:${QWEN_TOR_CTRL_PORT:-9051} and no 'tor' binary installed; install tor to publish a .onion seed)"
   fi
 fi
-CLEARNET_HOST="${QWEN_EXTERNAL:-$(hostname -I 2>/dev/null | awk '{print $1}'):${QWEN_PORT:-8733}}"
-echo "Clearnet seed (transport=clearnet): ${CLEARNET_HOST}  (explicit clearnet reveal; use ONION_SEEDS for Tor-by-default)"
+# QWEN_EXTERNAL (host:port) stays in the environment for the node. It is not written to the log:
+# that log is /status/log, and the pages must not publish the origin address.
+if [ -n "${QWEN_EXTERNAL:-}" ]; then
+  echo "Clearnet seed (transport=clearnet): configured via QWEN_EXTERNAL (not printed)"
+else
+  echo "Clearnet seed (transport=clearnet): this host's address (not printed; set QWEN_EXTERNAL if peers need a mapped port)"
+fi

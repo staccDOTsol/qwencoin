@@ -24,7 +24,9 @@ a read-only social network, in pages for people and in JSON and plain text for p
   /graph/face/KEY.png      the face of a key: a picture made of the key itself
   /ord                     ord's list of everything inscribed. Every other path is ord's: /inscription/ID, /content/ID,
                            /block/N, /tx/ID, /output/OUTPOINT, /sat/N, /r/..., /blocks, /inscriptions, /status
-  /log /address /node      the files of --status DIR (a rented pod writes them)
+  /log /address /node      the files of --status DIR, only for a loopback operator with no
+                           Cloudflare header, or X-Qwen-Admin (constant-time). Everyone else
+                           gets 404. /status/* is never served. The bytes are redacted.
   /fun/                    on a node that is a hashfun site (tools/fun.py, FUN_SERVE=1): that site's pages and its API,
                            passed through to it as they are; /fun/p2p/TICKER is a WebSocket that carries a launch's own
                            node protocol to the site's node of that launch, for nodes that cannot dial it
@@ -36,7 +38,7 @@ owner said so (QWG_RELAY_PAY=1, on this machine or any other), not this server, 
 (graph/relay.py).
 What people wrote on the chain is shown as text, escaped; it is data, never markup.
 """
-import argparse, hashlib, html, http.client, json, os, re, signal, socket, sys, threading, time
+import argparse, hashlib, hmac, html, http.client, json, os, re, signal, socket, sys, threading, time
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -97,6 +99,68 @@ EXCHANGE_HUB = [None]
 ORACLE_HUB = [None]
 HOSTED_GATEWAY = [None]
 _HGW_LOCK = threading.Lock()
+_LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
+
+
+def _tcp_peer(handler) -> str:
+    """The socket peer. Not a header. IPv4-mapped IPv6 is unwrapped."""
+    ca = getattr(handler, "client_address", None)
+    raw = str(ca[0]) if ca else ""
+    if raw.startswith("::ffff:"):
+        raw = raw[7:]
+    return raw
+
+
+def _tunnel_headers(handler) -> bool:
+    """Cloudflared dials 127.0.0.1:8080 and stamps the visitor. Those headers mean the peer is the tunnel."""
+    headers = getattr(handler, "headers", None)
+    if headers is None:
+        return False
+    for name in ("CF-Connecting-IP", "CF-Ray", "True-Client-IP"):
+        if (headers.get(name) or "").strip():
+            return True
+    return False
+
+
+def _localhost_operator(handler) -> bool:
+    """True only when the TCP peer is this machine and the request did not come through the tunnel.
+
+    A missing CF-Connecting-IP is not enough: a client that hits the origin directly has no such
+    header, and is judged by the peer address. A loopback peer that carries CF-Connecting-IP is
+    cloudflared, not an operator shell.
+    """
+    if _tcp_peer(handler) not in _LOOPBACK_PEERS:
+        return False
+    if _tunnel_headers(handler):
+        return False
+    return True
+
+
+def _admin_token() -> str:
+    cookie = net.RUN / "n1" / ".cookie"
+    try:
+        raw = cookie.read_bytes().strip()
+    except OSError:
+        return ""
+    if not raw:
+        return ""
+    return hashlib.sha256(raw).hexdigest()[:32]
+
+
+def _admin_ok(handler) -> bool:
+    """Constant-time compare of X-Qwen-Admin to sha256(node cookie)[:32]."""
+    want = _admin_token()
+    if not want:
+        return False
+    headers = getattr(handler, "headers", None)
+    got = ((headers.get("X-Qwen-Admin") if headers is not None else "") or "").strip()
+    if not got:
+        return False
+    return hmac.compare_digest(got, want)
+
+
+def _status_reader(handler) -> bool:
+    return _localhost_operator(handler) or _admin_ok(handler)
 
 
 def _init_hosted_gateway():
@@ -7756,15 +7820,7 @@ class Handler(BaseHTTPRequestHandler):
                     rec = blob_transport.inbox_append(net.RUN / "blobs", {"envelope": req_j["announcement"]})
                     return self.send(201, json.dumps({"ok": True, "accepted_announcement": rec}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
                 # Localhost or cookie-authenticated operator may mid-thought rotate this node's live v3 .onion
-                peer_ip = (self.client_address[0] if self.client_address else "")
-                is_local = peer_ip in ("127.0.0.1", "::1") and not self.headers.get("CF-Connecting-IP")
-                cookie_p = net.RUN / "n1" / ".cookie"
-                adm_ok = False
-                if cookie_p.is_file():
-                    import hashlib as _hl
-                    want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                    adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-                if not (is_local or adm_ok):
+                if not _status_reader(self):
                     return self.send(403, json.dumps({"error": "operator auth required to rotate this node's .onion (or submit a BIP340-signed QWG-ONION1 announcement)"}), "application/json; charset=utf-8")
                 mgr = blob_transport.NodeOnionManager(net.RUN / "blobs")
                 port = int(req_j.get("local_port") or os.environ.get("QWEN_WEB_PORT") or 8080)
@@ -7803,13 +7859,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, raw, "application/x-ndjson", {"Cache-Control": "no-store", "X-State-Hash": sh,
                                                                  "X-WAL-SHA256": hashlib.sha256(raw).hexdigest()})
         if method == "GET" and u.path == "/api/v1/admin/withdrawals":
-            cookie_p = net.RUN / "n1" / ".cookie"
-            adm_ok = False
-            if cookie_p.is_file():
-                import hashlib as _hl
-                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-            if not adm_ok:
+            if not _admin_ok(self):
                 return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
             qp = net.RUN / "exchange-withdrawals.jsonl"
             wds = []
@@ -7831,13 +7881,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return self.send(200, json.dumps({"ok": True, "withdrawals": wds, "derived_addresses": d_addrs}, ensure_ascii=False), "application/json; charset=utf-8", {"Cache-Control": "no-store"})
         if method == "POST" and u.path == "/api/v1/admin/withdraw_confirm":
-            cookie_p = net.RUN / "n1" / ".cookie"
-            adm_ok = False
-            if cookie_p.is_file():
-                import hashlib as _hl
-                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-            if not adm_ok:
+            if not _admin_ok(self):
                 return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > 16384:
@@ -7858,13 +7902,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as ex:  # noqa: BLE001
                 return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         if method == "POST" and u.path == "/api/v1/admin/chain_anchor":
-            cookie_p = net.RUN / "n1" / ".cookie"
-            adm_ok = False
-            if cookie_p.is_file():
-                import hashlib as _hl
-                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-            if not adm_ok:
+            if not _admin_ok(self):
                 return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > 32768:
@@ -7877,13 +7915,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as ex:  # noqa: BLE001
                 return self.send(400, json.dumps({"error": str(ex)[:200]}), "application/json; charset=utf-8")
         if method == "POST" and u.path == "/api/v1/admin/l1_order":
-            cookie_p = net.RUN / "n1" / ".cookie"
-            adm_ok = False
-            if cookie_p.is_file():
-                import hashlib as _hl
-                want_tok = _hl.sha256(cookie_p.read_bytes().strip()).hexdigest()[:32]
-                adm_ok = (self.headers.get("X-Qwen-Admin") or "").strip() == want_tok
-            if not adm_ok:
+            if not _admin_ok(self):
                 return self.send(403, json.dumps({"error": "operator cookie auth required"}), "application/json; charset=utf-8")
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > 16384:
@@ -7993,6 +8025,13 @@ class Handler(BaseHTTPRequestHandler):
             self.pass_on()
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except Exception as e:  # noqa: BLE001
+            # A hashfun coin timing out ("node of CNY does not answer (TimeoutError)") must
+            # answer 502 on this request. It must not escape the handler and take the pages down.
+            try:
+                self.send(502, f"upstream did not answer ({type(e).__name__})\n", "text/plain; charset=utf-8", {"Retry-After": "5"})
+            except OSError:
+                pass
 
     def chain_header(self, ref: str) -> None:
         """GET /chain/header/<height|hash>: one Qwencoin block header as this node has it (80 bytes, hex) and the time
@@ -8278,6 +8317,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self) -> None:
         u = urlsplit(self.path)
+        norm = u.path if u.path == "/" else (u.path.rstrip("/") or "/")
+        # /status/* is the on-disk directory the old `python3 -m http.server` published.
+        # Never serve it, not even to an operator: the operator paths are /address and /log.
+        if norm == "/status" or norm.startswith("/status/"):
+            return self.send(404, "not found\n", "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+        if norm in ("/log", "/address", "/node", "/model.log"):
+            if not _status_reader(self):
+                return self.send(404, "not found\n", "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+            if self.status_dir:
+                root = Path(self.status_dir).resolve()
+                f = (root / norm[1:]).resolve()
+                try:
+                    f.relative_to(root)
+                except ValueError:
+                    f = None
+                if f is not None and f.is_file():
+                    data = f.read_bytes()[-400000:]
+                    if norm in ("/address", "/node"):
+                        import redact_status
+                        data = redact_status.redact_json_bytes(data)
+                    else:
+                        import redact_status
+                        data = redact_status.redact_log_bytes(data)
+                    ctype = "application/json" if norm in ("/address", "/node") else "text/plain; charset=utf-8"
+                    return self.send(200, data, ctype, {"Cache-Control": "no-store"})
+            return self.send(404, "not found\n", "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
         ch = re.fullmatch(r"/chain/header/([0-9]{1,9}|[0-9a-f]{64})", u.path)
         if self.command in ("GET", "HEAD") and ch:
             return self.chain_header(ch.group(1))
@@ -8400,11 +8465,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001
                 return self.send(503, json.dumps({"error": f"infer index unavailable: {type(exc).__name__}"}),
                                  "application/json; charset=utf-8", {"Cache-Control": "no-store"})
-        if self.status_dir and path in ("/log", "/address", "/node", "/model.log"):
-            f = Path(self.status_dir) / path[1:]
-            if f.is_file():
-                return self.send(200, f.read_bytes()[-400000:], "application/json" if path in ("/address", "/node") else "text/plain; charset=utf-8",
-                                 {"Cache-Control": "no-store"})
         if path.startswith("/graph/face/") and path.endswith(".png"):  # the face of a key: made of the key, the same for good
             key = unquote(path[len("/graph/face/"):-4]).lower()[:64]
             return self.send(200, face_png(key), "image/png", {"Cache-Control": "public, max-age=31536000, immutable"})
@@ -8733,7 +8793,21 @@ def serve(port: int, bind: str = "127.0.0.1", node: int = 1, status_dir=None) ->
     threading.Thread(target=_keeper_loop, daemon=True).start()
     print(f"{time.strftime('%H:%M:%S')} web: http://{bind}:{port}/  (the graph of node {node}, its ord on port {net.ordport(node)}"
           + (f", status files of {status_dir}" if status_dir else "") + ")", flush=True)
-    srv.serve_forever()
+    try:
+        import redact_status
+        redact_status.redact_status_dir(status_dir)
+    except Exception:
+        pass
+    while True:
+        try:
+            srv.serve_forever()
+            break
+        except KeyboardInterrupt:
+            break
+        except Exception as exc:  # noqa: BLE001
+            # A hashfun TimeoutError must not be the last line of this process.
+            print(f"{time.strftime('%H:%M:%S')} web: serve loop error ({type(exc).__name__}); still listening", flush=True)
+            time.sleep(1)
 
 
 def from_env() -> None:

@@ -1,5 +1,17 @@
 # Qwencoin
 
+<!-- qwencoin:top -->
+This repository is the code for Qwencoin. The checkpoints and per-model cards live under [Hugging Face staccs](https://huggingface.co/staccs); the engine for the quantized fleet is [TensorFold](https://github.com/staccDOTsol/TensorFold).
+
+89 model repos: 52 quantized, 26 full-precision only, 11 with no weights yet; 13 abliterated. At the smallest weight set in each repo, 43 fit 24 GB, 56 fit 36 GB and 70 fit the 128 GB Strix Halo pool (of 78). Per model: [docs/fleet/models.md](https://github.com/staccDOTsol/TensorFold/blob/main/docs/fleet/models.md) in TensorFold.
+
+| Working | Not yet |
+|---|---|
+| SHA-256 merged into dense Qwen3.5 weights by `hashformer/merge.py` | The same merge on a MoE model such as Qwen4-35B-A3B: the script reads `intermediate_size`, hard-codes `Qwen3_5ForCausalLM` and copies MoE tensors across without widening them |
+| Per-model circuit mode is a file, `qwencoin-circuits.json`, written only after a bake passes its hashlib check | No fleet repo has that file yet, so every model card reads `pending bake` |
+| Qwencoin side-shard files ship in many fleet repos | QWork is not merged into any model's weights; it runs as a sidecar |
+<!-- /qwencoin:top -->
+
 > See the [dated Graph and exchange sample](receipts/2026-12-04-public-graph.md) for the reply-key count, endpoint checks and observation limits.
 
 > **Research & Candor Notice:** Qwencoin is experimental, unaudited open-source research software running on a small-scale beta network: **not an investment, financial promotion, or guarantee of price, liquidity, yield, or returns**. Explicit cryptographic non-claims: a valid QWork/1 hash proves the weight-table work output (not which GPU ran chat); valid signatures do not prove distinct human operators; public addresses do not prove real-world identity.
@@ -373,3 +385,11 @@ OK (123s)
 ## License
 
 Apache-2.0 for this project's code and for the weights derived from Qwen3.5 (the Qwen team's license). Bitcoin Inquisition and ord keep their own licenses (MIT, CC0); the patches are in `patches/`. Amazon Ergo × Qwencoin checkpoints distribute weights derived from `Amazon-FMR/Ergo*` under the [Amazon Ergo Open-Weights License](https://huggingface.co/Amazon-FMR/Ergo/blob/main/LICENSE.md) (included verbatim with Exhibit A Acceptable Use Policy in each checkpoint repository; Section 3 MaaS terms apply above US$20M aggregate 12-month gross revenue).
+
+<!-- qwencoin:bottom -->
+---
+
+**QwenCoin**: [github.com/staccDOTsol/qwencoin](https://github.com/staccDOTsol/qwencoin) · **TensorFold**: [github.com/staccDOTsol/TensorFold](https://github.com/staccDOTsol/TensorFold) · pay-per-inference over x402 at [aichat.fyi](https://aichat.fyi) · [Hugging Face staccs](https://huggingface.co/staccs) · [GitHub staccDOTsol](https://github.com/staccDOTsol)
+
+Fleet benchmarks measured with llama-bench on a Strix Halo with the HIP backend: Inkling IQ4_NL pp512 556, tg128 33.2 tokens/s; Qwen3.5-9B Q4_K_M pp512 906, tg128 36.2 tokens/s. No other numbers are published here.
+<!-- /qwencoin:bottom -->

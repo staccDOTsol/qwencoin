@@ -130,6 +130,8 @@ class AdaptivePoWGate:
         self,
         ip: str,
         raw_header_or_obj: str | dict[str, Any] | None,
+        *,
+        consume: bool = True,
     ) -> tuple[bool, str]:
         if not raw_header_or_obj:
             return False, "missing_pow_stamp"
@@ -170,6 +172,8 @@ class AdaptivePoWGate:
             ok, _dig = verify_pow_stamp(ch, nonce, req_bits)
             if not ok:
                 return False, f"insufficient_pow_bits_need_{req_bits}"
+            if not consume:
+                return True, "ok"
             if len(self._used_stamps) >= 50_000:
                 self._used_stamps.clear()
             self._used_stamps.add(stamp_key)
@@ -817,6 +821,7 @@ class PaymentLedger:
         auth_header: str = "",
         preimage_hex: str = "",
         min_sats: int = DEFAULT_SPOT_SATS,
+        consume: bool = True,
     ) -> tuple[bool, str, int]:
         """Verify L402 `Authorization: L402 <macaroon>:<preimage>` or `preimage_hex` and consume atomically (single-use).
 
@@ -865,6 +870,8 @@ class PaymentLedger:
             amt = int(row["amount_sats"])
             if amt < min_sats:
                 return False, f"invoice_underpaid_{amt}_lt_{min_sats}", 0
+            if not consume:
+                return True, "ok", amt
             cur = c.execute(
                 "UPDATE invoices SET status = 'consumed', preimage_hex = ?, consumed_at = ? "
                 "WHERE payment_hash = ? AND status IN ('paid', 'pending')",
@@ -879,6 +886,7 @@ class PaymentLedger:
         *,
         auth_header: str = "",
         tx_hash: str = "",
+        consume: bool = True,
     ) -> tuple[bool, str, dict[str, Any]]:
         """Verify an on-chain Elysium (99901) native HYPE payment tx and consume it atomically (single-use)."""
         mac = ""
@@ -911,6 +919,8 @@ class PaymentLedger:
         ok, why, info = self.elysium_door.verify_tx(norm_txh, expected_payment_hash=expected_ph)
         if not ok:
             return False, why, {}
+        if not consume:
+            return True, "ok", info
 
         with self._lock, self._conn() as c:
             try:

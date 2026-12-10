@@ -1742,6 +1742,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.apply:
+        print(
+            "bookend_hf_cards: --apply is withdrawn. Fleet cards are gate-derived; a bookend is not a bake. "
+            "Use bake/qwencoin_bake.py bake/gate and ship BAKE-WORKLIST.json; see bake/FLEET-REFOCUS.md.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         extra_links = _parse_extra_links(args.extra_link)
     except ValueError as exc:

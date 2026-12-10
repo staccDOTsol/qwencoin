@@ -1080,6 +1080,20 @@ def test_fleet_contract(circuits_receipt_path: Path | None, leanify_receipt_path
         assert "failed on this host" in fail_wl["reason"]
         checks += 1
 
+        # 12) Same failure through the standalone Leanify baker: metadata still staged, open bake.
+        qb.RECIPES_DIR, qb._resolve_builder = recipe_dir, lambda _spec: _boom
+        try:
+            lfail_out = tmp_root / "out_lb_fail"
+            m_lfail = lb.bake_repo(out_dir=lfail_out, target_repo="community/lfail", upstream_dir=mis_dir)
+        finally:
+            qb.RECIPES_DIR, qb._resolve_builder = old_recipes, old_resolve
+        assert m_lfail["status"] == "open"
+        assert (lfail_out / "config.json").is_file()
+        assert m_lfail["template_baking"]["baked"] is True
+        lfail_wl = json.loads((lfail_out / qb.WORKLIST_NAME).read_text(encoding="utf-8"))
+        assert any(i["id"] == "construction-attempt" for i in lfail_wl["work_items"])
+        checks += 1
+
     qb._probe_stock_load = original_probe
     return checks
 

@@ -185,6 +185,27 @@ MIND_MIDTHOUGHT_NAMES = (
 MIND_MIDTHOUGHT_TOOLS = [t for t in TOOLS if t["function"]["name"] in MIND_MIDTHOUGHT_NAMES]
 ALL_TOOLS = TOOLS + FUN
 SPEC.update({t["function"]["name"]: t["function"]["parameters"] for t in TRANSPORT_TOOLS + EXCHANGE_TOOLS})
+
+# A call may carry the premise it rests on. Declared on the tools where a math/logic/rule claim
+# is plausible; Node.call enforces it on every call that carries one (no flag).
+JUSTIFICATION_PROPERTY = {
+    "type": "string",
+    "description": (
+        "Optional. If you justify this call by a math, logic or rule claim, quote the canonical "
+        "print of the prior leanify derived verdict that proves it. A justification with no "
+        "prior derived verdict in this stream is refused."
+    ),
+}
+JUSTIFIED_TOOLS = {
+    "wallet_send", "ord_send", "ord_inscribe", "graph_bond", "graph_vouch", "graph_post",
+    "graph_tip", "graph_audit", "graph_leave", "fun_send", "fun_mine", "fun_launch",
+    "place_order", "cancel_order",
+}
+for _tool in TOOLS + EXTRA + FUN:
+    _fn = _tool["function"]
+    if _fn["name"] in JUSTIFIED_TOOLS:
+        _fn["parameters"]["properties"]["justification"] = JUSTIFICATION_PROPERTY
+
 MAX_INSCRIBE = 24_000  # bytes of what the model inscribes in one call
 
 # what the model may not run through the two pass-throughs: commands that export keys, lock or
@@ -329,11 +350,25 @@ class Node:
         self.leanify_elf = None
 
     # ------------------------------------------------------------------ the interface
+    def _enforce_justification(self, name: str, text: str) -> None:
+        """Always on, no flag. A rule claim needs a prior derived verdict in this stream."""
+        from leanify.rails.channel import TraceViolation
+
+        ch, _ = self.ensure_leanify()
+        try:
+            ch.verify_reliance(sentence=text)
+        except TraceViolation as e:
+            raise Refused(f"justification refused for {name}: {e.code}: {e.message}")
+
     def call(self, name: str, args: dict) -> str:
         """One call in, one line of JSON out (errors too: the model reads them and can correct itself)."""
+        args = dict(args)
+        justification = str(args.pop("justification", "") or "").strip()
         try:
             if name not in SPEC:
                 raise Refused(f"no function {name!r}; the functions are: {', '.join(NAMES)}")
+            if justification:
+                self._enforce_justification(name, justification)
             r = getattr(self, "t_" + name)(**coerce(name, args))
         except Refused as e:
             r = {"error": str(e)}

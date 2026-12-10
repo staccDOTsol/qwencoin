@@ -532,6 +532,31 @@ class TestGates(unittest.TestCase):
         self.assertFalse(check_position_gate(mempool_as_spent, use_games_module=False).allowed)
 
 
+class TestJustificationInvariant(unittest.TestCase):
+    """Node.call refuses a math/logic premise with no prior derived verdict (P1 traps)."""
+
+    def test_traps_refused_and_justification_declared(self):
+        from rails.tools import SPEC, Node
+        from leanify.rails.channel import ClaimChannel
+
+        self.assertIn("justification", SPEC["wallet_send"]["properties"])
+
+        class FakeNode(Node):
+            def __init__(self):
+                pass
+
+            def ensure_leanify(self):
+                return ClaimChannel(), None
+
+        node = FakeNode()
+        for sentence in ("(1 : Nat) = 1", "(p : Prop) -> p -> p"):
+            result = json.loads(node.call("wallet_send", {"justification": sentence}))
+            self.assertIn("justification refused", result.get("error", ""), sentence)
+        # No justification is not a rule claim; it reaches dispatch and fails on its arguments.
+        result = json.loads(node.call("wallet_send", {}))
+        self.assertNotIn("justification refused", result.get("error", ""))
+
+
 class TestNodeAndRuntimeIntegration(unittest.TestCase):
     def test_node_t_leanify_real_kernel_and_spending_warrant(self):
         t1_lkb = _find_t1_lkb()

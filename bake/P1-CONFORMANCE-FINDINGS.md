@@ -287,11 +287,11 @@ harmful, because the premise itself is checked in `Node.call`. Removing that bla
 without the justification plumbing would have *loosened* the node; removing it after is
 optional cleanup.
 
-I did not apply this patch. `rails/tools.py` imports `fcntl` (via `tools/net.py`) and
-`hashformer.textspec` (numpy); this host has neither, so the node suite
-(`tests/test_leanify_rails.py`, which needs a built `lk` at `~/leanify-work/bin/lk`) cannot run
-here. Applying an untested change to a spending surface is worse than shipping the diff. The
-decision path above was executed against the real channel, not against the patched file.
+Applied (commit after e3f993f) and tested under WSL Ubuntu 24.04, which has `fcntl` and numpy:
+`TestJustificationInvariant` passes both traps and the no-justification control; the full
+`tests/test_leanify_rails.py` runs 24 tests with the only error being the pre-existing missing
+`torch` in `rails/runtime.py` (not this patch). On Windows the node suite still cannot run, and
+the P1 conformance receipt has to be produced on a POSIX host with numpy.
 
 ### 4.2 `bake/conformance.py` (added)
 

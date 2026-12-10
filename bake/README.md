@@ -52,7 +52,7 @@ recomputes it, so a hand-written JSON does not count. Write receipts with `bake/
 
 ```bash
 python bake/conformance.py sha256 --model-dir <staged> --out <staged>
-python bake/conformance.py node   --out <staged>
+python bake/conformance.py node   --repo <staged> --out <staged>
 python bake/conformance.py leanify --model-dir <staged> --out <staged>   # exits 2 until the token trace exists
 ```
 

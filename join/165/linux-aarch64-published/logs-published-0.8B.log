@@ -1,0 +1,9 @@
+== tests/check_published.py (2026-12-10 00:51:32)
+qwen08-sha: 2.18B parameters, hidden 2240, on cpu as bfloat16, loaded in 3s; its template declares ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions'] functions
+  'What is the SHA-256 of the bytes 616263?'
+     no hash was computed in the stream; it called [('aichat_exec', {'action': 'sha256', 'args': '{"input": "616263"}'})]  (0 tokens of the hash machine among 104 new tokens, 46s, 444 ms per token)
+     answer: 'The SHA-256 hash of the bytes `616263` is `5c4e3a2b1c0d9e8f7a6b5c4d3e2f1a0b`.'
+  'What is the SHA-256 of the bytes 000102030405060708090a0b0c0d0e0f?'
+     no hash was computed in the stream; it called [('aichat_exec', {'action': 'sha256', 'args': '{"input": "000102030405060708090a0b0c0d0e0f"}'})]  (0 tokens of the hash machine among 1100 new tokens, 433s, 394 ms per token)
+     answer: 'The SHA-256 hash of the bytes `000102030405060708090a0b0c0d0e0f` is:\n\n`5c4e0b7c2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2'
+FAILED: 2 of 2 hashes were not computed by the weights or differ from hashlib

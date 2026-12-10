@@ -113,7 +113,24 @@ def build_merged(src, dst, mute_qwen: bool = True, hidden: int | None = None,
     tc0 = cfg["text_config"]
     d0, v0, inter = tc0["hidden_size"], tc0["vocab_size"], tc0["intermediate_size"]
     T = BR.Text(src / "tokenizer.json")
-    c = core.build(Target(tc0["linear_num_key_heads"], tc0["linear_num_value_heads"], inter), T)
+    # The circuit places two value heads per key head. A host with 1:1 key/value heads
+    # (0.8B: 16/16) halves the circuit key heads so the two value heads still fit; emit.py
+    # duplicates Q/K across the host pair. A 2:1 host (4B: 16/32) keeps its native layout.
+    nk_host, nv_host = tc0["linear_num_key_heads"], tc0["linear_num_value_heads"]
+    nk_target = min(nk_host, nv_host // 2)
+    assert nk_target >= 1 and nv_host % nk_target == 0, (nk_host, nv_host)
+    # The P3 text buffer lives at TEXT_ADDR (0x8000). RAM is addressed from 0 and the
+    # resident Leanify kernel needs 128 KB, which covers TEXT_ADDR. The two cannot both
+    # exist in this memory map; the fragment input path for a 128 KB kernel has to be
+    # derived (LKB/DROM) before the rv1 text bridge can run. Fail with the constraint,
+    # not with an AttributeError deep in text_rows.
+    if 4 * S.RAM_WORDS > S.TEXT_ADDR:
+        raise RuntimeError(
+            "rv1 text bridge needs the P3 buffer at "
+            f"TEXT_ADDR=0x{S.TEXT_ADDR:x}, but RAM_WORDS={S.RAM_WORDS} covers it; "
+            "derive the 128 KB kernel's fragment input path (LKB/DROM) before merging"
+        )
+    c = core.build(Target(nk_target, nv_host, inter), T)
     keep = set(c.keep)
     alloc = allocate(c, None, keep, inter)
     if hidden is None:

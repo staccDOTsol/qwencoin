@@ -193,8 +193,10 @@ def emit_layers(g: Graph, lay: Layout, tc: dict, first: int, prefix: str,
     """
     h, nk, nv = tc["hidden_size"], tc["linear_num_key_heads"], tc["linear_num_value_heads"]
     inter = tc["intermediate_size"]
-    # With more value heads than key heads (4B: 32 vs 16), value head i reads key head
-    # i // r; a circuit head uses the first value head of its group and leaves the rest at zero.
+    # Host value heads per circuit key head. On a 2:1 host (4B: 32 vs 16) each host value
+    # head reads key head i // r, so one Q/K copy serves both circuit value heads. On a 1:1
+    # host (0.8B: 16 vs 16) the circuit's two value heads must read two host key heads, so
+    # Q/K are duplicated into both; the circuit math and columns do not change.
     r = nv // nk
     assert r * nk == nv
     f32 = torch.float32
@@ -218,16 +220,22 @@ def emit_layers(g: Graph, lay: Layout, tc: dict, first: int, prefix: str,
         up = torch.zeros(inter, h, dtype=f32)
         down = torch.zeros(h, inter, dtype=f32)
         heads = [n for n in g.nodes if isinstance(n, Head) and n.level == 2 * L + 1]
+        per_graph = nv // g.target.key_heads
+        assert per_graph * g.target.key_heads == nv, (nv, g.target.key_heads)
         for j, n in enumerate(heads):
             vhs = n.vheads()
-            assert len(vhs) <= r, (n.name, len(vhs), r)
-            for base, chans in ((j * HD, n.q), (nk * HD + j * HD, n.k)):
-                for i, ch in chans.items():
-                    row(ch.expr, lay, qkv[base + i])
-                    for lag, w in enumerate(ch.taps):
-                        convw[base + i, 0, -1 - lag] = w
+            assert len(vhs) <= per_graph, (n.name, len(vhs), per_graph)
+            # Host key heads that feed this circuit head's value heads.
+            kheads = sorted({(j * per_graph + x) // r for x in range(len(vhs))})
+            assert kheads and kheads[-1] < nk, (n.name, kheads)
+            for khead in kheads:
+                for base, chans in ((khead * HD, n.q), (nk * HD + khead * HD, n.k)):
+                    for i, ch in chans.items():
+                        row(ch.expr, lay, qkv[base + i])
+                        for lag, w in enumerate(ch.taps):
+                            convw[base + i, 0, -1 - lag] = w
             for x, vhd in enumerate(vhs):
-                vh = j * r + x  # value head x of this key head
+                vh = j * per_graph + x  # host value head for circuit value head x
                 base = 2 * nk * HD + vh * HD
                 for i, ch in vhd.v.items():
                     row(ch.expr, lay, qkv[base + i])

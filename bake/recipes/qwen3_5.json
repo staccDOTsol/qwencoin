@@ -3,13 +3,23 @@
   "recipe_id": "qwen3_5-rv1",
   "family": "qwen3_5",
   "match": {
-    "architectures": ["Qwen3_5ForCausalLM", "Qwen3_5ForConditionalGeneration"],
-    "model_types": ["qwen3_5_text", "qwen3_5"]
+    "architectures": [
+      "Qwen3_5ForCausalLM",
+      "Qwen3_5ForConditionalGeneration"
+    ],
+    "model_types": [
+      "qwen3_5_text",
+      "qwen3_5"
+    ]
   },
   "stock_class": "Qwen3_5ForCausalLM",
   "construction": "qwen35_rv1_merged",
   "builder": "bake.leanify_bake:build_qwen35_rv1_merged",
-  "builder_requires": ["torch", "safetensors", "tokenizers"],
+  "builder_requires": [
+    "torch",
+    "safetensors",
+    "tokenizers"
+  ],
   "site": "Chip layers first (Gated DeltaNet + SwiGLU) executed by the stock Qwen3_5ForCausalLM forward; Qwen layers run muted on chip tokens.",
   "circuit_coverage": {
     "leanify": {
@@ -22,6 +32,8 @@
   },
   "status": "candidate",
   "notes": [
+    "The builder maps two circuit value heads onto each host key head. On a 1:1 host (0.8B: 16/16) Q/K are duplicated across host head pairs; on a 2:1 host (4B: 16/32) the mapping reduces to the existing layout.",
+    "0.8B now builds the circuit graph (31 layers, 8 heads per build target), but the rv1 text bridge needs the P3 buffer at TEXT_ADDR=0x8000 while the 128 KB Leanify RAM covers it. The fragment input path for a 128 KB kernel has to be derived (LKB/DROM) before the merge can run.",
     "This construction widens the Qwen hidden size, rescales the full-residual norms, renames every language-model tensor, and mutes Qwen layers on chip tokens. Gate row 2 (base tensors byte-identical to the checkpoint passed in) therefore fails until the construction is revised to additive tensors or a written absolute-necessity exception exists.",
     "SHA-256 and QWork/1 tensors are not part of this construction yet, so gate row 3 fails for the qwencoin components even when the chip layers are mapped into the loader index.",
     "Leanify trace and node traps are unproven: gate rows 5 and 6 fail closed."

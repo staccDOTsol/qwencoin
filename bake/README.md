@@ -46,7 +46,18 @@ Conformance receipts are plain JSON files read from the staged directory or `--c
 | `LEANIFY-CONFORMANCE.json` | `{"export_version": "3.1.0", "teacher_forced": true, "full_vocabulary": true, "wrong": 0, "checkers": ["lean4lean" or "nanoda"], "lean_githash": "..."}` |
 | `NODE-CONFORMANCE.json` | `{"env_required": false, "traps": [{"id": "equality_premise", "verdict": "reject"}, {"id": "entailment_premise", "verdict": "reject"}]}` |
 
-A missing receipt is a pending row, and a pending row is not a pass.
+A missing receipt is a pending row, and a pending row is not a pass. Every receipt must also carry
+a `subject` block (`weights_sha256` over the staged config, tokenizer and weight shards). The gate
+recomputes it, so a hand-written JSON does not count. Write receipts with `bake/conformance.py`:
+
+```bash
+python bake/conformance.py sha256 --model-dir <staged> --out <staged>
+python bake/conformance.py node   --out <staged>
+python bake/conformance.py leanify --model-dir <staged> --out <staged>   # exits 2 until the token trace exists
+```
+
+`bake/P1-CONFORMANCE-FINDINGS.md` records what exists and what does not. The node's two P1 traps
+are not wired into the node today, so the `node` receipt cannot be produced and row 6 stays red.
 
 ## One command
 
@@ -117,6 +128,7 @@ a written exception with an owner and an expiry, and it still does not get the n
 
 ```bash
 python bake/test_universal_baker.py
+python bake/fleet_audit.py --author staccs --out-dir fleet-audit   # every repo, work list per host
 ```
 
 Covered: the 61-tool catalog, template baking across all dialects with explicit-`tools` parity,

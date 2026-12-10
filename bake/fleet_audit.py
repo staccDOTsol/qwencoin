@@ -58,10 +58,13 @@ def audit(repo: str, out_root: Path, fetch_weights: bool) -> dict:
     row: dict = {"repo": repo, "base": base, "status": "unknown"}
     if error:
         return {**row, "status": "error", "error": error}
+    self_host = False
     if not base:
-        return {**row, "status": "no_base_model"}
-    if base == repo:
-        return {**row, "status": "self_base"}
+        # No base_model on the card: audit the repository itself as the host so the
+        # family and format still produce a work list.
+        base, self_host = repo, True
+        row["base"] = base
+    row["self_host"] = self_host
     out_dir = out_root / "staged" / repo.replace("/", "__")
     try:
         manifest = qb.bake_repo(

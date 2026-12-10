@@ -480,6 +480,7 @@ def bake_repo(
     private: bool = False,
     mode: str = "full",
     conformance_dir: Path | None = None,
+    fetch_weights: bool = True,
 ) -> dict[str, Any]:
     """Stage the Leanify construction for any model and publish only after the gate passes."""
     _require(upstream_dir is not None or upstream_repo is not None, "Provide --upstream-dir or --upstream-repo")
@@ -505,7 +506,15 @@ def bake_repo(
         upstream_sha = remote_inventory["sha"]
 
     cfg_path = src_dir / "config.json"
-    _require(cfg_path.is_file(), f"Missing config.json in {src_dir}")
+    if not cfg_path.is_file():
+        qb.ensure_gguf_config(
+            src_dir,
+            inventory=remote_inventory,
+            repo=effective_upstream_repo,
+            sha=upstream_sha,
+            token=token,
+        )
+    _require(cfg_path.is_file(), f"Missing config.json in {src_dir} (and no GGUF metadata to derive one)")
     upstream_config = json.loads(cfg_path.read_text(encoding="utf-8"))
     family = qb.detect_family(upstream_config, effective_upstream_repo)
     family["format"] = qb.detect_artifact_format(src_dir, remote_inventory, upstream_config, effective_upstream_repo)
@@ -513,7 +522,7 @@ def bake_repo(
     warnings: list[str] = []
 
     remote_weights_dir: Path | None = None
-    if upstream_dir is None and recipe is not None:
+    if upstream_dir is None and recipe is not None and fetch_weights:
         deps_missing = False
         for dep in [str(m) for m in recipe.get("builder_requires") or []]:
             try:
@@ -980,6 +989,7 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
         token_file=args.token_file,
         private=bool(args.private),
         conformance_dir=getattr(args, "conformance_dir", None),
+        fetch_weights=not bool(getattr(args, "no_fetch_weights", False)),
     )
     gate = manifest["gate"]
     work_items: list[dict[str, Any]] = []
@@ -1071,6 +1081,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dialect", choices=["auto", "ergo", "qwen_hermes", "llama_mistral", "generic_openai"], default="auto")
         p.add_argument("--mode", choices=["full"], default="full", help="Only full: the construction has to ship inside the repository")
         p.add_argument("--conformance-dir", type=Path, default=None, help="Directory holding SHA256/LEANIFY/NODE conformance receipts")
+        p.add_argument("--no-fetch-weights", action="store_true", help="Audit only: do not download a remote checkpoint for construction")
         p.add_argument("--extra-file", action="append", default=None, help="Attach extra file (LOCAL_PATH or REPO_PATH=LOCAL_PATH)")
         pub_group = p.add_mutually_exclusive_group()
         pub_group.add_argument("--dry-run", action="store_true", help="Stage, derive, and report the gate without mutating HF (default)")

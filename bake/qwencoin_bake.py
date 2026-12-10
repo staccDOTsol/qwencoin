@@ -1114,6 +1114,159 @@ def _parse_gguf_v3(f) -> dict[str, Any]:
     }
 
 
+GGUF_ARCH_CLASSES: dict[str, str] = {
+    "qwen3": "Qwen3ForCausalLM",
+    "qwen3vl": "Qwen3VLForConditionalGeneration",
+    "qwen3moe": "Qwen3MoeForCausalLM",
+    "qwen3next": "Qwen3NextForCausalLM",
+    "qwen2": "Qwen2ForCausalLM",
+    "qwen2vl": "Qwen2VLForConditionalGeneration",
+    "llama": "LlamaForCausalLM",
+    "gemma": "GemmaForCausalLM",
+    "gemma2": "Gemma2ForCausalLM",
+    "gemma3": "Gemma3ForCausalLM",
+    "deepseek2": "DeepseekV2ForCausalLM",
+    "deepseek3": "DeepseekV3ForCausalLM",
+    "deepseek4": "DeepseekV4ForCausalLM",
+    "gptoss": "GptOssForCausalLM",
+    "glm4": "Glm4ForCausalLM",
+    "mamba": "MambaForCausalLM",
+}
+
+
+def _gguf_read_meta(buf: bytes) -> dict[str, Any]:
+    """Read GGUF v3 metadata from a byte prefix, without needing the tensor data."""
+    _require(buf[:4] == b"GGUF", "not a GGUF file")
+    (version,) = struct.unpack_from("<I", buf, 4)
+    _require(version == 3, f"expected GGUF v3, got {version}")
+    pos = 8
+    nt, nm = struct.unpack_from("<QQ", buf, pos)
+    pos += 16
+    _require(0 < nt <= 4096 and 0 < nm <= 4096, "unexpected GGUF record counts")
+
+    def take(n: int) -> int:
+        nonlocal pos
+        _require(0 <= n <= len(buf) - pos, "truncated GGUF metadata prefix (raise the range)")
+        old = pos
+        pos += n
+        return old
+
+    def string() -> str:
+        (n,) = struct.unpack_from("<Q", buf, take(8))
+        start = take(n)
+        return buf[start : start + n].decode("utf-8", errors="replace")
+
+    def scalar(kind: int) -> Any:
+        fmt = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<B",
+               10: "<Q", 11: "<q", 12: "<d"}.get(kind)
+        _require(fmt is not None, f"unsupported GGUF scalar kind {kind}")
+        return struct.unpack_from(fmt, buf, take(struct.calcsize(fmt)))[0]
+
+    meta: dict[str, Any] = {}
+    for _ in range(nm):
+        key = string()
+        (kind,) = struct.unpack_from("<I", buf, take(4))
+        if kind == 8:
+            meta[key] = string()
+        elif kind == 9:
+            (elem,) = struct.unpack_from("<I", buf, take(4))
+            (count,) = struct.unpack_from("<Q", buf, take(8))
+            if elem == 8:
+                values = []
+                for _ in range(count):
+                    values.append(string())
+                meta[key] = values
+            else:
+                size = GGUF_SCALARS.get(elem)
+                _require(size is not None, f"unsupported GGUF array element {elem}")
+                take(count * size)
+        else:
+            meta[key] = scalar(kind)
+    return meta
+
+
+def _gguf_config(meta: dict[str, Any]) -> dict[str, Any]:
+    """Turn GGUF metadata into the minimal config a family detector and card need."""
+    arch = str(meta.get("general.architecture") or "")
+    _require(bool(arch), "GGUF has no general.architecture")
+    prefix = arch
+    hidden = meta.get(f"{prefix}.embedding_length") or meta.get(f"{prefix}.hidden_size")
+    layers = meta.get(f"{prefix}.block_count") or meta.get(f"{prefix}.num_hidden_layers")
+    inter = meta.get(f"{prefix}.feed_forward_length") or meta.get(f"{prefix}.intermediate_size")
+    tokens = meta.get("tokenizer.ggml.tokens")
+    vocab = len(tokens) if isinstance(tokens, list) else meta.get(f"{prefix}.vocab_size")
+    text = {
+        "hidden_size": hidden,
+        "num_hidden_layers": layers,
+        "intermediate_size": inter,
+        "vocab_size": vocab,
+        "layer_types": [],
+    }
+    experts = meta.get(f"{prefix}.expert_count") or meta.get(f"{prefix}.expert_used_count")
+    if experts:
+        text["num_experts"] = experts
+    heads = meta.get(f"{prefix}.attention.head_count")
+    kv_heads = meta.get(f"{prefix}.attention.head_count_kv")
+    if heads:
+        text["num_attention_heads"] = heads
+    if kv_heads:
+        text["num_key_value_heads"] = kv_heads
+    return {
+        "architectures": [GGUF_ARCH_CLASSES.get(arch, arch.title().replace("_", "") + "ForCausalLM")],
+        "model_type": arch,
+        "text_config": text,
+        "gguf": {"architecture": arch, "source": "metadata", "experts": experts},
+    }
+
+
+def _gguf_config_from_local(path: Path) -> dict[str, Any]:
+    with path.open("rb") as handle:
+        prefix = handle.read(64 << 20)
+    return _gguf_config(_gguf_read_meta(prefix))
+
+
+def _gguf_config_from_remote(repo: str, sha: str | None, path: str, token: str | None) -> dict[str, Any]:
+    """HTTP Range read of a GGUF header; a 64 MB prefix, never the weights."""
+    from urllib.parse import quote
+
+    url = f"https://huggingface.co/{repo}/resolve/{sha or 'main'}/{quote(path)}"
+    request = urllib.request.Request(url, headers={"Range": "bytes=0-67108863"})
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=120) as response:
+        prefix = response.read(64 << 20)
+    return _gguf_config(_gguf_read_meta(prefix))
+
+
+def ensure_gguf_config(
+    src_dir: Path,
+    *,
+    inventory: dict[str, Any] | None,
+    repo: str | None,
+    sha: str | None,
+    token: str | None,
+) -> bool:
+    """A GGUF-only host has no config.json; read the metadata prefix and write one."""
+    candidates: list[tuple[str, int, Path | None]] = []
+    if inventory:
+        for item in inventory.get("files", []):
+            name = str(item.get("path", ""))
+            if name.lower().endswith(".gguf") and "mmproj" not in name.lower():
+                candidates.append((name, int(item.get("size") or 0), None))
+    for path in sorted(src_dir.glob("**/*.gguf")):
+        if "mmproj" not in path.name.lower():
+            candidates.append((path.name, path.stat().st_size, path))
+    if not candidates:
+        return False
+    candidates.sort(key=lambda item: item[1])
+    name, _, local = candidates[0]
+    config = _gguf_config_from_local(local) if local is not None else _gguf_config_from_remote(
+        repo or "", sha, name, token
+    )
+    (src_dir / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return True
+
+
 def _expected_sha256_tensor_specs() -> dict[str, str]:
     expected: dict[str, str] = {"sha256.iv": "F32"}
     for stage, n_layers in SHA256_STAGES.items():
@@ -2716,24 +2869,37 @@ def compare_base_tensors(upstream_dir: Path, staged_dir: Path) -> dict[str, Any]
 
 
 def _probe_stock_load(staged_dir: Path, expected_class: str) -> dict[str, Any]:
-    """Row 1: the stock class of this family must accept the staged checkpoint."""
+    """Row 1: the stock class of this family must accept the staged checkpoint.
+
+    A full load is a real receipt (`STOCK-LOAD.json`, written by the load that was
+    actually run), not a meta-device guess. Without the receipt this row stays pending.
+    """
+    receipt_path = staged_dir / "STOCK-LOAD.json"
+    if receipt_path.is_file():
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if receipt.get("ok") is True and str(receipt.get("class")) == expected_class:
+            return {
+                "status": "pass",
+                "evidence": f"{expected_class}.from_pretrained loaded the staged checkpoint ({receipt.get('tensors', 0)} tensors)",
+            }
+        return {
+            "status": "fail",
+            "evidence": f"STOCK-LOAD.json does not confirm {expected_class}: {receipt}",
+        }
     try:
-        import torch  # noqa: F401
         import transformers
     except ImportError as exc:
         return {
             "status": "pending",
-            "evidence": f"transformers/torch not installed ({exc}); {expected_class}.from_pretrained not run",
+            "evidence": f"transformers not installed ({exc}); {expected_class} not checked",
         }
     cls = getattr(transformers, expected_class, None)
     if cls is None:
         return {"status": "fail", "evidence": f"{expected_class} does not exist in transformers"}
-    try:
-        with torch.device("meta"):
-            cls.from_pretrained(str(staged_dir), low_cpu_mem_usage=True)
-    except Exception as exc:  # noqa: BLE001 - the failure text is the evidence
-        return {"status": "fail", "evidence": f"{expected_class}.from_pretrained failed: {exc}"}
-    return {"status": "pass", "evidence": f"{expected_class}.from_pretrained accepted the staged checkpoint"}
+    return {
+        "status": "pending",
+        "evidence": f"{expected_class} exists; full from_pretrained load not run (no STOCK-LOAD.json)",
+    }
 
 
 def _coverage_names(
@@ -2768,6 +2934,25 @@ def _load_conformance(directory: Path | None, filename: str) -> dict[str, Any] |
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return None
+
+
+def _subject_matches(directory: Path | None, receipt: dict[str, Any]) -> tuple[bool, str]:
+    """A receipt counts only for the bytes it names. A hand-written JSON is not evidence."""
+    subject = receipt.get("subject")
+    if not isinstance(subject, dict) or not subject.get("weights_sha256"):
+        return False, "receipt is unbound: no subject.weights_sha256 (write it with bake/conformance.py)"
+    if directory is None:
+        return False, "no staged directory to bind the receipt to"
+    try:
+        if str(Path(__file__).resolve().parent) not in sys.path:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from conformance import subject_digest  # sibling module
+    except ImportError:
+        return False, "bake/conformance.py not importable; cannot recompute the subject"
+    got = subject_digest(directory)["weights_sha256"]
+    if got != subject["weights_sha256"]:
+        return False, f"receipt names {subject['weights_sha256'][:16]}..., staged bytes are {got[:16]}..."
+    return True, "bound to the staged bytes"
 
 
 def run_gate(
@@ -2881,12 +3066,13 @@ def run_gate(
     else:
         wrong = int(receipt.get("wrong", -1))
         vectors = int(receipt.get("vectors", 0))
-        ok = wrong == 0 and vectors > 0
+        bound, why = _subject_matches(staged_dir, receipt)
+        ok = wrong == 0 and vectors > 0 and bound
         row(
             "sha256-trace",
             "sha256 token trace matches an independent implementation",
             "pass" if ok else "fail",
-            f"{vectors} vector(s), {wrong} wrong, implementation={receipt.get('implementation', 'n/a')}",
+            f"{vectors} vector(s), {wrong} wrong, implementation={receipt.get('implementation', 'n/a')}; {why}",
         )
 
     receipt = next((r for d in search_dirs if (r := _load_conformance(d, LEANIFY_CONFORMANCE_NAME))), None)
@@ -2896,6 +3082,7 @@ def run_gate(
         wrong = int(receipt.get("wrong", -1))
         export_version = str(receipt.get("export_version", ""))
         checkers = set(receipt.get("checkers") or [])
+        bound, why = _subject_matches(staged_dir, receipt)
         ok = (
             wrong == 0
             and export_version.startswith("3.1")
@@ -2903,12 +3090,13 @@ def run_gate(
             and bool(receipt.get("lean_githash"))
             and receipt.get("teacher_forced") is True
             and receipt.get("full_vocabulary") is True
+            and bound
         )
         row(
             "leanify-trace",
             "leanify export trace matches lean and lean4lean or nanoda",
             "pass" if ok else "fail",
-            f"export={export_version or 'n/a'}, {wrong} wrong, checkers={sorted(checkers)}, lean={receipt.get('lean_githash', 'n/a')}",
+            f"export={export_version or 'n/a'}, {wrong} wrong, checkers={sorted(checkers)}, lean={receipt.get('lean_githash', 'n/a')}; {why}",
         )
 
     receipt = next((r for d in search_dirs if (r := _load_conformance(d, NODE_CONFORMANCE_NAME))), None)
@@ -2916,16 +3104,18 @@ def run_gate(
         row("node-invariant", "Node rejects the two P1 traps with no environment variable", "pending", f"{NODE_CONFORMANCE_NAME} not present")
     else:
         traps = {str(t.get("id")): str(t.get("verdict")) for t in (receipt.get("traps") or []) if isinstance(t, dict)}
+        bound, why = _subject_matches(staged_dir, receipt)
         ok = (
             receipt.get("env_required") is False
             and traps.get("equality_premise") == "reject"
             and traps.get("entailment_premise") == "reject"
+            and bound
         )
         row(
             "node-invariant",
             "Node rejects the two P1 traps with no environment variable",
             "pass" if ok else "fail",
-            f"env_required={receipt.get('env_required')}, traps={traps}",
+            f"env_required={receipt.get('env_required')}, traps={traps}; {why}",
         )
 
     if card_text is None:
@@ -3069,7 +3259,7 @@ def build_model_card(
 
     return f"""{chr(10).join(fm_lines)}
 
-# {target_repo if passed else upstream_repo + " (open bake)"}
+# {target_repo if passed else target_repo + " (open bake)"}
 
 {headline}
 
@@ -3245,6 +3435,7 @@ def bake_repo(
     private: bool = False,
     mode: str = "full",
     conformance_dir: Path | None = None,
+    fetch_weights: bool = True,
 ) -> dict[str, Any]:
     """Stage a bake for any model, run the gate, and publish only when every row is green."""
     _require(upstream_dir is not None or upstream_repo is not None, "Provide --upstream-dir or --upstream-repo")
@@ -3275,7 +3466,15 @@ def bake_repo(
         upstream_sha = remote_inventory["sha"]
 
     cfg_path = src_dir / "config.json"
-    _require(cfg_path.is_file(), f"Missing config.json in {src_dir}")
+    if not cfg_path.is_file():
+        ensure_gguf_config(
+            src_dir,
+            inventory=remote_inventory,
+            repo=effective_upstream_repo,
+            sha=upstream_sha,
+            token=token,
+        )
+    _require(cfg_path.is_file(), f"Missing config.json in {src_dir} (and no GGUF metadata to derive one)")
     upstream_config = json.loads(cfg_path.read_text(encoding="utf-8"))
     family = detect_family(upstream_config, effective_upstream_repo)
     family["format"] = detect_artifact_format(src_dir, remote_inventory, upstream_config, effective_upstream_repo)
@@ -3283,7 +3482,7 @@ def bake_repo(
     warnings: list[str] = []
 
     remote_weights_dir: Path | None = None
-    if upstream_dir is None and recipe is not None:
+    if upstream_dir is None and recipe is not None and fetch_weights:
         requires = [str(m) for m in recipe.get("builder_requires") or []]
         deps_missing = False
         for dep in requires:
@@ -3828,6 +4027,7 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
         token_file=args.token_file,
         private=bool(args.private),
         conformance_dir=getattr(args, "conformance_dir", None),
+        fetch_weights=not bool(getattr(args, "no_fetch_weights", False)),
     )
     gate = manifest["gate"]
     work_items: list[dict[str, Any]] = []
@@ -3962,6 +4162,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dialect", choices=["auto", "ergo", "qwen_hermes", "llama_mistral", "generic_openai"], default="auto")
         p.add_argument("--mode", choices=["full"], default="full", help="Only full: the construction has to ship inside the repository")
         p.add_argument("--conformance-dir", type=Path, default=None, help="Directory holding SHA256/LEANIFY/NODE conformance receipts")
+        p.add_argument("--no-fetch-weights", action="store_true", help="Audit only: do not download a remote checkpoint for construction")
         p.add_argument("--extra-file", action="append", default=None, help="Attach extra file (LOCAL_PATH or REPO_PATH=LOCAL_PATH)")
         pub_group = p.add_mutually_exclusive_group()
         pub_group.add_argument("--dry-run", action="store_true", help="Stage, derive, and report the gate without mutating HF (default)")

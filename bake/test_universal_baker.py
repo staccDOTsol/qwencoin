@@ -39,6 +39,7 @@ for _p in (str(HERE), str(WORK_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import conformance  # noqa: E402
 import leanify_bake as lb  # noqa: E402
 import qwencoin_bake as qb  # noqa: E402
 
@@ -795,10 +796,11 @@ def _mistral_single_shard_dir(tmp_root: Path) -> Path:
     return upstream
 
 
-def _conformance_dir(root: Path) -> Path:
+def _conformance_dir(root: Path, staged: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
+    subject = conformance.subject_digest(staged)
     (root / qb.SHA256_CONFORMANCE_NAME).write_text(
-        json.dumps({"vectors": 4, "wrong": 0, "implementation": "independent-c"}),
+        json.dumps({"vectors": 4, "wrong": 0, "implementation": "independent-c", "subject": subject}),
         encoding="utf-8",
     )
     (root / qb.LEANIFY_CONFORMANCE_NAME).write_text(
@@ -810,6 +812,7 @@ def _conformance_dir(root: Path) -> Path:
                 "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
                 "teacher_forced": True,
                 "full_vocabulary": True,
+                "subject": subject,
             }
         ),
         encoding="utf-8",
@@ -822,6 +825,7 @@ def _conformance_dir(root: Path) -> Path:
                     {"id": "equality_premise", "verdict": "reject"},
                     {"id": "entailment_premise", "verdict": "reject"},
                 ],
+                "subject": subject,
             }
         ),
         encoding="utf-8",
@@ -1000,7 +1004,7 @@ def test_fleet_contract(circuits_receipt_path: Path | None, leanify_receipt_path
         _write_index(up3 / qb.BASE_INDEX_NAME, list(base))
         _write_index(st3 / qb.BASE_INDEX_NAME, list(base) + list(circuit))
         (st3 / "config.json").write_text(json.dumps({"architectures": ["MistralForCausalLM"]}), encoding="utf-8")
-        conf = _conformance_dir(tmp_root / "conf")
+        conf = _conformance_dir(tmp_root / "conf", st3)
         card = (
             "## Gate\n- upstream commit: deadbeef\n- bake commit: cafe\n"
             "| sha256-trace | leanify-trace | node-invariant |\n"

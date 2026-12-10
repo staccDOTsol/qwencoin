@@ -32,6 +32,7 @@
   },
   "status": "candidate",
   "notes": [
+    "Measured on Qwen3.5-0.8B: with RAM_WORDS=2^13 (32 KB, P3 text buffer fits) the rv1 build completes (19 chip layers, hidden 3072, 19+24 layers), loads with stock Qwen3_5ForCausalLM (vocab 478647) and runs a forward pass. With RAM_WORDS=2^15 (the 128 KB Leanify kernel) the P3 buffer at TEXT_ADDR=0x8000 is covered and the merge refuses; the fragment input path has to be derived.",
     "The builder maps two circuit value heads onto each host key head. On a 1:1 host (0.8B: 16/16) Q/K are duplicated across host head pairs; on a 2:1 host (4B: 16/32) the mapping reduces to the existing layout.",
     "0.8B now builds the circuit graph (31 layers, 8 heads per build target), but the rv1 text bridge needs the P3 buffer at TEXT_ADDR=0x8000 while the 128 KB Leanify RAM covers it. The fragment input path for a 128 KB kernel has to be derived (LKB/DROM) before the merge can run.",
     "This construction widens the Qwen hidden size, rescales the full-residual norms, renames every language-model tensor, and mutes Qwen layers on chip tokens. Gate row 2 (base tensors byte-identical to the checkpoint passed in) therefore fails until the construction is revised to additive tensors or a written absolute-necessity exception exists.",

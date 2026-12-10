@@ -3150,6 +3150,38 @@ def apply_template_in_place(
     return {"baked": False, "baked_files": [], "template_source": None, "dialect_info": None}
 
 
+def _fetch_remote_checkpoint(
+    upstream_repo: str,
+    directory: Path,
+    revision: str | None,
+    token: str | None,
+) -> Path:
+    """Download the checkpoint bytes a construction executes against (not a sidecar copy plan)."""
+    from huggingface_hub import snapshot_download
+
+    directory.mkdir(parents=True, exist_ok=True)
+    path = snapshot_download(
+        repo_id=upstream_repo,
+        revision=revision,
+        local_dir=str(directory),
+        token=token,
+        max_workers=8,
+        allow_patterns=[
+            "*.json",
+            "*.jinja",
+            "*.safetensors",
+            "*.model",
+            "*.txt",
+            "tokenizer*",
+            "LICENSE*",
+            "NOTICE*",
+            "USE_POLICY*",
+            "README.md",
+        ],
+    )
+    return Path(path).resolve()
+
+
 def _commit_from_snapshot(directory: Path) -> str | None:
     """Read the resolved commit out of a huggingface_hub snapshot cache, if present."""
     cache = directory / ".cache" / "huggingface"
@@ -3249,6 +3281,25 @@ def bake_repo(
     family["format"] = detect_artifact_format(src_dir, remote_inventory, upstream_config, effective_upstream_repo)
     recipe = match_recipe(family, load_recipes())
     warnings: list[str] = []
+
+    remote_weights_dir: Path | None = None
+    if upstream_dir is None and recipe is not None:
+        requires = [str(m) for m in recipe.get("builder_requires") or []]
+        deps_missing = False
+        for dep in requires:
+            try:
+                __import__(dep)
+            except ImportError:
+                deps_missing = True
+                break
+        if not deps_missing:
+            try:
+                remote_weights_dir = _fetch_remote_checkpoint(
+                    effective_upstream_repo, out_dir / ".upstream_weights", upstream_sha, token
+                )
+                src_dir = remote_weights_dir
+            except Exception as exc:  # noqa: BLE001 - recorded as an open bake
+                warnings.append(f"checkpoint download failed: {type(exc).__name__}: {exc}")
 
     local_weights = sorted(src_dir.glob("*.safetensors"))
     construction: dict[str, Any] | None = None
@@ -3467,6 +3518,8 @@ def bake_repo(
     meta_cache = out_dir / ".upstream_meta_cache"
     if meta_cache.is_dir():
         shutil.rmtree(meta_cache)
+    if remote_weights_dir is not None and remote_weights_dir.is_dir() and remote_weights_dir.parent == out_dir:
+        shutil.rmtree(remote_weights_dir, ignore_errors=True)
     meta_dir = out_dir / ".bake_meta"
     if meta_dir.is_dir():
         shutil.rmtree(meta_dir)

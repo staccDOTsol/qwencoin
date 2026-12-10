@@ -512,6 +512,24 @@ def bake_repo(
     recipe = qb.match_recipe(family, qb.load_recipes())
     warnings: list[str] = []
 
+    remote_weights_dir: Path | None = None
+    if upstream_dir is None and recipe is not None:
+        deps_missing = False
+        for dep in [str(m) for m in recipe.get("builder_requires") or []]:
+            try:
+                __import__(dep)
+            except ImportError:
+                deps_missing = True
+                break
+        if not deps_missing:
+            try:
+                remote_weights_dir = qb._fetch_remote_checkpoint(
+                    effective_upstream_repo, out_dir / ".upstream_weights", upstream_sha, token
+                )
+                src_dir = remote_weights_dir
+            except Exception as exc:  # noqa: BLE001 - recorded as an open bake
+                warnings.append(f"checkpoint download failed: {type(exc).__name__}: {exc}")
+
     local_weights = sorted(src_dir.glob("*.safetensors"))
     construction: dict[str, Any] | None = None
     construction_report: dict[str, Any] | None = None
@@ -564,7 +582,7 @@ def bake_repo(
                 "report": construction_report,
             }
 
-    if not local_weights:
+    if construction is None:
         for name in (
             "config.json",
             "chat_template.jinja",
@@ -715,6 +733,8 @@ def bake_repo(
         cache = out_dir / cache_name
         if cache.is_dir():
             shutil.rmtree(cache)
+    if remote_weights_dir is not None and remote_weights_dir.is_dir() and remote_weights_dir.parent == out_dir:
+        shutil.rmtree(remote_weights_dir, ignore_errors=True)
 
     staged_files: dict[str, dict[str, Any]] = {}
     for item in sorted(out_dir.rglob("*")):

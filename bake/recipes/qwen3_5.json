@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0",
+  "recipe_id": "qwen3_5-rv1",
+  "family": "qwen3_5",
+  "match": {
+    "architectures": ["Qwen3_5ForCausalLM", "Qwen3_5ForConditionalGeneration"],
+    "model_types": ["qwen3_5_text", "qwen3_5"]
+  },
+  "stock_class": "Qwen3_5ForCausalLM",
+  "construction": "qwen35_rv1_merged",
+  "builder": "bake.leanify_bake:build_qwen35_rv1_merged",
+  "builder_requires": ["torch", "safetensors", "tokenizers"],
+  "site": "Chip layers first (Gated DeltaNet + SwiGLU) executed by the stock Qwen3_5ForCausalLM forward; Qwen layers run muted on chip tokens.",
+  "circuit_coverage": {
+    "leanify": {
+      "kind": "layer_range",
+      "tensor_prefix_template": "model.layers.{i}.",
+      "count_from_report": "chip_layers"
+    },
+    "sha256": null,
+    "qwork": null
+  },
+  "status": "candidate",
+  "notes": [
+    "This construction widens the Qwen hidden size, rescales the full-residual norms, renames every language-model tensor, and mutes Qwen layers on chip tokens. Gate row 2 (base tensors byte-identical to the checkpoint passed in) therefore fails until the construction is revised to additive tensors or a written absolute-necessity exception exists.",
+    "SHA-256 and QWork/1 tensors are not part of this construction yet, so gate row 3 fails for the qwencoin components even when the chip layers are mapped into the loader index.",
+    "Leanify trace and node traps are unproven: gate rows 5 and 6 fail closed."
+  ]
+}

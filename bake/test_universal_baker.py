@@ -2,33 +2,23 @@
 """Offline test suite for `bake/qwencoin_bake.py` and `bake/leanify_bake.py`.
 
 Tests:
-  1. Canonical 61-tool Qwencoin+Leanify catalog (`leanify` in the native slot right after
-     `sha256`, byte-for-byte parity with `leanify/rails/spec.py`) + legacy 60/50/32 profiles +
-     optional `rails/tools.py`, `aichat.fyi`, and `birth-image` catalog parity.
-  2. `bake-shard` validation & reuse for Qwencoin and Leanify shards when local shards exist.
-  3. `bake-template` auto-detection, lossless baking, idempotency, strip round-trip, mid-thought
-     directives, zero `llama.cpp` `minja`-unsafe `\\uXXXX` escapes, and full Standard + HF
-     `ImmutableSandboxedEnvironment` Jinja2 rendering across ALL 4 dialects / 8 variants:
-       - Amazon Ergo (`ergo/amazon_ergo`, local or synthetic)
-       - Qwen3.5 XML (`qwen_hermes/qwen35_xml`)
-       - Qwen3 / Hermes JSON (`qwen_hermes/qwen_hermes_json`)
-       - Llama 3.1/3.3 (`llama_mistral/llama3_tool_calls`, incl. `custom_tools`)
-       - Mistral Instruct (`llama_mistral/mistral_tool_calls`)
-       - Generic OpenAI-tools Jinja (`generic_openai/generic_openai_tools`)
-       - GLM tools (`generic_openai/glm_tools`)
-       - Gemma plain no-tools (`generic_openai/gemma_plain`)
-     Covers BOTH `qwencoin_bake.py` (default Leanify ON) AND `leanify_bake.py` standalone,
-     proving explicit `tools=[]`, `tools=[custom]`, and `custom_tools=[custom]` match upstream
-     CHARACTER-FOR-CHARACTER across every dialect!
-  4. `leanify_bake.py` `bake-repo` offline dual-index, additive `config["leanify"]`, Qwen3.5 `rv1`
-     layout descriptor, verbatim license preservation, explicit Leanify non-claims model card,
-     strict-loader vLLM shard filtering, overlay mode, and tensor-name collision rejection.
-  5. `qwencoin_bake.py` `bake-repo` with DEFAULT Leanify included (3-way collision-checked
-     `model.merged.safetensors.index.json`, strict base-only `model.safetensors.index.json`
-     excluding BOTH circuit shards, additive `config["qwencoin"]` + `config["leanify"]`, Leanify
-     non-claims in model card) AND `--no-leanify` opt-out parity.
-  6. Subprocess CLI tests for both `leanify_bake.py` and `qwencoin_bake.py`, plus zero-secret /
-     zero-local-path hygiene scans across `bake/` and `leanify/chip/`.
+  1. Canonical 61-tool catalog (`leanify` in the native slot right after `sha256`, byte-for-byte
+     parity with `leanify/rails/spec.py`) plus legacy profiles and optional catalogs.
+  2. `bake-shard` validation and reuse when local component shards exist.
+  3. `bake-template` detection, lossless baking, idempotency, strip round-trip, mid-thought
+     directives, zero `llama.cpp` `minja`-unsafe escapes, and full Standard + HF
+     `ImmutableSandboxedEnvironment` Jinja2 rendering across all 4 dialects / 8 variants.
+  4. The fleet contract from `bake/FLEET-REFOCUS.md`:
+     - an unknown family writes a work list and never publishes;
+     - a metadata-only host is an open bake, with the name off the card;
+     - a sidecar that the loader index does not map fails gate row 3;
+     - a retargeted base tensor fails gate row 2;
+     - the gate goes green only with added tensors in the loader map plus all three
+       conformance receipts;
+     - removing a receipt re-opens the gate;
+     - `--no-leanify` is a usage error that points at the document.
+  5. Subprocess CLI checks and zero-secret / zero-local-path hygiene scans across `bake/` and
+     `leanify/chip/`.
 
 Zero hardcoded local user paths. Zero network access required.
 """
@@ -729,373 +719,368 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
     return checks
 
 
-def test_leanify_and_qwencoin_bake_repo(
-    circuits_receipt_path: Path | None,
-    leanify_receipt_path: Path | None,
-) -> int:
+def _write_safetensors(path: Path, tensors: dict[str, bytes]) -> None:
+    """Write a valid F32 safetensors file from raw 16-byte row blobs."""
+    header: dict[str, Any] = {"__metadata__": {"format": "pt"}}
+    cursor = 0
+    for name, blob in tensors.items():
+        header[name] = {"dtype": "F32", "shape": [4], "data_offsets": [cursor, cursor + len(blob)]}
+        cursor += len(blob)
+    hdr_bytes = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    with path.open("wb") as handle:
+        handle.write(struct.pack("<Q", len(hdr_bytes)))
+        handle.write(hdr_bytes)
+        for blob in tensors.values():
+            handle.write(blob)
+
+
+def _write_index(path: Path, names: list[str], shard: str = "model.safetensors") -> None:
+    path.write_text(
+        json.dumps({"metadata": {"total_size": len(names) * 16}, "weight_map": {n: shard for n in names}}),
+        encoding="utf-8",
+    )
+
+
+def _qwen35_open_dir(tmp_root: Path) -> Path:
+    upstream = tmp_root / "Qwen__Qwen3.5-0.8B"
+    upstream.mkdir()
+    (upstream / "config.json").write_text(
+        json.dumps(
+            {
+                "architectures": ["Qwen3_5ForCausalLM"],
+                "model_type": "qwen3_5_text",
+                "text_config": {
+                    "hidden_size": 1024,
+                    "num_hidden_layers": 24,
+                    "vocab_size": 151936,
+                    "layer_types": ["linear_attention", "full_attention"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (upstream / "tokenizer_config.json").write_text(
+        json.dumps({"tokenizer_class": "Qwen2Tokenizer", "chat_template": SYNTHETIC_QWEN35_XML_TEMPLATE}),
+        encoding="utf-8",
+    )
+    (upstream / "LICENSE").write_text("Apache License Version 2.0\n", encoding="utf-8")
+    (upstream / "README.md").write_text(
+        "---\nlicense: apache-2.0\nlanguage:\n- en\npipeline_tag: text-generation\ntags:\n- qwen\n---\n# Qwen3.5-0.8B\n",
+        encoding="utf-8",
+    )
+    return upstream
+
+
+def _mistral_single_shard_dir(tmp_root: Path) -> Path:
+    upstream = tmp_root / "mistralai__Mistral-Small"
+    upstream.mkdir()
+    (upstream / "config.json").write_text(
+        json.dumps({"architectures": ["MistralForCausalLM"], "model_type": "mistral", "hidden_size": 4096}),
+        encoding="utf-8",
+    )
+    (upstream / "chat_template.jinja").write_text(SYNTHETIC_MISTRAL_TEMPLATE, encoding="utf-8")
+    (upstream / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
+    _write_safetensors(
+        upstream / "model.safetensors",
+        {
+            "model.embed_tokens.weight": b"\x00\x00\x80\x3f" * 4,
+            "model.norm.weight": b"\x00\x00\x80\x3f" * 4,
+            "lm_head.weight": b"\x00\x00\x80\x3f" * 4,
+        },
+    )
+    _write_index(
+        upstream / qb.BASE_INDEX_NAME,
+        ["model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"],
+    )
+    return upstream
+
+
+def _conformance_dir(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / qb.SHA256_CONFORMANCE_NAME).write_text(
+        json.dumps({"vectors": 4, "wrong": 0, "implementation": "independent-c"}),
+        encoding="utf-8",
+    )
+    (root / qb.LEANIFY_CONFORMANCE_NAME).write_text(
+        json.dumps(
+            {
+                "export_version": "3.1.0",
+                "wrong": 0,
+                "checkers": ["lean4lean", "nanoda"],
+                "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+                "teacher_forced": True,
+                "full_vocabulary": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / qb.NODE_CONFORMANCE_NAME).write_text(
+        json.dumps(
+            {
+                "env_required": False,
+                "traps": [
+                    {"id": "equality_premise", "verdict": "reject"},
+                    {"id": "entailment_premise", "verdict": "reject"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return root
+
+
+def test_fleet_contract(circuits_receipt_path: Path | None, leanify_receipt_path: Path | None) -> int:
     checks = 0
+    original_probe = qb._probe_stock_load
     with tempfile.TemporaryDirectory() as td:
         tmp_root = Path(td)
 
-        # Resolve or synthesize receipts
-        if circuits_receipt_path is not None and circuits_receipt_path.is_file():
-            c_rec_path = circuits_receipt_path
-        else:
-            c_rec_path = tmp_root / "circuits-shard-receipt.json"
-            c_rec_path.write_text(json.dumps(_make_synthetic_circuits_receipt(), indent=2), encoding="utf-8")
-        c_rec = json.loads(c_rec_path.read_text(encoding="utf-8"))
-        circ_count = int(c_rec["tensor_count"])
+        # 1) Qwen3.5 metadata-only upstream: open bake, work list, names off the card.
+        q35_dir = _qwen35_open_dir(tmp_root)
+        q35_out = tmp_root / "out_q35"
+        m_q35 = qb.bake_repo(out_dir=q35_out, target_repo="community/Qwen3.5-0.8B", upstream_dir=q35_dir)
+        assert m_q35["status"] == "open" and m_q35["gate"]["publish_allowed"] is False
+        assert (q35_out / qb.WORKLIST_NAME).is_file()
+        worklist = json.loads((q35_out / qb.WORKLIST_NAME).read_text(encoding="utf-8"))
+        assert worklist["publish_allowed"] is False
+        assert {"circuit-site", "circuit-coverage", "base-integrity"} <= {i["id"] for i in worklist["work_items"]}
+        assert "not on disk" in worklist["reason"] or "construction not run" in worklist["reason"]
+        q35_card = (q35_out / "README.md").read_text(encoding="utf-8")
+        assert "open bake" in q35_card and "Not Qwencoin. Not Leanify." in q35_card
+        assert "\n- qwencoin" not in q35_card and "\n- leanify" not in q35_card
+        assert not (q35_out / lb.LEANIFY_INDEX_NAME).exists()
+        assert not (q35_out / qb.CIRCUITS_INDEX_NAME).exists()
+        checks += 1
 
-        if leanify_receipt_path is not None and leanify_receipt_path.is_file():
-            l_rec_path = leanify_receipt_path
-        else:
-            l_rec_path = tmp_root / "leanify-shard-receipt.json"
-            l_rec_path.write_text(json.dumps(_make_synthetic_leanify_receipt(), indent=2), encoding="utf-8")
-        l_rec = json.loads(l_rec_path.read_text(encoding="utf-8"))
-        lean_count = int(l_rec["tensor_count"])
-
-        # Synthetic Qwen3.5 multi-shard upstream repo
-        q35_dir = tmp_root / "Qwen__Qwen3.5-4B"
-        q35_dir.mkdir()
-        (q35_dir / "config.json").write_text(
-            json.dumps(
-                {
-                    "architectures": ["Qwen3_5ForCausalLM"],
-                    "model_type": "qwen3_5_text",
-                    "hidden_size": 2560,
-                    "num_hidden_layers": 32,
-                    "vocab_size": 248320,
-                    "torch_dtype": "bfloat16",
-                }
-            ),
-            encoding="utf-8",
-        )
-        (q35_dir / "tokenizer_config.json").write_text(
-            json.dumps({"tokenizer_class": "Qwen2Tokenizer", "chat_template": SYNTHETIC_QWEN35_XML_TEMPLATE}),
-            encoding="utf-8",
-        )
-        (q35_dir / qb.BASE_INDEX_NAME).write_text(
-            json.dumps(
-                {
-                    "metadata": {"total_size": 8_000_000_000},
-                    "weight_map": {
-                        "model.embed_tokens.weight": "model-00001-of-00002.safetensors",
-                        "model.norm.weight": "model-00002-of-00002.safetensors",
-                        "lm_head.weight": "model-00002-of-00002.safetensors",
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        (q35_dir / "LICENSE").write_text("Apache License Version 2.0\n", encoding="utf-8")
-        (q35_dir / "README.md").write_text(
-            "---\nlicense: apache-2.0\nlanguage:\n- en\npipeline_tag: text-generation\n---\n# Qwen3.5-4B\n",
-            encoding="utf-8",
-        )
-
-        # 1) Standalone `leanify_bake.bake_repo` on Qwen3.5-4B
-        lean_out = tmp_root / "out_q35_leanify"
+        # 2) Standalone Leanify on the same metadata-only host: same refusal, same work list.
+        lean_out = tmp_root / "out_lean"
         m_lean = lb.bake_repo(
             out_dir=lean_out,
-            target_repo="community/Qwen3.5-4B-Leanify",
+            target_repo="community/Qwen3.5-0.8B",
             upstream_dir=q35_dir,
-            leanify_receipt_path=l_rec_path,
-            leanify_source_repo="staccs/leanify-1-kernel",
-            include_mid_thought=True,
+            leanify_receipt_path=leanify_receipt_path,
         )
-        assert m_lean["hygiene_failures"] == {}
-        assert m_lean["publish_executed"] is False
-        assert m_lean["base_tensors_count"] == 3
-        assert m_lean["leanify_tensor_count"] == lean_count
-        assert m_lean["template_baking"]["baked"] is True
-        assert m_lean["template_baking"]["dialect_info"]["dialect"] == "qwen_hermes"
-
-        # Strict-loader-safe dual index checks
-        base_idx = json.loads((lean_out / qb.BASE_INDEX_NAME).read_text(encoding="utf-8"))
-        assert not any(k.startswith("leanify.") for k in base_idx["weight_map"])
-        lean_idx = json.loads((lean_out / lb.LEANIFY_INDEX_NAME).read_text(encoding="utf-8"))
-        assert len(lean_idx["weight_map"]) == lean_count
-        merged_idx = json.loads((lean_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
-        assert len(merged_idx["weight_map"]) == 3 + lean_count
-        loaded = _simulate_vllm_safetensors_filter(
-            lean_out,
-            ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors", lb.LEANIFY_SHARD_NAME],
-        )
-        assert lb.LEANIFY_SHARD_NAME not in loaded and len(loaded) == 2
-
-        # Additive config.json["leanify"] & Qwen3.5 rv1 descriptor
-        cfg = json.loads((lean_out / "config.json").read_text(encoding="utf-8"))
-        assert cfg["hidden_size"] == 2560 and cfg["vocab_size"] == 248320
-        assert cfg["leanify"]["loader_mode"] == "dual-index-strict-safe"
-        assert cfg["leanify"]["leanify_shard_sha256"] == l_rec["shard_sha256"]
-        assert cfg["leanify"]["qwen35_merged_layout"]["upstream_is_qwen35"] is True
-        assert "rv/merge.py" in cfg["leanify"]["qwen35_merged_layout"]["merge_module"]
-
-        # Model card carries pure marketing collateral top & bottom bookends, explicit non-claims & preserves Apache-2.0 license verbatim
-        card = (lean_out / "README.md").read_text(encoding="utf-8")
-        assert lb.LEANIFY_BOOKEND_TOP_START in card and lb.LEANIFY_BOOKEND_TOP_END in card
-        assert lb.LEANIFY_BOOKEND_BOTTOM_START in card and lb.LEANIFY_BOOKEND_BOTTOM_END in card
-        assert card.index(lb.LEANIFY_BOOKEND_TOP_END) < card.index("## Architecture & Packaging")
-        assert card.index("## License") < card.index(lb.LEANIFY_BOOKEND_BOTTOM_START)
-        assert "\u2014" not in card and "\u2013" not in card, "Generated Leanify model card must have zero em/en dashes"
-        for phrase in (
-            "A notary inside the forward pass",
-            "The model proposes. The shard disposes.",
-            "Self-trust becomes a token, not a tone",
-            "Quoted assistants",
-            "Axiom packages",
-            "Actions with the judgment attached",
-            "Insurance-grade split",
-            "You don't get a wiser model.",
-            lb.URL_LEANIFY_COLLECTION,
-            lb.URL_LEANIFY_KERNEL,
-            lb.URL_LEANIFY_SAMPLES,
-            lb.URL_QWENCOIN_GITHUB,
-            "bake/leanify_bake.py",
-        ):
-            assert phrase in card, f"Missing marketing bookend phrase in Leanify card: {phrase}"
-        assert "Leanify/1 Non-Claims" in card
-        assert "withdrawing a step it would have kept" in card
-        assert "derived[S]" in card
-        assert (lean_out / "LICENSE").read_bytes() == (q35_dir / "LICENSE").read_bytes()
-        fm = qb.parse_yaml_frontmatter(card)
-        assert fm.get("license") == "apache-2.0" and "leanify" in (fm.get("tags") or [])
-
-        # Verify server-side copy op for --leanify-source-repo
-        copy_paths = {c["path_in_repo"]: c["src_repo_id"] for c in m_lean["publish_plan"]["copy_ops"]}
-        assert copy_paths.get(lb.LEANIFY_SHARD_NAME) == "staccs/leanify-1-kernel"
+        assert m_lean["status"] == "open" and m_lean["gate"]["publish_allowed"] is False
+        assert (lean_out / qb.WORKLIST_NAME).is_file()
         checks += 1
 
-        # 2) Overlay mode test (omits base weight shards from copy ops)
-        overlay_out = tmp_root / "out_q35_overlay"
-        m_ov = lb.bake_repo(
-            out_dir=overlay_out,
-            target_repo="community/Qwen3.5-4B-Leanify-Overlay",
-            upstream_dir=q35_dir,
-            leanify_receipt_path=l_rec_path,
-            leanify_source_repo="staccs/leanify-1-kernel",
-            mode="overlay",
-        )
-        ov_paths = [c["path_in_repo"] for c in m_ov["publish_plan"]["copy_ops"]]
-        assert "model-00001-of-00002.safetensors" not in ov_paths
-        assert lb.LEANIFY_SHARD_NAME in ov_paths
+        # 3) Unknown family with real local weights: no recipe -> work list, never a stamp.
+        mis_dir = _mistral_single_shard_dir(tmp_root)
+        mis_out = tmp_root / "out_mistral"
+        m_mis = qb.bake_repo(out_dir=mis_out, target_repo="community/Mistral-Small", upstream_dir=mis_dir)
+        assert m_mis["status"] == "open"
+        mis_wl = json.loads((mis_out / qb.WORKLIST_NAME).read_text(encoding="utf-8"))
+        assert "no recipe exists for MistralForCausalLM" in mis_wl["reason"]
+        assert any("Qwen layer names do not exist here" in i["action"] for i in mis_wl["work_items"])
+        assert "open bake" in (mis_out / "README.md").read_text(encoding="utf-8")
         checks += 1
 
-        # 3) Collision detection check (fail closed on overlapping tensor name!)
-        bad_base = {"metadata": {"total_size": 16}, "weight_map": {l_rec["tensor_names"][0]: "model.safetensors"}}
-        try:
-            lb.build_merged_index_with_leanify(bad_base, lean_idx)
-            raise AssertionError("Expected collision error between base and leanify")
-        except ValueError as e:
-            assert "collision" in str(e).lower()
-            checks += 1
-
-        bad_circ = {"metadata": {"total_size": 16}, "weight_map": {l_rec["tensor_names"][0]: qb.CIRCUITS_SHARD_NAME}}
-        try:
-            qb.build_merged_index(base_idx, bad_circ, leanify_index=lean_idx)
-            raise AssertionError("Expected collision error between qwencoin circuits and leanify")
-        except ValueError as e:
-            assert "collision" in str(e).lower()
-            checks += 1
-
-        # 4) `qwencoin_bake.bake_repo` with DEFAULT Leanify enabled!
-        qw_out = tmp_root / "out_q35_qwencoin_default"
-        m_qw = qb.bake_repo(
-            out_dir=qw_out,
-            target_repo="community/Qwen3.5-4B-Qwencoin",
-            upstream_dir=q35_dir,
-            circuits_receipt_path=c_rec_path,
-            leanify_receipt_path=l_rec_path,
-            circuits_source_repo="staccs/Ergo-dspark-Qwencoin",
-            leanify_source_repo="staccs/leanify-1-kernel",
-            include_mid_thought=True,
-        )
-        assert m_qw["hygiene_failures"] == {}
-        assert m_qw["leanify_included"] is True
-        assert m_qw["leanify_tensor_count"] == lean_count
-        assert (qw_out / qb.CIRCUITS_INDEX_NAME).is_file()
-        assert (qw_out / qb.LEANIFY_INDEX_NAME).is_file()
-        assert (qw_out / qb.LEANIFY_RECEIPT_NAME).is_file()
-        assert (qw_out / qb.MERGED_INDEX_NAME).is_file()
-
-        qw_base_idx = json.loads((qw_out / qb.BASE_INDEX_NAME).read_text(encoding="utf-8"))
-        assert not any(k.startswith(("sha256.", "qwork.v1.", "qwencoin.", "leanify.")) for k in qw_base_idx["weight_map"])
-        qw_merged = json.loads((qw_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
-        assert len(qw_merged["weight_map"]) == 3 + circ_count + lean_count
-        assert qw_merged["metadata"]["leanify_tensors"] == lean_count
-
-        # Simulated vLLM filter MUST exclude BOTH model-qwencoin-circuits.safetensors AND model-leanify-circuits.safetensors
-        vllm_loaded = _simulate_vllm_safetensors_filter(
-            qw_out,
+        # 4) CLI: dry-run on an unknown family exits 0 with the work list; --publish refuses.
+        cli_out = tmp_root / "cli_open"
+        dry = subprocess.run(
             [
-                "model-00001-of-00002.safetensors",
-                "model-00002-of-00002.safetensors",
-                qb.CIRCUITS_SHARD_NAME,
-                qb.LEANIFY_SHARD_NAME,
+                sys.executable,
+                str(HERE / "qwencoin_bake.py"),
+                "bake",
+                "--upstream-dir",
+                str(mis_dir),
+                "--target-repo",
+                "community/Mistral-Small",
+                "--out-dir",
+                str(cli_out),
+                "--dry-run",
             ],
+            capture_output=True,
+            text=True,
         )
-        assert qb.CIRCUITS_SHARD_NAME not in vllm_loaded and qb.LEANIFY_SHARD_NAME not in vllm_loaded
-        assert len(vllm_loaded) == 2
-
-        qw_cfg = json.loads((qw_out / "config.json").read_text(encoding="utf-8"))
-        assert qw_cfg["qwencoin"]["leanify_included"] is True
-        assert qw_cfg["leanify"]["leanify_shard_sha256"] == l_rec["shard_sha256"]
-        assert qw_cfg["qwencoin"]["baked_tool_count"] == 61
-
-        qw_card = (qw_out / "README.md").read_text(encoding="utf-8")
-        assert qb.QWENCOIN_BOOKEND_TOP_START in qw_card and qb.QWENCOIN_BOOKEND_TOP_END in qw_card
-        assert qb.QWENCOIN_BOOKEND_BOTTOM_START in qw_card and qb.QWENCOIN_BOOKEND_BOTTOM_END in qw_card
-        assert qw_card.index(qb.QWENCOIN_BOOKEND_TOP_END) < qw_card.index("## Architecture & Packaging")
-        assert qw_card.index("## License") < qw_card.index(qb.QWENCOIN_BOOKEND_BOTTOM_START)
-        assert "\u2014" not in qw_card and "\u2013" not in qw_card, "Generated Qwencoin model card must have zero em/en dashes"
-        for phrase in (
-            "A notary inside the forward pass",
-            "The model proposes. The shard disposes.",
-            "Self-trust becomes a token, not a tone",
-            "Quoted assistants",
-            "Axiom packages",
-            "Actions with the judgment attached",
-            "Insurance-grade split",
-            "You don't get a wiser model.",
-            qb.URL_LEANIFY_COLLECTION,
-            qb.URL_LEANIFY_KERNEL,
-            qb.URL_LEANIFY_SAMPLES,
-            qb.URL_QWENCOIN_GITHUB,
-            "bake/qwencoin_bake.py",
-        ):
-            assert phrase in qw_card, f"Missing marketing bookend phrase in Qwencoin card: {phrase}"
-        assert "Leanify/1 Warrant Shard & Non-Claims" in qw_card
-        assert "withdrawing a step it would have kept" in qw_card
-        qw_fm = qb.parse_yaml_frontmatter(qw_card)
-        assert "leanify" in (qw_fm.get("tags") or []) and "qwencoin" in (qw_fm.get("tags") or [])
-
-        qw_copy = {c["path_in_repo"]: c["src_repo_id"] for c in m_qw["publish_plan"]["copy_ops"]}
-        assert qw_copy.get(qb.CIRCUITS_SHARD_NAME) == "staccs/Ergo-dspark-Qwencoin"
-        assert qw_copy.get(qb.LEANIFY_SHARD_NAME) == "staccs/leanify-1-kernel"
+        assert dry.returncode == 0, dry.stderr
+        assert "status=open" in dry.stdout and f"worklist={qb.WORKLIST_NAME}" in dry.stdout
+        pub = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "qwencoin_bake.py"),
+                "bake",
+                "--upstream-dir",
+                str(mis_dir),
+                "--target-repo",
+                "community/Mistral-Small",
+                "--out-dir",
+                str(tmp_root / "cli_publish"),
+                "--publish",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert pub.returncode == 2, (pub.returncode, pub.stdout, pub.stderr)
+        assert "Refusing --publish" in pub.stderr and qb.GATE_REPORT_NAME in pub.stderr
         checks += 1
 
-        # 5) `qwencoin_bake.bake_repo` with `--no-leanify` opt-out
-        qw_nolean_out = tmp_root / "out_q35_qwencoin_noleanify"
-        m_nl = qb.bake_repo(
-            out_dir=qw_nolean_out,
-            target_repo="community/Qwen3.5-4B-Qwencoin-NoLeanify",
-            upstream_dir=q35_dir,
-            circuits_receipt_path=c_rec_path,
-            include_leanify=False,
+        # 5) The deleted switch is a usage error that points at the document.
+        nl = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "qwencoin_bake.py"),
+                "bake-template",
+                "--input",
+                str(mis_dir),
+                "--in-place",
+                "--no-leanify",
+            ],
+            capture_output=True,
+            text=True,
         )
-        assert m_nl["leanify_included"] is False
-        assert not (qw_nolean_out / qb.LEANIFY_INDEX_NAME).exists()
-        nl_cfg = json.loads((qw_nolean_out / "config.json").read_text(encoding="utf-8"))
-        assert "leanify" not in nl_cfg
-        assert nl_cfg["qwencoin"]["leanify_included"] is False
-        assert nl_cfg["qwencoin"]["baked_tool_count"] == 60
-        nl_merged = json.loads((qw_nolean_out / qb.MERGED_INDEX_NAME).read_text(encoding="utf-8"))
-        assert len(nl_merged["weight_map"]) == 3 + circ_count
+        assert nl.returncode == 2
+        assert "FLEET-REFOCUS.md" in nl.stderr and "deleted" in nl.stderr
         checks += 1
 
-        # 6) Single-shard Mistral auto-synthesizing strict base index for `leanify_bake.py`
-        mis_dir = tmp_root / "mistralai__Mistral-Small-SingleShard"
-        mis_dir.mkdir()
-        (mis_dir / "config.json").write_text(
-            json.dumps({"architectures": ["MistralForCausalLM"], "model_type": "mistral", "hidden_size": 4096}),
+        # 6) Row 3: a sidecar that the loader index does not map is a failed bake, not a pass.
+        side_out = tmp_root / "out_sidecar"
+        side_out.mkdir()
+        base_names = ["model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"]
+        _write_safetensors(side_out / "model.safetensors", {n: b"\x00\x00\x80\x3f" * 4 for n in base_names})
+        _write_index(side_out / qb.BASE_INDEX_NAME, base_names)
+        (side_out / qb.CIRCUITS_SHARD_NAME).write_bytes(b"not-read-by-the-forward")
+        (side_out / qb.CIRCUITS_INDEX_NAME).write_text(
+            json.dumps({"weight_map": {"sha256.step0": qb.CIRCUITS_SHARD_NAME}}), encoding="utf-8"
+        )
+        (side_out / "config.json").write_text(
+            json.dumps({"architectures": ["MistralForCausalLM"], "model_type": "mistral"}), encoding="utf-8"
+        )
+        fake_recipe = {
+            "recipe_id": "synthetic-mistral",
+            "stock_class": "MistralForCausalLM",
+            "circuit_coverage": {
+                "sha256": {"kind": "prefix", "prefixes": ["model.layers.0.circuit.sha256"]},
+                "qwork": {"kind": "prefix", "prefixes": ["model.layers.0.circuit.qwork"]},
+                "leanify": {"kind": "prefix", "prefixes": ["model.layers.0.circuit.leanify"]},
+            },
+        }
+        qb._probe_stock_load = lambda *a, **k: {"status": "pass", "evidence": "stub stock load"}
+        gate_side = qb.run_gate(
+            staged_dir=side_out,
+            upstream_dir=mis_dir,
+            upstream_repo="community/Mistral-Small",
+            upstream_sha="deadbeef",
+            config=json.loads((side_out / "config.json").read_text(encoding="utf-8")),
+            family=qb.detect_family({"architectures": ["MistralForCausalLM"], "model_type": "mistral"}),
+            recipe=fake_recipe,
+        )
+        assert gate_side["publish_allowed"] is False
+        row3 = next(r for r in gate_side["rows"] if r["id"] == "forward-reads-circuit")
+        assert row3["status"] == "fail"
+        assert "sidecar" in row3["evidence"].lower() or "no tensor was added" in row3["evidence"].lower()
+        checks += 1
+
+        # 7) Row 2 catches a retargeted base tensor even when shapes match.
+        up2 = tmp_root / "byte_up"
+        st2 = tmp_root / "byte_st"
+        up2.mkdir()
+        st2.mkdir()
+        _write_safetensors(up2 / "model.safetensors", {"model.norm.weight": b"\x00\x00\x80\x3f" * 4})
+        _write_safetensors(st2 / "model.safetensors", {"model.norm.weight": b"\x00\x00\x00\x40" * 4})
+        _write_index(up2 / qb.BASE_INDEX_NAME, ["model.norm.weight"])
+        _write_index(st2 / qb.BASE_INDEX_NAME, ["model.norm.weight"])
+        cmp2 = qb.compare_base_tensors(up2, st2)
+        assert cmp2["status"] == "fail" and cmp2["changed_count"] == 1
+        checks += 1
+
+        # 8) Green gate is reachable only with added tensors in the loader map AND all receipts.
+        up3 = tmp_root / "green_up"
+        st3 = tmp_root / "green_st"
+        up3.mkdir()
+        st3.mkdir()
+        base = {"model.embed_tokens.weight": b"\x00\x00\x80\x3f" * 4, "model.norm.weight": b"\x00\x00\x80\x3f" * 4}
+        circuit = {
+            "model.layers.0.circuit.sha256.step0": b"\x00\x00\x80\x3f" * 4,
+            "model.layers.0.circuit.qwork.mat0": b"\x00\x00\x80\x3f" * 4,
+            "model.layers.0.circuit.leanify.step0": b"\x00\x00\x80\x3f" * 4,
+        }
+        _write_safetensors(up3 / "model.safetensors", base)
+        _write_safetensors(st3 / "model.safetensors", {**base, **circuit})
+        _write_index(up3 / qb.BASE_INDEX_NAME, list(base))
+        _write_index(st3 / qb.BASE_INDEX_NAME, list(base) + list(circuit))
+        (st3 / "config.json").write_text(json.dumps({"architectures": ["MistralForCausalLM"]}), encoding="utf-8")
+        conf = _conformance_dir(tmp_root / "conf")
+        card = (
+            "## Gate\n- upstream commit: deadbeef\n- bake commit: cafe\n"
+            "| sha256-trace | leanify-trace | node-invariant |\n"
+        )
+        gate_green = qb.run_gate(
+            staged_dir=st3,
+            upstream_dir=up3,
+            upstream_repo="community/Green",
+            upstream_sha="deadbeef",
+            config=json.loads((st3 / "config.json").read_text(encoding="utf-8")),
+            family=qb.detect_family({"architectures": ["MistralForCausalLM"]}),
+            recipe=fake_recipe,
+            conformance_dir=conf,
+            card_text=card,
+        )
+        assert gate_green["publish_allowed"] is True, gate_green["rows"]
+        assert gate_green["status"] == "pass"
+        checks += 1
+
+        # 9) Removing one receipt re-opens the gate (fail closed, no environment variable).
+        (conf / qb.LEANIFY_CONFORMANCE_NAME).unlink()
+        gate_red = qb.run_gate(
+            staged_dir=st3,
+            upstream_dir=up3,
+            upstream_repo="community/Green",
+            upstream_sha="deadbeef",
+            config=json.loads((st3 / "config.json").read_text(encoding="utf-8")),
+            family=qb.detect_family({"architectures": ["MistralForCausalLM"]}),
+            recipe=fake_recipe,
+            conformance_dir=conf,
+            card_text=card,
+        )
+        assert gate_red["publish_allowed"] is False
+        assert "leanify-trace" in gate_red["failed"]
+        checks += 1
+
+        # 10) The Qwen3.5 recipe is the reference host, and its own notes admit the base rows are red.
+        recipe = qb.match_recipe(qb.detect_family({"architectures": ["Qwen3_5ForCausalLM"]}), qb.load_recipes())
+        assert recipe is not None and recipe["stock_class"] == "Qwen3_5ForCausalLM"
+        assert recipe["circuit_coverage"]["sha256"] is None and recipe["circuit_coverage"]["qwork"] is None
+        assert any("byte-identical" in note for note in recipe["notes"])
+        checks += 1
+
+        # 11) A builder that raises is written down as a work item, not a traceback.
+        recipe_dir = tmp_root / "fail_recipes"
+        recipe_dir.mkdir()
+        (recipe_dir / "fail.json").write_text(
+            json.dumps(
+                {
+                    "recipe_id": "failing-mistral",
+                    "match": {"architectures": ["MistralForCausalLM"]},
+                    "stock_class": "MistralForCausalLM",
+                    "construction": "unit-fail",
+                    "builder": "bake.leanify_bake:build_qwen35_rv1_merged",
+                    "builder_requires": [],
+                    "circuit_coverage": {"sha256": None, "qwork": None, "leanify": None},
+                    "site": "test-only",
+                }
+            ),
             encoding="utf-8",
         )
-        (mis_dir / "chat_template.jinja").write_text(SYNTHETIC_MISTRAL_TEMPLATE, encoding="utf-8")
-        (mis_dir / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
-        _write_minimal_safetensors(
-            mis_dir / "model.safetensors",
-            ["model.embed_tokens.weight", "model.norm.weight", "lm_head.weight"],
-        )
-        mis_out = tmp_root / "out_mistral_leanify"
-        m_mis = lb.bake_repo(
-            out_dir=mis_out,
-            target_repo="community/Mistral-Small-Leanify",
-            upstream_dir=mis_dir,
-            leanify_receipt_path=l_rec_path,
-        )
-        assert m_mis["base_index_source"] == "synthesized_from_local_model_safetensors"
-        assert _simulate_vllm_safetensors_filter(mis_out, ["model.safetensors", lb.LEANIFY_SHARD_NAME]) == [
-            "model.safetensors"
-        ]
+
+        def _boom(*_a: Any, **_k: Any) -> dict[str, Any]:
+            raise AssertionError("more value heads than the key head has")
+
+        old_recipes, old_resolve = qb.RECIPES_DIR, qb._resolve_builder
+        qb.RECIPES_DIR, qb._resolve_builder = recipe_dir, lambda _spec: _boom
+        try:
+            fail_out = tmp_root / "out_builder_fail"
+            m_fail = qb.bake_repo(out_dir=fail_out, target_repo="community/fail", upstream_dir=mis_dir)
+        finally:
+            qb.RECIPES_DIR, qb._resolve_builder = old_recipes, old_resolve
+        assert m_fail["status"] == "open"
+        fail_wl = json.loads((fail_out / qb.WORKLIST_NAME).read_text(encoding="utf-8"))
+        attempt = next(i for i in fail_wl["work_items"] if i["id"] == "construction-attempt")
+        assert "more value heads" in attempt["evidence"]["error"]
+        assert "failed on this host" in fail_wl["reason"]
         checks += 1
 
-        # 7) CLI subprocess tests for BOTH `leanify_bake.py` and `qwencoin_bake.py`
-        cli_lean_out = tmp_root / "cli_leanify"
-        cp_lb = subprocess.run(
-            [
-                sys.executable,
-                str(HERE / "leanify_bake.py"),
-                "bake",
-                "--upstream-dir",
-                str(q35_dir),
-                "--target-repo",
-                "community/Qwen3.5-4B-Leanify",
-                "--leanify-receipt",
-                str(l_rec_path),
-                "--out-dir",
-                str(cli_lean_out),
-                "--mid-thought",
-                "--dry-run",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert "BAKED_LEANIFY_REPO: community/Qwen3.5-4B-Leanify" in cp_lb.stdout
-        assert (cli_lean_out / lb.LEANIFY_MANIFEST_NAME).is_file()
-        assert (cli_lean_out / lb.LEANIFY_INDEX_NAME).is_file()
-
-        cli_qw_out = tmp_root / "cli_qwencoin"
-        cp_qb = subprocess.run(
-            [
-                sys.executable,
-                str(HERE / "qwencoin_bake.py"),
-                "bake",
-                "--upstream-dir",
-                str(q35_dir),
-                "--target-repo",
-                "community/Qwen3.5-4B-Qwencoin",
-                "--circuits-receipt",
-                str(c_rec_path),
-                "--leanify-receipt",
-                str(l_rec_path),
-                "--out-dir",
-                str(cli_qw_out),
-                "--dry-run",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert "BAKED_REPO: community/Qwen3.5-4B-Qwencoin" in cp_qb.stdout
-        assert (cli_qw_out / qb.LEANIFY_INDEX_NAME).is_file()
-        assert (cli_qw_out / qb.CIRCUITS_INDEX_NAME).is_file()
-
-        cli_qw_nl = tmp_root / "cli_qwencoin_noleanify"
-        cp_nl = subprocess.run(
-            [
-                sys.executable,
-                str(HERE / "qwencoin_bake.py"),
-                "bake",
-                "--upstream-dir",
-                str(q35_dir),
-                "--target-repo",
-                "community/Qwen3.5-4B-Qwencoin-NoLeanify",
-                "--circuits-receipt",
-                str(c_rec_path),
-                "--out-dir",
-                str(cli_qw_nl),
-                "--no-leanify",
-                "--dry-run",
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert "BAKED_REPO: community/Qwen3.5-4B-Qwencoin-NoLeanify" in cp_nl.stdout
-        assert not (cli_qw_nl / qb.LEANIFY_INDEX_NAME).exists()
-        checks += 1
-
+    qb._probe_stock_load = original_probe
     return checks
 
 
@@ -1103,11 +1088,10 @@ def test_self_hygiene() -> int:
     failures_bake = qb.scan_dir_for_hygiene(HERE)
     assert not failures_bake, f"Hygiene failures inside bake/: {failures_bake}"
     bake_readme = (HERE / "README.md").read_text(encoding="utf-8")
-    assert lb.LEANIFY_BOOKEND_TOP_START in bake_readme and lb.LEANIFY_BOOKEND_TOP_END in bake_readme
-    assert lb.LEANIFY_BOOKEND_BOTTOM_START in bake_readme and lb.LEANIFY_BOOKEND_BOTTOM_END in bake_readme
-    assert "A notary inside the forward pass" in bake_readme
-    assert "You don't get a wiser model." in bake_readme
-    assert lb.URL_LEANIFY_COLLECTION in bake_readme
+    assert "FLEET-REFOCUS.md" in bake_readme
+    assert "derivation" in bake_readme.lower() and "gate" in bake_readme.lower()
+    assert "Bookend" not in bake_readme and "BOOKEND" not in bake_readme
+    assert "zero local download" not in bake_readme.lower()
     assert "\u2014" not in bake_readme and "\u2013" not in bake_readme, "bake/README.md must have zero em/en dashes"
     receipt_readme = WORK_ROOT / "leanify" / "receipts" / "bake" / "README.md"
     if receipt_readme.is_file():
@@ -1157,11 +1141,11 @@ def main() -> int:
     print(f"[PASS] bake_template (qwencoin + leanify, all 8 dialect variants, jinja2={HAS_JINJA2}): {c3} checks")
     total += c3
 
-    c4 = test_leanify_and_qwencoin_bake_repo(
+    c4 = test_fleet_contract(
         args.circuits_receipt if args.circuits_receipt.is_file() else None,
         args.leanify_receipt if args.leanify_receipt.is_file() else None,
     )
-    print(f"[PASS] bake_repo (leanify + qwencoin default + --no-leanify + collisions + CLI): {c4} checks")
+    print(f"[PASS] fleet_contract (open bake, work list, gate fail-closed, deleted flag): {c4} checks")
     total += c4
 
     c5 = test_self_hygiene()

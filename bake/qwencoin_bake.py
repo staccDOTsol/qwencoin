@@ -1,31 +1,23 @@
 #!/usr/bin/env python3
-"""Universal Qwencoin Baker — turn ANY open-weights Hugging Face safetensors model
-(Amazon Ergo, Qwen3, DeepSeek, Llama, Gemma, GLM, Mistral, etc.) into a verified,
-weight-resident Qwencoin consensus model in one command.
+"""Universal Qwencoin baker. One circuit, any model, in the weights that run.
 
 Subcommands:
-  bake-shard      Build or validate `model-qwencoin-circuits.safetensors` from
-                  canonical `sha256-plan.gguf` (164 sparse tensors) + `qwork.bin`
-                  (72 INT16 matrices), or verify & reuse an existing canonical shard.
-  bake-template   Auto-detect a model's chat template dialect (Amazon Ergo,
-                  Qwen/Hermes, Llama/Mistral, or Generic OpenAI-tools Jinja) and
-                  inject Qwencoin's complete 32-tool catalog + system preface while
-                  preserving stock behavior character-for-character when a caller
-                  passes explicit `tools` (including `tools=[]`).
-  bake-repo       Generate loader-safe dual-index metadata (`qwencoin-circuits.safetensors.index.json`,
-                  strict base `model.safetensors.index.json`, optional `model.merged.safetensors.index.json`,
-                  additive `config.json` `"qwencoin"` descriptor), preserve upstream `LICENSE*`
-                  files byte-for-byte, emit an honest model card + qualification receipt,
-                  and support `--dry-run` or zero-disk Hugging Face server-side
-                  `CommitOperationCopy` publishing (`--publish`).
-  bake            One-command end-to-end pipeline chaining `bake-shard`, `bake-template`,
-                  and `bake-repo`.
+  bake-shard      Build or validate `model-qwencoin-circuits.safetensors` (SHA-256 + QWork/1
+                  component tensors) from canonical `sha256-plan.gguf` and `qwork.bin`.
+  bake-template   Detect the model's native tool slot and inject the Qwencoin + Leanify tool
+                  catalog and claim-channel preface. This is the call, not the circuit.
+  bake-repo       Stage an in-place bake and run the seven-row gate.
+  bake            One-command end-to-end: shard component, construction, gate, optional publish.
+  gate            Re-run the seven rows on a staged checkpoint.
 
-Dependencies:
-  - Python 3.10+ stdlib + NumPy (NumPy used for `bake-shard` numeric-bounds audit).
-  - `huggingface_hub` is strictly OPTIONAL and imported lazily only for remote HF
-    metadata inspection or `--publish`.
+Defaults, none of them flags: SHA-256, QWork/1 and Leanify/1 all go in; base tensors stay
+byte-identical to the checkpoint passed in; a known recipe is used when one passes the gate,
+otherwise the baker derives the net-new work and writes `BAKE-WORKLIST.json`. `--publish`
+refuses on any gate miss and rows 5 and 6 fail closed until the kernel trace and the node
+invariant exist. `--no-leanify` is deleted; passing it is a usage error that points at
+`bake/FLEET-REFOCUS.md`, which is the binding contract for this file.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -39,6 +31,7 @@ import shutil
 import stat
 import struct
 import sys
+import traceback
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2151,400 +2144,44 @@ def load_circuits_receipt(receipt_path: Path | None, shard_path: Path | None) ->
 
 def build_baked_config(
     upstream_config: dict[str, Any],
+    *,
     upstream_repo: str,
     upstream_sha: str | None,
-    base_index: dict[str, Any] | None,
-    receipt: dict[str, Any],
+    gate: dict[str, Any],
+    construction: dict[str, Any] | None,
+    worklist: dict[str, Any] | None,
     template_result: dict[str, Any],
-    mode: str,
-    include_merged_index: bool,
-    *,
-    include_leanify: bool = True,
-    leanify_receipt: dict[str, Any] | None = None,
+    bake_commit: str,
+    family: dict[str, Any],
+    target_repo: str,
 ) -> dict[str, Any]:
+    """Preserve every upstream field and add one honest, gate-derived descriptor."""
     cfg = json.loads(json.dumps(upstream_config))
-    base_shards = sorted(set(base_index["weight_map"].values())) if base_index else []
     dialect_info = template_result.get("dialect_info") or {}
-
-    aichat_count = int(
-        receipt.get(
-            "aichat_fyi_tensor_count",
-            sum(1 for k in receipt.get("tensor_names", []) if k.startswith("qwencoin.aichat_fyi.")),
-        )
-    )
-    dtypes = ["F32", "I32", "I16"] + (["U64", "U8"] if aichat_count else [])
-    qw_block: dict[str, Any] = {
-        "schema_version": "1.0",
-        "baker": "qwencoin-universal-baker/1.3",
-        "distribution_mode": mode,
-        "loader_mode": "dual-index-strict-safe",
+    cfg["qwencoin"] = {
+        "schema_version": "2.0",
+        "baker": "qwencoin-universal-baker/2.0",
+        "bake_status": gate.get("status"),
+        "in_weights": bool(gate.get("publish_allowed")),
+        "target_repo": target_repo,
         "upstream_repo": upstream_repo,
         "upstream_commit": upstream_sha or "local",
-        "architectures": upstream_config.get("architectures") or [],
-        "model_type": upstream_config.get("model_type") or "unknown",
-        "base_shards_count": len(base_shards),
-        "base_tensors_count": len(base_index["weight_map"]) if base_index else 0,
-        "circuits_shard": receipt.get("shard_filename", CIRCUITS_SHARD_NAME),
-        "circuits_index": CIRCUITS_INDEX_NAME,
-        "leanify_included": bool(include_leanify),
-        "leanify_shard": (
-            leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME)
-            if (include_leanify and leanify_receipt is not None)
-            else None
-        ),
-        "leanify_index": LEANIFY_INDEX_NAME if (include_leanify and leanify_receipt is not None) else None,
-        "merged_index": MERGED_INDEX_NAME if (include_merged_index and base_index is not None) else None,
-        "circuits_shard_bytes": int(receipt["shard_bytes"]),
-        "circuits_shard_sha256": str(receipt["shard_sha256"]),
-        "circuits_tensor_bytes": int(receipt["tensor_bytes"]),
-        "circuits_tensor_count": int(receipt["tensor_count"]),
-        "sha256_tensor_count": int(receipt["sha256_tensor_count"]),
-        "qwork_tensor_count": int(receipt["qwork_tensor_count"]),
-        "aichat_fyi_tensor_count": aichat_count,
-        "circuits_dtypes": dtypes,
-        "sha256_plan_sha256": EXPECTED_PLAN_SHA256,
-        "qwork_bin_sha256": EXPECTED_QWORK_SHA256,
+        "bake_commit": bake_commit,
+        "family": family.get("primary_architecture"),
+        "model_type": family.get("model_type"),
+        "format": family.get("format"),
+        "recipe": (construction or {}).get("recipe"),
+        "construction": construction,
+        "gate": {"status": gate.get("status"), "rows": gate.get("rows"), "failed": gate.get("failed")},
+        "worklist": WORKLIST_NAME if worklist is not None else None,
         "chat_template_baked": bool(template_result.get("baked")),
-        "chat_template_dialect": dialect_info.get("dialect") if template_result.get("baked") else None,
-        "chat_template_subdialect": dialect_info.get("subdialect") if template_result.get("baked") else None,
-        "chat_template_tool_syntax": dialect_info.get("tool_call_syntax") if template_result.get("baked") else None,
-        "chat_template_source": template_result.get("template_source"),
+        "chat_template_dialect": dialect_info.get("dialect"),
+        "chat_template_subdialect": dialect_info.get("subdialect"),
+        "chat_template_tool_syntax": dialect_info.get("tool_call_syntax"),
         "baked_tool_count": int(dialect_info.get("baked_tool_count", 0)) if template_result.get("baked") else 0,
-        "mid_thought_enabled": bool(dialect_info.get("mid_thought_enabled", True)) if template_result.get("baked") else False,
+        "mid_thought_enabled": bool(dialect_info.get("mid_thought_enabled", False)),
     }
-    cfg["qwencoin"] = qw_block
-    if include_leanify:
-        fw = (leanify_receipt or {}).get("firmware") or {}
-        cfg["leanify"] = {
-            "schema_version": "1.0",
-            "baker": "qwencoin-universal-baker/1.3",
-            "loader_mode": "dual-index-strict-safe",
-            "leanify_shard": (leanify_receipt or {}).get("shard_filename", LEANIFY_SHARD_NAME) if leanify_receipt else None,
-            "leanify_index": LEANIFY_INDEX_NAME if leanify_receipt else None,
-            "merged_index": MERGED_INDEX_NAME if (include_merged_index and base_index is not None) else None,
-            "leanify_shard_bytes": int(leanify_receipt["shard_bytes"]) if leanify_receipt else None,
-            "leanify_shard_sha256": str(leanify_receipt["shard_sha256"]) if leanify_receipt else None,
-            "leanify_tensor_bytes": int(leanify_receipt["tensor_bytes"]) if leanify_receipt else None,
-            "leanify_tensor_count": int(leanify_receipt["tensor_count"]) if leanify_receipt else 0,
-            "chip_tensor_count": int(leanify_receipt["chip_tensor_count"]) if leanify_receipt else 0,
-            "fw_tensor_count": int(leanify_receipt["fw_tensor_count"]) if leanify_receipt else 0,
-            "firmware_filename": fw.get("filename"),
-            "firmware_sha256": fw.get("elf_sha256"),
-            "firmware_drom_dynamic": bool(fw.get("drom_dynamic", False)),
-            "pins_table_sha256": (leanify_receipt or {}).get("pins_table_sha256"),
-            "lkb_version": int((leanify_receipt or {}).get("lkb_version", LKB_VERSION)),
-            "lean_version": str((leanify_receipt or {}).get("lean_version", LEAN_VERSION)),
-            "lean_githash": str((leanify_receipt or {}).get("lean_githash", LEAN_GITHASH)),
-            "nanoda_version": str((leanify_receipt or {}).get("nanoda_version", NANODA_VERSION)),
-            "circuit_stats": (leanify_receipt or {}).get("circuit_stats"),
-            "memory_map": (leanify_receipt or {}).get("memory_map"),
-            "claim_channel_baked": bool(template_result.get("baked")),
-        }
     return cfg
-
-
-QWENCOIN_BOOKEND_TOP_START = "<!-- QWENCOIN_BOOKEND_TOP_START -->"
-QWENCOIN_BOOKEND_TOP_END = "<!-- QWENCOIN_BOOKEND_TOP_END -->"
-QWENCOIN_BOOKEND_BOTTOM_START = "<!-- QWENCOIN_BOOKEND_BOTTOM_START -->"
-QWENCOIN_BOOKEND_BOTTOM_END = "<!-- QWENCOIN_BOOKEND_BOTTOM_END -->"
-
-URL_LEANIFY_COLLECTION = "https://huggingface.co/collections/staccs/leanify-6b14afe133d79537dcc10c04"
-URL_LEANIFY_KERNEL = "https://huggingface.co/staccs/Leanify-1-Kernel"
-URL_LEANIFY_SAMPLES = "https://huggingface.co/datasets/staccs/leanify-1-samples"
-URL_QWENCOIN_GITHUB = "https://github.com/staccdotsol/qwencoin"
-
-
-def build_qwencoin_marketing_top_bookend(
-    *,
-    upstream_repo: str | None = None,
-    include_leanify: bool = True,
-) -> str:
-    """Build the top pure-marketing-collateral hero bookend for Qwencoin (+ default Leanify/1) HF cards."""
-    base_ref = f"[{upstream_repo}](https://huggingface.co/{upstream_repo})" if upstream_repo else "any open-weights Hugging Face model"
-    if include_leanify:
-        return f"""{QWENCOIN_BOOKEND_TOP_START}
-> **A notary inside the forward pass, plus weight-resident SHA-256 and QWork/1 consensus.**
-> **The model proposes. The shard disposes.**
-> **Self-trust becomes a token, not a tone. The non-claims are the product.**
-
-Built alongside unmodified {base_ref} (`0` base bits modified, strict-loader-safe for stock vLLM, SGLang, and Transformers). Qwencoin's consensus circuits (`SHA-256`, `QWork/1`) and the **Leanify/1** Lean 4 warrant shard ship by default in exact power-of-two / integer side shards: zero fine-tuning, zero learned verifier weights.
-
-| Product Capability | What Ships in the Weights & Stream |
-|---|---|
-| **Quoted assistants** | A chat you can cite, because a citation is a kernel verdict (`derived[]` or `derived[S]`), never a fluent paragraph. Prose, however confident, is never a premise. |
-| **Axiom packages** | Math, logic, policy, and philosophical theories enter as named, hashed axiom sets. `derived[S]` keeps `S` on the label; dropping `S` later in the stream is a broken trace. |
-| **Actions with the judgment attached** | Spending, custody signing, vote gossip, and game-theoretic position acts require a matching prior `derived` warrant in the same stream. The shard holds no keys; the node refuses to move without the warrant. |
-| **Insurance-grade split** | The proposer is an ordinary open-weights LLM. The checker is a compiled Lean 4 kernel (`v4.36.0` + `nanoda 0.4.17`) alongside bit-exact weight-resident `SHA-256` & `QWork/1`. **You insure the warrant, not the personality.** |
-
-*The metric is fewer held claims. The demo is a model withdrawing a step it would have kept.*
-{QWENCOIN_BOOKEND_TOP_END}"""
-    return f"""{QWENCOIN_BOOKEND_TOP_START}
-> **Weight-resident SHA-256 & QWork/1 consensus circuits: zero base-weight drift, strict-loader-safe everywhere.**
-
-Built alongside unmodified {base_ref} (`0` base bits modified). Ships unquantized `SHA-256` predicate-step tensors and 64-byte-aligned `QWork/1` INT16 matrices in a dual-index side shard so stock vLLM, SGLang, and Transformers load the base model cleanly while consensus math executes bit-exactly from weights.
-{QWENCOIN_BOOKEND_TOP_END}"""
-
-
-def build_qwencoin_marketing_bottom_bookend(*, include_leanify: bool = True) -> str:
-    """Build the bottom pure-marketing-collateral CTA & ecosystem footer bookend."""
-    quote = (
-        '> *"You don\'t get a wiser model. You get a model whose reasons can be replayed by someone who does not trust it, and whose philosophical conclusions cannot forget which axioms they rented."*\n\n'
-        if include_leanify
-        else ""
-    )
-    leanify_flags = (
-        "  --leanify-receipt leanify/receipts/bake/leanify-shard-receipt.json \\\n"
-        "  --leanify-source-repo staccs/Leanify-1-Kernel \\\n"
-        if include_leanify
-        else "  --no-leanify \\\n"
-    )
-    return f"""{QWENCOIN_BOOKEND_BOTTOM_START}
----
-
-{quote}### Bake Any Open-Weights HF Model in Under 60 Seconds (Zero Local Base Weight Download)
-
-```bash
-python bake/qwencoin_bake.py bake \\
-  --upstream-repo Qwen/Qwen3-32B \\
-  --target-repo your-org/Qwen3-32B-Qwencoin \\
-  --circuits-receipt ergo/circuits-shard-receipt.json \\
-  --circuits-source-repo staccs/Ergo-dspark-Qwencoin \\
-{leanify_flags}  --out-dir ./staged/Qwen3-32B-Qwencoin --mid-thought --publish
-```
-
-### Explore the Leanify/1 & Qwencoin Ecosystem
-
-- **Leanify HF Collection:** [staccs/leanify]({URL_LEANIFY_COLLECTION})
-- **Canonical Leanify/1 Warrant Shard & Receipts:** [staccs/Leanify-1-Kernel]({URL_LEANIFY_KERNEL})
-- **8-Category Kernel-Checked Samples Dataset:** [staccs/leanify-1-samples]({URL_LEANIFY_SAMPLES})
-- **Source Code, Formal Specs & Universal Bakers:** [staccdotsol/qwencoin]({URL_QWENCOIN_GITHUB})
-{QWENCOIN_BOOKEND_BOTTOM_END}"""
-
-
-def build_model_card(
-    target_repo: str,
-    upstream_repo: str,
-    upstream_sha: str | None,
-    upstream_config: dict[str, Any],
-    upstream_fm: dict[str, Any],
-    base_index: dict[str, Any] | None,
-    merged_index: dict[str, Any] | None,
-    receipt: dict[str, Any],
-    template_result: dict[str, Any],
-    preserved_licenses: list[dict[str, Any]],
-    qualification_receipt: dict[str, Any] | None,
-    mode: str,
-    *,
-    include_leanify: bool = True,
-    leanify_receipt: dict[str, Any] | None = None,
-) -> str:
-    """Generate a strictly honest, license-compliant Hugging Face model card (`README.md`)."""
-    # Build YAML frontmatter preserving upstream license and metadata
-    fm_lines = ["---"]
-    fm_lines.append(f"library_name: {upstream_fm.get('library_name', 'transformers')}")
-    fm_lines.append(f"base_model: {upstream_repo}")
-
-    if "license" in upstream_fm:
-        fm_lines.append(f"license: {upstream_fm['license']}")
-    elif preserved_licenses:
-        fm_lines.append("license: other")
-    if "license_name" in upstream_fm:
-        fm_lines.append(f"license_name: {upstream_fm['license_name']}")
-    if "license_link" in upstream_fm:
-        # Prefer local verbatim license filename when preserved in this repo
-        local_lic_names = {lic["filename"] for lic in preserved_licenses}
-        raw_link = str(upstream_fm["license_link"])
-        matched_local = next((name for name in sorted(local_lic_names) if raw_link.endswith(name)), None)
-        fm_lines.append(f"license_link: {matched_local or raw_link}")
-    elif preserved_licenses and upstream_fm.get("license") == "other":
-        fm_lines.append(f"license_link: {preserved_licenses[0]['filename']}")
-
-    if "pipeline_tag" in upstream_fm:
-        fm_lines.append(f"pipeline_tag: {upstream_fm['pipeline_tag']}")
-
-    langs = upstream_fm.get("language")
-    if isinstance(langs, list) and langs:
-        fm_lines.append("language:")
-        for lang in langs:
-            fm_lines.append(f"- {lang}")
-    elif isinstance(langs, str) and langs:
-        fm_lines.append(f"language: {langs}")
-
-    tags: list[str] = []
-    up_tags = upstream_fm.get("tags")
-    if isinstance(up_tags, list):
-        tags.extend(up_tags)
-    elif isinstance(up_tags, str) and up_tags:
-        tags.append(up_tags)
-    extra_tags = ("qwencoin", "sha256", "qwork", "weight-resident-circuits") + (
-        ("leanify", "lean4", "warrant-shard") if include_leanify else ()
-    )
-    for t in extra_tags:
-        if t not in tags:
-            tags.append(t)
-    fm_lines.append("tags:")
-    for t in tags:
-        fm_lines.append(f"- {t}")
-    fm_lines.append("---")
-    yaml_frontmatter = "\n".join(fm_lines)
-
-    archs = ", ".join(upstream_config.get("architectures") or ["Unknown"])
-    model_type = upstream_config.get("model_type") or "unknown"
-    hidden_size = upstream_config.get("hidden_size", "n/a")
-    num_layers = upstream_config.get("num_hidden_layers", "n/a")
-    vocab_size = upstream_config.get("vocab_size", "n/a")
-    quant_cfg = upstream_config.get("quantization_config")
-    quant_method = quant_cfg.get("quant_method") if isinstance(quant_cfg, dict) else upstream_config.get("torch_dtype") or upstream_config.get("dtype") or "upstream default"
-
-    base_shards = len(set(base_index["weight_map"].values())) if base_index else 0
-    base_tensors = len(base_index["weight_map"]) if base_index else 0
-    base_bytes = int(base_index.get("metadata", {}).get("total_size", 0)) if base_index else 0
-    lean_tensor_count = int(leanify_receipt["tensor_count"]) if (include_leanify and leanify_receipt) else 0
-    total_tensors = (
-        len(merged_index["weight_map"])
-        if merged_index
-        else (base_tensors + int(receipt["tensor_count"]) + lean_tensor_count)
-    )
-
-    shard_sha = str(receipt["shard_sha256"])
-    shard_bytes = int(receipt["shard_bytes"])
-    shard_size_str = _format_mib(shard_bytes)
-    circ_tensor_count = int(receipt["tensor_count"])
-    aichat_tensor_count = int(
-        receipt.get(
-            "aichat_fyi_tensor_count",
-            sum(1 for k in receipt.get("tensor_names", []) if k.startswith("qwencoin.aichat_fyi.")),
-        )
-    )
-    circ_breakdown = f"`164` `sha256.*` F32/I32 + `72` `qwork.v1.*` I16" + (
-        f" + `{aichat_tensor_count}` `qwencoin.aichat_fyi.*` U64/I32/U8" if aichat_tensor_count else ""
-    )
-
-    dialect_info = template_result.get("dialect_info") or {}
-    if template_result.get("baked"):
-        lean_note = " + Leanify/1 claim-channel (`leanify`)" if include_leanify else ""
-        tmpl_desc = (
-            f"Baked (`{dialect_info.get('dialect')}` / `{dialect_info.get('subdialect')}`, "
-            f"`{dialect_info.get('baked_tool_count', len(ALL_QWENCOIN_TOOLS))}` Qwencoin + aichat.fyi + birth-image{lean_note} tools, "
-            f"active mid-thought grounding, syntax `{dialect_info.get('tool_call_syntax')}`, "
-            f"explicit `tools` 100% stock-identical)"
-        )
-    else:
-        tmpl_desc = "None in upstream checkpoint (base checkpoint ships without chat template)"
-
-    if preserved_licenses:
-        lic_lines = ", ".join(f"[`{lic['filename']}`]({lic['filename']}) (`sha256:{lic['sha256'][:12]}...`)" for lic in preserved_licenses)
-    else:
-        lic_lines = f"Preserved per upstream [{upstream_repo}](https://huggingface.co/{upstream_repo})"
-
-    qual_section = ""
-    if qualification_receipt:
-        verdict = qualification_receipt.get("verdict", "VERIFIED")
-        sha_intact = qualification_receipt.get("sha256_modes", {}).get("intact", {})
-        qw_rt = qualification_receipt.get("qwork_roundtrip_match")
-        qual_section = f"""
-## Qualification Receipt
-
-- **Circuit qualification verdict:** `{verdict}`
-- **SHA-256 intact vectors:** `{sha_intact.get('tested', 'n/a')}` tested, `{sha_intact.get('mismatches', 'n/a')}` mismatches (121-byte rejected; 4/4 stage ablations verified)
-- **QWork/1 golden vectors & round-trip:** `qwork_roundtrip_match={qw_rt}` (`sha256:{EXPECTED_QWORK_SHA256}`)
-- **Receipt file:** `{BAKE_MANIFEST_NAME}` + `{CIRCUITS_RECEIPT_NAME}`
-"""
-
-    leanify_table_rows = ""
-    leanify_index_bullet = ""
-    leanify_section = ""
-    loader_layout_indexes = f"`{BASE_INDEX_NAME}` + `{CIRCUITS_INDEX_NAME}`"
-    if include_leanify:
-        nc_bullets = "\n".join(f"- {nc}" for nc in LEANIFY_NON_CLAIMS)
-        if leanify_receipt is not None:
-            l_sha = str(leanify_receipt["shard_sha256"])
-            l_size = _format_mib(int(leanify_receipt["shard_bytes"]))
-            l_fw = leanify_receipt.get("firmware") or {}
-            l_stats = leanify_receipt.get("circuit_stats") or {}
-            loader_layout_indexes = f"`{BASE_INDEX_NAME}` + `{CIRCUITS_INDEX_NAME}` + `{LEANIFY_INDEX_NAME}`"
-            leanify_table_rows = (
-                f"\n| Leanify Warrant Shard | `{leanify_receipt.get('shard_filename', LEANIFY_SHARD_NAME)}` "
-                f"({l_size}, `{lean_tensor_count}` tensors: `{leanify_receipt.get('chip_tensor_count')}` `leanify.chip.*` BF16 + "
-                f"`{leanify_receipt.get('fw_tensor_count')}` `leanify.fw.*` U32/U8; "
-                f"`{l_stats.get('layers', 17)}`L/{l_stats.get('dims', 2679)}`D/{l_stats.get('heads', 195)}`H/{l_stats.get('ram_kb', 128)}`KB RAM) |"
-                f"\n| Leanify Shard SHA-256 | `{l_sha}` (fw `{l_fw.get('filename', 'n/a')}` `sha256:{str(l_fw.get('elf_sha256', 'n/a'))[:16]}...`, Lean `{leanify_receipt.get('lean_githash', LEAN_GITHASH)[:12]}`, nanoda `{leanify_receipt.get('nanoda_version', NANODA_VERSION)}`) |"
-            )
-            leanify_index_bullet = (
-                f"\n3. `{LEANIFY_INDEX_NAME}`: standard safetensors index mapping all `{lean_tensor_count}` "
-                f"Leanify/1 RV32 chip & kernel firmware tensors (`leanify.chip.*`, `leanify.fw.*`) to `{LEANIFY_SHARD_NAME}`."
-            )
-        leanify_section = f"""
-## Leanify/1 Warrant Shard & Non-Claims
-
-Leanify/1 ships **by default** alongside Qwencoin's SHA-256 and QWork/1 circuits. One claim channel governs math, logic, rules, and philosophy: free prose is never a verdict; trust starts only at a kernel verdict token from `leanify` (`derived[]` or `derived[S]`), and `derived[S]` keeps axiom set `S` attached. The demo is a model withdrawing a step it would have kept.
-
-**Explicit Leanify/1 Non-Claims:**
-{nc_bullets}
-"""
-
-    sha_note = f" (commit `{upstream_sha}`)" if upstream_sha else ""
-    base_weight_desc = (
-        f"`{base_tensors}` tensors across `{base_shards}` shard(s) ({_format_size(base_bytes)}, untouched: 0 bits modified)"
-        if base_index
-        else "Upstream safetensors weights untouched (0 bits modified)"
-    )
-
-    merged_idx_num = "4" if leanify_index_bullet else "3"
-    cfg_num = "5" if leanify_index_bullet else "4"
-    cfg_desc = '`config.json`: preserves every upstream field verbatim and adds top-level `"qwencoin"`' + (
-        ' and `"leanify"` descriptor blocks.' if include_leanify else ' descriptor block.'
-    )
-
-    top_bookend = build_qwencoin_marketing_top_bookend(upstream_repo=upstream_repo, include_leanify=include_leanify)
-    bottom_bookend = build_qwencoin_marketing_bottom_bookend(include_leanify=include_leanify)
-
-    return f"""{yaml_frontmatter}
-
-# {target_repo}
-
-{top_bookend}
-
-Weight-resident **Qwencoin** consensus circuits{' and **Leanify/1** Lean 4 warrant shard' if include_leanify else ''} baked alongside [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} using `qwencoin-universal-baker`.
-
-## Architecture & Packaging
-
-| Field | Value |
-|---|---|
-| Target Repository | `{target_repo}` |
-| Upstream Base Model | [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} |
-| Architecture / Model Type | `{archs}` (`model_type: {model_type}`, `hidden_size: {hidden_size}`, `layers: {num_layers}`, `vocab_size: {vocab_size}`) |
-| Base Weight Precision | `{quant_method}` |
-| Base Model Weights | {base_weight_desc} |
-| Qwencoin Circuit Shard | `{receipt.get('shard_filename', CIRCUITS_SHARD_NAME)}` ({shard_size_str}, `{circ_tensor_count}` unquantized tensors: {circ_breakdown}) |
-| Circuit Shard SHA-256 | `{shard_sha}` |{leanify_table_rows}
-| Unified Tensor Count | `{total_tensors}` tensors (`{MERGED_INDEX_NAME if merged_index else CIRCUITS_INDEX_NAME}`) |
-| Loader Layout | `dual-index-strict-safe` ({loader_layout_indexes}) |
-| Distribution Mode | `{mode}` |
-| Chat Template | {tmpl_desc} |
-| Upstream License | {lic_lines} |
-
-## Loader-Safe Dual-Index Layout
-
-Quantizing SHA-256 predicate-step weights or QWork/1 INT16 matrices into low-bit formats breaks bit-exact consensus. Instead, this repository keeps every upstream base tensor bit-identical and ships the unquantized circuit shard (`{CIRCUITS_SHARD_NAME}`){f' plus `{LEANIFY_SHARD_NAME}`' if (include_leanify and leanify_receipt) else ''} alongside a strict-loader-safe dual-index layout:
-
-1. `{BASE_INDEX_NAME}`: strictly scoped to upstream base weights only, so stock **vLLM**, **SGLang**, and **Transformers** load the base model with zero unexpected-key errors.
-2. `{CIRCUITS_INDEX_NAME}`: standard safetensors index mapping all `{circ_tensor_count}` consensus circuit tensors ({circ_breakdown}) to `{CIRCUITS_SHARD_NAME}`.{leanify_index_bullet}
-{merged_idx_num}. `{MERGED_INDEX_NAME}`: unified inspection index combining base + circuit{' + Leanify' if (include_leanify and leanify_receipt) else ''} weight maps (zero tensor name collisions).
-{cfg_num}. {cfg_desc}
-{qual_section}{leanify_section}
-## Verification Scope (Honesty Boundary & Non-Claims)
-
-- **Verified locally:** Canonical `model-qwencoin-circuits.safetensors` (`sha256:{shard_sha}`), exact byte-for-byte `qwork.bin` reconstruction (`sha256:{EXPECTED_QWORK_SHA256}`), canonical `sha256-plan.gguf` lineage (`sha256:{EXPECTED_PLAN_SHA256}`), dual-index tensor disjointness, chat template baking & explicit-`tools` stock parity (zero `minja`-unsafe `\\uXXXX` escapes), and verbatim upstream license preservation.
-- **Unmodified upstream base weights:** All base model weights originate directly from [{upstream_repo}](https://huggingface.co/{upstream_repo}) without weight modification or re-training; serving the base LLM requires hardware appropriate for the upstream model's architecture and precision.
-- **Experimental research software & non-claims:** Experimental research release (not financial advice or an investment offer). A valid QWork/1 hash proves the deterministic work-function output for an 80-byte header, not which GPU ran chat generation; public addresses and signatures do not identify real-world operators.
-
-## License
-
-Upstream license terms are preserved verbatim in this repository ({lic_lines}). All rights and acceptable-use restrictions of the upstream model license apply.
-
-{bottom_bookend}
-"""
 
 
 def _load_hf_token(token_file: Path | None) -> str | None:
@@ -2656,6 +2293,908 @@ def _fetch_remote_upstream_metadata(
     return staging_cache_dir, inventory
 
 
+# ---------------------------------------------------------------------------
+# Fleet refocus contract (`bake/FLEET-REFOCUS.md`)
+#
+# One circuit, any model. The circuit is in the weights that run, on by
+# default. A copied sidecar, a bookend, a HEAD stamp, or an "unsupported
+# family" exit is not a bake. Everything below is deliberately fail-closed:
+# rows 5 and 6 stay red until the Lean kernel trace and the node invariant
+# actually exist, and a red row refuses --publish.
+# ---------------------------------------------------------------------------
+
+REFOCUS_DOC = "bake/FLEET-REFOCUS.md"
+RECIPES_DIR = Path(__file__).resolve().parent / "recipes"
+WORKLIST_NAME = "BAKE-WORKLIST.json"
+GATE_REPORT_NAME = "BAKE-GATE.json"
+SHA256_CONFORMANCE_NAME = "SHA256-CONFORMANCE.json"
+LEANIFY_CONFORMANCE_NAME = "LEANIFY-CONFORMANCE.json"
+NODE_CONFORMANCE_NAME = "NODE-CONFORMANCE.json"
+REQUIRED_COMPONENTS = ("sha256", "qwork", "leanify")
+NO_LEANIFY_ERROR = (
+    "The old --no-leanify switch was deleted: Leanify/1 is part of the bake, not an option. "
+    "See bake/FLEET-REFOCUS.md (What non-optional means, Stop list)."
+)
+
+
+def _as_text_config(config: dict[str, Any]) -> dict[str, Any]:
+    tc = config.get("text_config")
+    return tc if isinstance(tc, dict) else config
+
+
+def _any_key(mapping: dict[str, Any], needles: tuple[str, ...]) -> bool:
+    return any(n in mapping for n in needles)
+
+
+def detect_artifact_format(
+    src_dir: Path | None,
+    inventory: dict[str, Any] | None,
+    config: dict[str, Any],
+    upstream_repo: str = "",
+) -> str:
+    """Name the bytes the runtime actually executes, not the README."""
+    names: list[str] = []
+    if src_dir is not None and src_dir.is_dir():
+        names.extend(p.name.lower() for p in src_dir.rglob("*") if p.is_file())
+    if inventory:
+        names.extend(str(f.get("path", "")).lower() for f in inventory.get("files", []))
+    if any(n.endswith(".gguf") for n in names):
+        return "gguf"
+    if any(n.endswith(".onnx") for n in names):
+        return "onnx"
+    if any(n.endswith(".npz") for n in names):
+        return "npz"
+    quant = config.get("quantization_config")
+    qtext = json.dumps(quant).lower() if quant else ""
+    if "mlx" in qtext or "mlx" in upstream_repo.lower():
+        return "mlx"
+    if any(n.endswith(".safetensors") for n in names):
+        return "safetensors"
+    return "unknown"
+
+
+def detect_family(config: dict[str, Any], upstream_repo: str = "") -> dict[str, Any]:
+    """Read config.json the way the stock loader does and describe the host."""
+    archs = [str(a) for a in (config.get("architectures") or [])]
+    model_type = str(config.get("model_type") or "")
+    tc = _as_text_config(config)
+    layer_types = [str(x) for x in (tc.get("layer_types") or [])]
+    traits = {
+        "moe": _any_key(tc, ("num_experts", "num_local_experts", "moe_num_experts", "num_experts_per_tok")),
+        "ssm": (
+            any(("mamba" in x) or ("ssm" in x) or ("rwkv" in x) for x in layer_types)
+            or any(s in model_type.lower() for s in ("mamba", "rwkv", "ssm"))
+        ),
+        "quantized": bool(config.get("quantization_config")),
+        "multimodal": isinstance(config.get("vision_config"), dict),
+        "tied_embeddings": bool(tc.get("tie_word_embeddings")),
+    }
+    return {
+        "primary_architecture": archs[0] if archs else (model_type or "unknown"),
+        "architectures": archs,
+        "model_type": model_type or "unknown",
+        "upstream_repo": upstream_repo,
+        "text": {
+            "hidden_size": tc.get("hidden_size"),
+            "num_hidden_layers": tc.get("num_hidden_layers"),
+            "vocab_size": tc.get("vocab_size"),
+            "intermediate_size": tc.get("intermediate_size"),
+            "linear_num_key_heads": tc.get("linear_num_key_heads"),
+            "linear_num_value_heads": tc.get("linear_num_value_heads"),
+            "layer_types": layer_types,
+        },
+        "traits": traits,
+    }
+
+
+def load_recipes() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if RECIPES_DIR.is_dir():
+        for path in sorted(RECIPES_DIR.glob("*.json")):
+            try:
+                recipe = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid recipe {path.name}: {exc}") from exc
+            recipe["_path"] = path.name
+            out.append(recipe)
+    return out
+
+
+def match_recipe(family: dict[str, Any], recipes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    arch_l = {a.lower() for a in family["architectures"]}
+    mt_l = str(family["model_type"]).lower()
+    for recipe in recipes:
+        match = recipe.get("match") or {}
+        if any(str(a).lower() in arch_l for a in match.get("architectures", [])):
+            return recipe
+        if mt_l and mt_l in {str(x).lower() for x in match.get("model_types", [])}:
+            return recipe
+    return None
+
+
+def _site_advice(family: dict[str, Any]) -> str:
+    arch = str(family["primary_architecture"]).lower()
+    traits = family["traits"]
+    if traits["moe"]:
+        return (
+            "Mixture-of-experts host: a learned router cannot own the circuit. Put the tensors on a "
+            "non-routed residual/shared path that the stock forward executes for every token."
+        )
+    if traits["ssm"]:
+        return (
+            "Recurrent/SSM host: there is no per-token MLP site. Derive a state-carrying splice that "
+            "executes on the token trace instead of assuming a decoder FFN exists."
+        )
+    if "qwen3_5" in arch or "qwen3_5" in str(family["model_type"]).lower():
+        return (
+            "Gated DeltaNet + SwiGLU host: extra linear-attention layers are the executable site, but "
+            "the existing rv1 merge widens and renames base tensors, so it cannot pass the base "
+            "byte-identity row until revised to additive tensors."
+        )
+    layer_types = ", ".join(sorted(set(family["text"]["layer_types"]))) or "not declared"
+    return (
+        f"Decoder host ({layer_types}): name the exact module a stock forward calls for every token "
+        "before writing any circuit tensor; Qwen layer names do not exist here."
+    )
+
+
+def derive_worklist(
+    *,
+    family: dict[str, Any],
+    artifact_format: str,
+    template_result: dict[str, Any],
+    reason: str,
+    recipe: dict[str, Any] | None = None,
+    construction_attempt: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write the net-new work for a host with no passing construction. Not an exit."""
+    items: list[dict[str, Any]] = []
+
+    def add(item_id: str, area: str, why: str, action: str, accepts: str, evidence: Any = None) -> None:
+        items.append(
+            {
+                "id": item_id,
+                "area": area,
+                "blocking": True,
+                "why": why,
+                "action": action,
+                "accepts": accepts,
+                "evidence": evidence,
+            }
+        )
+
+    traits = family["traits"]
+    add(
+        "host-forward",
+        "host",
+        "the bake must target the bytes and the class that actually run, not the README",
+        f"read config, layer classes, the stock loader, generate(), and the tool channel for "
+        f"{family['primary_architecture']}; record the exact forward entry point in the recipe",
+        "a recipe names the stock class and the module a forward pass calls for every token",
+    )
+    add(
+        "circuit-site",
+        "construction",
+        "the circuit must sit where a stock forward of this family executes it",
+        _site_advice(family),
+        "circuit tensors appear in the loader weight_map and are executed by a forward pass",
+        {"layer_types": family["text"]["layer_types"], "traits": traits},
+    )
+    add(
+        "circuit-coverage",
+        "construction",
+        "SHA-256, QWork/1 and Leanify/1 are all in the bake; a shard for one component is not the rest",
+        "place or derive executable tensors for each component (sha256, qwork, leanify) and record "
+        "their tensor-name ranges in the recipe",
+        "gate row 3 reports a non-zero added tensor count in the loader index for every component",
+        {c: "not constructed" for c in REQUIRED_COMPONENTS},
+    )
+    if construction_attempt:
+        hint = ""
+        error_text = str(construction_attempt.get("error") or "")
+        if "value heads" in error_text.lower():
+            heads = family["text"]
+            hint = (
+                f" This host declares linear_num_key_heads={heads.get('linear_num_key_heads')} and "
+                f"linear_num_value_heads={heads.get('linear_num_value_heads')}; the graph's ROM fetch needs "
+                "two value heads per key head, so derive a one-head packing or a different executable site "
+                "without changing the circuit math."
+            )
+        add(
+            "construction-attempt",
+            "construction",
+            "the known construction was tried on this exact host and did not run",
+            f"fix the host wiring for {construction_attempt.get('recipe')}: "
+            f"{construction_attempt.get('error')}.{hint}",
+            "the builder returns a checkpoint with added tensors in the loader weight_map",
+            construction_attempt,
+        )
+    dialect = (template_result.get("dialect_info") or {})
+    if template_result.get("baked"):
+        slot = (
+            f"detected {dialect.get('dialect')}/{dialect.get('subdialect')} tool syntax "
+            f"{dialect.get('tool_call_syntax')!r}"
+        )
+    else:
+        slot = "no chat template / no native tool slot detected upstream"
+    add(
+        "tool-slot",
+        "call",
+        "the model must emit sha256(hex) and leanify(fragment) in the family's native tool slot",
+        f"wire both calls into {slot}; do not add a second model or a host-side solver",
+        "a generate() call emits the tool call and receives the trace in the same stream",
+    )
+    add(
+        "trace-return",
+        "call",
+        "the kernel's execution is the token trace, returned inside the same generate()",
+        "carry IV, padding, rounds, digest for sha256 and kernel steps then derived[]/derived[S]/"
+        "admitted[S]/reject(rule, idx) for leanify back through the tool response",
+        "teacher-forced trace matches the independent implementation with 0 wrong",
+    )
+    if artifact_format != "safetensors":
+        add(
+            "format",
+            "format",
+            f"the runtime executes {artifact_format} bytes; a safetensors sidecar next to them is not read",
+            f"put the same circuit inside the {artifact_format} tensor set and, for gguf, the arch "
+            "metadata that the loader builds the graph from",
+            f"a stock {artifact_format} runtime loads the file and its forward reads the circuit tensors",
+        )
+    if traits["quantized"]:
+        add(
+            "quantization",
+            "format",
+            "quantizing power-of-two and integer circuit tensors into low-bit formats breaks bit-exactness",
+            "keep circuit tensors unquantized in the runtime's dequant path, or execute them before the "
+            "quantized layers and prove the integer pass survives the round trip",
+            "conformance vectors are 0 wrong on the quantized host, not only on the fp reference",
+        )
+    add(
+        "base-integrity",
+        "gate",
+        "the bake adds the circuit; it does not retarget, rename, widen or rescale the base",
+        "keep every upstream tensor name, dtype, shape and byte content; add new tensors only",
+        "gate row 2 compares every upstream tensor byte for byte and reports zero changed",
+    )
+    for comp, receipt in (
+        ("sha256", SHA256_CONFORMANCE_NAME),
+        ("leanify", LEANIFY_CONFORMANCE_NAME),
+        ("node", NODE_CONFORMANCE_NAME),
+    ):
+        add(
+            f"conformance-{comp}",
+            "conformance",
+            f"{comp} is not proven by a shard hash",
+            f"produce {receipt} by running the fixed vectors on this exact commit; rows 4-6 fail "
+            "closed without it",
+            f"{receipt} exists with 0 wrong on the staged checkpoint",
+        )
+    add(
+        "recipe-persist",
+        "recipe",
+        "a family is not invented twice",
+        f"save bake/recipes/{family['primary_architecture'].lower()}.json beside the baker once the "
+        "construction passes the gate",
+        "the recipe file names the stock class, the site, the builders and the coverage ranges",
+    )
+    return {
+        "schema_version": "1.0",
+        "status": "open",
+        "publish_allowed": False,
+        "reason": reason,
+        "family": family,
+        "format": artifact_format,
+        "recipe_candidate": (recipe or {}).get("recipe_id"),
+        "work_items": items,
+    }
+
+
+def save_worklist(out_dir: Path, worklist: dict[str, Any]) -> Path:
+    path = out_dir / WORKLIST_NAME
+    path.write_text(json.dumps(worklist, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def _safetensors_index_for_dir(directory: Path) -> dict[str, Any] | None:
+    """Return the weight map the stock loader will read from this directory."""
+    index_path = directory / BASE_INDEX_NAME
+    if index_path.is_file():
+        return json.loads(index_path.read_text(encoding="utf-8"))
+    single = directory / "model.safetensors"
+    if single.is_file():
+        header, _ = read_safetensors_header(single)
+        return build_base_index_from_safetensors_header(header, "model.safetensors")
+    shards = sorted(directory.glob("*.safetensors"))
+    if shards:
+        weight_map: dict[str, str] = {}
+        total = 0
+        for shard in shards:
+            header, _ = read_safetensors_header(shard)
+            for name, info in header.items():
+                if name == "__metadata__":
+                    continue
+                weight_map[name] = shard.name
+                end = int(info["data_offsets"][1])
+                total = max(total, end)
+        return {"metadata": {"total_size": total}, "weight_map": weight_map}
+    return None
+
+
+def _tensor_digest(shard: Path, data_start: int, info: dict[str, Any]) -> str:
+    start, end = (int(x) for x in info["data_offsets"])
+    digest = hashlib.sha256()
+    with shard.open("rb") as handle:
+        handle.seek(data_start + start)
+        remaining = end - start
+        while remaining > 0:
+            chunk = handle.read(min(16 << 20, remaining))
+            if not chunk:
+                raise ValueError(f"Truncated tensor data in {shard.name}")
+            digest.update(chunk)
+            remaining -= len(chunk)
+    return digest.hexdigest()
+
+
+def compare_base_tensors(upstream_dir: Path, staged_dir: Path) -> dict[str, Any]:
+    """Row 2: every upstream tensor must keep its name, dtype, shape and bytes."""
+    upstream_index = _safetensors_index_for_dir(upstream_dir)
+    staged_index = _safetensors_index_for_dir(staged_dir)
+    if upstream_index is None:
+        return {
+            "status": "pending",
+            "evidence": "upstream checkpoint weights are not on disk; base byte-identity cannot be established",
+            "checked": 0,
+        }
+    if staged_index is None:
+        return {
+            "status": "fail",
+            "evidence": "staged checkpoint has no weight map; no base tensors were carried and no circuit was added",
+            "checked": 0,
+        }
+    staged_map = staged_index.get("weight_map") or {}
+    headers: dict[Path, tuple[dict[str, Any], int]] = {}
+    missing: list[str] = []
+    changed: list[dict[str, Any]] = []
+    unchanged = 0
+    upstream_map = upstream_index.get("weight_map") or {}
+    for name in sorted(upstream_map):
+        if name not in staged_map:
+            missing.append(name)
+            continue
+        up_shard = upstream_dir / upstream_map[name]
+        st_shard = staged_dir / staged_map[name]
+        if not up_shard.is_file() or not st_shard.is_file():
+            missing.append(name)
+            continue
+        if up_shard not in headers:
+            headers[up_shard] = read_safetensors_header(up_shard)
+        if st_shard not in headers:
+            headers[st_shard] = read_safetensors_header(st_shard)
+        up_header, up_start = headers[up_shard]
+        st_header, st_start = headers[st_shard]
+        if name not in up_header or name not in st_header:
+            missing.append(name)
+            continue
+        up_info = up_header[name]
+        st_info = st_header[name]
+        if up_info.get("dtype") != st_info.get("dtype") or up_info.get("shape") != st_info.get("shape"):
+            changed.append(
+                {
+                    "tensor": name,
+                    "why": "shape_or_dtype",
+                    "upstream": [up_info.get("dtype"), up_info.get("shape")],
+                    "staged": [st_info.get("dtype"), st_info.get("shape")],
+                }
+            )
+            continue
+        if _tensor_digest(up_shard, up_start, up_info) != _tensor_digest(st_shard, st_start, st_info):
+            changed.append({"tensor": name, "why": "bytes"})
+            continue
+        unchanged += 1
+    total = unchanged + len(changed) + len(missing)
+    if missing or changed:
+        return {
+            "status": "fail",
+            "evidence": (
+                f"{len(changed)} base tensor(s) changed, {len(missing)} missing of {total}; "
+                f"first: {(changed[:4] + [{'tensor': m, 'why': 'missing'} for m in missing[:2]])}"
+            ),
+            "checked": total,
+            "unchanged": unchanged,
+            "changed": changed[:25],
+            "missing": missing[:25],
+            "changed_count": len(changed),
+            "missing_count": len(missing),
+        }
+    return {
+        "status": "pass",
+        "evidence": f"{unchanged} upstream tensors byte-identical",
+        "checked": total,
+        "unchanged": unchanged,
+    }
+
+
+def _probe_stock_load(staged_dir: Path, expected_class: str) -> dict[str, Any]:
+    """Row 1: the stock class of this family must accept the staged checkpoint."""
+    try:
+        import torch  # noqa: F401
+        import transformers
+    except ImportError as exc:
+        return {
+            "status": "pending",
+            "evidence": f"transformers/torch not installed ({exc}); {expected_class}.from_pretrained not run",
+        }
+    cls = getattr(transformers, expected_class, None)
+    if cls is None:
+        return {"status": "fail", "evidence": f"{expected_class} does not exist in transformers"}
+    try:
+        with torch.device("meta"):
+            cls.from_pretrained(str(staged_dir), low_cpu_mem_usage=True)
+    except Exception as exc:  # noqa: BLE001 - the failure text is the evidence
+        return {"status": "fail", "evidence": f"{expected_class}.from_pretrained failed: {exc}"}
+    return {"status": "pass", "evidence": f"{expected_class}.from_pretrained accepted the staged checkpoint"}
+
+
+def _coverage_names(
+    rule: dict[str, Any] | None,
+    staged_index: dict[str, Any],
+    construction_report: dict[str, Any] | None,
+) -> list[str]:
+    if not rule:
+        return []
+    names = sorted((staged_index.get("weight_map") or {}).keys())
+    kind = rule.get("kind")
+    if kind == "prefix":
+        prefixes = [str(p) for p in rule.get("prefixes", [])]
+        return [n for n in names if any(n.startswith(p) for p in prefixes)]
+    if kind == "layer_range":
+        count = int(
+            (construction_report or {}).get(rule.get("count_from_report", ""), rule.get("default_count", 0))
+            or 0
+        )
+        prefixes = [str(rule["tensor_prefix_template"]).format(i=i) for i in range(count)]
+        return [n for n in names if any(n.startswith(p) for p in prefixes)]
+    return []
+
+
+def _load_conformance(directory: Path | None, filename: str) -> dict[str, Any] | None:
+    if directory is None:
+        return None
+    path = directory / filename
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
+def run_gate(
+    *,
+    staged_dir: Path,
+    upstream_dir: Path | None,
+    upstream_repo: str,
+    upstream_sha: str | None,
+    config: dict[str, Any],
+    family: dict[str, Any],
+    recipe: dict[str, Any] | None,
+    construction_report: dict[str, Any] | None = None,
+    conformance_dir: Path | None = None,
+    card_text: str | None = None,
+    required_components: tuple[str, ...] = REQUIRED_COMPONENTS,
+) -> dict[str, Any]:
+    """The seven rows from the gate. A row is pass only when it was measured on this commit."""
+    rows: list[dict[str, Any]] = []
+
+    def row(row_id: str, title: str, status: str, evidence: str, **detail: Any) -> None:
+        rows.append(
+            {"id": row_id, "title": title, "status": status, "evidence": evidence, "detail": detail}
+        )
+
+    archs = [str(a) for a in (config.get("architectures") or [])]
+    expected_class = (recipe or {}).get("stock_class") or (archs[0] if archs else "")
+    if not expected_class:
+        row("stock-loader", "Stock class for this family loads the checkpoint", "fail", "config.json names no architecture")
+    elif archs and archs[0] != expected_class and expected_class not in archs:
+        row(
+            "stock-loader",
+            "Stock class for this family loads the checkpoint",
+            "fail",
+            f"config declares {archs}, recipe names {expected_class}",
+        )
+    else:
+        probe = _probe_stock_load(staged_dir, expected_class)
+        row("stock-loader", "Stock class for this family loads the checkpoint", probe["status"], probe["evidence"])
+
+    if upstream_dir is None:
+        row(
+            "base-identity",
+            "Base tensors byte-identical to the checkpoint passed in",
+            "pending",
+            "upstream checkpoint is remote metadata only; no local bytes to compare",
+        )
+    else:
+        comparison = compare_base_tensors(upstream_dir, staged_dir)
+        row(
+            "base-identity",
+            "Base tensors byte-identical to the checkpoint passed in",
+            comparison["status"],
+            comparison["evidence"],
+            **{k: v for k, v in comparison.items() if k not in ("status", "evidence")},
+        )
+
+    staged_index = _safetensors_index_for_dir(staged_dir)
+    upstream_index = _safetensors_index_for_dir(upstream_dir) if upstream_dir is not None else None
+    if staged_index is None:
+        row(
+            "forward-reads-circuit",
+            "A forward pass reads the circuit tensors",
+            "fail",
+            "staged checkpoint has no weight map; a construction that produced no tensors is not a bake",
+        )
+    elif upstream_index is None:
+        row(
+            "forward-reads-circuit",
+            "A forward pass reads the circuit tensors",
+            "pending",
+            "no upstream weight map to diff added tensors against",
+        )
+    else:
+        staged_map = staged_index.get("weight_map") or {}
+        upstream_names = set((upstream_index.get("weight_map") or {}).keys())
+        added = sorted(set(staged_map) - upstream_names)
+        coverage_rules = (recipe or {}).get("circuit_coverage") or {}
+        coverage: dict[str, Any] = {}
+        all_ok = True
+        for component in required_components:
+            names = _coverage_names(coverage_rules.get(component), staged_index, construction_report)
+            mapped = [n for n in names if n in staged_map]
+            added_names = [n for n in mapped if n in added]
+            sidecar_only = [n for n in mapped if staged_map[n].endswith("-circuits.safetensors")]
+            ok = bool(names) and bool(mapped) and bool(added_names) and not sidecar_only
+            all_ok = all_ok and ok
+            coverage[component] = {
+                "declared": bool(coverage_rules.get(component)),
+                "names": len(names),
+                "indexed": len(mapped),
+                "added": len(added_names),
+                "sidecar_only": len(sidecar_only),
+            }
+        row(
+            "forward-reads-circuit",
+            "A forward pass reads the circuit tensors",
+            "pass" if (all_ok and added) else "fail",
+            (
+                f"{len(added)} added tensor(s) in the loader weight_map; coverage {coverage}"
+                if added
+                else "no tensor was added to the loader weight_map; a sidecar is not the circuit"
+            ),
+            coverage=coverage,
+            added_tensors=len(added),
+        )
+
+    search_dirs = [d for d in (conformance_dir, staged_dir) if d is not None]
+    receipt = next((r for d in search_dirs if (r := _load_conformance(d, SHA256_CONFORMANCE_NAME))), None)
+    if receipt is None:
+        row("sha256-trace", "sha256 token trace matches an independent implementation", "pending", f"{SHA256_CONFORMANCE_NAME} not present")
+    else:
+        wrong = int(receipt.get("wrong", -1))
+        vectors = int(receipt.get("vectors", 0))
+        ok = wrong == 0 and vectors > 0
+        row(
+            "sha256-trace",
+            "sha256 token trace matches an independent implementation",
+            "pass" if ok else "fail",
+            f"{vectors} vector(s), {wrong} wrong, implementation={receipt.get('implementation', 'n/a')}",
+        )
+
+    receipt = next((r for d in search_dirs if (r := _load_conformance(d, LEANIFY_CONFORMANCE_NAME))), None)
+    if receipt is None:
+        row("leanify-trace", "leanify export trace matches lean and lean4lean or nanoda", "pending", f"{LEANIFY_CONFORMANCE_NAME} not present")
+    else:
+        wrong = int(receipt.get("wrong", -1))
+        export_version = str(receipt.get("export_version", ""))
+        checkers = set(receipt.get("checkers") or [])
+        ok = (
+            wrong == 0
+            and export_version.startswith("3.1")
+            and bool(checkers & {"lean4lean", "nanoda"})
+            and bool(receipt.get("lean_githash"))
+            and receipt.get("teacher_forced") is True
+            and receipt.get("full_vocabulary") is True
+        )
+        row(
+            "leanify-trace",
+            "leanify export trace matches lean and lean4lean or nanoda",
+            "pass" if ok else "fail",
+            f"export={export_version or 'n/a'}, {wrong} wrong, checkers={sorted(checkers)}, lean={receipt.get('lean_githash', 'n/a')}",
+        )
+
+    receipt = next((r for d in search_dirs if (r := _load_conformance(d, NODE_CONFORMANCE_NAME))), None)
+    if receipt is None:
+        row("node-invariant", "Node rejects the two P1 traps with no environment variable", "pending", f"{NODE_CONFORMANCE_NAME} not present")
+    else:
+        traps = {str(t.get("id")): str(t.get("verdict")) for t in (receipt.get("traps") or []) if isinstance(t, dict)}
+        ok = (
+            receipt.get("env_required") is False
+            and traps.get("equality_premise") == "reject"
+            and traps.get("entailment_premise") == "reject"
+        )
+        row(
+            "node-invariant",
+            "Node rejects the two P1 traps with no environment variable",
+            "pass" if ok else "fail",
+            f"env_required={receipt.get('env_required')}, traps={traps}",
+        )
+
+    if card_text is None:
+        row("card", "Card states upstream commit, bake commit, and conformance results", "pending", "card not written yet")
+    else:
+        haystack = card_text.lower()
+        needed = ["## gate", "upstream commit", "bake commit", "sha256-trace", "leanify-trace", "node-invariant"]
+        missing = [n for n in needed if n not in haystack]
+        if upstream_sha and upstream_sha not in card_text:
+            missing.append("upstream sha")
+        row(
+            "card",
+            "Card states upstream commit, bake commit, and conformance results",
+            "pass" if not missing else "fail",
+            "card carries all rows" if not missing else f"missing from card: {missing}",
+        )
+
+    all_pass = all(r["status"] == "pass" for r in rows)
+    return {
+        "schema_version": "1.0",
+        "status": "pass" if all_pass else "open",
+        "publish_allowed": all_pass,
+        "upstream_repo": upstream_repo,
+        "upstream_commit": upstream_sha,
+        "recipe": (recipe or {}).get("recipe_id"),
+        "rows": rows,
+        "failed": [r["id"] for r in rows if r["status"] != "pass"],
+    }
+
+
+def build_model_card(
+    *,
+    target_repo: str,
+    upstream_repo: str,
+    upstream_sha: str | None,
+    upstream_config: dict[str, Any],
+    upstream_fm: dict[str, Any],
+    preserved_licenses: list[dict[str, Any]],
+    gate: dict[str, Any],
+    worklist: dict[str, Any] | None,
+    construction: dict[str, Any] | None,
+    family: dict[str, Any],
+    template_result: dict[str, Any],
+    bake_commit: str,
+    mode: str,
+    product: str = "qwencoin",
+) -> str:
+    """Gate-first model card. No bookends. The name appears only after the gate passes."""
+    passed = bool(gate.get("publish_allowed"))
+    fm_lines = ["---"]
+    fm_lines.append(f"library_name: {upstream_fm.get('library_name', 'transformers')}")
+    fm_lines.append(f"base_model: {upstream_repo}")
+    if "license" in upstream_fm:
+        fm_lines.append(f"license: {upstream_fm['license']}")
+    elif preserved_licenses:
+        fm_lines.append("license: other")
+    if "pipeline_tag" in upstream_fm:
+        fm_lines.append(f"pipeline_tag: {upstream_fm['pipeline_tag']}")
+    langs = upstream_fm.get("language")
+    if isinstance(langs, list) and langs:
+        fm_lines.append("language:")
+        for lang in langs:
+            fm_lines.append(f"- {lang}")
+    tags: list[str] = []
+    up_tags = upstream_fm.get("tags")
+    if isinstance(up_tags, list):
+        tags.extend(str(t) for t in up_tags)
+    if passed:
+        claimed = (
+            ("qwencoin", "sha256", "qwork", "leanify", "lean4", "weight-resident-circuits")
+            if product == "qwencoin"
+            else ("leanify", "lean4", "weight-resident-circuits")
+        )
+        for t in claimed:
+            if t not in tags:
+                tags.append(t)
+    else:
+        if "open-bake" not in tags:
+            tags.append("open-bake")
+    fm_lines.append("tags:")
+    for t in tags:
+        fm_lines.append(f"- {t}")
+    fm_lines.append("---")
+
+    archs = ", ".join(family.get("architectures") or ["Unknown"])
+    traits = family.get("traits") or {}
+    dialect_info = template_result.get("dialect_info") or {}
+    tmpl = (
+        f"`{dialect_info.get('dialect')}` / `{dialect_info.get('subdialect')}`, {dialect_info.get('baked_tool_count', 0)} tool(s)"
+        if template_result.get("baked")
+        else "none upstream"
+    )
+    lic_lines = (
+        ", ".join(f"[`{lic['filename']}`]({lic['filename']})" for lic in preserved_licenses)
+        if preserved_licenses
+        else f"preserved per upstream [{upstream_repo}](https://huggingface.co/{upstream_repo})"
+    )
+    gate_rows = "\n".join(
+        f"| `{r['id']}` | {r['status']} | {r['evidence']} |" for r in gate.get("rows", [])
+    )
+    construction_line = (
+        f"`{(construction or {}).get('recipe', 'n/a')}` via `{(construction or {}).get('builder', 'n/a')}`"
+        if construction
+        else "none: no conversion of this family has passed the gate"
+    )
+    if passed:
+        headline = (
+            f"Weight-resident **Qwencoin** (SHA-256, QWork/1) and **Leanify/1** circuits for "
+            f"[{upstream_repo}](https://huggingface.co/{upstream_repo}), baked into the weights that run."
+            if product == "qwencoin"
+            else f"Weight-resident **Leanify/1** circuit for "
+            f"[{upstream_repo}](https://huggingface.co/{upstream_repo}), baked into the weights that run."
+        )
+        status_block = (
+            "**Bake status: gate pass.** Every row below was measured on this commit. The base tensors are "
+            "the checkpoint that was passed in."
+        )
+    else:
+        headline = (
+            f"Open bake for [{upstream_repo}](https://huggingface.co/{upstream_repo}). "
+            "**Not Qwencoin. Not Leanify.**"
+        )
+        status_block = (
+            "**Bake status: OPEN.** The circuit is not proven in the weights that run on this commit, so this "
+            "repository carries neither name. The work list is the artifact until the gate is green."
+        )
+
+    work_section = ""
+    if worklist and not passed:
+        rows = "\n".join(
+            f"| `{item['id']}` | {item['why']} | {item['action']} |"
+            for item in worklist.get("work_items", [])
+        )
+        work_section = f"""
+## Work List (open)
+
+| Item | Why it is blocking | What closes it |
+|---|---|---|
+{rows}
+"""
+
+    return f"""{chr(10).join(fm_lines)}
+
+# {target_repo if passed else upstream_repo + " (open bake)"}
+
+{headline}
+
+{status_block}
+
+## Gate
+
+| Row | Status | Evidence |
+|---|---|---|
+{gate_rows}
+
+- **Upstream commit:** `{upstream_sha or "local"}`
+- **Bake commit:** `{bake_commit}`
+- **Family:** `{family.get('primary_architecture')}` (`model_type: {family.get('model_type')}`)
+- **Format:** `{family.get('format', 'unknown')}`
+- **Construction:** {construction_line}
+- **Chat template:** {tmpl}
+- **Mode:** `{mode}`
+
+{work_section}
+## Non-Claims
+
+- Not a model that finds proofs it could not already propose. The base model proposes and stays untrusted; the baked layers are the kernel.
+- Not a check of English and not a classifier of whether a sentence was philosophy.
+- Not a decision procedure for which axioms are the right ones; `derived[S]` keeps `S` attached.
+- Not Mathlib, tactics, or the elaborator compiled into weights.
+- Not Solana, custody, consensus, or a new chain.
+- Not "the model trusts itself more." It trusts itself on a narrower set: kernel-accepted terms, axioms still showing.
+
+## License
+
+Upstream license terms are preserved verbatim ({lic_lines}). All rights and acceptable-use restrictions of the upstream model license apply.
+"""
+
+
+def _resolve_builder(spec: str):
+    """Resolve `module:function` from a recipe without importing a second baker."""
+    module_name, _, func_name = spec.partition(":")
+    _require(bool(module_name and func_name), f"Invalid recipe builder: {spec}")
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import importlib
+
+    module = importlib.import_module(module_name.split(".")[-1])
+    func = getattr(module, func_name, None)
+    _require(callable(func), f"Recipe builder not found: {spec}")
+    return func
+
+
+def apply_template_in_place(
+    directory: Path,
+    *,
+    tools: list[dict[str, Any]],
+    preface: str,
+    dialect: str = "auto",
+    include_mid_thought: bool = False,
+) -> dict[str, Any]:
+    """Bake the call preface/tool schema into the staged tokenizer without losing added tokens."""
+    jinja = directory / "chat_template.jinja"
+    if jinja.is_file():
+        raw = jinja.read_text(encoding="utf-8")
+        baked, info = bake_template(
+            raw, tools=tools, preface=preface, dialect=dialect, include_mid_thought=include_mid_thought
+        )
+        jinja.write_text(baked, encoding="utf-8", newline="\n")
+        return {"baked": True, "baked_files": ["chat_template.jinja"], "template_source": "chat_template.jinja", "dialect_info": info}
+    tok_path = directory / "tokenizer_config.json"
+    if tok_path.is_file():
+        tok_cfg = json.loads(tok_path.read_text(encoding="utf-8"))
+        template = tok_cfg.get("chat_template")
+        if isinstance(template, str) and template.strip():
+            baked, info = bake_template(
+                template, tools=tools, preface=preface, dialect=dialect, include_mid_thought=include_mid_thought
+            )
+            tok_cfg["chat_template"] = baked
+            tok_path.write_text(json.dumps(tok_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+            return {"baked": True, "baked_files": ["tokenizer_config.json"], "template_source": "tokenizer_config.json", "dialect_info": info}
+    return {"baked": False, "baked_files": [], "template_source": None, "dialect_info": None}
+
+
+def _commit_from_snapshot(directory: Path) -> str | None:
+    """Read the resolved commit out of a huggingface_hub snapshot cache, if present."""
+    cache = directory / ".cache" / "huggingface"
+    if not cache.is_dir():
+        return None
+    for meta in sorted(cache.rglob("*.metadata")):
+        try:
+            first = meta.read_text(encoding="utf-8", errors="ignore").splitlines()[0].strip()
+        except (OSError, IndexError):
+            continue
+        if re.fullmatch(r"[0-9a-f]{40}", first):
+            return first
+    return None
+
+
+def _clean_stale_bake_artifacts(out_dir: Path) -> None:
+    """A rewrite in place must not leave the old sidecar or an old stamp behind."""
+    for pattern in (
+        "model-*-circuits.safetensors",
+        "*-circuits.index.json",
+        "model.merged.safetensors.index.json",
+        BAKE_MANIFEST_NAME,
+        GATE_REPORT_NAME,
+        WORKLIST_NAME,
+    ):
+        for path in out_dir.glob(pattern):
+            if path.is_file():
+                path.unlink()
+
+
+def _staged_content_hash(out_dir: Path) -> str:
+    """Deterministic content id for the staged bake (the card's bake commit before publish)."""
+    digest = hashlib.sha256()
+    skip = {BAKE_MANIFEST_NAME, GATE_REPORT_NAME, WORKLIST_NAME, "README.md"}
+    for item in sorted(out_dir.rglob("*")):
+        if not item.is_file() or item.name in skip or ".bake_meta" in item.parts:
+            continue
+        rel = item.relative_to(out_dir).as_posix()
+        digest.update(rel.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(sha256_file(item).encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
 def bake_repo(
     *,
     out_dir: Path,
@@ -2663,137 +3202,135 @@ def bake_repo(
     upstream_dir: Path | None = None,
     upstream_repo: str | None = None,
     upstream_sha: str | None = None,
-    circuits_receipt_path: Path | None = None,
-    circuits_shard_path: Path | None = None,
-    single_shard_header_path: Path | None = None,
     qualification_receipt_path: Path | None = None,
     tools: list[dict[str, Any]] | None = None,
     preface: str | None = None,
     dialect: str = "auto",
     include_mid_thought: bool = False,
-    include_merged_index: bool = True,
-    include_leanify: bool = True,
-    leanify_receipt_path: Path | None = None,
-    leanify_shard_path: Path | None = None,
-    leanify_source_repo: str | None = None,
-    leanify_source_rev: str = "main",
-    mode: str = "full",
     extra_files: dict[str, Path] | None = None,
     publish: bool = False,
-    circuits_source_repo: str | None = None,
-    circuits_source_rev: str = "main",
     token_file: Path | None = None,
     private: bool = False,
+    mode: str = "full",
+    conformance_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Generate all Qwencoin (+ default Leanify/1) repository artifacts locally and optionally publish via HF CommitOperationCopy."""
+    """Stage a bake for any model, run the gate, and publish only when every row is green."""
     _require(upstream_dir is not None or upstream_repo is not None, "Provide --upstream-dir or --upstream-repo")
-    _require(mode in ("full", "overlay"), f"Unsupported mode: {mode}")
+    _require(mode == "full", "overlay is not a bake: the construction has to ship inside the repository")
 
     if tools is None:
-        tools = ALL_QWENCOIN_TOOLS if include_leanify else UNIVERSE_60_TOOLS
+        tools = ALL_QWENCOIN_TOOLS
     if preface is None:
-        preface = QWENCOIN_PREFACE if include_leanify else UNIVERSE_MID_THOUGHT_PREFACE
+        preface = QWENCOIN_PREFACE
 
     token = _load_hf_token(token_file) if (publish or upstream_repo is not None) else None
     remote_inventory: dict[str, Any] | None = None
-    src_dir: Path
+    out_dir = out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _clean_stale_bake_artifacts(out_dir)
 
     if upstream_dir is not None:
         src_dir = upstream_dir.resolve()
         _require(src_dir.is_dir(), f"Upstream directory not found: {src_dir}")
         effective_upstream_repo = upstream_repo or src_dir.name.replace("__", "/")
+        upstream_sha = upstream_sha or _commit_from_snapshot(src_dir)
     else:
         assert upstream_repo is not None
         effective_upstream_repo = upstream_repo
-        cache_dir = out_dir / ".upstream_meta_cache"
         src_dir, remote_inventory = _fetch_remote_upstream_metadata(
-            upstream_repo,
-            cache_dir,
-            revision=upstream_sha,
-            token=token,
+            upstream_repo, out_dir / ".upstream_meta_cache", revision=upstream_sha, token=token
         )
         upstream_sha = remote_inventory["sha"]
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    receipt = load_circuits_receipt(circuits_receipt_path, circuits_shard_path)
-    leanify_receipt: dict[str, Any] | None = (
-        _try_load_leanify_receipt(leanify_receipt_path, leanify_shard_path) if include_leanify else None
-    )
-
-    # 1. Load upstream config.json
     cfg_path = src_dir / "config.json"
     _require(cfg_path.is_file(), f"Missing config.json in {src_dir}")
     upstream_config = json.loads(cfg_path.read_text(encoding="utf-8"))
-
-    # 2. Load or synthesize strict base `model.safetensors.index.json`
+    family = detect_family(upstream_config, effective_upstream_repo)
+    family["format"] = detect_artifact_format(src_dir, remote_inventory, upstream_config, effective_upstream_repo)
+    recipe = match_recipe(family, load_recipes())
     warnings: list[str] = []
-    if include_leanify and leanify_receipt is None:
-        warnings.append(
-            "Leanify is enabled by default but no leanify-shard-receipt.json / --leanify-shard was found; "
-            "template and config carry Leanify claim-channel metadata without side-shard index."
-        )
-    base_index: dict[str, Any] | None = None
-    base_index_source = "none"
-    upstream_index_path = src_dir / BASE_INDEX_NAME
 
-    if upstream_index_path.is_file():
-        base_index = json.loads(upstream_index_path.read_text(encoding="utf-8"))
-        # Preserve upstream multi-shard index verbatim!
-        shutil.copy2(upstream_index_path, out_dir / BASE_INDEX_NAME)
-        base_index_source = "upstream_verbatim"
-    elif single_shard_header_path is not None and single_shard_header_path.is_file():
-        hdr = json.loads(single_shard_header_path.read_text(encoding="utf-8"))
-        base_index = build_base_index_from_safetensors_header(hdr, "model.safetensors")
-        (out_dir / BASE_INDEX_NAME).write_text(json.dumps(base_index, indent=2) + "\n", encoding="utf-8", newline="\n")
-        base_index_source = "synthesized_from_header_json"
-    elif (src_dir / "model.safetensors").is_file():
-        hdr, _ = read_safetensors_header(src_dir / "model.safetensors")
-        base_index = build_base_index_from_safetensors_header(hdr, "model.safetensors")
-        (out_dir / BASE_INDEX_NAME).write_text(json.dumps(base_index, indent=2) + "\n", encoding="utf-8", newline="\n")
-        base_index_source = "synthesized_from_local_model_safetensors"
-    elif remote_inventory is not None and any(f["path"] == "model.safetensors" for f in remote_inventory["files"]):
-        hdr = fetch_remote_safetensors_header(
-            effective_upstream_repo,
-            filename="model.safetensors",
-            revision=upstream_sha or "main",
-            token=token,
-        )
-        base_index = build_base_index_from_safetensors_header(hdr, "model.safetensors")
-        (out_dir / BASE_INDEX_NAME).write_text(json.dumps(base_index, indent=2) + "\n", encoding="utf-8", newline="\n")
-        base_index_source = "synthesized_from_remote_http_range"
+    local_weights = sorted(src_dir.glob("*.safetensors"))
+    construction: dict[str, Any] | None = None
+    construction_report: dict[str, Any] | None = None
+    construction_attempt: dict[str, Any] | None = None
+    open_reason: str | None = None
+
+    if recipe is None:
+        open_reason = f"no recipe exists for {family['primary_architecture']}"
     else:
-        warnings.append(
-            "Single-shard or metadata-only upstream directory has no model.safetensors.index.json and no "
-            "model.safetensors header; pass --single-shard-header to synthesize a strict loader-safe base index."
-        )
+        builder_spec = str(recipe.get("builder") or "")
+        requires = [str(m) for m in recipe.get("builder_requires") or []]
+        missing_deps: list[str] = []
+        for dep in requires:
+            try:
+                __import__(dep)
+            except ImportError:
+                missing_deps.append(dep)
+        if missing_deps:
+            open_reason = f"recipe {recipe['recipe_id']} needs {missing_deps}; construction not run"
+        elif not local_weights:
+            open_reason = (
+                "upstream weights are not on disk; a construction executes against the checkpoint it ships, "
+                "not against metadata"
+            )
+        else:
+            builder = _resolve_builder(builder_spec)
+            for stale in out_dir.glob("*.safetensors"):
+                stale.unlink()
+            stale_index = out_dir / BASE_INDEX_NAME
+            if stale_index.is_file():
+                stale_index.unlink()
+            staged_construction = out_dir / ".construction"
+            if staged_construction.exists():
+                shutil.rmtree(staged_construction)
+            construction_attempt: dict[str, Any] | None = None
+            try:
+                construction_report = builder(src_dir, staged_construction)
+            except Exception as exc:  # noqa: BLE001 - the failure is the work item
+                construction_attempt = {
+                    "recipe": recipe["recipe_id"],
+                    "builder": builder_spec,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "traceback": traceback.format_exc(limit=8)[-4000:],
+                }
+                construction_report = None
+                open_reason = f"construction {recipe['recipe_id']} failed on this host: {construction_attempt['error']}"
+                shutil.rmtree(staged_construction, ignore_errors=True)
+            for item in (staged_construction.iterdir() if staged_construction.is_dir() else []):
+                dst = out_dir / item.name
+                if dst.is_dir():
+                    shutil.rmtree(dst)
+                elif dst.exists():
+                    dst.unlink()
+                shutil.move(str(item), str(dst))
+            if staged_construction.is_dir():
+                shutil.rmtree(staged_construction)
+            if construction_report is not None:
+                construction = {
+                    "recipe": recipe["recipe_id"],
+                    "builder": builder_spec,
+                    "site": recipe.get("site"),
+                    "report": construction_report,
+                }
 
-    # 3. Emit `qwencoin-circuits.safetensors.index.json`, optional `leanify-circuits.safetensors.index.json`,
-    #    and optional collision-checked `model.merged.safetensors.index.json`
-    circuits_index = build_circuits_index(receipt)
-    (out_dir / CIRCUITS_INDEX_NAME).write_text(
-        json.dumps(circuits_index, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
+    if construction is None:
+        # no construction ran: stage the files needed to read the host, no fake weights
+        for name in (
+            "config.json",
+            "chat_template.jinja",
+            "tokenizer_config.json",
+            "tokenizer.json",
+            "tokenizer.model",
+            "special_tokens_map.json",
+            "generation_config.json",
+            "README.md",
+        ):
+            source = src_dir / name
+            if source.is_file():
+                shutil.copy2(source, out_dir / name)
 
-    leanify_index: dict[str, Any] | None = None
-    if include_leanify and leanify_receipt is not None:
-        leanify_index = build_leanify_index(leanify_receipt)
-        (out_dir / LEANIFY_INDEX_NAME).write_text(
-            json.dumps(leanify_index, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-        (out_dir / LEANIFY_RECEIPT_NAME).write_text(
-            json.dumps(leanify_receipt, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-
-    merged_index: dict[str, Any] | None = None
-    if include_merged_index and base_index is not None:
-        merged_index = build_merged_index(base_index, circuits_index, leanify_index=leanify_index)
-        (out_dir / MERGED_INDEX_NAME).write_text(
-            json.dumps(merged_index, indent=2) + "\n", encoding="utf-8", newline="\n"
-        )
-
-    # 4. Auto-detect & bake chat template (standalone `.jinja` and/or `tokenizer_config.json`)
-    template_result = bake_templates_in_dir(
-        src_dir,
+    template_result = apply_template_in_place(
         out_dir,
         tools=tools,
         preface=preface,
@@ -2802,95 +3339,138 @@ def bake_repo(
     )
     minja_hits = (template_result.get("dialect_info") or {}).get("minja_unsafe_escapes") or []
     if minja_hits:
-        warnings.append(
-            f"Upstream template contains llama.cpp minja-unsafe escapes in Jinja tags: {minja_hits[:5]}"
-        )
+        warnings.append(f"Upstream template contains llama.cpp minja-unsafe escapes: {minja_hits[:5]}")
 
-    # 5. Write additive `config.json` with `"qwencoin"` (+ default `"leanify"`) descriptors
-    baked_cfg = build_baked_config(
-        upstream_config=upstream_config,
-        upstream_repo=effective_upstream_repo,
-        upstream_sha=upstream_sha,
-        base_index=base_index,
-        receipt=receipt,
-        template_result=template_result,
-        mode=mode,
-        include_merged_index=include_merged_index,
-        include_leanify=include_leanify,
-        leanify_receipt=leanify_receipt,
-    )
-    (out_dir / "config.json").write_text(
-        json.dumps(baked_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
-    )
-
-    # 6. Preserve ALL upstream LICENSE*/NOTICE*/USE_POLICY* files byte-for-byte verbatim
     preserved_licenses: list[dict[str, Any]] = []
     for item in sorted(src_dir.iterdir()):
         if item.is_file() and LICENSE_NAME_RE.match(item.name):
-            dst = out_dir / item.name
-            raw_lic = item.read_bytes()
-            dst.write_bytes(raw_lic)
-            preserved_licenses.append(
-                {
-                    "filename": item.name,
-                    "bytes": len(raw_lic),
-                    "sha256": sha256_bytes(raw_lic),
-                }
-            )
+            raw = item.read_bytes()
+            (out_dir / item.name).write_bytes(raw)
+            preserved_licenses.append({"filename": item.name, "bytes": len(raw), "sha256": sha256_bytes(raw)})
     if not preserved_licenses:
         warnings.append("No LICENSE* file found in upstream metadata directory.")
 
-    # 7. Parse upstream README frontmatter & generate honest model card
-    upstream_readme_path = src_dir / "README.md"
+    upstream_readme = src_dir / "README.md"
     upstream_fm = (
-        parse_yaml_frontmatter(upstream_readme_path.read_text(encoding="utf-8", errors="ignore"))
-        if upstream_readme_path.is_file()
+        parse_yaml_frontmatter(upstream_readme.read_text(encoding="utf-8", errors="ignore"))
+        if upstream_readme.is_file()
         else {}
     )
-    qual_receipt: dict[str, Any] | None = None
+
+    qualification_receipt: dict[str, Any] | None = None
     if qualification_receipt_path is not None and qualification_receipt_path.is_file():
-        qual_receipt = json.loads(qualification_receipt_path.read_text(encoding="utf-8"))
+        qualification_receipt = json.loads(qualification_receipt_path.read_text(encoding="utf-8"))
         shutil.copy2(qualification_receipt_path, out_dir / qualification_receipt_path.name)
 
-    # Write circuits-shard-receipt.json into out_dir
-    (out_dir / CIRCUITS_RECEIPT_NAME).write_text(
-        json.dumps(receipt, indent=2) + "\n", encoding="utf-8", newline="\n"
-    )
-
-    # Copy any caller-supplied extra release files (e.g. runtime, verifier, bridge)
-    extra_copied: list[str] = []
     if extra_files:
         for repo_rel, local_src in sorted(extra_files.items()):
             _require(local_src.is_file(), f"Extra file not found: {local_src}")
             dst = out_dir / repo_rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(local_src, dst)
-            extra_copied.append(repo_rel)
 
-    readme_text = build_model_card(
+    final_config = (
+        json.loads((out_dir / "config.json").read_text(encoding="utf-8"))
+        if (out_dir / "config.json").is_file()
+        else upstream_config
+    )
+    gate = run_gate(
+        staged_dir=out_dir,
+        upstream_dir=src_dir if local_weights else None,
+        upstream_repo=effective_upstream_repo,
+        upstream_sha=upstream_sha,
+        config=final_config,
+        family=family,
+        recipe=recipe,
+        construction_report=construction_report,
+        conformance_dir=conformance_dir,
+    )
+    if open_reason is None and not gate["publish_allowed"]:
+        open_reason = f"construction {recipe['recipe_id']} ran; gate fails {gate['failed']}"
+    worklist: dict[str, Any] | None = None
+    if not gate["publish_allowed"]:
+        worklist = derive_worklist(
+            family=family,
+            artifact_format=family["format"],
+            template_result=template_result,
+            reason=open_reason or "gate has not passed",
+            recipe=recipe,
+            construction_attempt=construction_attempt,
+        )
+        save_worklist(out_dir, worklist)
+
+    bake_commit = _staged_content_hash(out_dir)
+    card = build_model_card(
         target_repo=target_repo,
         upstream_repo=effective_upstream_repo,
         upstream_sha=upstream_sha,
-        upstream_config=upstream_config,
+        upstream_config=final_config,
         upstream_fm=upstream_fm,
-        base_index=base_index,
-        merged_index=merged_index,
-        receipt=receipt,
-        template_result=template_result,
         preserved_licenses=preserved_licenses,
-        qualification_receipt=qual_receipt,
+        gate=gate,
+        worklist=worklist,
+        construction=construction,
+        family=family,
+        template_result=template_result,
+        bake_commit=bake_commit,
         mode=mode,
-        include_leanify=include_leanify,
-        leanify_receipt=leanify_receipt,
     )
-    (out_dir / "README.md").write_text(readme_text, encoding="utf-8", newline="\n")
+    # Row 7 is checked against the card that is actually written.
+    gate = run_gate(
+        staged_dir=out_dir,
+        upstream_dir=src_dir if local_weights else None,
+        upstream_repo=effective_upstream_repo,
+        upstream_sha=upstream_sha,
+        config=final_config,
+        family=family,
+        recipe=recipe,
+        construction_report=construction_report,
+        conformance_dir=conformance_dir,
+        card_text=card,
+    )
+    card = build_model_card(
+        target_repo=target_repo,
+        upstream_repo=effective_upstream_repo,
+        upstream_sha=upstream_sha,
+        upstream_config=final_config,
+        upstream_fm=upstream_fm,
+        preserved_licenses=preserved_licenses,
+        gate=gate,
+        worklist=worklist,
+        construction=construction,
+        family=family,
+        template_result=template_result,
+        bake_commit=bake_commit,
+        mode=mode,
+    )
+    (out_dir / "README.md").write_text(card, encoding="utf-8", newline="\n")
 
-    # Clean up temporary metadata cache inside out_dir before hygiene scan and manifest
+    baked_cfg = build_baked_config(
+        final_config,
+        upstream_repo=effective_upstream_repo,
+        upstream_sha=upstream_sha,
+        gate=gate,
+        construction=construction,
+        worklist=worklist,
+        template_result=template_result,
+        bake_commit=bake_commit,
+        family=family,
+        target_repo=target_repo,
+    )
+    (out_dir / "config.json").write_text(
+        json.dumps(baked_cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
+    )
+    (out_dir / GATE_REPORT_NAME).write_text(
+        json.dumps(gate, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+
     meta_cache = out_dir / ".upstream_meta_cache"
     if meta_cache.is_dir():
         shutil.rmtree(meta_cache)
+    meta_dir = out_dir / ".bake_meta"
+    if meta_dir.is_dir():
+        shutil.rmtree(meta_dir)
 
-    # 8. Build publishing plan (deterministic CommitOperationCopy + CommitOperationAdd plan)
     staged_files: dict[str, dict[str, Any]] = {}
     for item in sorted(out_dir.rglob("*")):
         if not item.is_file():
@@ -2898,158 +3478,69 @@ def bake_repo(
         rel = item.relative_to(out_dir).as_posix()
         if rel == BAKE_MANIFEST_NAME:
             continue
-        staged_files[rel] = {
-            "bytes": item.stat().st_size,
-            "sha256": sha256_file(item),
-        }
+        staged_files[rel] = {"bytes": item.stat().st_size, "sha256": sha256_file(item)}
 
     copy_ops_plan: list[dict[str, Any]] = []
-    add_ops_plan: list[dict[str, Any]] = [
-        {"path_in_repo": rel, "bytes": info["bytes"], "source": "staged"}
-        for rel, info in sorted(staged_files.items())
-    ]
-
     if remote_inventory is not None:
-        upstream_ordered = sorted(
-            remote_inventory["files"],
-            key=lambda f: (0 if f["path"] == ".gitattributes" else 1, f["path"]),
-        )
-        for uf in upstream_ordered:
-            p = uf["path"]
-            if p in staged_files or p == "SHA256SUMS":
-                continue
-            if mode == "overlay" and uf["is_base_shard"]:
+        for uf in sorted(remote_inventory["files"], key=lambda f: f["path"]):
+            path = uf["path"]
+            if path in staged_files or path == "SHA256SUMS" or uf["is_base_shard"]:
                 continue
             copy_ops_plan.append(
                 {
-                    "path_in_repo": p,
+                    "path_in_repo": path,
                     "src_repo_id": effective_upstream_repo,
-                    "src_path_in_repo": p,
+                    "src_path_in_repo": path,
                     "src_revision": remote_inventory["sha"],
                     "is_lfs": uf["is_lfs"],
                     "bytes": uf["size"],
-                    "has_xet_hash": uf["has_xet_hash"],
-                }
-            )
-    elif base_index is not None and mode == "full":
-        # Offline dry-run representation of server-side copy ops for base shards
-        for shard_name in sorted(set(base_index["weight_map"].values())):
-            if shard_name not in staged_files:
-                copy_ops_plan.append(
-                    {
-                        "path_in_repo": shard_name,
-                        "src_repo_id": effective_upstream_repo,
-                        "src_path_in_repo": shard_name,
-                        "src_revision": upstream_sha or "main",
-                        "is_lfs": True,
-                        "bytes": None,
-                        "has_xet_hash": None,
-                    }
-                )
-
-    # Plan circuit shard delivery (server-side copy from circuits_source_repo OR local upload)
-    if circuits_source_repo:
-        copy_ops_plan.append(
-            {
-                "path_in_repo": CIRCUITS_SHARD_NAME,
-                "src_repo_id": circuits_source_repo,
-                "src_path_in_repo": CIRCUITS_SHARD_NAME,
-                "src_revision": circuits_source_rev,
-                "is_lfs": True,
-                "bytes": int(receipt["shard_bytes"]),
-                "has_xet_hash": True,
-            }
-        )
-    elif circuits_shard_path is not None and circuits_shard_path.is_file():
-        add_ops_plan.append(
-            {
-                "path_in_repo": CIRCUITS_SHARD_NAME,
-                "bytes": circuits_shard_path.stat().st_size,
-                "source": "local_circuits_shard",
-            }
-        )
-
-    # Plan default Leanify shard delivery (server-side copy from leanify_source_repo OR local upload)
-    if include_leanify and leanify_receipt is not None:
-        l_shard_name = str(leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME))
-        if leanify_source_repo:
-            copy_ops_plan.append(
-                {
-                    "path_in_repo": l_shard_name,
-                    "src_repo_id": leanify_source_repo,
-                    "src_path_in_repo": l_shard_name,
-                    "src_revision": leanify_source_rev,
-                    "is_lfs": True,
-                    "bytes": int(leanify_receipt["shard_bytes"]),
-                    "has_xet_hash": True,
-                }
-            )
-        elif leanify_shard_path is not None and leanify_shard_path.is_file():
-            add_ops_plan.append(
-                {
-                    "path_in_repo": l_shard_name,
-                    "bytes": leanify_shard_path.stat().st_size,
-                    "source": "local_leanify_shard",
                 }
             )
 
-    # 9. Pre-flight hygiene check across ALL staged text files
     hygiene_failures = scan_dir_for_hygiene(out_dir, active_token=token or "")
-
     manifest: dict[str, Any] = {
-        "schema_version": "1.0",
-        "baker": "qwencoin-universal-baker/1.3",
+        "schema_version": "2.0",
+        "baker": "qwencoin-universal-baker/2.0",
         "generated_utc": datetime.now(timezone.utc).isoformat(),
+        "status": "gate_pass" if gate["publish_allowed"] else "open",
         "target_repo": target_repo,
         "upstream_repo": effective_upstream_repo,
         "upstream_commit": upstream_sha or "local",
-        "mode": mode,
-        "publish_executed": False,
-        "base_index_source": base_index_source,
-        "base_shards_count": len(set(base_index["weight_map"].values())) if base_index else 0,
-        "base_tensors_count": len(base_index["weight_map"]) if base_index else 0,
-        "circuits_shard": receipt.get("shard_filename", CIRCUITS_SHARD_NAME),
-        "circuits_shard_sha256": receipt["shard_sha256"],
-        "circuits_tensor_count": int(receipt["tensor_count"]),
-        "leanify_included": bool(include_leanify),
-        "leanify_shard": (
-            leanify_receipt.get("shard_filename", LEANIFY_SHARD_NAME)
-            if (include_leanify and leanify_receipt is not None)
-            else None
-        ),
-        "leanify_shard_sha256": leanify_receipt["shard_sha256"] if (include_leanify and leanify_receipt is not None) else None,
-        "leanify_tensor_count": int(leanify_receipt["tensor_count"]) if (include_leanify and leanify_receipt is not None) else 0,
-        "merged_index_generated": merged_index is not None,
+        "bake_commit": bake_commit,
+        "family": family,
+        "recipe": (recipe or {}).get("recipe_id"),
+        "construction": construction,
+        "gate": gate,
+        "worklist": WORKLIST_NAME if worklist is not None else None,
+        "base_shards_count": len({s for s in (_safetensors_index_for_dir(out_dir) or {}).get("weight_map", {}).values()}),
+        "base_tensors_count": len((_safetensors_index_for_dir(out_dir) or {}).get("weight_map", {})),
+        "qualification_receipt": qualification_receipt,
         "template_baking": template_result,
         "preserved_licenses": preserved_licenses,
-        "extra_files": extra_copied,
         "staged_files": staged_files,
-        "publish_plan": {
-            "copy_ops_count": len(copy_ops_plan),
-            "add_ops_count": len(add_ops_plan),
-            "copy_ops": copy_ops_plan,
-            "add_ops": add_ops_plan,
-        },
+        "publish_plan": {"copy_ops_count": len(copy_ops_plan), "add_ops_count": len(staged_files), "copy_ops": copy_ops_plan},
         "hygiene_failures": hygiene_failures,
         "warnings": warnings,
+        "publish_executed": False,
     }
-
     (out_dir / BAKE_MANIFEST_NAME).write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
 
-    # 10. Optional live HF zero-disk server-side publishing (`--publish`)
     if publish:
-        _require(not hygiene_failures, f"Refusing --publish due to hygiene failures: {hygiene_failures}")
         _require(
-            remote_inventory is not None,
-            "--publish requires --upstream-repo so upstream files can be server-side copied with CommitOperationCopy",
+            gate["publish_allowed"],
+            f"Refusing --publish: gate remains open on {gate['failed']}. See {GATE_REPORT_NAME} and {REFOCUS_DOC}.",
         )
+        _require(not hygiene_failures, f"Refusing --publish due to hygiene failures: {hygiene_failures}")
         _require(bool(token), "HF token required for --publish (set HF_TOKEN or pass --token-file)")
+        _require(
+            any(p.suffix == ".safetensors" for p in out_dir.glob("*.safetensors")),
+            "Refusing --publish: no staged weights; a metadata-only directory is not a bake",
+        )
         HfApi, CommitOperationAdd, CommitOperationCopy, _ = _import_hf()
         api = HfApi(token=token)
         api.create_repo(repo_id=target_repo, repo_type="model", private=private, exist_ok=True)
-
         operations: list[Any] = []
         for cop in copy_ops_plan:
             operations.append(
@@ -3061,27 +3552,18 @@ def bake_repo(
                     src_repo_type="model",
                 )
             )
-        for aop in add_ops_plan:
-            repo_path = aop["path_in_repo"]
-            if aop["source"] == "local_circuits_shard":
-                assert circuits_shard_path is not None
-                operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(circuits_shard_path)))
-            elif aop["source"] == "local_leanify_shard":
-                assert leanify_shard_path is not None
-                operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(leanify_shard_path)))
-            else:
-                operations.append(CommitOperationAdd(path_in_repo=repo_path, path_or_fileobj=str(out_dir / repo_path)))
+        for rel in sorted(staged_files):
+            operations.append(CommitOperationAdd(path_in_repo=rel, path_or_fileobj=str(out_dir / rel)))
         operations.append(
             CommitOperationAdd(path_in_repo=BAKE_MANIFEST_NAME, path_or_fileobj=str(out_dir / BAKE_MANIFEST_NAME))
         )
-
         commit_info = api.create_commit(
             repo_id=target_repo,
             repo_type="model",
             operations=operations,
             commit_message=(
-                f"Bake Qwencoin{' + Leanify/1' if include_leanify else ''} circuits into "
-                f"{effective_upstream_repo}@{(upstream_sha or 'main')[:10]} ({mode} mode, dual-index strict-safe)"
+                f"Bake in-weight circuit into {effective_upstream_repo}@{(upstream_sha or 'local')[:10]} "
+                f"({(recipe or {}).get('recipe_id', 'derived')}); gate pass, {bake_commit[:12]}"
             ),
         )
         manifest["publish_executed"] = True
@@ -3095,6 +3577,8 @@ def bake_repo(
         )
 
     return manifest
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -3157,9 +3641,9 @@ def _cmd_bake_shard(args: argparse.Namespace) -> int:
 
 def _resolve_cli_tools_and_preface(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
     profile = getattr(args, "tool_profile", "universe60")
-    include_leanify = not bool(getattr(args, "no_leanify", False))
+    # Leanify/1 is not a flag. The catalog below always carries the `leanify` tool.
     if args.rails_tools is not None:
-        core = load_tools_from_rails_py(args.rails_tools, include_leanify=include_leanify)
+        core = load_tools_from_rails_py(args.rails_tools, include_leanify=True)
         if profile == "core32":
             base = core
         elif profile == "aichat50":
@@ -3168,21 +3652,17 @@ def _resolve_cli_tools_and_preface(args: argparse.Namespace) -> tuple[list[dict[
             base = core + AICHAT_FYI_EXTRA_TOOLS + BIRTH_IMAGE_EXTRA_TOOLS
     else:
         if profile == "core32":
-            base = CORE_33_TOOLS if include_leanify else CORE_32_TOOLS
+            base = CORE_33_TOOLS
         elif profile == "aichat50":
-            base = (CORE_33_TOOLS + AICHAT_FYI_EXTRA_TOOLS) if include_leanify else AICHAT_50_TOOLS
+            base = CORE_33_TOOLS + AICHAT_FYI_EXTRA_TOOLS
         else:
-            base = ALL_QWENCOIN_TOOLS if include_leanify else UNIVERSE_60_TOOLS
+            base = ALL_QWENCOIN_TOOLS
     if profile == "core32":
-        preface = f"{CORE_QWENCOIN_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}" if include_leanify else CORE_QWENCOIN_PREFACE
+        preface = f"{CORE_QWENCOIN_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}"
     elif profile == "aichat50":
-        preface = (
-            f"{AICHAT_MID_THOUGHT_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}"
-            if include_leanify
-            else AICHAT_MID_THOUGHT_PREFACE
-        )
+        preface = f"{AICHAT_MID_THOUGHT_PREFACE} {LEANIFY_CLAIM_CHANNEL_PREFACE}"
     else:
-        preface = QWENCOIN_PREFACE if include_leanify else UNIVERSE_MID_THOUGHT_PREFACE
+        preface = QWENCOIN_PREFACE
     if getattr(args, "extra_tools_catalog", None) is not None:
         extra = load_extra_tools_catalog(args.extra_tools_catalog, catalog_key=getattr(args, "catalog_key", None))
         base = merge_tool_catalogs(base, extra)
@@ -3260,6 +3740,13 @@ def _cmd_bake_template(args: argparse.Namespace) -> int:
     return 0
 
 
+class _DeletedOption(argparse.Action):
+    """A deleted switch fails with the document pointer, never a quieter bake."""
+
+    def __call__(self, parser, namespace, values, option_string=None):  # noqa: D401
+        parser.error(f"{option_string}: {NO_LEANIFY_ERROR}")
+
+
 def _cmd_bake_repo(args: argparse.Namespace) -> int:
     tools, preface = _resolve_cli_tools_and_preface(args)
     target_repo = args.target_repo
@@ -3269,7 +3756,7 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
             if args.upstream_repo
             else args.upstream_dir.name.split("__")[-1]
         )
-        target_repo = f"local/{base_name}-Qwencoin"
+        target_repo = f"local/{base_name}"
 
     manifest = bake_repo(
         out_dir=args.out_dir,
@@ -3277,34 +3764,29 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
         upstream_dir=args.upstream_dir,
         upstream_repo=args.upstream_repo,
         upstream_sha=args.upstream_sha,
-        circuits_receipt_path=args.circuits_receipt,
-        circuits_shard_path=args.circuits_shard,
-        single_shard_header_path=args.single_shard_header,
         qualification_receipt_path=args.qualification_receipt,
         tools=tools,
         preface=preface,
         dialect=args.dialect,
         include_mid_thought=bool(getattr(args, "mid_thought", False)),
-        include_merged_index=not args.no_merged_index,
-        include_leanify=not bool(getattr(args, "no_leanify", False)),
-        leanify_receipt_path=getattr(args, "leanify_receipt", None),
-        leanify_shard_path=getattr(args, "leanify_shard", None),
-        leanify_source_repo=getattr(args, "leanify_source_repo", None),
-        leanify_source_rev=getattr(args, "leanify_source_rev", "main"),
         mode=args.mode,
         extra_files=_parse_extra_files(args.extra_file),
         publish=bool(args.publish),
-        circuits_source_repo=args.circuits_source_repo,
-        circuits_source_rev=args.circuits_source_rev,
         token_file=args.token_file,
         private=bool(args.private),
+        conformance_dir=getattr(args, "conformance_dir", None),
     )
+    gate = manifest["gate"]
+    work_items: list[dict[str, Any]] = []
+    if manifest.get("worklist"):
+        work_items = json.loads((args.out_dir / WORKLIST_NAME).read_text(encoding="utf-8"))["work_items"]
     print(
         f"BAKED_REPO: {manifest['target_repo']} | upstream={manifest['upstream_repo']} "
-        f"| base_shards={manifest['base_shards_count']} | template_baked={manifest['template_baking']['baked']} "
-        f"| dialect={(manifest['template_baking'].get('dialect_info') or {}).get('dialect')} "
-        f"| copy_ops={manifest['publish_plan']['copy_ops_count']} "
-        f"| add_ops={manifest['publish_plan']['add_ops_count']} "
+        f"| status={manifest['status']} | gate_pass={gate['publish_allowed']} "
+        f"| failed={','.join(gate['failed']) or 'none'} "
+        f"| worklist={manifest['worklist'] or 'none'} ({len(work_items)} items: "
+        f"{','.join(i['id'] for i in work_items[:6])}{'...' if len(work_items) > 6 else ''}) "
+        f"| template_baked={manifest['template_baking']['baked']} "
         f"| hygiene_issues={len(manifest['hygiene_failures'])} "
         f"| published={manifest['publish_executed']}"
     )
@@ -3312,9 +3794,9 @@ def _cmd_bake_repo(args: argparse.Namespace) -> int:
 
 
 def _cmd_bake_all(args: argparse.Namespace) -> int:
-    """One-command end-to-end bake: shard build/verify -> template bake -> repo manifest & optional HF publish."""
+    """One command: build/verify the circuit shard, derive/construct in-place weights, run the gate."""
     shard_path: Path | None = None
-    receipt_path: Path | None = args.circuits_receipt
+    receipt_path: Path | None = getattr(args, "circuits_receipt", None)
 
     if args.reuse_shard is not None:
         expected = None if args.allow_custom_sha256 else args.expected_sha256
@@ -3339,10 +3821,46 @@ def _cmd_bake_all(args: argparse.Namespace) -> int:
     return _cmd_bake_repo(args)
 
 
+def _cmd_gate(args: argparse.Namespace) -> int:
+    """Run the seven rows on an already staged checkpoint."""
+    staged = args.staged_dir.resolve()
+    _require((staged / "config.json").is_file(), f"No config.json in {staged}")
+    config = json.loads((staged / "config.json").read_text(encoding="utf-8"))
+    upstream_dir = args.upstream_dir.resolve() if args.upstream_dir is not None else None
+    family = detect_family(config, args.upstream_repo or "")
+    family["format"] = detect_artifact_format(upstream_dir, None, config, args.upstream_repo or "")
+    recipe = match_recipe(family, load_recipes())
+    card_path = staged / "README.md"
+    conformance = args.conformance_dir.resolve() if args.conformance_dir is not None else None
+    construction_report = None
+    chip_path = staged / "chipformer.json"
+    if chip_path.is_file():
+        construction_report = json.loads(chip_path.read_text(encoding="utf-8"))
+    gate = run_gate(
+        staged_dir=staged,
+        upstream_dir=upstream_dir,
+        upstream_repo=args.upstream_repo or "",
+        upstream_sha=args.upstream_sha,
+        config=config,
+        family=family,
+        recipe=recipe,
+        construction_report=construction_report,
+        conformance_dir=conformance,
+        card_text=card_path.read_text(encoding="utf-8") if card_path.is_file() else None,
+    )
+    print(json.dumps(gate, indent=2))
+    return 0 if gate["publish_allowed"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qwencoin_bake.py",
-        description="Universal Qwencoin Baker — bake weight-resident SHA-256 + QWork/1 + aichat.fyi circuits into ANY HF safetensors model.",
+        description=(
+            "Universal Qwencoin/Leanify baker. One command, any upstream. The circuit must land in the "
+            "weights a stock forward of that family executes; the gate runs before --publish and refuses "
+            "on any miss."
+        ),
+        epilog=f"Read {REFOCUS_DOC} before changing the success path.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -3359,60 +3877,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_shard.set_defaults(func=_cmd_bake_shard)
 
     # 2. bake-template
-    p_tmpl = sub.add_parser("bake-template", help="Auto-detect chat template dialect and inject Qwencoin + aichat.fyi + birth-image tools")
+    p_tmpl = sub.add_parser("bake-template", help="Auto-detect the native tool slot and bake the claim-channel preface")
     p_tmpl.add_argument("--input", "-i", type=Path, required=True, help="Input chat_template.jinja, tokenizer_config.json, or model dir")
     p_tmpl.add_argument("--output", "-o", type=Path, default=None, help="Output file or directory")
     p_tmpl.add_argument("--in-place", action="store_true", help="Rewrite input file/directory in place")
     p_tmpl.add_argument("--dialect", choices=["auto", "ergo", "qwen_hermes", "llama_mistral", "generic_openai"], default="auto")
-    p_tmpl.add_argument("--tool-profile", choices=["universe60", "aichat50", "core32"], default="universe60", help="Default universe60 (60 tools: 32 core + 18 aichat.fyi + 10 birth-image = 261 atomic actions + mid-thought), aichat50, or core32")
+    p_tmpl.add_argument("--tool-profile", choices=["universe60", "aichat50", "core32"], default="universe60", help="Default universe60 (61 tools), aichat50, or core32")
     p_tmpl.add_argument("--rails-tools", type=Path, default=None, help="Optional path to qwencoin rails/tools.py")
-    p_tmpl.add_argument("--extra-tools-catalog", type=Path, default=None, help="Optional extra tool catalog JSON (e.g. AICHAT-FYI-ACTION-CATALOG.json or BIRTH-IMAGE-ACTION-CATALOG.json)")
-    p_tmpl.add_argument("--catalog-key", default=None, help="Optional JSON key inside --extra-tools-catalog (e.g. atomic_tools)")
-    p_tmpl.add_argument("--mid-thought", action="store_true", help="Append dialect-specific mid-thought syntax hint to preface")
-    p_tmpl.add_argument("--no-leanify", action="store_true", help="Opt out of default Leanify/1 tool + claim-channel preface injection")
+    p_tmpl.add_argument("--extra-tools-catalog", type=Path, default=None, help="Optional extra tool catalog JSON")
+    p_tmpl.add_argument("--catalog-key", default=None, help="Optional JSON key inside --extra-tools-catalog")
+    p_tmpl.add_argument("--mid-thought", action="store_true", help="Append the dialect-specific syntax hint to the preface (not a substitute for the circuit)")
+    p_tmpl.add_argument("--no-leanify", action=_DeletedOption, nargs=0, help=argparse.SUPPRESS)
     p_tmpl.add_argument("--detect-only", action="store_true", help="Only print detected template dialect JSON")
     p_tmpl.set_defaults(func=_cmd_bake_template)
 
     # Helper to attach shared repo options to both `bake-repo` and `bake`
     def _add_repo_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--upstream-dir", type=Path, default=None, help="Local upstream metadata/checkpoint directory")
-        p.add_argument("--upstream-repo", default=None, help="Upstream Hugging Face repo_id (e.g. Qwen/Qwen3-32B)")
+        p.add_argument("--upstream-dir", type=Path, default=None, help="Local upstream checkpoint directory (weights required to construct)")
+        p.add_argument("--upstream-repo", default=None, help="Upstream Hugging Face repo_id")
         p.add_argument("--upstream-sha", default=None, help="Optional upstream commit SHA")
-        p.add_argument("--target-repo", default=None, help="Target Hugging Face repo_id (e.g. myorg/Qwen3-32B-Qwencoin)")
+        p.add_argument("--target-repo", default=None, help="Target Hugging Face repo_id (rewritten in place)")
         p.add_argument("--out-dir", type=Path, required=True, help="Local staging output directory")
-        p.add_argument("--circuits-receipt", type=Path, default=None, help="Path to circuits-shard-receipt.json")
-        p.add_argument("--circuits-shard", type=Path, default=None, help="Path to model-qwencoin-circuits.safetensors")
-        p.add_argument("--leanify-receipt", type=Path, default=None, help="Path to leanify-shard-receipt.json (default: auto-discover repo receipt)")
-        p.add_argument("--leanify-shard", type=Path, default=None, help="Path to model-leanify-circuits.safetensors")
-        p.add_argument("--leanify-source-repo", default=None, help="Reuse model-leanify-circuits.safetensors via server-side copy from this HF repo")
-        p.add_argument("--leanify-source-rev", default="main", help="Revision of --leanify-source-repo (default: main)")
-        p.add_argument("--no-leanify", action="store_true", help="Opt out of default Leanify/1 warrant shard, tool, preface, and index")
-        p.add_argument("--single-shard-header", type=Path, default=None, help="Optional safetensors header JSON for single-shard offline repos")
-        p.add_argument("--qualification-receipt", type=Path, default=None, help="Optional qualification receipt JSON to embed & cite")
-        p.add_argument("--tool-profile", choices=["universe60", "aichat50", "core32"], default="universe60", help="Default universe60 (60 tools: 32 core + 18 aichat.fyi + 10 birth-image = 261 atomic actions + mid-thought), aichat50, or core32")
+        p.add_argument("--leanify-receipt", type=Path, default=None, help="Leanify construction input receipt")
+        p.add_argument("--leanify-shard", type=Path, default=None, help="Leanify construction input shard")
+        p.add_argument("--qualification-receipt", type=Path, default=None, help="Optional qualification receipt JSON to embed")
+        p.add_argument("--tool-profile", choices=["universe60", "aichat50", "core32"], default="universe60", help="Default universe60 (61 tools), aichat50, or core32")
         p.add_argument("--rails-tools", type=Path, default=None, help="Optional path to qwencoin rails/tools.py")
-        p.add_argument("--extra-tools-catalog", type=Path, default=None, help="Optional extra tool catalog JSON (e.g. AICHAT-FYI-ACTION-CATALOG.json)")
-        p.add_argument("--catalog-key", default=None, help="Optional JSON key inside --extra-tools-catalog (e.g. atomic_tools)")
-        p.add_argument("--mid-thought", action="store_true", help="Append dialect-specific mid-thought syntax hint to preface")
+        p.add_argument("--extra-tools-catalog", type=Path, default=None, help="Optional extra tool catalog JSON")
+        p.add_argument("--catalog-key", default=None, help="Optional JSON key inside --extra-tools-catalog")
+        p.add_argument("--mid-thought", action="store_true", help="Append the dialect-specific syntax hint to the preface (not a substitute for the circuit)")
         p.add_argument("--dialect", choices=["auto", "ergo", "qwen_hermes", "llama_mistral", "generic_openai"], default="auto")
-        p.add_argument("--no-merged-index", action="store_true", help="Skip generating model.merged.safetensors.index.json")
-        p.add_argument("--mode", choices=["full", "overlay"], default="full", help="full (zero-disk server-side Copy) or overlay")
+        p.add_argument("--mode", choices=["full"], default="full", help="Only full: the construction has to ship inside the repository")
+        p.add_argument("--conformance-dir", type=Path, default=None, help="Directory holding SHA256/LEANIFY/NODE conformance receipts")
         p.add_argument("--extra-file", action="append", default=None, help="Attach extra file (LOCAL_PATH or REPO_PATH=LOCAL_PATH)")
         pub_group = p.add_mutually_exclusive_group()
-        pub_group.add_argument("--dry-run", action="store_true", help="Generate staged files + publish plan without mutating HF (default)")
-        pub_group.add_argument("--publish", action="store_true", help="Publish to Hugging Face via server-side CommitOperationCopy")
-        p.add_argument("--circuits-source-repo", default=None, help="Reuse model-qwencoin-circuits.safetensors via server-side copy from this HF repo")
-        p.add_argument("--circuits-source-rev", default="main", help="Revision of --circuits-source-repo (default: main)")
+        pub_group.add_argument("--dry-run", action="store_true", help="Stage, derive, and report the gate without mutating HF (default)")
+        pub_group.add_argument("--publish", action="store_true", help="Publish only if every gate row passes on the staged checkpoint")
         p.add_argument("--token-file", type=Path, default=None, help="Optional HF write token file (defaults to HF_TOKEN env var)")
-        p.add_argument("--private", action="store_true", help="Create target HF repo as private")
+        p.add_argument("--private", action="store_true", help="Create the target HF repo as private")
+        p.add_argument("--no-leanify", action=_DeletedOption, nargs=0, help=argparse.SUPPRESS)
 
     # 3. bake-repo
-    p_repo = sub.add_parser("bake-repo", help="Generate dual-index metadata, license, model card, and optional HF publish")
+    p_repo = sub.add_parser("bake-repo", help="Stage an in-place bake and run the gate")
     _add_repo_args(p_repo)
     p_repo.set_defaults(func=_cmd_bake_repo)
 
     # 4. bake (one-command end-to-end)
-    p_all = sub.add_parser("bake", help="One-command end-to-end bake: shard + template + repo + optional HF publish")
+    p_all = sub.add_parser("bake", help="One-command end-to-end bake: shard + construction + gate + optional publish")
     p_all.add_argument("--plan-gguf", type=Path, default=None, help="Canonical sha256-plan.gguf path")
     p_all.add_argument("--qwork-bin", type=Path, default=None, help="Canonical qwork.bin path")
     p_all.add_argument("--aichat-tables", type=Path, default=None, help="Optional aichat-fyi-baked-tables.safetensors to append 16 qwencoin.aichat_fyi.* tensors")
@@ -3422,13 +3933,26 @@ def build_parser() -> argparse.ArgumentParser:
     _add_repo_args(p_all)
     p_all.set_defaults(func=_cmd_bake_all)
 
+    # 5. gate (CI / audit)
+    p_gate = sub.add_parser("gate", help="Run the seven gate rows on a staged checkpoint")
+    p_gate.add_argument("--staged-dir", type=Path, required=True, help="Directory holding the staged checkpoint")
+    p_gate.add_argument("--upstream-dir", type=Path, default=None, help="Local upstream checkpoint for byte-identity")
+    p_gate.add_argument("--upstream-repo", default=None, help="Upstream repo id for the card")
+    p_gate.add_argument("--upstream-sha", default=None, help="Upstream commit")
+    p_gate.add_argument("--conformance-dir", type=Path, default=None, help="Directory holding conformance receipts")
+    p_gate.set_defaults(func=_cmd_gate)
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except ValueError as exc:
+        print(f"BAKE REFUSED: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

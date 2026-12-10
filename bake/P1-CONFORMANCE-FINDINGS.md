@@ -1,7 +1,13 @@
 # P0/P1 conformance path: assessment and patch plan
 
-Status: assessment. Not a conformance result. Rows 4–6 are still red, and this document does
-not turn them green. It names what exists, what does not, and the smallest honest change.
+Status: assessment plus the implemented receipt binding. Not a conformance result. Rows 4–6 are
+still red, and this document does not turn them green. It names what exists, what does not, and
+the smallest honest change.
+
+Update (commit e3f993f): `bake/conformance.py` is in the tree, and `run_gate` now recomputes
+`subject.weights_sha256` against the staged bytes for all three receipts; an unbound receipt fails
+the row. The `rails/tools.py` justification patch in §4.1 is **not** applied, because this host
+cannot run the node suite (no `fcntl`/`numpy`/`lk`); its diff remains the next change.
 
 Scope read: `bake/FLEET-REFOCUS.md` (binding), `bake/qwencoin_bake.py` (`run_gate`),
 `bake/test_universal_baker.py`, `bake/README.md`, `leanify/rails/{channel,gates,spec}.py`,

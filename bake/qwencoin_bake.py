@@ -1502,6 +1502,17 @@ QWENCOIN_MARK_OPEN = "{#- qwencoin: default tools and preface when caller omits 
 QWENCOIN_MARK_CLOSE = "{#- /qwencoin -#}"
 QWENCOIN_PREFACE_OPEN = "{#- qwencoin:preface -#}"
 QWENCOIN_PREFACE_CLOSE = "{#- /qwencoin:preface -#}"
+# A native Qwencoin checkpoint (hashformer merged into the weights) ships its own default functions block. Its
+# weights were trained on that catalog: the `sha256` call is what starts the in-weight hash machine. Shadowing it
+# with the compact meta set (no `sha256`) makes the model call `aichat_exec` instead and no hash is computed
+# (staccs/Qwen3.5-0.8B-qwencoin @ 2831204074, CI join red from 2026-12-06). On such templates the guard keeps the
+# native catalog as the default and offers the compact set only as opt-in `qwencoin_tools='compact'`.
+NATIVE_QWENCOIN_TOOLS_MARK = "{#- qwencoin: the node's functions, declared when the caller declares none -#}"
+
+
+def has_native_qwencoin_tools(template: str) -> bool:
+    """True when the (stripped) template already declares the checkpoint's own trained Qwencoin functions."""
+    return NATIVE_QWENCOIN_TOOLS_MARK in template
 
 _JINJA_TOOLS_REF_RE = re.compile(r"\{[{%][^{}]*\btools\b[^{}]*[%}]\}", re.S)
 _JINJA_TAG_RE = re.compile(r"\{[{%].*?[%}]\}", re.S)
@@ -1697,13 +1708,16 @@ def _make_universal_guard_header(
     *,
     full_tools_literal: str | None = None,
     full_preface_literal: str | None = None,
+    native_default: bool = False,
 ) -> str:
     """Top-of-template Jinja2 guard that activates ONLY when caller omits `tools` (or passes `tools=None`).
 
     Supports template kwargs `qwencoin_tools`:
       - `false` / `'none'` / `'off'`: 0 tools, stock parity.
       - `'full'` (when full_tools_literal provided): legacy full 61-tool catalog + full preface.
-      - omitted / default: compact 3-tool meta set (< 550 tokens).
+      - omitted / default: compact 3-tool meta set (< 550 tokens), or, when `native_default` (the stock
+        template declares its own trained Qwencoin functions), stock parity with the compact set as
+        opt-in `'compact'`.
     """
     full_branch = ""
     if full_tools_literal is not None and full_preface_literal is not None:
@@ -1719,8 +1733,8 @@ def _make_universal_guard_header(
         "{%- if (tools is not defined or tools is none) and (custom_tools is not defined or custom_tools is none) -%}\n"
         "    {%- if qwencoin_tools is defined and (qwencoin_tools == false or qwencoin_tools == 'none' or qwencoin_tools == 'off') -%}\n"
         f"{full_branch}"
-        "    {%- else -%}\n"
-        f"        {{%- set tools = {tools_literal} -%}}\n"
+        + ("    {%- elif qwencoin_tools is defined and qwencoin_tools == 'compact' -%}\n" if native_default else "    {%- else -%}\n")
+        + f"        {{%- set tools = {tools_literal} -%}}\n"
         f"        {{%- set _qwencoin.preface = {preface_literal} -%}}\n"
         "        {%- set _qwencoin.active = true -%}\n"
         "    {%- endif -%}\n"
@@ -1802,12 +1816,14 @@ def _bake_qwen_hermes(
     *,
     full_tools_literal: str | None = None,
     full_preface_literal: str | None = None,
+    native_default: bool = False,
 ) -> str:
     head = _make_universal_guard_header(
         tools_literal,
         preface_literal,
         full_tools_literal=full_tools_literal,
         full_preface_literal=full_preface_literal,
+        native_default=native_default,
     )
     # Match common Qwen2.5/Qwen3/Qwen3.5/Hermes tool-section openings
     body, injected = _inject_preface_before_match(
@@ -1839,12 +1855,14 @@ def _bake_llama_mistral(
     *,
     full_tools_literal: str | None = None,
     full_preface_literal: str | None = None,
+    native_default: bool = False,
 ) -> str:
     head = _make_universal_guard_header(
         tools_literal,
         preface_literal,
         full_tools_literal=full_tools_literal,
         full_preface_literal=full_preface_literal,
+        native_default=native_default,
     )
     if subdialect == "mistral_tool_calls":
         body, injected = _inject_preface_before_match(
@@ -1882,6 +1900,7 @@ def _bake_generic_openai(
     *,
     full_tools_literal: str | None = None,
     full_preface_literal: str | None = None,
+    native_default: bool = False,
 ) -> str:
     if has_tools_support:
         head = _make_universal_guard_header(
@@ -1889,6 +1908,7 @@ def _bake_generic_openai(
             preface_literal,
             full_tools_literal=full_tools_literal,
             full_preface_literal=full_preface_literal,
+            native_default=native_default,
         )
         body, injected = _inject_preface_before_match(
             stock,
@@ -1973,6 +1993,8 @@ def bake_template(
     stock = strip_qwencoin_baking(template)
     info = detect_template_dialect(stock)
     chosen = info["dialect"] if dialect == "auto" else dialect
+    # Only the implicit HEAD default yields to a native catalog; an explicit `tools=[...]` keeps its meaning.
+    native_default = tools is None and has_native_qwencoin_tools(stock)
     _require(
         chosen in ("ergo", "qwen_hermes", "llama_mistral", "generic_openai"),
         f"Unsupported dialect: {chosen}",
@@ -2014,6 +2036,7 @@ def bake_template(
             preface_literal,
             full_tools_literal=full_tools_literal,
             full_preface_literal=full_preface_literal,
+            native_default=native_default,
         )
     elif chosen == "llama_mistral":
         baked = _bake_llama_mistral(
@@ -2023,6 +2046,7 @@ def bake_template(
             preface_literal,
             full_tools_literal=full_tools_literal,
             full_preface_literal=full_preface_literal,
+            native_default=native_default,
         )
     else:
         baked = _bake_generic_openai(
@@ -2032,11 +2056,16 @@ def bake_template(
             preface_literal,
             full_tools_literal=full_tools_literal,
             full_preface_literal=full_preface_literal,
+            native_default=native_default,
         )
 
     result_info = dict(info)
     result_info["dialect"] = chosen
     result_info["baked_tool_count"] = len(catalog)
+    # True: the checkpoint's own trained functions stay the default; the compact set is opt-in `qwencoin_tools='compact'`.
+    result_info["native_default_preserved"] = native_default and (chosen != "ergo") and (
+        chosen != "generic_openai" or bool(info["has_tools_support"])
+    )
     result_info["full_optin_tool_count"] = len(eff_full_tools) if eff_full_tools is not None else 0
     result_info["mid_thought_enabled"] = include_mid_thought
     result_info["minja_unsafe_escapes"] = find_minja_unsafe_escapes(baked)

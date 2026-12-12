@@ -35,12 +35,13 @@ TF_FLEET = _tf_fleet()
 
 def check() -> dict:
     """Run the TensorFold SHA-256 circuit checker. Fails closed when it is missing."""
-    if str(TF_FLEET) not in sys.path:
-        sys.path.insert(0, str(TF_FLEET))
+    fleet = _tf_fleet()
+    if fleet.is_dir() and str(fleet) not in sys.path:
+        sys.path.insert(0, str(fleet))
     try:
         import bake_sha256 as S  # type: ignore
     except ImportError as exc:
-        return {"ok": 0, "n": 0, "qwork": {}, "unavailable": f"TensorFold checker not found at {TF_FLEET} ({exc})"}
+        return {"ok": 0, "n": 0, "qwork": {}, "unavailable": f"TensorFold checker not found at {fleet} ({exc})"}
     iv, k = S.load_circuit(S.circuit_bytes())
     ok = sum(S.sha256_circuit(iv, k, s) == hashlib.sha256(s).digest() for s in S.TESTS)
     return {"ok": ok, "n": len(S.TESTS), "qwork": S._qwork_record()}
@@ -48,8 +49,9 @@ def check() -> dict:
 
 def shape(upstream_dir) -> str:
     try:
-        if str(TF_FLEET) not in sys.path:
-            sys.path.insert(0, str(TF_FLEET))
+        fleet = _tf_fleet()
+        if fleet.is_dir() and str(fleet) not in sys.path:
+            sys.path.insert(0, str(fleet))
         import bake  # type: ignore
         cfg = json.loads((Path(upstream_dir) / "config.json").read_text(encoding="utf-8"))
         return bake.shape_of(cfg)

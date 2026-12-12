@@ -747,6 +747,36 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
         assert qb.strip_qwencoin_baking(baked_uni) == stock_lf
         checks += 1
 
+    # Native Qwencoin checkpoint regression check (merged hashformer checkpoints declaring their own
+    # trained `sha256` tool via NATIVE_QWENCOIN_TOOLS_MARK): default render must keep the native block,
+    # with compact 3-tool set available as opt-in `qwencoin_tools="compact"`.
+    native_stock = (
+        f"{qb.NATIVE_QWENCOIN_TOOLS_MARK}\n"
+        "{%- if tools is not defined or tools is none %}\n"
+        '    {%- set tools = [{"type":"function","function":{"name":"sha256","description":"SHA-256","parameters":{"type":"object","properties":{"hex":{"type":"string"}},"required":["hex"]}}}] %}\n'
+        "{%- endif %}\n"
+        + SYNTHETIC_QWEN35_XML_TEMPLATE.replace("\r\n", "\n")
+    )
+    assert qb.has_native_qwencoin_tools(native_stock)
+    nbaked, ninfo = qb.bake_template(native_stock)
+    assert ninfo["native_default_preserved"] is True
+    assert qb.bake_template(nbaked)[0] == nbaked, "native_default baking is NOT idempotent!"
+    assert qb.strip_qwencoin_baking(nbaked) == native_stock, "strip(native_default) failed!"
+    if HAS_JINJA2:
+        for env_name, env in envs:
+            ctx = {"messages": sample_messages, "add_generation_prompt": True, "bos_token": "<bos>", "eos_token": "<eos>"}
+            r_def = env.from_string(nbaked).render(**ctx)
+            r_off = env.from_string(nbaked).render(**ctx, qwencoin_tools="off")
+            r_stock = env.from_string(native_stock).render(**ctx)
+            assert r_def == r_off == r_stock, f"native/{env_name}: default render shadowed native tools!"
+            assert '"sha256"' in r_def and "aichat_exec" not in r_def
+            r_cmp = env.from_string(nbaked).render(**ctx, qwencoin_tools="compact")
+            assert "aichat_exec" in r_cmp and "aichat_catalog" in r_cmp and "leanify_verify" in r_cmp
+            r_full = env.from_string(nbaked).render(**ctx, qwencoin_tools="full")
+            assert "birth_pcr_extend" in r_full and "sha256" in r_full
+            assert env.from_string(nbaked).render(**ctx, tools=[]) == env.from_string(native_stock).render(**ctx, tools=[])
+    checks += 1
+
     return checks
 
 

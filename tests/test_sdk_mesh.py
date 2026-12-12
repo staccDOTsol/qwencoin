@@ -2,7 +2,7 @@
 
 Run with:
     python3 -m unittest tests/test_sdk_mesh.py -v
-    /Users/stacc/.local/bin/python3.12 -m unittest tests/test_sdk_mesh.py -v
+    python3 -m unittest tests/test_sdk_mesh.py -v
 """
 from __future__ import annotations
 

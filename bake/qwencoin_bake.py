@@ -2571,7 +2571,7 @@ def build_model_card(
         tags.extend(up_tags)
     elif isinstance(up_tags, str) and up_tags:
         tags.append(up_tags)
-    extra_tags = ("qwencoin", "sha256", "qwork", "verify-gated sidecar-circuits") + (
+    extra_tags = ("qwencoin", "sha256", "qwork", "verify-gated-sidecar-circuits") + (
         ("leanify", "lean4", "warrant-shard") if include_leanify else ()
     )
     for t in extra_tags:
@@ -3632,9 +3632,22 @@ def main(argv: list[str] | None = None) -> int:
 
 
 # --- verify-or-sidecar gate (2026-12-09): route through TensorFold bake.py checker ---
-import sys as _qvg_sys
-_qvg_sys.path.insert(0, '/Users/stacc/qwencoin-bake')
-import qwencoin_verify_gate as _qvg  # noqa: E402
+# Gate module: $QWENCOIN_BAKE_DIR/qwencoin_verify_gate.py when set, else the copy next to this file.
+def _load_verify_gate():
+    import importlib.util as _ilu
+    import os as _os
+    _env = _os.environ.get("QWENCOIN_BAKE_DIR", "").strip()
+    _dir = Path(_env).expanduser() if _env else Path(__file__).resolve().parent
+    _path = _dir / "qwencoin_verify_gate.py"
+    if not _path.is_file():
+        raise ImportError(f"qwencoin_verify_gate.py not found in {_dir} (set QWENCOIN_BAKE_DIR or unset it to use bake/)")
+    _spec = _ilu.spec_from_file_location("qwencoin_verify_gate", _path)
+    _mod = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    return _mod
+
+
+_qvg = _load_verify_gate()
 _bake_repo_unverified = bake_repo
 
 

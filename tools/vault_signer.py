@@ -3,7 +3,7 @@
 
 Security architecture (ZERO Bitcoin private keys on the rented pod):
   - The rented pod ONLY holds the watch-only compressed public key (`run/exchange-vault.pub`).
-  - Your local Mac holds the cold master secret (`~/.qwencoin` / `/Users/stacc/qwencoin/run/exchange-vault-cold.key`, 0600).
+  - Your local Mac holds the cold master secret (`~/.qwencoin` / `~/qwencoin/run/exchange-vault-cold.key`, 0600).
   - Every trader's deposit address is derived via EC public-key tweak:
       P_child = P_master + tweak * G
     whose spending private key exists ONLY on this local Mac:
@@ -17,8 +17,8 @@ Security architecture (ZERO Bitcoin private keys on the rented pod):
 
 Usage:
   python3 tools/vault_signer.py --self-test
-  python3 tools/vault_signer.py --init-cold-key --key /Users/stacc/qwencoin/run/exchange-vault-cold.key
-  python3 tools/vault_signer.py --url https://aichat.fyi --key /Users/stacc/qwencoin/run/exchange-vault-cold.key --admin-token <tok>
+  python3 tools/vault_signer.py --init-cold-key --key ~/qwencoin/run/exchange-vault-cold.key
+  python3 tools/vault_signer.py --url https://aichat.fyi --key ~/qwencoin/run/exchange-vault-cold.key --admin-token <tok>
 """
 from __future__ import annotations
 

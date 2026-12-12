@@ -201,7 +201,7 @@ def test_rails_tools_and_baked_checkpoint():
     print(f"[6/7] PASS — rails/tools.py live Node calls (Tor ready, HF magnet, BTC/USD=${op['usd_price']:,.2f}, XAU-USD-PERP)")
 
     # Verify baked checkpoint chat_template.jinja + hashformer.json
-    ckpt = Path("/Users/stacc/qwencoin/dist/qwen08-sha")
+    ckpt = Path(os.environ.get("QWENCOIN_CKPT_DIR") or ROOT / "dist" / "qwen08-sha").expanduser()
     if (ckpt / "chat_template.jinja").is_file():
         from transformers import AutoTokenizer
         tok = AutoTokenizer.from_pretrained(ckpt)

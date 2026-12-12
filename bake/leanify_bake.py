@@ -527,7 +527,7 @@ def build_leanify_marketing_top_bookend(
 ) -> str:
     """Build the top pure-marketing-collateral hero bookend (aligned 100% with spec/01 & spec/02)."""
     stack_line = (
-        "Weight-resident **Qwencoin** consensus circuits (`SHA-256` + `QWork/1`) paired by default with the **Leanify/1** Lean 4 warrant shard"
+        "Verify-gated sidecar **Qwencoin** consensus circuits (`SHA-256` + `QWork/1`) paired by default with the **Leanify/1** Lean 4 warrant shard"
         if include_qwencoin
         else "A **Leanify/1** Lean 4 warrant shard"
     )
@@ -664,7 +664,7 @@ def build_leanify_model_card(
         tags.extend(up_tags)
     elif isinstance(up_tags, str) and up_tags:
         tags.append(up_tags)
-    for t in ("leanify", "lean4", "warrant-shard", "weight-resident-circuits"):
+    for t in ("leanify", "lean4", "warrant-shard", "verify-gated-sidecar-circuits"):
         if t not in tags:
             tags.append(t)
     fm_lines.append("tags:")
@@ -727,7 +727,7 @@ def build_leanify_model_card(
 
 {top_bookend}
 
-Weight-resident **Leanify/1** Lean 4 kernel warrant shard baked alongside [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} using `bake/leanify_bake.py`.
+Verify-gated sidecar **Leanify/1** Lean 4 kernel warrant shard baked alongside [{upstream_repo}](https://huggingface.co/{upstream_repo}){sha_note} using `bake/leanify_bake.py`.
 
 ## Architecture & Packaging
 
@@ -1328,7 +1328,7 @@ def _cmd_bake_all(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="leanify_bake.py",
-        description="Universal Leanify Baker — bake a weight-resident Lean 4 kernel warrant shard into ANY HF safetensors model.",
+        description="Universal Leanify Baker — bake a verify-gated sidecar Lean 4 kernel warrant shard into ANY HF safetensors model.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -1398,6 +1398,33 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(args.func(args))
+
+
+
+# --- verify-or-sidecar gate (2026-12-09): route through TensorFold bake.py checker ---
+# Gate module: $QWENCOIN_BAKE_DIR/qwencoin_verify_gate.py when set, else the copy next to this file.
+def _load_verify_gate():
+    import importlib.util as _ilu
+    import os as _os
+    _env = _os.environ.get("QWENCOIN_BAKE_DIR", "").strip()
+    _dir = Path(_env).expanduser() if _env else Path(__file__).resolve().parent
+    _path = _dir / "qwencoin_verify_gate.py"
+    if not _path.is_file():
+        raise ImportError(f"qwencoin_verify_gate.py not found in {_dir} (set QWENCOIN_BAKE_DIR or unset it to use bake/)")
+    _spec = _ilu.spec_from_file_location("qwencoin_verify_gate", _path)
+    _mod = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    return _mod
+
+
+_qvg = _load_verify_gate()
+_bake_repo_unverified = bake_repo
+
+
+def bake_repo(**kwargs):  # noqa: F811
+    """Legacy bake, gated: SHA-256 circuit must be 15/15 hashlib-exact or publish is forced off.
+    Side shards are recorded as sidecar_native in qwencoin-circuits.json, never in_weight."""
+    return _qvg.gated_bake(_bake_repo_unverified, kwargs)
 
 
 if __name__ == "__main__":

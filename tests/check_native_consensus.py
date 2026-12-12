@@ -36,6 +36,10 @@ import tempfile
 import time
 
 TOOLS_DIR = pathlib.Path(__file__).resolve().parent.parent / "tools"
+# contrib/astra_exchange of this checkout; override with QWENCOIN_ASTRA_EXCHANGE_DIR
+ASTRA_EXCHANGE_DIR = pathlib.Path(
+    os.environ.get("QWENCOIN_ASTRA_EXCHANGE_DIR") or TOOLS_DIR.parent / "contrib" / "astra_exchange"
+).expanduser()
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
@@ -308,7 +312,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin-dir", required=True)
     ap.add_argument("--qwork", required=True)
-    ap.add_argument("--upstream-hex", default="/Users/stacc/qwencoin-antigravity/qwencoin-repo/contrib/astra_exchange/oracle/fixtures/pyth-upstream-test.hex")
+    ap.add_argument("--upstream-hex", default=str(ASTRA_EXCHANGE_DIR / "oracle" / "fixtures" / "pyth-upstream-test.hex"))
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
@@ -376,7 +380,7 @@ def main():
             " def sign(self, msg): return _ossl_sign(self._b, msg)\n"
         )
         env = dict(os.environ)
-        env["PYTHONPATH"] = f"/Users/stacc/qwencoin-antigravity/qwencoin-repo/contrib/astra_exchange:{shim_dir / 'pyshim'}"
+        env["PYTHONPATH"] = f"{ASTRA_EXCHANGE_DIR}{os.pathsep}{shim_dir / 'pyshim'}"
         runner = (
             "import json, subprocess, sys\n"
             "from settlement import regtest as sr\n"

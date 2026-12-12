@@ -4,7 +4,7 @@ and 1-round `OP_CHECKSIGADD` Taproot Spillman Channel in `sdk/qwfork/covenants.p
 
 Run with:
     python3 -m unittest tests/test_sdk_work_escrow.py -v
-    /Users/stacc/.local/bin/python3.12 -m unittest tests/test_sdk_work_escrow.py -v
+    python3 -m unittest tests/test_sdk_work_escrow.py -v
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ if str(SDK_DIR) not in sys.path:
 
 from qwfork import covenants as C  # noqa: E402
 
-QWENCOIND_BIN = Path("/Users/stacc/qwencoin-antigravity/qwencoin-consensus-build/out/qwencoind")
+QWENCOIND_BIN = Path(os.environ.get("QWENCOIND_BIN") or shutil.which("qwencoind") or ROOT / "dist" / "qwencoind").expanduser()
 
 
 # ------------------------------------------------------------------ Test-Only Crypto & Tx Helpers

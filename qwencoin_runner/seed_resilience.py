@@ -28,9 +28,12 @@ import re
 import socket
 import struct
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -40,8 +43,12 @@ QWENCOIN_P2P_MAGIC = bytes.fromhex("7177e5db")
 DEFAULT_STATUS_URL = "https://aichat.fyi/graph/status.json"
 DEFAULT_TRANSPORT_URL = "https://aichat.fyi/api/v1/transport"
 DEFAULT_PEERS_URL = "https://aichat.fyi/v1/peers"
+DEFAULT_ANNOUNCE_URL = "https://aichat.fyi/v1/peers/announce"
 DEFAULT_HF_SEEDS_URL = "https://huggingface.co/staccs/qwencoin/raw/main/SEEDS"
 DEFAULT_P2P_PORT = 8733
+DEFAULT_HEARTBEAT_INTERVAL_S = 120.0
+DEFAULT_AGENT_VERSION = "/qwencoin-runner:0.3.1/"
+DEFAULT_NODE_SERVICES = 1
 TARGET_MIN_PEERS = 6
 
 _ONION_V3_RE = re.compile(r"^([a-z2-7]{56}\.onion)(?::(\d{1,5}))?$", re.IGNORECASE)
@@ -299,6 +306,354 @@ def _http_get_json(url: str, *, timeout: float = 5.0) -> tuple[int, Any]:
         return 0, {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def _http_post_json(url: str, payload: dict[str, Any], *, timeout: float = 5.0) -> tuple[int, Any]:
+    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=raw,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "qwencoin-seed-resilience/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body_txt = resp.read().decode("utf-8", errors="replace")
+            try:
+                return resp.status, json.loads(body_txt)
+            except json.JSONDecodeError:
+                return resp.status, {"raw": body_txt[:300]}
+    except urllib.error.HTTPError as exc:
+        body_txt = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(body_txt)
+        except json.JSONDecodeError:
+            return exc.code, {"error": body_txt[:300]}
+    except Exception as exc:
+        return 0, {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _import_bip340_peer_auth() -> tuple[Any, Any, Any]:
+    """Import BIP-340 peer announce signing helpers from `tools.hosted_gateway.worker_auth`."""
+    try:
+        from tools.hosted_gateway.worker_auth import (
+            build_signed_peer_announce,
+            derive_pubkey_hex,
+            generate_seckey_hex,
+        )
+        return build_signed_peer_announce, derive_pubkey_hex, generate_seckey_hex
+    except ImportError:
+        repo_root = str(Path(__file__).resolve().parent.parent)
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from tools.hosted_gateway.worker_auth import (
+            build_signed_peer_announce,
+            derive_pubkey_hex,
+            generate_seckey_hex,
+        )
+        return build_signed_peer_announce, derive_pubkey_hex, generate_seckey_hex
+
+
+def query_local_node_height(rpc_url: str = "http://127.0.0.1:8732", *, timeout: float = 1.0) -> int:
+    """Best-effort read-only query of local Qwencoin L1 block height."""
+    code, body = _http_post_json(
+        rpc_url,
+        {"jsonrpc": "1.0", "id": "peer_heartbeat", "method": "getblockchaininfo", "params": []},
+        timeout=timeout,
+    )
+    if code == 200 and isinstance(body, dict) and isinstance(body.get("result"), dict):
+        try:
+            return max(0, int(body["result"].get("blocks") or 0))
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def send_peer_announce(
+    *,
+    addr: str,
+    height: int,
+    seckey_hex: str,
+    announce_url: str = DEFAULT_ANNOUNCE_URL,
+    genesis_hash: str = QWENCOIN_GENESIS,
+    services: int | str = DEFAULT_NODE_SERVICES,
+    agent_version: str = DEFAULT_AGENT_VERSION,
+    timeout: float = 5.0,
+    timestamp: int | None = None,
+    nonce: str | None = None,
+) -> dict[str, Any]:
+    """Sign a BIP-340 peer heartbeat and POST it to `/v1/peers/announce`."""
+    build_signed_peer_announce, _derive_pub, _gen_sec = _import_bip340_peer_auth()
+    signed = build_signed_peer_announce(
+        seckey_hex,
+        addr=addr,
+        height=int(height),
+        genesis_hash=genesis_hash,
+        services=services,
+        agent_version=agent_version,
+        timestamp=timestamp,
+        nonce=nonce,
+    )
+    code, resp = _http_post_json(announce_url, signed, timeout=timeout)
+    ok = code == 200 and isinstance(resp, dict) and bool(resp.get("ok"))
+    return {
+        "ok": ok,
+        "status_code": code,
+        "announce_url": announce_url,
+        "addr": signed["addr"],
+        "height": signed["height"],
+        "pubkey": signed["pubkey"],
+        "timestamp": signed["timestamp"],
+        "response": resp,
+    }
+
+
+class PeerHeartbeatAgent:
+    """Periodic BIP-340 signed peer heartbeat runner targeting `POST /v1/peers/announce`."""
+
+    def __init__(
+        self,
+        *,
+        addr: str | None = None,
+        addr_provider: Callable[[], str | None] | None = None,
+        seckey_hex: str | None = None,
+        announce_url: str = DEFAULT_ANNOUNCE_URL,
+        genesis_hash: str = QWENCOIN_GENESIS,
+        height_provider: Callable[[], int] | None = None,
+        services: int | str = DEFAULT_NODE_SERVICES,
+        agent_version: str = DEFAULT_AGENT_VERSION,
+        interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_S,
+        timeout: float = 5.0,
+        ephemeral_key: bool = False,
+        send_fn: Callable[..., dict[str, Any]] | None = None,
+    ) -> None:
+        _, derive_pubkey_hex, generate_seckey_hex = _import_bip340_peer_auth()
+        if seckey_hex and seckey_hex.strip():
+            self._seckey_hex = seckey_hex.strip()
+        else:
+            self._seckey_hex = self._load_or_create_seckey(
+                generate_seckey_hex,
+                ephemeral_only=ephemeral_key,
+            )
+        self.pubkey = derive_pubkey_hex(self._seckey_hex)
+        self._addr = addr.strip() if isinstance(addr, str) and addr.strip() else None
+        self._addr_provider = addr_provider
+        self.announce_url = announce_url
+        self.genesis_hash = genesis_hash
+        self._height_provider = height_provider or query_local_node_height
+        self.services = services
+        self.agent_version = agent_version
+        self.interval_s = max(0.05, float(interval_s))
+        self.timeout = max(0.2, float(timeout))
+        self._send_fn = send_fn or send_peer_announce
+
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.beats_sent = 0
+        self.beats_ok = 0
+        self.last_beat_ts: float | None = None
+        self.last_result: dict[str, Any] | None = None
+
+    @staticmethod
+    def _load_or_create_seckey(generate_seckey_hex: Callable[[], str], *, ephemeral_only: bool = False) -> str:
+        if ephemeral_only:
+            return generate_seckey_hex()
+        try:
+            from .keyring import CrossPlatformKeyring
+
+            kr = CrossPlatformKeyring(service="qwencoin.peer.gossip")
+            existing = kr.get_secret("peer_announce_bip340")
+            if existing and len(existing.strip()) == 64:
+                return existing.strip()
+            fresh = generate_seckey_hex()
+            kr.set_secret(fresh, "peer_announce_bip340")
+            return fresh
+        except Exception:  # noqa: BLE001
+            return generate_seckey_hex()
+
+    def _resolve_addr(self) -> str | None:
+        if self._addr_provider is not None:
+            cand = self._addr_provider()
+            if isinstance(cand, str) and cand.strip():
+                return cand.strip()
+        return self._addr
+
+    def beat_once(self) -> dict[str, Any]:
+        """Sign and transmit one fresh peer heartbeat immediately."""
+        eff_addr = self._resolve_addr()
+        if not eff_addr:
+            res = {"ok": False, "status_code": 0, "error": "no_announce_addr", "pubkey": self.pubkey}
+            with self._lock:
+                self.last_result = res
+            return res
+        try:
+            height = max(0, int(self._height_provider()))
+        except Exception:  # noqa: BLE001
+            height = 0
+        res = self._send_fn(
+            addr=eff_addr,
+            height=height,
+            seckey_hex=self._seckey_hex,
+            announce_url=self.announce_url,
+            genesis_hash=self.genesis_hash,
+            services=self.services,
+            agent_version=self.agent_version,
+            timeout=self.timeout,
+        )
+        with self._lock:
+            self.beats_sent += 1
+            if res.get("ok"):
+                self.beats_ok += 1
+            self.last_beat_ts = time.time()
+            self.last_result = res
+        return res
+
+    def _loop(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                self.beat_once()
+            except Exception:  # noqa: BLE001
+                pass
+            self._stop_event.wait(timeout=self.interval_s)
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(target=self._loop, name="qwencoin-peer-heartbeat", daemon=True)
+            self._thread.start()
+
+    def stop(self, *, timeout: float = 2.0) -> None:
+        self._stop_event.set()
+        th = self._thread
+        if th is not None and th.is_alive():
+            th.join(timeout=timeout)
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "pubkey": self.pubkey,
+                "addr": self._resolve_addr(),
+                "announce_url": self.announce_url,
+                "interval_s": self.interval_s,
+                "running": bool(self._thread is not None and self._thread.is_alive()),
+                "beats_sent": self.beats_sent,
+                "beats_ok": self.beats_ok,
+                "last_beat_ts": self.last_beat_ts,
+                "last_result": self.last_result,
+            }
+
+
+def rank_bootstrap_peers(
+    addrs: list[str],
+    peer_metadata: dict[str, dict[str, Any]] | None = None,
+    *,
+    reference_height: int = 0,
+    local_probe_results: dict[str, SeedProbeResult] | None = None,
+) -> list[dict[str, Any]]:
+    """Smart peer ranking for bootstrap combining verification status, tip height proximity,
+    measured RTT (local probe preferred over gateway RTT), and freshness.
+    """
+    meta = peer_metadata or {}
+    local = local_probe_results or {}
+    seen: list[str] = []
+    for raw in addrs:
+        ep = str(raw or "").strip()
+        if ep and ep not in seen:
+            seen.append(ep)
+
+    # Infer reference height from verified peer metadata if caller did not supply one
+    ref_h = int(reference_height or 0)
+    if ref_h <= 0:
+        cand_heights = [
+            int(m.get("height") or 0)
+            for ep, m in meta.items()
+            if ep in seen and m.get("verified") and int(m.get("height") or 0) > 0
+        ]
+        if cand_heights:
+            cand_heights.sort()
+            ref_h = cand_heights[len(cand_heights) // 2]
+
+    ranked: list[dict[str, Any]] = []
+    for idx, ep in enumerate(seen):
+        m = meta.get(ep) or {}
+        lp = local.get(ep)
+        verified = bool(m.get("verified"))
+        gw_reachable = m.get("reachable")
+        peer_height = int(m.get("height") or 0)
+        ttl_rem = int(m.get("ttl_remaining_s") or 0)
+
+        # Effective RTT prefers local probe latency when reachable, else gateway-measured RTT
+        rtt_ms: int | None = None
+        if lp is not None and lp.reachable and lp.latency_ms is not None:
+            rtt_ms = int(lp.latency_ms)
+        elif isinstance(m.get("rtt_ms"), (int, float)) and not isinstance(m.get("rtt_ms"), bool):
+            rtt_ms = int(m["rtt_ms"])
+
+        score = 0.0
+        if lp is not None:
+            score += 60.0 if lp.reachable else -120.0
+        if verified:
+            score += 100.0
+        elif gw_reachable is False:
+            score -= 80.0
+        elif m:
+            score += 15.0
+
+        # Chain tip proximity bonus/penalty
+        if peer_height > 0:
+            if ref_h > 0:
+                lag = max(0, ref_h - peer_height)
+                if lag <= 2:
+                    score += 40.0
+                elif lag <= 20:
+                    score += 25.0
+                elif lag <= 200:
+                    score += 5.0
+                else:
+                    score -= min(40.0, lag / 25.0)
+            else:
+                score += 15.0
+
+        # Latency bonus (lower RTT = higher score, up to +30)
+        if rtt_ms is not None:
+            score += max(0.0, 30.0 - min(3000, max(0, rtt_ms)) / 100.0)
+
+        # Freshness bonus (up to +10)
+        if ttl_rem > 0:
+            score += min(10.0, ttl_rem / 30.0)
+
+        source = "verified_gossip" if verified else ("gossip" if m else "static_seed")
+        ranked.append(
+            {
+                "addr": ep,
+                "score": round(score, 2),
+                "verified": verified,
+                "height": peer_height,
+                "rtt_ms": rtt_ms,
+                "ttl_remaining_s": ttl_rem,
+                "source": source,
+                "_orig_idx": idx,
+            }
+        )
+
+    ranked.sort(
+        key=lambda item: (
+            -item["score"],
+            item["rtt_ms"] if item["rtt_ms"] is not None else 999_999,
+            -item["height"],
+            item["_orig_idx"],
+        )
+    )
+    for item in ranked:
+        item.pop("_orig_idx", None)
+    return ranked
+
+
 def build_qwencoin_version_packet(*, user_agent: str = "/qwencoin-seed-resilience:1.0/", start_height: int = 0) -> bytes:
     """Build a Bitcoin/Qwencoin P2P `version` frame using mainnet magic 71 77 e5 db."""
     ua = user_agent.encode("utf-8")
@@ -437,23 +792,58 @@ def fetch_http_bootstrap(
     else:
         errors.append(f"transport_http_{t_code}")
 
-    # Secondary live peer-list endpoint: https://aichat.fyi/v1/peers (clearnet seeds + active peers + onion seeds)
+    # Secondary live peer-list endpoint: https://aichat.fyi/v1/peers (BIP-340 gossip active peers + clearnet/onion seeds)
     eff_peers_url = peers_url
     if eff_peers_url == DEFAULT_PEERS_URL and status_url != DEFAULT_STATUS_URL:
         parsed_s = urllib.parse.urlparse(status_url)
         if parsed_s.scheme and parsed_s.netloc:
             eff_peers_url = f"{parsed_s.scheme}://{parsed_s.netloc}/v1/peers"
+    peer_metadata: dict[str, dict[str, Any]] = {}
+    peers_genesis_ok = False
+    peers_median_height = 0
+    peers_best_height = 0
+    peers_connected = 0
+    status_genesis_mismatch = s_code == 200 and not genesis_ok
     if eff_peers_url:
         p_code, p_body = _http_get_json(eff_peers_url, timeout=timeout)
         if p_code == 200 and isinstance(p_body, dict):
-            for o in p_body.get("onion_seeds") or []:
-                if isinstance(o, str):
-                    norm = normalize_onion_seed(o, default_port=DEFAULT_P2P_PORT)
-                    if norm and norm not in discovered_onions:
-                        discovered_onions.append(norm)
-            for peer in list(p_body.get("clearnet_seeds") or []) + list(p_body.get("active_peers") or []) + list(p_body.get("peers") or []):
-                if isinstance(peer, str) and parse_host_port(peer) and peer not in discovered_clearnet:
-                    discovered_clearnet.append(peer)
+            p_genesis = str(p_body.get("genesis_hash") or "").strip().lower()
+            if expected_genesis and p_genesis and p_genesis != expected_genesis.lower():
+                errors.append(f"peers_genesis_mismatch: expected {expected_genesis[:12]}, got {p_genesis[:12]}")
+            else:
+                peers_genesis_ok = (p_genesis == expected_genesis.lower()) if (expected_genesis and p_genesis) else (not expected_genesis)
+                if not genesis_ok and not status_genesis_mismatch and peers_genesis_ok:
+                    genesis_ok = True
+                for detail in p_body.get("peer_details") or []:
+                    if not isinstance(detail, dict):
+                        continue
+                    d_addr = str(detail.get("addr") or "").strip()
+                    if not d_addr:
+                        continue
+                    if ".onion" in d_addr.lower():
+                        norm_d = normalize_onion_seed(d_addr, default_port=DEFAULT_P2P_PORT)
+                        if norm_d:
+                            peer_metadata[norm_d] = dict(detail, addr=norm_d)
+                    elif parse_host_port(d_addr):
+                        peer_metadata[d_addr] = dict(detail, addr=d_addr)
+
+                peers_height = int(p_body.get("height") or 0)
+                peers_median_height = int(p_body.get("median_height") or peers_height)
+                peers_best_height = int(p_body.get("best_height") or peers_height)
+                peers_connected = int(p_body.get("connected_peers") or 0)
+                if height == 0 and peers_height > 0:
+                    height = peers_height
+                if peers == 0 and peers_connected > 0:
+                    peers = peers_connected
+
+                for o in p_body.get("onion_seeds") or []:
+                    if isinstance(o, str):
+                        norm = normalize_onion_seed(o, default_port=DEFAULT_P2P_PORT)
+                        if norm and norm not in discovered_onions:
+                            discovered_onions.append(norm)
+                for peer in list(p_body.get("active_peers") or []) + list(p_body.get("peers") or []) + list(p_body.get("clearnet_seeds") or []):
+                    if isinstance(peer, str) and parse_host_port(peer) and peer not in discovered_clearnet:
+                        discovered_clearnet.append(peer)
 
     # Tertiary clearnet seed source: Hugging Face `staccs/qwencoin/raw/main/SEEDS`
     # (critical when GitHub `SEEDS` holds a stale RunPod port such as 157.157.221.29:56877)
@@ -473,20 +863,44 @@ def fetch_http_bootstrap(
         except Exception:
             pass
 
+    ref_height = max(height, peers_median_height, peers_best_height)
+    ranked_clearnet = rank_bootstrap_peers(
+        discovered_clearnet,
+        peer_metadata,
+        reference_height=ref_height,
+    )
+    ranked_onions = rank_bootstrap_peers(
+        discovered_onions,
+        peer_metadata,
+        reference_height=ref_height,
+    )
+    discovered_clearnet = [r["addr"] for r in ranked_clearnet]
+    discovered_onions = [r["addr"] for r in ranked_onions]
+
+    bootstrap_ok = (genesis_ok and s_code == 200) or (
+        not status_genesis_mismatch and peers_genesis_ok and (peers_connected > 0 or len(discovered_clearnet) > 0)
+    )
+
     return {
-        "ok": genesis_ok and s_code == 200,
+        "ok": bootstrap_ok,
         "status_url": status_url,
         "transport_url": transport_url,
-        "peers_url": peers_url,
+        "peers_url": eff_peers_url,
         "hf_seeds_url": hf_seeds_url,
         "genesis_ok": genesis_ok,
         "height": height,
+        "median_height": peers_median_height or height,
+        "best_height": max(peers_best_height, height),
         "tip": tip,
         "peers": peers,
+        "connected_peers": max(peers, peers_connected),
         "identities": identities,
         "catching_up": catching_up,
         "discovered_onions": discovered_onions,
         "discovered_clearnet": discovered_clearnet,
+        "ranked_clearnet": ranked_clearnet,
+        "ranked_onions": ranked_onions,
+        "peer_metadata": peer_metadata,
         "errors": errors,
     }
 
@@ -586,12 +1000,35 @@ def audit_seeds(
                 )
             )
 
+    peer_metadata = (bootstrap.get("peer_metadata") if isinstance(bootstrap, dict) else None) or {}
+    ref_height = int((bootstrap.get("median_height") or bootstrap.get("height") or 0) if isinstance(bootstrap, dict) else 0)
+    local_map = {r.address: r for r in clearnet_results}
+
+    healthy_clearnet_raw = [r for r in clearnet_results if r.reachable]
+    ranked_healthy = rank_bootstrap_peers(
+        [r.address for r in healthy_clearnet_raw],
+        peer_metadata,
+        reference_height=ref_height,
+        local_probe_results=local_map,
+    )
+    rank_pos = {item["addr"]: idx for idx, item in enumerate(ranked_healthy)}
     healthy_clearnet = sorted(
-        [r for r in clearnet_results if r.reachable],
-        key=lambda r: (r.latency_ms if r.latency_ms is not None else 999999, r.address),
+        healthy_clearnet_raw,
+        key=lambda r: (
+            rank_pos.get(r.address, 999_999),
+            r.latency_ms if r.latency_ms is not None else 999_999,
+            r.address,
+        ),
     )
     dead_clearnet = [r for r in clearnet_results if not r.reachable]
-    valid_onions = [r.address for r in onion_results if r.status != "invalid"]
+    onion_probe_map = {r.address: r for r in onion_results if r.status != "invalid"}
+    ranked_onions = rank_bootstrap_peers(
+        list(onion_probe_map.keys()),
+        peer_metadata,
+        reference_height=ref_height,
+        local_probe_results=onion_probe_map if probe_onions_via_tor else None,
+    )
+    valid_onions = [item["addr"] for item in ranked_onions]
 
     available_seed_count = len(healthy_clearnet) + len(valid_onions)
     can_reach_six_peers = (len(healthy_clearnet) >= 1) or (len(valid_onions) >= 1 and bool(tor.get("tor_socks5_ready")))
@@ -609,6 +1046,8 @@ def audit_seeds(
         "onion_seeds": [r.to_dict() for r in onion_results],
         "recommended_clearnet_seeds": [r.address for r in healthy_clearnet],
         "recommended_onion_seeds": valid_onions,
+        "ranked_clearnet_seeds": ranked_healthy,
+        "ranked_onion_seeds": ranked_onions,
     }
 
 
@@ -674,6 +1113,40 @@ def generate_peer_boost_bundle(
 
 
 def _cmd_audit(args: argparse.Namespace) -> int:
+    if args.announce_addr:
+        seckey_hex = os.environ.get(str(args.announce_seckey_env or "QWEN_PEER_SECKEY"), "").strip() or None
+        height_fn = (lambda: int(args.announce_height)) if args.announce_height is not None else query_local_node_height
+        agent = PeerHeartbeatAgent(
+            addr=args.announce_addr,
+            seckey_hex=seckey_hex,
+            announce_url=args.announce_url,
+            height_provider=height_fn,
+            services=args.announce_services,
+            agent_version=args.announce_agent,
+            interval_s=args.announce_interval,
+            timeout=args.timeout,
+            ephemeral_key=args.ephemeral_key,
+        )
+        if args.announce_once or args.announce_interval <= 0:
+            res = agent.beat_once()
+            if args.json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(
+                    f"[seed-resilience] announce ok={res.get('ok')} status={res.get('status_code')} "
+                    f"addr={res.get('addr')} height={res.get('height')} pubkey={res.get('pubkey', '')[:16]}..."
+                )
+            return 0 if res.get("ok") else 1
+        agent.start()
+        try:
+            while True:
+                time.sleep(1.0)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            agent.stop()
+        return 0
+
     seeds_path = Path(args.seeds_file) if args.seeds_file else None
     onion_path = Path(args.onion_seeds_file) if args.onion_seeds_file else None
     loaded = load_seeds_from_files(
@@ -752,6 +1225,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=3.0)
     p.add_argument("--out-dir", default=None, help="Directory to write SEEDS.healthy, ONION_SEEDS.discovered, and conf")
     p.add_argument("--allow-degraded", action="store_true", help="Exit 0 even if no clearnet seed is currently open")
+    p.add_argument("--announce-addr", default=None, help="Send BIP-340 signed peer heartbeat for this clearnet or .onion:port address")
+    p.add_argument("--announce-url", default=DEFAULT_ANNOUNCE_URL, help="Target /v1/peers/announce endpoint")
+    p.add_argument("--announce-height", type=int, default=None, help="Explicit block height to announce (defaults to local node RPC)")
+    p.add_argument("--announce-services", type=int, default=DEFAULT_NODE_SERVICES, help="Service bitmask to announce")
+    p.add_argument("--announce-agent", default=DEFAULT_AGENT_VERSION, help="Agent version string to announce")
+    p.add_argument("--announce-seckey-env", default="QWEN_PEER_SECKEY", help="Env var holding optional 64-hex BIP-340 peer secret key")
+    p.add_argument("--announce-interval", type=float, default=DEFAULT_HEARTBEAT_INTERVAL_S, help="Heartbeat interval in seconds")
+    p.add_argument("--announce-once", action="store_true", help="Send a single signed peer heartbeat and exit")
+    p.add_argument("--ephemeral-key", action="store_true", help="Use ephemeral BIP-340 key instead of OS keyring")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=_cmd_audit)
     return p

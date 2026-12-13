@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canonical `qwencoin` CLI: run, doctor, verify, hardware, rails, worker."""
+"""Canonical `qwencoin` CLI: join, run, share, doctor, verify, hardware, rails, worker."""
 from __future__ import annotations
 
 import argparse
@@ -69,14 +69,63 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_join(args: argparse.Namespace) -> int:
+    from .join import QwencoinJoinSupervisor, format_join_summary, public_plan_dict
+
+    auth_token = os.environ.get(str(args.auth_token_env or "QWEN_WORKER_TOKEN"), "").strip() or None
+    sup = QwencoinJoinSupervisor(
+        repo_id=args.repo,
+        host=args.host,
+        port=args.port,
+        internal_llama_port=args.internal_llama_port,
+        upstream_url=args.upstream_url,
+        llama_bin=args.llama_bin,
+        model_path=args.model_path,
+        aichat_url=args.aichat_url,
+        gateway_ws_url=args.gateway or None,
+        local_node_rpc_url=args.local_node_rpc_url,
+        worker_id=args.worker_id or None,
+        max_concurrent=args.max_concurrent,
+        auth_token=auth_token,
+        bip340_key_file=Path(args.bip340_key_file).expanduser() if args.bip340_key_file else None,
+        state_dir=Path(args.state_dir).expanduser() if args.state_dir else None,
+        seeds_file=Path(args.seeds_file).expanduser() if args.seeds_file else None,
+        onion_seeds_file=Path(args.onion_seeds_file).expanduser() if args.onion_seeds_file else None,
+        include_leanify=args.leanify,
+        force=args.force,
+        offline=args.offline,
+        no_gateway=args.no_gateway,
+        ephemeral_test_key=args.ephemeral_key,
+        heartbeat_interval=args.heartbeat_interval,
+        timeout=args.timeout,
+    )
+    if args.dry_run:
+        plan = sup.plan(dry_run=True)
+        if args.json:
+            print(json.dumps(public_plan_dict(plan), indent=2))
+        else:
+            print(format_join_summary({}, plan=plan, dry_run=True))
+        return 0 if plan["ok"] else 2
+
+    try:
+        sup.start(background=False)
+    except RuntimeError as exc:
+        print(f"[qwencoin join] {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     if getattr(args, "node_preflight", False):
         from .node_doctor import format_confirmation_table, run_node_doctor
 
         rep = run_node_doctor(
             aichat_url=args.aichat_url,
+            seeds_file=Path(args.seeds_file).expanduser() if getattr(args, "seeds_file", None) else None,
+            onion_seeds_file=Path(args.onion_seeds_file).expanduser() if getattr(args, "onion_seeds_file", None) else None,
+            local_node_rpc_url=args.local_node_rpc_url,
             confirm_seconds=args.confirm_seconds,
-            timeout=args.timeout,
+            timeout=args.timeout if args.timeout is not None else 3.0,
             offline=args.offline,
         )
         if args.json:
@@ -85,25 +134,45 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             print(format_confirmation_table(rep))
         return 0 if rep["ok"] else 1
 
-    res = run_doctor(
-        base_url=args.url,
+    if getattr(args, "live_probe", False) or args.url is not None:
+        res = run_doctor(
+            base_url=args.url or "http://127.0.0.1:8089",
+            repo_id=args.repo,
+            include_leanify=args.leanify,
+            upstream_url=args.upstream_url,
+            timeout=args.timeout if args.timeout is not None else 10.0,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            status = "PASS" if res["ok"] else "FAIL"
+            print(f"[qwencoin doctor] {status} ({res['elapsed_ms']}ms) url={res['base_url']}")
+            for k, v in res["checks"].items():
+                print(f"  - {k}: ok={v.get('ok')} { {kk: vv for kk, vv in v.items() if kk not in ('ok', 'body')} }")
+                if isinstance(v, dict) and v.get("in_weights") is False and v.get("install_hint"):
+                    print(f"    Tip: {v['install_hint']}")
+            if res["errors"]:
+                print("Errors: " + "; ".join(res["errors"]))
+        return 0 if res["ok"] else 1
+
+    from .node_doctor import format_fast_doctor, run_fast_doctor
+
+    fast_budget = min(1.8, float(args.timeout)) if args.timeout is not None else 1.6
+    rep = run_fast_doctor(
         repo_id=args.repo,
-        include_leanify=args.leanify,
-        upstream_url=args.upstream_url,
-        timeout=args.timeout,
+        aichat_url=args.aichat_url,
+        seeds_file=Path(args.seeds_file).expanduser() if getattr(args, "seeds_file", None) else None,
+        onion_seeds_file=Path(args.onion_seeds_file).expanduser() if getattr(args, "onion_seeds_file", None) else None,
+        local_node_rpc_url=args.local_node_rpc_url,
+        offline=args.offline,
+        budget_s=fast_budget,
+        timeout=min(0.85, fast_budget * 0.55),
     )
     if args.json:
-        print(json.dumps(res, indent=2))
+        print(json.dumps(rep, indent=2))
     else:
-        status = "PASS" if res["ok"] else "FAIL"
-        print(f"[qwencoin doctor] {status} ({res['elapsed_ms']}ms) url={res['base_url']}")
-        for k, v in res["checks"].items():
-            print(f"  - {k}: ok={v.get('ok')} { {kk: vv for kk, vv in v.items() if kk not in ('ok', 'body')} }")
-            if isinstance(v, dict) and v.get("in_weights") is False and v.get("install_hint"):
-                print(f"    Tip: {v['install_hint']}")
-        if res["errors"]:
-            print("Errors: " + "; ".join(res["errors"]))
-    return 0 if res["ok"] else 1
+        print(format_fast_doctor(rep))
+    return 0 if rep["ok"] else 1
 
 
 def _cmd_bridge(args: argparse.Namespace) -> int:
@@ -191,9 +260,19 @@ def _cmd_rails(args: argparse.Namespace) -> int:
     return 2
 
 
+def _cmd_share(args: argparse.Namespace) -> int:
+    from .bridge import _cmd_join as _bridge_cmd_join
+
+    return int(_bridge_cmd_join(args))
+
+
 def _cmd_worker(args: argparse.Namespace) -> int:
+    from .bridge import validate_payout_address as _bridge_validate_payout
+    from tools.hosted_gateway import worker_auth as _wa
     from tools.hosted_gateway.worker_auth import derive_pubkey_hex, generate_seckey_hex
     from tools.hosted_gateway.worker_pool import OutboundWorkerClient, WorkerPool
+
+    validate_payout_address = getattr(_wa, "validate_payout_address", _bridge_validate_payout)
 
     if args.keygen:
         key_path = Path(args.bip340_key_file).expanduser() if args.bip340_key_file else (Path.home() / ".config" / "qwencoin" / "worker.key")
@@ -238,6 +317,11 @@ def _cmd_worker(args: argparse.Namespace) -> int:
         bip340_sec = os.environ.get(str(args.bip340_key_env), "").strip() or None
 
     upstream = str(args.upstream).rstrip("/")
+    payout_raw = str(getattr(args, "payout", "") or "").strip()
+    ok_p, norm_payout, _p_rail = validate_payout_address(payout_raw)
+    if not ok_p:
+        print(f"Invalid --payout address: {payout_raw!r}", file=sys.stderr)
+        return 2
     pool_helper = WorkerPool()
 
     def _infer_fn(job_msg: dict) -> object:
@@ -248,6 +332,7 @@ def _cmd_worker(args: argparse.Namespace) -> int:
             max_tokens=int(job_msg.get("max_tokens") or 512),
             temperature=job_msg.get("temperature"),
             tools=job_msg.get("tools"),
+            tool_choice=job_msg.get("tool_choice"),
             timeout=float(args.timeout),
         )
 
@@ -259,6 +344,7 @@ def _cmd_worker(args: argparse.Namespace) -> int:
         max_concurrent=max(1, int(args.max_concurrent)),
         auth_token=auth_token,
         bip340_seckey_hex=bip340_sec,
+        payout_address=norm_payout,
     )
 
     def _handle_sig(_signum: int, _frame: object) -> None:
@@ -309,16 +395,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
-    p_doc = sub.add_parser("doctor", help="10-second self-test against local /v1 runner or preflight node doctor")
+    p_join = sub.add_parser(
+        "join",
+        help="One-command NAT-resilient activation: auto-size model, preflight doctor, /v1/peers bootstrap, local inference + gateway bridge + node heartbeat",
+    )
+    p_join.add_argument("repo", nargs="?", default=None, help="Optional HF repo_id (auto-sized for host if omitted)")
+    p_join.add_argument("--host", default="127.0.0.1")
+    p_join.add_argument("--port", type=int, default=8089)
+    p_join.add_argument("--internal-llama-port", type=int, default=18090)
+    p_join.add_argument("--upstream-url", default=None, help="Attach to an already running local OpenAI/llama-server URL")
+    p_join.add_argument("--llama-bin", default=None, help="Explicit path to llama-server binary")
+    p_join.add_argument("--model-path", default=None, help="Local GGUF file path instead of -hf pull")
+    p_join.add_argument("--aichat-url", default="https://aichat.fyi", help="Hosted gateway base URL for /v1/peers and health")
+    p_join.add_argument("--gateway", default="", help="Override outbound worker WebSocket URL (derived from --aichat-url if omitted)")
+    p_join.add_argument("--local-node-rpc-url", default="http://127.0.0.1:8732", help="Local qwencoind JSON-RPC URL for node heartbeat")
+    p_join.add_argument("--worker-id", default="", help="Worker identifier advertised to gateway")
+    p_join.add_argument("--max-concurrent", type=int, default=2)
+    p_join.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN")
+    p_join.add_argument("--bip340-key-file", default="", help="Path to 0600 BIP-340 worker secret key")
+    p_join.add_argument("--state-dir", default="", help="Directory for peer configs, worker key, and runner DB")
+    p_join.add_argument("--seeds-file", default=None, help="Optional custom SEEDS file path")
+    p_join.add_argument("--onion-seeds-file", default=None, help="Optional custom ONION_SEEDS file path")
+    p_join.add_argument("--leanify", action="store_true", help="Opt in to 2.34 GiB Leanify/1 warrant shard")
+    p_join.add_argument("--force", action="store_true", help="Proceed despite preflight RAM/disk warnings")
+    p_join.add_argument("--offline", action="store_true", help="Skip remote gateway and /v1/peers network calls")
+    p_join.add_argument("--no-gateway", action="store_true", help="Run local inference + peer bootstrap without outbound WS bridge")
+    p_join.add_argument("--dry-run", action="store_true", help="Print resolved join plan and preflight checks without starting servers")
+    p_join.add_argument("--ephemeral-key", action="store_true", help="Use ephemeral in-memory signing and worker keys")
+    p_join.add_argument("--heartbeat-interval", type=float, default=15.0)
+    p_join.add_argument("--timeout", type=float, default=1.6)
+    p_join.add_argument("--json", action="store_true")
+    p_join.set_defaults(func=_cmd_join)
+
+    p_doc = sub.add_parser("doctor", help="Fast (<2s) binary/model/seed/gateway diagnostic with fix commands (or --live-probe / --node-preflight)")
     p_doc.add_argument("repo", nargs="?", default=None)
-    p_doc.add_argument("--url", default="http://127.0.0.1:8089")
+    p_doc.add_argument("--url", default=None, help="Live local runner URL (triggers 10s live inference probe)")
+    p_doc.add_argument("--live-probe", action="store_true", help="Run live HTTP/chat/circuit self-test against local /v1 runner")
     p_doc.add_argument("--upstream-url", default=None)
     p_doc.add_argument("--leanify", action="store_true")
     p_doc.add_argument("--node-preflight", action="store_true", help="Run full HF cache, local backend, seed, and chain preflight doctor")
     p_doc.add_argument("--aichat-url", default="https://aichat.fyi")
+    p_doc.add_argument("--local-node-rpc-url", default="http://127.0.0.1:8732")
+    p_doc.add_argument("--seeds-file", default=None)
+    p_doc.add_argument("--onion-seeds-file", default=None)
     p_doc.add_argument("--confirm-seconds", type=float, default=15.0)
     p_doc.add_argument("--offline", action="store_true")
-    p_doc.add_argument("--timeout", type=float, default=10.0)
+    p_doc.add_argument("--timeout", type=float, default=None)
     p_doc.add_argument("--json", action="store_true")
     p_doc.set_defaults(func=_cmd_doctor)
 
@@ -368,11 +490,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_wrk.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN", help="Env var holding optional bearer token")
     p_wrk.add_argument("--bip340-key-env", default="QWEN_WORKER_SECKEY", help="Env var holding 64-hex BIP-340 worker secret key")
     p_wrk.add_argument("--bip340-key-file", default="", help="Path to 0600 file holding 64-hex BIP-340 worker secret key")
+    p_wrk.add_argument("--payout", default="", help="Optional payout address (Elysium 0x..., BTC bc1.../1.../3..., or 64-hex pubkey)")
     p_wrk.add_argument("--keygen", action="store_true", help="Generate a 0600 BIP-340 worker keypair and print ONLY the public key")
     p_wrk.add_argument("--json", action="store_true")
     p_wrk.add_argument("--timeout", type=float, default=180.0)
     p_wrk.add_argument("--once", action="store_true", help="Run a single connection lifecycle then exit")
     p_wrk.set_defaults(func=_cmd_worker)
+
+    from .bridge import add_share_arguments
+
+    p_sh = sub.add_parser(
+        "share",
+        help="1-command path to share local GPU compute on aichat.fyi with signed BIP-340 earnings, health probing & reconnect backoff",
+    )
+    add_share_arguments(p_sh, default_community=True)
+    p_sh.set_defaults(func=_cmd_share)
 
     return p
 

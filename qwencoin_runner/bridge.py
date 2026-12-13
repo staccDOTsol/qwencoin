@@ -26,8 +26,10 @@ import hashlib
 import http.client
 import json
 import os
+import queue
 import re
 import secrets
+import select
 import signal
 import socket
 import ssl
@@ -69,6 +71,10 @@ _STACCS_MODEL_HINT_RE = re.compile(
     r"(staccs|qwencoin|qwork|lecore|inkling-2-mini|leanify|qwen4-35b-a3b|deepseek-v4\.1-flash)",
     re.IGNORECASE,
 )
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_EVM_ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_BTC_BECH32_RE = re.compile(r"^(?:bc1|tb1)[ac-hj-np-z02-9]{11,87}$")
+_BTC_BASE58_RE = re.compile(r"^[13][1-9A-HJ-NP-Za-km-z]{25,34}$")
 
 
 def _sha256(data: bytes) -> bytes:
@@ -185,6 +191,57 @@ def schnorr_verify(pub32: bytes, sig64: bytes, msg32: bytes) -> bool:
 
 def worker_auth_digest(path: str, ts: int | str, nonce: str) -> bytes:
     return _sha256(f"qwg-worker-auth-v1:{path}:{ts}:{nonce}".encode("utf-8"))
+
+
+def validate_payout_address(address: str | None) -> tuple[bool, str, str]:
+    """Validate optional non-PII payout address (Elysium 0x, BTC bech32/base58, or 64-hex BIP-340 pubkey)."""
+    raw = str(address or "").strip()
+    if not raw:
+        return True, "", "none"
+    if len(raw) > 128 or any(ch.isspace() for ch in raw):
+        return False, "", "invalid"
+    if _EVM_ADDR_RE.fullmatch(raw):
+        return True, raw, "elysium"
+    low = raw.lower()
+    if _BTC_BECH32_RE.fullmatch(low):
+        return True, low, "btc_bech32"
+    if _BTC_BASE58_RE.fullmatch(raw):
+        return True, raw, "btc_legacy"
+    if _HEX64_RE.fullmatch(low):
+        return True, low, "bip340_pubkey"
+    return False, "", "invalid"
+
+
+def worker_hello_digest(worker_id: str, pubkey_hex: str, payout_address: str, ts: int | str) -> bytes:
+    return _sha256(
+        f"qwg-worker-hello-v1:{worker_id}:{pubkey_hex.strip().lower()}:{payout_address.strip()}:{ts}".encode("utf-8")
+    )
+
+
+def sign_worker_hello(
+    seckey_hex: str,
+    *,
+    worker_id: str,
+    payout_address: str = "",
+    ts: int | None = None,
+) -> dict[str, Any]:
+    """Sign worker registration hello metadata binding worker_id + payout_address to BIP-340 pubkey."""
+    sec = bytes.fromhex(seckey_hex.strip())
+    _, px = _even_priv(sec)
+    pub_hex = px.hex()
+    ok_p, norm_payout, payout_rail = validate_payout_address(payout_address)
+    if not ok_p:
+        raise ValueError(f"invalid_payout_address:{payout_address}")
+    eff_ts = int(time.time()) if ts is None else int(ts)
+    digest = worker_hello_digest(worker_id, pub_hex, norm_payout, eff_ts)
+    sig = schnorr_sign(sec, digest)
+    return {
+        "pubkey": pub_hex,
+        "payout_address": norm_payout,
+        "payout_rail": payout_rail,
+        "hello_ts": eff_ts,
+        "hello_sig": sig.hex(),
+    }
 
 
 def build_bip340_worker_headers(
@@ -904,6 +961,85 @@ def probe_local_endpoints(
     }
 
 
+def probe_upstream_health(upstream_url: str, *, timeout: float = 2.0) -> dict[str, Any]:
+    """Probe a local llama-server / Ollama / LM Studio endpoint for live readiness.
+
+    Checks `/health` first (llama-server native status; distinguishes 503 'Loading model'
+    from 200 'ok'), then `/v1/models` to verify OpenAI readiness and list loaded models.
+    """
+    base = str(upstream_url or "").strip().rstrip("/")
+    if not base:
+        return {
+            "ok": False,
+            "ready": False,
+            "url": "",
+            "http_status": 0,
+            "status": "missing_upstream",
+            "models": [],
+            "latency_ms": 0.0,
+            "error": "missing_upstream_url",
+        }
+    t0 = time.monotonic()
+    h_code, h_body = _http_get_json(f"{base}/health", timeout=timeout)
+    health_ok = False
+    health_status = "unknown"
+    health_err = ""
+    if h_code == 200:
+        health_ok = True
+        if isinstance(h_body, dict):
+            st = str(h_body.get("status") or ("ok" if h_body.get("ok", True) else "error")).lower()
+            health_status = st
+            if st not in ("ok", "ready", "healthy", "true"):
+                health_ok = False
+                health_err = f"unhealthy_status:{st}"
+        else:
+            health_status = "ok"
+    elif h_code == 503:
+        health_status = "loading"
+        if isinstance(h_body, dict):
+            health_err = str(h_body.get("error") or "loading_model")
+        else:
+            health_err = "service_unavailable"
+    elif h_code > 0:
+        health_status = f"http_{h_code}"
+
+    # Always check /v1/models (works on llama-server, Ollama, LM Studio, qwencoin-runner)
+    m_path = f"{base}/models" if base.endswith("/v1") else f"{base}/v1/models"
+    m_code, m_body = _http_get_json(m_path, timeout=timeout)
+    models: list[str] = []
+    if m_code == 200 and isinstance(m_body, dict):
+        models = [
+            str(m.get("id"))
+            for m in (m_body.get("data") or [])
+            if isinstance(m, dict) and m.get("id")
+        ]
+
+    # If /health explicitly returned 503 (e.g. llama-server still loading weights), treat as not ready!
+    if h_code == 503:
+        ready = False
+    else:
+        ready = bool(health_ok or m_code == 200)
+
+    latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
+    eff_code = h_code if h_code in (200, 503) else (m_code or h_code)
+    err = "" if ready else (
+        health_err
+        or (str(m_body.get("error")) if isinstance(m_body, dict) and m_body.get("error") else "")
+        or (str(h_body.get("error")) if isinstance(h_body, dict) and h_body.get("error") else "")
+        or f"probe_failed_http_{eff_code}"
+    )
+    return {
+        "ok": ready,
+        "ready": ready,
+        "url": base,
+        "http_status": eff_code,
+        "status": "ok" if ready else health_status,
+        "models": models,
+        "latency_ms": latency_ms,
+        "error": err,
+    }
+
+
 def probe_gateway_health(gateway_ws_or_http: str = DEFAULT_GATEWAY_HTTP, *, timeout: float = 5.0) -> dict[str, Any]:
     """Query `/health` on an `aichat.fyi`-compatible gateway to inspect pool & worker_auth."""
     parsed = urllib.parse.urlparse(gateway_ws_or_http)
@@ -1047,6 +1183,8 @@ class BridgeWorkerClient:
         max_concurrent: int = 1,
         bip340_seckey_hex: str | None = None,
         bearer_token: str | None = None,
+        payout_address: str = "",
+        community: bool = False,
         infer_fn: Callable[[dict[str, Any]], Iterator[dict[str, Any]]] | None = None,
         timeout: float = 120.0,
     ) -> None:
@@ -1057,10 +1195,20 @@ class BridgeWorkerClient:
         self.max_concurrent = max(1, int(max_concurrent))
         self._bip340_seckey_hex = (bip340_seckey_hex or "").strip() or None
         self._bearer_token = (bearer_token or "").strip() or None
+        ok_p, norm_payout, payout_rail = validate_payout_address(payout_address)
+        if not ok_p:
+            raise ValueError(f"invalid_payout_address:{payout_address}")
+        self.payout_address = norm_payout
+        self.payout_rail = payout_rail
+        self.community = bool(community)
         self.timeout = float(timeout)
         self._infer_fn = infer_fn or self._default_infer
         self._stop = threading.Event()
+        self._ws: WSConnection | None = None
         self.jobs_completed = 0
+        self.cancelled_jobs: set[str] = set()
+        self.reconnect_attempts = 0
+        self.health_probe_failures = 0
         self.last_registered: dict[str, Any] | None = None
 
     def _default_infer(self, job: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -1076,6 +1224,8 @@ class BridgeWorkerClient:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._ws is not None:
+            self._ws.close()
 
     def build_connect_headers(self) -> dict[str, str]:
         parsed = urllib.parse.urlparse(self.gateway_ws_url)
@@ -1087,37 +1237,115 @@ class BridgeWorkerClient:
             headers["Authorization"] = f"Bearer {self._bearer_token}"
         return headers
 
+    def build_register_payload(self) -> dict[str, Any]:
+        meta: dict[str, Any] = {
+            "client": "qwencoin-bridge/1.0",
+            "zero_redownload": True,
+            "community": self.community,
+        }
+        payload: dict[str, Any] = {
+            "type": "register",
+            "worker_id": self.worker_id,
+            "models": self.models,
+            "max_concurrent": self.max_concurrent,
+            "meta": meta,
+        }
+        if self.payout_address:
+            payload["payout_address"] = self.payout_address
+            meta["payout_address"] = self.payout_address
+            meta["payout_rail"] = self.payout_rail
+        if self._bip340_seckey_hex:
+            hello = sign_worker_hello(
+                self._bip340_seckey_hex,
+                worker_id=self.worker_id,
+                payout_address=self.payout_address,
+            )
+            payload.update(hello)
+            meta.update(hello)
+        return payload
+
     def run_session(self, *, max_jobs: int | None = None, ping_interval_s: float = 25.0) -> dict[str, Any]:
-        """Connect once, register, process jobs until closed or max_jobs reached."""
+        """Connect once, register with signed hello, and process/cancel jobs until closed or max_jobs reached."""
         headers = self.build_connect_headers()
         ws = connect_websocket(self.gateway_ws_url, headers=headers, timeout=10.0)
+        self._ws = ws
+        out_q: queue.Queue[dict[str, Any]] = queue.Queue()
+        active_cancels: dict[str, threading.Event] = {}
+        cancels_lock = threading.Lock()
+        session_jobs = 0
         try:
-            ws.send_json(
-                {
-                    "type": "register",
-                    "worker_id": self.worker_id,
-                    "models": self.models,
-                    "max_concurrent": self.max_concurrent,
-                    "meta": {
-                        "client": "qwencoin-bridge/1.0",
-                        "zero_redownload": True,
-                        "upstream_url": self.upstream_url,
-                    },
-                }
-            )
+            ws.send_json(self.build_register_payload())
             ack = ws.recv_json()
             if not isinstance(ack, dict) or ack.get("type") != "registered":
                 return {"ok": False, "error": f"unexpected_ack: {ack}"}
             self.last_registered = ack
-            ws.sock.settimeout(ping_interval_s)
+            ws.sock.settimeout(max(5.0, float(ping_interval_s) * 2.5))
+            last_ping = time.monotonic()
+
+            def _run_job(job_msg: dict[str, Any], jid: str, cancel_ev: threading.Event) -> None:
+                gen = None
+                completed = False
+                try:
+                    gen = self._infer_fn(job_msg)
+                    for ev in gen:
+                        if cancel_ev.is_set() or self._stop.is_set():
+                            break
+                        out_ev = dict(ev)
+                        out_ev["job_id"] = jid
+                        out_q.put(out_ev)
+                        if str(ev.get("type") or "") == "done":
+                            completed = True
+                except Exception as exc:  # noqa: BLE001
+                    if not cancel_ev.is_set():
+                        out_q.put({"type": "error", "job_id": jid, "error": f"{type(exc).__name__}: {exc}"})
+                finally:
+                    close_fn = getattr(gen, "close", None)
+                    if callable(close_fn):
+                        try:
+                            close_fn()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    with cancels_lock:
+                        active_cancels.pop(jid, None)
+                    if completed and not cancel_ev.is_set():
+                        out_q.put({"type": "_job_done", "job_id": jid})
 
             while not self._stop.is_set():
-                if max_jobs is not None and self.jobs_completed >= max_jobs:
+                # 1. Drain outbound frames queued by worker threads
+                while True:
+                    try:
+                        item = out_q.get_nowait()
+                    except queue.Empty:
+                        break
+                    if item.get("type") == "_job_done":
+                        self.jobs_completed += 1
+                        session_jobs += 1
+                        continue
+                    item_jid = str(item.get("job_id") or "")
+                    if item_jid and item_jid in self.cancelled_jobs:
+                        continue
+                    ws.send_json(item)
+
+                if max_jobs is not None and session_jobs >= max_jobs:
                     break
+
+                now = time.monotonic()
+                if now - last_ping >= ping_interval_s:
+                    ws.send_json({"type": "ping", "ts": int(time.time())})
+                    last_ping = now
+
+                pending_fn = getattr(ws.sock, "pending", None)
+                has_buffered = bool(callable(pending_fn) and pending_fn() > 0)
+                if not has_buffered:
+                    rdy, _, _ = select.select([ws.sock], [], [], 0.05)
+                    if not rdy:
+                        continue
+
                 try:
                     msg = ws.recv_json()
                 except socket.timeout:
                     ws.send_json({"type": "ping", "ts": int(time.time())})
+                    last_ping = time.monotonic()
                     continue
                 if not isinstance(msg, dict):
                     continue
@@ -1127,23 +1355,136 @@ class BridgeWorkerClient:
                     continue
                 if mtype == "pong":
                     continue
+                if mtype == "cancel":
+                    cjid = str(msg.get("job_id") or "")
+                    if cjid:
+                        self.cancelled_jobs.add(cjid)
+                        with cancels_lock:
+                            ev_c = active_cancels.get(cjid)
+                        if ev_c is not None:
+                            ev_c.set()
+                    continue
                 if mtype == "infer":
                     job_id = str(msg.get("job_id") or "")
-                    for ev in self._infer_fn(msg):
-                        out_ev = dict(ev)
-                        out_ev["job_id"] = job_id
-                        ws.send_json(out_ev)
-                    self.jobs_completed += 1
-                    if max_jobs is not None and self.jobs_completed >= max_jobs:
-                        break
+                    cancel_ev = threading.Event()
+                    with cancels_lock:
+                        active_cancels[job_id] = cancel_ev
+                    threading.Thread(target=_run_job, args=(msg, job_id, cancel_ev), daemon=True).start()
+
             return {
                 "ok": True,
                 "worker_id": self.worker_id,
                 "registered": ack,
                 "jobs_completed": self.jobs_completed,
+                "cancelled_jobs": len(self.cancelled_jobs),
             }
         finally:
+            with cancels_lock:
+                for ev_c in active_cancels.values():
+                    ev_c.set()
             ws.close()
+            self._ws = None
+
+    def serve_forever(
+        self,
+        *,
+        reconnect_delay: float = 2.0,
+        max_delay: float = 30.0,
+        max_sessions: int | None = None,
+        max_jobs_per_session: int | None = None,
+        probe_upstream: bool = True,
+        health_timeout: float = 2.0,
+        retry_on_auth_error: bool = False,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
+        """Maintain persistent outbound worker session with local llama-server health probing and exponential backoff."""
+        base_delay = max(0.05, float(reconnect_delay))
+        cap_delay = max(base_delay, float(max_delay))
+        delay = base_delay
+        sessions = 0
+        last_error = ""
+        last_status = 0
+
+        def _emit(ev: dict[str, Any]) -> None:
+            if on_event is not None:
+                try:
+                    on_event(ev)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        while not self._stop.is_set():
+            if max_sessions is not None and sessions >= max_sessions:
+                break
+
+            if probe_upstream:
+                hp = probe_upstream_health(self.upstream_url, timeout=health_timeout)
+                if not hp["ok"]:
+                    self.health_probe_failures += 1
+                    last_error = str(hp.get("error") or "upstream_unhealthy")
+                    _emit({"event": "health_probe_failed", "probe": hp, "backoff_s": round(delay, 2)})
+                    sys.stderr.write(
+                        f"[qwencoin-share] local backend {self.upstream_url} not ready ({last_error}); "
+                        f"retrying in {delay:.1f}s\n"
+                    )
+                    sys.stderr.flush()
+                    if self._stop.wait(delay):
+                        break
+                    delay = min(cap_delay, delay * 1.5)
+                    continue
+                _emit({"event": "health_probe_ok", "probe": hp})
+
+            sessions += 1
+            self.reconnect_attempts = sessions
+            session_start = time.monotonic()
+            try:
+                res = self.run_session(max_jobs=max_jobs_per_session)
+                _emit({"event": "session_ended", "result": res, "session": sessions})
+                if res.get("ok") and max_jobs_per_session is not None:
+                    return {
+                        "ok": True,
+                        "worker_id": self.worker_id,
+                        "sessions": sessions,
+                        "jobs_completed": self.jobs_completed,
+                        "health_probe_failures": self.health_probe_failures,
+                        "registered": res.get("registered"),
+                    }
+                if (time.monotonic() - session_start) >= 5.0:
+                    delay = base_delay
+            except WebSocketHandshakeError as exc:
+                last_status = exc.status_code
+                last_error = exc.body or exc.status_line
+                _emit({"event": "handshake_error", "status_code": exc.status_code, "detail": last_error, "backoff_s": round(delay, 2)})
+                if exc.status_code in (401, 403) and not retry_on_auth_error:
+                    raise
+                sys.stderr.write(
+                    f"[qwencoin-share] gateway handshake HTTP {exc.status_code}; reconnecting in {delay:.1f}s\n"
+                )
+                sys.stderr.flush()
+            except (WebSocketClosed, OSError, RuntimeError) as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
+                _emit({"event": "disconnected", "error": last_error, "backoff_s": round(delay, 2)})
+                if self._stop.is_set():
+                    break
+                sys.stderr.write(
+                    f"[qwencoin-share] connection dropped ({last_error}); reconnecting in {delay:.1f}s\n"
+                )
+                sys.stderr.flush()
+
+            if max_sessions is not None and sessions >= max_sessions:
+                break
+            if self._stop.wait(delay):
+                break
+            delay = min(cap_delay, delay * 1.5)
+
+        return {
+            "ok": not last_error or self.jobs_completed > 0,
+            "worker_id": self.worker_id,
+            "sessions": sessions,
+            "jobs_completed": self.jobs_completed,
+            "health_probe_failures": self.health_probe_failures,
+            "last_error": last_error,
+            "last_http_status": last_status,
+        }
 
 
 # ===========================================================================
@@ -1301,9 +1642,18 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 
 
 def _cmd_join(args: argparse.Namespace) -> int:
-    home = Path(args.home) if args.home else None
+    home = Path(args.home) if getattr(args, "home", None) else None
     upstream = args.upstream
     models = [m.strip() for m in (args.models or "").split(",") if m.strip()]
+    payout_raw = str(getattr(args, "payout", "") or "").strip()
+    ok_p, norm_payout, payout_rail = validate_payout_address(payout_raw)
+    if not ok_p:
+        print(
+            f"[qwencoin-bridge] ERROR: Invalid --payout address {payout_raw!r}. "
+            "Expected Elysium 0x... (40 hex), Bitcoin bc1.../1.../3..., or 64-hex BIP-340 pubkey.",
+            file=sys.stderr,
+        )
+        return 2
 
     if not upstream or not models:
         plan = build_attachment_plan(
@@ -1322,17 +1672,37 @@ def _cmd_join(args: argparse.Namespace) -> int:
     key_meta = ensure_worker_keyfile(kp)
     sec_hex = kp.read_text(encoding="utf-8").strip()
     bearer = os.environ.get(args.auth_token_env, "").strip() or None
+    community = bool(getattr(args, "community", False))
+    probe_upstream = not bool(getattr(args, "skip_health_probe", False))
+    no_reconnect = bool(getattr(args, "no_reconnect", False))
+    reconnect_delay = float(getattr(args, "reconnect_delay", 2.0) or 2.0)
+    max_reconnect_delay = float(getattr(args, "max_reconnect_delay", 30.0) or 30.0)
+
+    parsed_gw = urllib.parse.urlparse(args.gateway)
+    lb_scheme = "https" if parsed_gw.scheme in ("wss", "https") else "http"
+    leaderboard_url = f"{lb_scheme}://{parsed_gw.netloc or 'aichat.fyi'}/v1/workers/leaderboard"
 
     if args.dry_run:
+        health = probe_upstream_health(upstream, timeout=1.5) if (upstream and probe_upstream) else None
         out = {
             "ok": True,
             "dry_run": True,
             "gateway": args.gateway,
+            "leaderboard_url": leaderboard_url,
             "upstream": upstream,
+            "upstream_health": health,
             "models": models,
             "worker_id": args.worker_id or f"bridge-{socket.gethostname()}",
             "pubkey": key_meta["pubkey"],
-            "auth_mode": "bip340+bearer" if bearer else "bip340",
+            "payout_address": norm_payout,
+            "payout_rail": payout_rail,
+            "community": community,
+            "reconnect_backoff": {
+                "enabled": not (args.once or no_reconnect),
+                "initial_delay_s": reconnect_delay,
+                "max_delay_s": max_reconnect_delay,
+            },
+            "auth_mode": "bip340+bearer" if bearer else ("community_bip340" if community else "bip340"),
         }
         print(json.dumps(out, indent=2))
         return 0
@@ -1353,6 +1723,8 @@ def _cmd_join(args: argparse.Namespace) -> int:
         max_concurrent=args.max_concurrent,
         bip340_seckey_hex=sec_hex,
         bearer_token=bearer,
+        payout_address=norm_payout,
+        community=community,
         timeout=args.timeout,
     )
 
@@ -1362,8 +1734,40 @@ def _cmd_join(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGINT, _sig)
     signal.signal(signal.SIGTERM, _sig)
 
+    if not args.json:
+        payout_bit = f" payout={norm_payout}({payout_rail})" if norm_payout else ""
+        print(
+            f"[qwencoin-share] pubkey={key_meta['pubkey']} gateway={args.gateway} "
+            f"upstream={upstream} models={','.join(client.models)}{payout_bit}",
+            flush=True,
+        )
+        print(f"[qwencoin-share] leaderboard: {leaderboard_url}", flush=True)
+
     try:
-        res = client.run_session(max_jobs=1 if args.once else None)
+        if args.once or no_reconnect:
+            if probe_upstream:
+                hp = probe_upstream_health(upstream, timeout=2.0)
+                if not hp["ok"]:
+                    err_obj = {
+                        "ok": False,
+                        "reason": "upstream_unhealthy",
+                        "upstream_health": hp,
+                    }
+                    if args.json:
+                        print(json.dumps(err_obj, indent=2))
+                    else:
+                        print(
+                            f"[qwencoin-bridge] ERROR: local backend {upstream} failed health probe ({hp.get('error')})",
+                            file=sys.stderr,
+                        )
+                    return 2
+            res = client.run_session(max_jobs=1 if args.once else None)
+        else:
+            res = client.serve_forever(
+                reconnect_delay=reconnect_delay,
+                max_delay=max_reconnect_delay,
+                probe_upstream=probe_upstream,
+            )
         if args.json:
             print(json.dumps(res, indent=2))
         else:
@@ -1381,12 +1785,13 @@ def _cmd_join(args: argparse.Namespace) -> int:
             "http_status": exc.status_code,
             "detail": exc.body or exc.status_line,
             "pubkey": key_meta["pubkey"],
+            "payout_address": norm_payout,
             "worker_id": client.worker_id,
             "models": client.models,
             "next_step": (
                 "Gateway rejected worker handshake (fail-closed BIP-340 allowlist). "
-                "Submit your public key above for allowlist admission, or run local circuit proxy mode: "
-                f"python3 gguf_circuit_proxy.py --upstream {upstream}"
+                "Submit your public key above for allowlist admission, ask the operator to enable QWEN_COMMUNITY_WORKERS=1, "
+                f"or run local circuit proxy mode: python3 gguf_circuit_proxy.py --upstream {upstream}"
             ),
         }
         if args.json:
@@ -1396,6 +1801,38 @@ def _cmd_join(args: argparse.Namespace) -> int:
             print(f"[qwencoin-bridge] worker pubkey: {enrollment['pubkey']}", file=sys.stderr)
             print(f"[qwencoin-bridge] next step: {enrollment['next_step']}", file=sys.stderr)
         return 3
+
+
+def add_share_arguments(parser: argparse.ArgumentParser, *, default_community: bool = False) -> None:
+    """Attach canonical GPU-sharing / community self-enroll arguments to a CLI subparser."""
+    parser.add_argument("--home", default=None)
+    parser.add_argument("--gateway", default=DEFAULT_GATEWAY_WS)
+    parser.add_argument("--upstream", default=None, help="Local llama-server / Ollama / LM Studio base URL")
+    parser.add_argument("--models", default=None, help="Comma-separated model IDs")
+    parser.add_argument("--worker-id", default=None)
+    parser.add_argument("--max-concurrent", type=int, default=2 if default_community else 1)
+    parser.add_argument("--key-file", default=None)
+    parser.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN")
+    parser.add_argument(
+        "--payout",
+        default="",
+        help="Optional non-PII payout address (Elysium 0x..., BTC bc1.../1.../3..., or 64-hex BIP-340 pubkey)",
+    )
+    if default_community:
+        parser.add_argument("--community", action="store_true", default=True, help="Self-enroll via BIP-340 community lane (default on share)")
+    else:
+        parser.add_argument("--community", action="store_true", help="Self-enroll via BIP-340 community lane with signed hello metadata")
+    parser.add_argument("--reconnect-delay", type=float, default=2.0, help="Initial reconnect backoff delay in seconds")
+    parser.add_argument("--max-reconnect-delay", type=float, default=30.0, help="Maximum reconnect backoff delay in seconds")
+    parser.add_argument("--no-reconnect", action="store_true", help="Exit after a single session instead of auto-reconnecting")
+    parser.add_argument("--skip-health-probe", action="store_true", help="Skip local llama-server /health readiness probe")
+    parser.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    parser.add_argument("--lmstudio-url", default="http://127.0.0.1:1234")
+    parser.add_argument("--llama-url", default="http://127.0.0.1:8080")
+    parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--once", action="store_true", help="Exit after completing 1 inference job")
+    parser.add_argument("--json", action="store_true")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1439,22 +1876,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_plan.set_defaults(func=_cmd_plan)
 
     p_join = sub.add_parser("join", help="Attach a local endpoint to an aichat.fyi-compatible WS compute gateway")
-    p_join.add_argument("--home", default=None)
-    p_join.add_argument("--gateway", default=DEFAULT_GATEWAY_WS)
-    p_join.add_argument("--upstream", default=None)
-    p_join.add_argument("--models", default=None, help="Comma-separated model IDs")
-    p_join.add_argument("--worker-id", default=None)
-    p_join.add_argument("--max-concurrent", type=int, default=1)
-    p_join.add_argument("--key-file", default=None)
-    p_join.add_argument("--auth-token-env", default="QWEN_WORKER_TOKEN")
-    p_join.add_argument("--ollama-url", default="http://127.0.0.1:11434")
-    p_join.add_argument("--lmstudio-url", default="http://127.0.0.1:1234")
-    p_join.add_argument("--llama-url", default="http://127.0.0.1:8080")
-    p_join.add_argument("--timeout", type=float, default=120.0)
-    p_join.add_argument("--dry-run", action="store_true")
-    p_join.add_argument("--once", action="store_true", help="Exit after completing 1 inference job")
-    p_join.add_argument("--json", action="store_true")
+    add_share_arguments(p_join, default_community=False)
     p_join.set_defaults(func=_cmd_join)
+
+    p_share = sub.add_parser("share", help="1-command community GPU sharing with BIP-340 signed payout hello, health probing & reconnect backoff")
+    add_share_arguments(p_share, default_community=True)
+    p_share.set_defaults(func=_cmd_join)
 
     return p
 

@@ -3,6 +3,7 @@
 # GGUF circuit proxy, seed resilience auditor, and preflight Node Doctor.
 #
 # Usage:
+#   curl -fsSL https://aichat.fyi/run.sh | sh -s -- --join
 #   curl -fsSL https://aichat.fyi/run.sh | sh
 #   curl -fsSL https://aichat.fyi/run.sh | sh -s -- --reuse-local-gguf
 #   curl -fsSL https://aichat.fyi/run.sh | sh -s -- --doctor
@@ -91,16 +92,21 @@ case "${FIRST_ARG}" in
 Usage: curl -fsSL https://aichat.fyi/run.sh | sh -s -- [MODE] [ARGS...]
 
 Modes:
+  --join                 One-command NAT-resilient join: auto-size model, doctor, /v1/peers bootstrap, local API + WS bridge
   --reuse-local-gguf     Scan local HF/LM Studio/Ollama caches and build 0-GiB redownload plan
   --join-worker          Attach running local Ollama/LM Studio/llama-server as a BIP-340 WS worker
   --doctor               Run preflight Node Doctor, multi-seed audit, and 15s live confirmation readout
   --proxy                Start local OpenAI-compatible GGUF circuit proxy on 127.0.0.1:8787
   --seed-audit           Audit live clearnet/Tor/HF Qwencoin seeds and emit behind-NAT peer config
-  bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run
+  join|bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run
                          Pass directly to the canonical qwencoin CLI
   <hf_repo_id>           Launch supervised local runner for the given staccs/* Hugging Face repo
 EOF
     exit 0
+    ;;
+  --join)
+    shift
+    exec_qwencoin join "$@"
     ;;
   --reuse-local-gguf)
     shift
@@ -122,7 +128,7 @@ EOF
     shift
     exec_qwencoin seed-audit "$@"
     ;;
-  bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run)
+  join|bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run)
     exec_qwencoin "$@"
     ;;
   "")

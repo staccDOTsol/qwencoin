@@ -43,6 +43,11 @@ from .billing import (
 )
 from .canary import CanaryConfig
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
+from .peer_gossip import (
+    DEFAULT_PEER_TTL_S,
+    DEFAULT_PROBE_INTERVAL_S,
+    PeerGossipRegistry,
+)
 from .web_pages import (
     DEFAULT_HYPE_CA,
     DEFAULT_HYPE_MARKET_URL,
@@ -53,7 +58,7 @@ from .web_pages import (
     render_run_sh,
     resolve_hype_link,
 )
-from .worker_auth import WorkerBip340Verifier, extract_worker_pubkey, load_worker_pubkeys
+from .worker_auth import QWENCOIN_GENESIS_HASH, WorkerBip340Verifier, extract_worker_pubkey, load_worker_pubkeys
 from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
@@ -101,6 +106,14 @@ class HostedGatewayApp:
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
         peers_provider: Callable[[], dict[str, Any]] | None = None,
+        peer_registry: PeerGossipRegistry | None = None,
+        peer_probe_fn: Callable[[str, str, float], dict[str, Any]] | None = None,
+        peer_ttl_s: float = DEFAULT_PEER_TTL_S,
+        peer_probe_interval_s: float = DEFAULT_PROBE_INTERVAL_S,
+        peer_tor_socks5: str | tuple[str, int] | None = None,
+        allow_loopback_peers: bool = False,
+        start_peer_prober: bool = True,
+        peer_clock: Callable[[], float] | None = None,
         admin_token: str | None = None,
         delegation_seckey_hex: str | None = None,
         delegation_pubkeys: set[str] | list[str] | None = None,
@@ -128,6 +141,17 @@ class HostedGatewayApp:
             hedge_ttft_ms=hedge_ttft_ms,
         )
         self.peers_provider = peers_provider
+        self.peer_registry = peer_registry or PeerGossipRegistry(
+            expected_genesis_hash=QWENCOIN_GENESIS_HASH,
+            peer_ttl_s=peer_ttl_s,
+            probe_interval_s=peer_probe_interval_s,
+            allow_loopback=allow_loopback_peers,
+            tor_socks5=peer_tor_socks5,
+            probe_fn=peer_probe_fn,
+            clock=peer_clock,
+        )
+        if start_peer_prober:
+            self.peer_registry.start()
         self.allow_test_settle = allow_test_settle
         raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
         self.worker_token = str(raw_wt or "").strip()
@@ -149,6 +173,11 @@ class HostedGatewayApp:
             self.community_max_workers = max(1, int(os.environ.get("QWEN_COMMUNITY_MAX_WORKERS", "16") or "16"))
         else:
             self.community_max_workers = max(1, int(community_max_workers))
+
+    def close(self) -> None:
+        """Stop background gateway helpers (peer reachability prober + canary auditor)."""
+        self.peer_registry.stop()
+        self.pool.close()
 
     def _resolve_worker_pubkeys(self) -> set[str]:
         if self._explicit_pubkeys is not None:
@@ -574,6 +603,7 @@ class HostedGatewayApp:
         pubkeys = self._resolve_worker_pubkeys()
         self.worker_pubkeys = pubkeys
         pool_stats = self.pool.stats()
+        gossip_snap = self.peer_registry.snapshot()
         return {
             "ok": True,
             "service": "qwencoin-hosted-gateway",
@@ -607,6 +637,15 @@ class HostedGatewayApp:
                 "mint_url": f"{self.public_base_url}/v1/delegations",
                 "inspect_url": f"{self.public_base_url}/v1/delegations/inspect",
                 "revoke_url": f"{self.public_base_url}/v1/delegations/revoke",
+            },
+            "peers_gossip": {
+                "announced": gossip_snap["total_announced"],
+                "verified": gossip_snap["verified_count"],
+                "connected_peers": gossip_snap["connected_peers"],
+                "height": gossip_snap["height"],
+                "median_height": gossip_snap["median_height"],
+                "best_height": gossip_snap["best_height"],
+                "announce_url": f"{self.public_base_url}/v1/peers/announce",
             },
             "worker_auth": {
                 "fail_closed": not self.allow_unauthenticated_workers,
@@ -652,7 +691,7 @@ class HostedGatewayApp:
         )
 
     @staticmethod
-    def _is_public_peer_endpoint(addr: str) -> bool:
+    def _is_public_peer_endpoint(addr: str, *, allow_loopback: bool = False) -> bool:
         raw = str(addr or "").strip()
         if not raw or ":" not in raw:
             return False
@@ -664,13 +703,17 @@ class HostedGatewayApp:
             return True
         try:
             ip = ipaddress.ip_address(host)
+            if allow_loopback and ip.is_loopback:
+                return True
             return bool(ip.is_global)
         except ValueError:
             return bool(re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,63}", host))
 
     def peers_payload(self) -> dict[str, Any]:
-        """Return live verified clearnet seeds, Tor v3 onion seeds, and sanitized public peers."""
+        """Return live verified clearnet seeds, Tor v3 onion seeds, probed BIP-340 gossip peers, and honest NAT mesh_nodes."""
         repo_root = Path(__file__).resolve().parent.parent.parent
+        allow_loopback = self.peer_registry.allow_loopback
+        gossip_snap = self.peer_registry.snapshot()
         clearnet: list[str] = []
         onions: list[str] = []
         active_peers: list[str] = []
@@ -686,13 +729,21 @@ class HostedGatewayApp:
                 if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", low) and low not in onions:
                     onions.append(low)
                 return
-            if not self._is_public_peer_endpoint(ep):
+            if not self._is_public_peer_endpoint(ep, allow_loopback=allow_loopback):
                 return
             if target_active:
                 if ep not in active_peers:
                     active_peers.append(ep)
             elif ep not in clearnet:
                 clearnet.append(ep)
+
+        # Prioritize freshly probed & verified BIP-340 gossip peers first
+        for ep in gossip_snap["active_peers"]:
+            _add_ep(ep, target_active=True)
+        for ep in gossip_snap["verified_onion_peers"]:
+            _add_ep(ep, target_active=False)
+        for ep in gossip_snap["announced_onion_peers"]:
+            _add_ep(ep, target_active=False)
 
         for fname in ("SEEDS", "ONION_SEEDS"):
             p = repo_root / fname
@@ -728,21 +779,68 @@ class HostedGatewayApp:
         ):
             _add_ep(default_onion)
 
-        all_clearnet = list(dict.fromkeys(clearnet + active_peers))
+        provider_height = int(extra_meta.get("height") or 0)
+        provider_connected = int(extra_meta.get("connected_peers") or 0)
+        gossip_median = int(gossip_snap["median_height"])
+        gossip_best = int(gossip_snap["best_height"])
+        gossip_connected = int(gossip_snap["connected_peers"])
+
+        eff_height = max(provider_height, gossip_median) if gossip_median > 0 else provider_height
+        eff_connected = max(provider_connected, gossip_connected)
+
+        # Put live verified active_peers ahead of static fallback clearnet seeds
+        all_clearnet = list(dict.fromkeys(active_peers + clearnet))
+        mesh_nodes = self.pool.mesh_nodes_snapshot()
+        pool_stats = self.pool.stats()
+        reported_heights = [
+            int(n["height"])
+            for n in mesh_nodes
+            if isinstance(n.get("height"), int) and n.get("local_node_reachable")
+        ]
+        distinct_models = sorted(
+            {str(m) for n in mesh_nodes for m in (n.get("models") or []) if str(m).strip() and str(m).strip() != "*"}
+        )
+        live_summary = {
+            "public_p2p_peers": len(active_peers),
+            "clearnet_seeds": len(clearnet),
+            "onion_seeds": len(onions),
+            "connected_ws_workers": int(pool_stats.get("ws_workers") or 0),
+            "mesh_nodes_total": len(mesh_nodes),
+            "mesh_nodes_behind_nat": sum(1 for n in mesh_nodes if n.get("behind_nat")),
+            "mesh_nodes_with_local_rpc": sum(1 for n in mesh_nodes if n.get("local_node_reachable")),
+            "max_reported_height": max(reported_heights) if reported_heights else None,
+            "distinct_models": distinct_models,
+        }
         return {
             "ok": True,
             "service": "qwencoin-hosted-gateway",
             "network": "mainnet",
-            "genesis_hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+            "genesis_hash": QWENCOIN_GENESIS_HASH,
             "clearnet_seeds": clearnet,
             "onion_seeds": onions,
             "active_peers": active_peers,
             "peers": all_clearnet,
+            "peer_details": gossip_snap["peer_details"],
             "clearnet_count": len(all_clearnet),
             "onion_count": len(onions),
+            "connected_peers": eff_connected,
+            "height": eff_height,
+            "median_height": gossip_median if gossip_median > 0 else eff_height,
+            "best_height": max(gossip_best, eff_height),
+            "mesh_nodes": mesh_nodes,
+            "mesh_nodes_count": len(mesh_nodes),
+            "live_summary": live_summary,
             "recommended_min_peers": 6,
-            **extra_meta,
-            "hint": "Combine clearnet_seeds, active_peers, and onion_seeds (via Tor SOCKS5) to connect outbound even if clearnet getaddr returns 0 peers.",
+            "gossip": {
+                "announce_url": f"{self.public_base_url}/v1/peers/announce",
+                "total_announced": gossip_snap["total_announced"],
+                "verified_count": gossip_snap["verified_count"],
+                "median_height": gossip_median,
+                "best_height": gossip_best,
+                "peer_ttl_s": gossip_snap["peer_ttl_s"],
+                "tor_probing_enabled": gossip_snap["tor_probing_enabled"],
+            },
+            "hint": "Combine active_peers, clearnet_seeds, and onion_seeds (via Tor SOCKS5) to bootstrap outbound; announce live nodes via BIP-340 POST /v1/peers/announce; mesh_nodes lists outbound-only NAT-resilient WS workers and are not direct P2P dial targets.",
         }
 
     def authorize_request(
@@ -1035,12 +1133,14 @@ class HostedGatewayApp:
         worker_lane = "trusted"
         worker_pubkey = ""
         worker_auth_method = "anon"
+        worker_authenticated = False
         if path == "/v1/workers/connect":
             if not self.allow_unauthenticated_workers:
                 authed = False
                 auth = str(handler.headers.get("Authorization") or "").strip()
                 if self.worker_token and hmac.compare_digest(auth, f"Bearer {self.worker_token}"):
                     authed = True
+                    worker_authenticated = True
                     worker_lane = "trusted"
                     worker_auth_method = "bearer"
                 if not authed:
@@ -1050,6 +1150,7 @@ class HostedGatewayApp:
                         ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
                         if ok_b:
                             authed = True
+                            worker_authenticated = True
                             worker_lane = "trusted"
                             worker_auth_method = "bip340_allowlist"
                             worker_pubkey = extract_worker_pubkey(handler.headers)
@@ -1091,6 +1192,7 @@ class HostedGatewayApp:
                             )
                             return True
                         authed = True
+                        worker_authenticated = True
                         worker_lane = "community"
                         worker_auth_method = "community_bip340"
                         worker_pubkey = pub_c
@@ -1120,16 +1222,30 @@ class HostedGatewayApp:
                     )
                     return True
             else:
-                # Even in local dev/anon mode, verify BIP-340 headers if present so pubkey accounting works
-                if handler.headers.get("X-Worker-Pubkey") and handler.headers.get("X-Worker-Sig"):
-                    ok_c, _why_c, pub_c = self.bip340_verifier.verify_community_bip340(
-                        handler.headers,
-                        path,
-                        client_ip=self._client_ip(handler),
-                    )
-                    if ok_c:
-                        worker_auth_method = "bip340"
-                        worker_pubkey = pub_c
+                # Even in local dev/anon mode, verify Bearer/BIP-340 headers if present so pubkey & mesh accounting work
+                auth = str(handler.headers.get("Authorization") or "").strip()
+                if self.worker_token and hmac.compare_digest(auth, f"Bearer {self.worker_token}"):
+                    worker_authenticated = True
+                    worker_auth_method = "bearer"
+                elif handler.headers.get("X-Worker-Pubkey") and handler.headers.get("X-Worker-Sig"):
+                    pubkeys = self._resolve_worker_pubkeys()
+                    self.worker_pubkeys = pubkeys
+                    if pubkeys:
+                        ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
+                        if ok_b:
+                            worker_authenticated = True
+                            worker_auth_method = "bip340_allowlist"
+                            worker_pubkey = extract_worker_pubkey(handler.headers)
+                    if not worker_authenticated:
+                        ok_c, _why_c, pub_c = self.bip340_verifier.verify_community_bip340(
+                            handler.headers,
+                            path,
+                            client_ip=self._client_ip(handler),
+                        )
+                        if ok_c:
+                            worker_authenticated = True
+                            worker_auth_method = "bip340"
+                            worker_pubkey = pub_c
         ws = accept_websocket_handshake(handler)
         if ws is None:
             return True
@@ -1141,6 +1257,7 @@ class HostedGatewayApp:
                 lane=worker_lane,
                 pubkey=worker_pubkey,
                 auth_method=worker_auth_method,
+                authenticated=worker_authenticated,
             )
         return True
 
@@ -1343,6 +1460,7 @@ class HostedGatewayApp:
             "/v1/mcp",
             "/v1/delegations",
             "/v1/delegations/revoke",
+            "/v1/peers/announce",
         ):
             return False
 
@@ -1376,6 +1494,27 @@ class HostedGatewayApp:
 
         if p == "/v1/credits/fund":
             self._handle_credits_fund(handler, body)
+            return True
+
+        if p == "/v1/peers/announce":
+            ok_a, reason_a, code_a, peer_a = self.peer_registry.announce(
+                body,
+                client_ip=self._client_ip(handler),
+            )
+            if not ok_a:
+                self._send_json(handler, code_a, {"ok": False, "error": reason_a})
+                return True
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "status": "accepted",
+                    "peer": peer_a,
+                    "ttl_s": int(self.peer_registry.peer_ttl_s),
+                    "probe_scheduled": True,
+                },
+            )
             return True
 
         if p == "/v1/invoices":
@@ -2925,6 +3064,15 @@ def create_hosted_gateway(
     worker_share_bps: int | None = None,
     ln_backend: LightningInvoiceBackend | None = None,
     elysium_door: ElysiumPaidDoor | None = None,
+    peers_provider: Callable[[], dict[str, Any]] | None = None,
+    peer_registry: PeerGossipRegistry | None = None,
+    peer_probe_fn: Callable[[str, str, float], dict[str, Any]] | None = None,
+    peer_ttl_s: float = DEFAULT_PEER_TTL_S,
+    peer_probe_interval_s: float = DEFAULT_PROBE_INTERVAL_S,
+    peer_tor_socks5: str | tuple[str, int] | None = None,
+    allow_loopback_peers: bool = False,
+    start_peer_prober: bool = True,
+    peer_clock: Callable[[], float] | None = None,
     admin_token: str | None = None,
     delegation_seckey_hex: str | None = None,
     delegation_pubkeys: set[str] | list[str] | None = None,
@@ -2946,6 +3094,15 @@ def create_hosted_gateway(
         worker_share_bps=worker_share_bps,
         ln_backend=ln_backend,
         elysium_door=elysium_door,
+        peers_provider=peers_provider,
+        peer_registry=peer_registry,
+        peer_probe_fn=peer_probe_fn,
+        peer_ttl_s=peer_ttl_s,
+        peer_probe_interval_s=peer_probe_interval_s,
+        peer_tor_socks5=peer_tor_socks5,
+        allow_loopback_peers=allow_loopback_peers,
+        start_peer_prober=start_peer_prober,
+        peer_clock=peer_clock,
         admin_token=admin_token,
         delegation_seckey_hex=delegation_seckey_hex,
         delegation_pubkeys=delegation_pubkeys,
@@ -3013,7 +3170,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        _app.pool.close()
+        _app.close()
         srv.shutdown()
         srv.server_close()
     return 0

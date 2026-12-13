@@ -5,6 +5,8 @@ Zero external dependencies and zero `leanify` imports (safe for tools/*-only Run
 from __future__ import annotations
 
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
@@ -19,9 +21,12 @@ N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 GX = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
 GY = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
 G = (GX, GY)
+QWENCOIN_GENESIS_HASH = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _HEX_NONCE = re.compile(r"^[0-9a-f]{1,64}$")
 _HEX128 = re.compile(r"^[0-9a-f]{128}$")
+_ONION_V3_HOST = re.compile(r"^[a-z2-7]{56}\.onion$")
+_DNS_HOST = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _EVM_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _BTC_BECH32 = re.compile(r"^(?:bc1|tb1)[ac-hj-np-z02-9]{11,87}$")
 _BTC_BASE58 = re.compile(r"^[13][1-9A-HJ-NP-Za-km-z]{25,34}$")
@@ -438,3 +443,301 @@ class WorkerBip340Verifier:
             if q_active:
                 return False, ("worker_pubkey_banned" if perm_ban else "worker_pubkey_quarantined"), pub_hex
         return True, "community_bip340_ok", pub_hex
+
+
+def normalize_peer_addr(addr: Any, *, allow_loopback: bool = False) -> tuple[str | None, str, str]:
+    """Validate and normalize a clearnet `host:port` (or `[ipv6]:port`) or Tor v3 `.onion:port` address.
+
+    Returns `(normalized_addr, transport, error_code)`.
+    Private/RFC1918/loopback addresses are rejected unless `allow_loopback=True` (for local tests only).
+    """
+    if not isinstance(addr, str):
+        return None, "", "invalid_addr"
+    raw = addr.strip()
+    if not raw or len(raw) > 255 or any(ord(c) < 33 or ord(c) > 126 for c in raw):
+        return None, "", "invalid_addr"
+
+    host = ""
+    port_s = ""
+    is_ipv6_bracket = False
+    if raw.startswith("["):
+        if "]:" not in raw:
+            return None, "", "invalid_addr"
+        host, port_s = raw[1:].split("]:", 1)
+        is_ipv6_bracket = True
+    else:
+        if ":" not in raw:
+            return None, "", "invalid_addr"
+        host, _, port_s = raw.rpartition(":")
+        if ":" in host:
+            return None, "", "invalid_addr"
+
+    if not host or not port_s.isdigit():
+        return None, "", "invalid_addr"
+    port = int(port_s)
+    if not (1 <= port <= 65535):
+        return None, "", "invalid_addr"
+
+    low_host = host.lower()
+    if low_host.endswith(".onion"):
+        if is_ipv6_bracket or not _ONION_V3_HOST.fullmatch(low_host):
+            return None, "", "invalid_addr"
+        return f"{low_host}:{port}", "tor", ""
+
+    try:
+        ip = ipaddress.ip_address(low_host)
+        if ip.is_loopback and allow_loopback:
+            norm = f"[{ip.compressed}]:{port}" if ip.version == 6 else f"{ip.compressed}:{port}"
+            return norm, "clearnet", ""
+        if not ip.is_global:
+            return None, "", "private_addr_rejected"
+        norm = f"[{ip.compressed}]:{port}" if ip.version == 6 else f"{ip.compressed}:{port}"
+        return norm, "clearnet", ""
+    except ValueError:
+        if is_ipv6_bracket:
+            return None, "", "invalid_addr"
+        if low_host in ("localhost", "localhost.localdomain") or low_host.endswith((".local", ".internal", ".lan")):
+            return None, "", "private_addr_rejected"
+        if not _DNS_HOST.fullmatch(low_host):
+            return None, "", "invalid_addr"
+        return f"{low_host}:{port}", "clearnet", ""
+
+
+def _normalize_services(services: Any) -> int | str | None:
+    if isinstance(services, bool):
+        return None
+    if isinstance(services, int):
+        if 0 <= services <= ((1 << 64) - 1):
+            return services
+        return None
+    if isinstance(services, str):
+        s = services.strip()
+        if 1 <= len(s) <= 64 and all(32 <= ord(c) <= 126 for c in s):
+            return s
+        return None
+    return None
+
+
+def peer_announce_digest(
+    *,
+    addr: str,
+    genesis_hash: str,
+    height: int,
+    services: int | str,
+    agent_version: str,
+    timestamp: int,
+    nonce: str,
+) -> bytes:
+    """Compute canonical 32-byte SHA-256 signing digest for a BIP-340 peer announcement."""
+    canonical = json.dumps(
+        {
+            "addr": str(addr).strip(),
+            "agent_version": str(agent_version).strip(),
+            "genesis_hash": str(genesis_hash).strip().lower(),
+            "height": int(height),
+            "nonce": str(nonce).strip().lower(),
+            "services": services,
+            "timestamp": int(timestamp),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    ).encode("utf-8")
+    return _sha256(b"qwg-peer-announce-v1:" + canonical)
+
+
+def build_signed_peer_announce(
+    seckey_hex: str,
+    *,
+    addr: str,
+    height: int,
+    genesis_hash: str = QWENCOIN_GENESIS_HASH,
+    services: int | str = 1,
+    agent_version: str = "/qwencoin-runner:0.3.1/",
+    timestamp: int | None = None,
+    nonce: str | None = None,
+) -> dict[str, Any]:
+    """Build a BIP-340 Schnorr signed JSON payload for `POST /v1/peers/announce`."""
+    sec = bytes.fromhex(seckey_hex.strip())
+    _, px = _even_priv(sec)
+    clean_addr = str(addr).strip()
+    if clean_addr.lower().endswith(".onion") or ".onion:" in clean_addr.lower():
+        clean_addr = clean_addr.lower()
+    clean_genesis = str(genesis_hash).strip().lower()
+    clean_agent = str(agent_version).strip()
+    norm_services = _normalize_services(services)
+    if norm_services is None:
+        raise ValueError("invalid services value")
+    eff_ts = int(time.time()) if timestamp is None else int(timestamp)
+    eff_nonce = nonce.strip().lower() if nonce is not None else secrets.token_hex(16)
+    digest = peer_announce_digest(
+        addr=clean_addr,
+        genesis_hash=clean_genesis,
+        height=int(height),
+        services=norm_services,
+        agent_version=clean_agent,
+        timestamp=eff_ts,
+        nonce=eff_nonce,
+    )
+    sig = schnorr_sign(sec, digest)
+    return {
+        "addr": clean_addr,
+        "genesis_hash": clean_genesis,
+        "height": int(height),
+        "services": norm_services,
+        "agent_version": clean_agent,
+        "timestamp": eff_ts,
+        "nonce": eff_nonce,
+        "pubkey": px.hex(),
+        "sig": sig.hex(),
+    }
+
+
+class PeerAnnounceVerifier:
+    """Thread-safe BIP-340 verifier for `POST /v1/peers/announce` with genesis pinning,
+    timestamp skew enforcement, nonce replay protection, and per-IP/per-pubkey rate limiting.
+    """
+
+    def __init__(
+        self,
+        *,
+        expected_genesis_hash: str = QWENCOIN_GENESIS_HASH,
+        max_skew_s: int = 120,
+        max_cache: int = 20_000,
+        max_per_ip_per_min: int = 30,
+        max_per_pubkey_per_min: int = 10,
+        allow_loopback: bool = False,
+    ) -> None:
+        self.expected_genesis_hash = str(expected_genesis_hash).strip().lower()
+        self.max_skew_s = int(max_skew_s)
+        self.max_cache = int(max_cache)
+        self.max_per_ip_per_min = max(1, int(max_per_ip_per_min))
+        self.max_per_pubkey_per_min = max(1, int(max_per_pubkey_per_min))
+        self.allow_loopback = bool(allow_loopback)
+        self._lock = threading.Lock()
+        self._seen: dict[str, float] = {}
+        self._ip_hits: dict[str, list[float]] = {}
+        self._pub_hits: dict[str, list[float]] = {}
+
+    def verify(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        client_ip: str = "127.0.0.1",
+        now: float | None = None,
+    ) -> tuple[bool, str, dict[str, Any] | None]:
+        if not isinstance(payload, Mapping):
+            return False, "json_object_required", None
+
+        required = ("addr", "genesis_hash", "height", "services", "agent_version", "timestamp", "nonce", "pubkey", "sig")
+        for field in required:
+            if field not in payload:
+                return False, f"missing_field:{field}", None
+
+        genesis_hash = str(payload.get("genesis_hash") or "").strip().lower()
+        if not _HEX64.fullmatch(genesis_hash) or not hmac.compare_digest(genesis_hash, self.expected_genesis_hash):
+            return False, "genesis_hash_mismatch", None
+
+        norm_addr, transport, addr_err = normalize_peer_addr(payload.get("addr"), allow_loopback=self.allow_loopback)
+        if norm_addr is None:
+            return False, addr_err or "invalid_addr", None
+
+        raw_height = payload.get("height")
+        if isinstance(raw_height, bool) or not isinstance(raw_height, int) or raw_height < 0 or raw_height > 100_000_000:
+            return False, "invalid_height", None
+
+        norm_services = _normalize_services(payload.get("services"))
+        if norm_services is None:
+            return False, "invalid_services", None
+
+        raw_agent = payload.get("agent_version")
+        if not isinstance(raw_agent, str):
+            return False, "invalid_agent_version", None
+        agent_version = raw_agent.strip()
+        if not (1 <= len(agent_version) <= 128) or any(ord(c) < 32 or ord(c) > 126 for c in agent_version):
+            return False, "invalid_agent_version", None
+
+        raw_ts = payload.get("timestamp")
+        if isinstance(raw_ts, bool) or not isinstance(raw_ts, int):
+            return False, "invalid_timestamp", None
+        cur = time.time() if now is None else float(now)
+        if abs(cur - raw_ts) > self.max_skew_s:
+            return False, "timestamp_expired", None
+
+        nonce = str(payload.get("nonce") or "").strip().lower()
+        if not _HEX_NONCE.fullmatch(nonce):
+            return False, "invalid_nonce", None
+
+        pub_hex = str(payload.get("pubkey") or "").strip().lower()
+        if not _HEX64.fullmatch(pub_hex):
+            return False, "invalid_pubkey", None
+
+        sig_hex = str(payload.get("sig") or "").strip().lower()
+        if not _HEX128.fullmatch(sig_hex):
+            return False, "invalid_sig_format", None
+
+        cache_key = f"{pub_hex}:{nonce}"
+        cutoff = cur - (self.max_skew_s * 2)
+        with self._lock:
+            if cache_key in self._seen and self._seen[cache_key] >= cutoff:
+                return False, "nonce_replayed", None
+
+            ip_key = str(client_ip or "127.0.0.1")
+            ip_hits = [t for t in self._ip_hits.get(ip_key, []) if (cur - t) <= 60.0]
+            if len(ip_hits) >= self.max_per_ip_per_min:
+                self._ip_hits[ip_key] = ip_hits
+                return False, "rate_limited_ip", None
+            ip_hits.append(cur)
+            self._ip_hits[ip_key] = ip_hits
+
+        raw_addr_signed = str(payload.get("addr") or "").strip()
+        digest = peer_announce_digest(
+            addr=raw_addr_signed,
+            genesis_hash=genesis_hash,
+            height=raw_height,
+            services=norm_services,
+            agent_version=agent_version,
+            timestamp=raw_ts,
+            nonce=nonce,
+        )
+        if not schnorr_verify(bytes.fromhex(pub_hex), bytes.fromhex(sig_hex), digest):
+            if raw_addr_signed != norm_addr:
+                digest_norm = peer_announce_digest(
+                    addr=norm_addr,
+                    genesis_hash=genesis_hash,
+                    height=raw_height,
+                    services=norm_services,
+                    agent_version=agent_version,
+                    timestamp=raw_ts,
+                    nonce=nonce,
+                )
+                if not schnorr_verify(bytes.fromhex(pub_hex), bytes.fromhex(sig_hex), digest_norm):
+                    return False, "invalid_signature", None
+            else:
+                return False, "invalid_signature", None
+
+        with self._lock:
+            pub_hits = [t for t in self._pub_hits.get(pub_hex, []) if (cur - t) <= 60.0]
+            if len(pub_hits) >= self.max_per_pubkey_per_min:
+                self._pub_hits[pub_hex] = pub_hits
+                return False, "rate_limited_pubkey", None
+            pub_hits.append(cur)
+            self._pub_hits[pub_hex] = pub_hits
+
+            if len(self._seen) >= self.max_cache:
+                self._seen = {k: v for k, v in self._seen.items() if v >= cutoff}
+            if cache_key in self._seen and self._seen[cache_key] >= cutoff:
+                return False, "nonce_replayed", None
+            self._seen[cache_key] = cur
+
+        return True, "ok", {
+            "addr": norm_addr,
+            "transport": transport,
+            "genesis_hash": genesis_hash,
+            "height": raw_height,
+            "services": norm_services,
+            "agent_version": agent_version,
+            "timestamp": raw_ts,
+            "nonce": nonce,
+            "pubkey": pub_hex,
+        }

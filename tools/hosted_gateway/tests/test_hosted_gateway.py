@@ -697,7 +697,121 @@ console.log("MD_DOM_OK:{label}:" + all.length);
                     assert bad_url not in app.default_system_prompt(app.resolve_model(""))
             print("PASS 9: Env-configured AICHAT_HYPE_URL nav link (/, /buzz, /rails, /lab + system prompt + https-only guard) verified")
 
-            print("\nALL 9 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
+            # 10. Honest NAT-resilient mesh_nodes presence & live_summary on /v1/peers
+            from tools.hosted_gateway.worker_auth import derive_pubkey_hex, generate_seckey_hex
+
+            nat_sec = generate_seckey_hex()
+            nat_pub = derive_pubkey_hex(nat_sec)
+            app._explicit_pubkeys = {nat_pub}
+            app.worker_pubkeys = {nat_pub}
+
+            tip_v1 = "a" * 64
+            tip_v2 = "b" * 64
+            nat_state = {
+                "behind_nat": True,
+                "local_node_reachable": True,
+                "node_status": "running",
+                "height": 42100,
+                "tip": tip_v1,
+                "p2p_peers": 7,
+                "tor_ready": True,
+                "private_ip_attempt": "192.168.1.55:8733",  # Must never leak to active_peers/peers or mesh_nodes!
+                "hardware": {"os": "darwin", "arch": "arm64", "ram_gib": 36.0, "gpu": "Apple Silicon Metal"},
+            }
+            nat_worker = OutboundWorkerClient(
+                f"ws://127.0.0.1:{port}/v1/workers/connect",
+                worker_id="nat-home-node-1",
+                models=["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"],
+                infer_fn=mock_worker_infer,
+                max_concurrent=2,
+                bip340_seckey_hex=nat_sec,
+                node_meta_fn=lambda: dict(nat_state),
+            )
+            nw_th = threading.Thread(target=nat_worker.run_once, daemon=True)
+            nw_th.start()
+            try:
+                dl = time.monotonic() + 5.0
+                while len(app.pool.mesh_nodes_snapshot()) < 1 and time.monotonic() < dl:
+                    time.sleep(0.05)
+
+                st_p, _, raw_p = http_req(port, "GET", "/v1/peers")
+                assert st_p == 200
+                p_nat = json.loads(raw_p)
+                assert p_nat["mesh_nodes_count"] == 1, f"Expected 1 mesh node, got {p_nat}"
+                assert p_nat["live_summary"]["mesh_nodes_total"] == 1
+                assert p_nat["live_summary"]["mesh_nodes_behind_nat"] == 1
+                assert p_nat["live_summary"]["mesh_nodes_with_local_rpc"] == 1
+                assert p_nat["live_summary"]["max_reported_height"] == 42100
+                assert p_nat["live_summary"]["public_p2p_peers"] == len(p_nat["active_peers"])
+
+                mn = p_nat["mesh_nodes"][0]
+                assert mn["worker_id"] == "nat-home-node-1"
+                assert mn["behind_nat"] is True
+                assert mn["reachability"] == "outbound_only_nat"
+                assert mn["direct_p2p_dialable"] is False
+                assert mn["authenticated"] is True
+                assert mn["auth_method"] == "bip340_allowlist"
+                assert mn["pubkey_prefix"] == nat_pub[:12]
+                assert mn["height"] == 42100 and mn["tip"] == tip_v1 and mn["p2p_peers"] == 7
+                assert "192.168.1.55" not in raw_p.decode("utf-8")
+                assert all("nat-home-node-1" not in ep for ep in p_nat["active_peers"])
+                assert all("nat-home-node-1" not in ep for ep in p_nat["peers"])
+
+                # Push live node_heartbeat updating tip + height
+                nat_state["height"] = 42105
+                nat_state["tip"] = tip_v2
+                nat_state["p2p_peers"] = 9
+                assert nat_worker.push_node_heartbeat(dict(nat_state)) is True
+                dl2 = time.monotonic() + 3.0
+                while time.monotonic() < dl2:
+                    _, _, raw_p2 = http_req(port, "GET", "/v1/peers")
+                    p_nat2 = json.loads(raw_p2)
+                    if p_nat2["mesh_nodes"] and p_nat2["mesh_nodes"][0]["height"] == 42105:
+                        break
+                    time.sleep(0.05)
+                assert p_nat2["mesh_nodes"][0]["height"] == 42105
+                assert p_nat2["mesh_nodes"][0]["tip"] == tip_v2
+                assert p_nat2["mesh_nodes"][0]["p2p_peers"] == 9
+                assert p_nat2["live_summary"]["max_reported_height"] == 42105
+            finally:
+                nat_worker.stop()
+                nw_th.join(timeout=3.0)
+
+            # Verify disconnected NAT worker vanishes promptly from /v1/peers mesh_nodes
+            dl3 = time.monotonic() + 3.0
+            while len(app.pool.mesh_nodes_snapshot()) > 0 and time.monotonic() < dl3:
+                time.sleep(0.05)
+            _, _, raw_p3 = http_req(port, "GET", "/v1/peers")
+            p_after = json.loads(raw_p3)
+            assert p_after["mesh_nodes_count"] == 0 and p_after["mesh_nodes"] == []
+            assert p_after["live_summary"]["max_reported_height"] is None
+
+            # Verify unauthenticated workers (even if allow_unauthenticated_workers=True) never spoof mesh_nodes
+            prev_anon = app.allow_unauthenticated_workers
+            app.allow_unauthenticated_workers = True
+            anon_worker = OutboundWorkerClient(
+                f"ws://127.0.0.1:{port}/v1/workers/connect",
+                worker_id="unauthed-spoof-1",
+                models=["staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"],
+                infer_fn=mock_worker_infer,
+                node_meta_fn=lambda: {"behind_nat": True, "local_node_reachable": True, "height": 999999, "tip": "f" * 64},
+            )
+            aw_th = threading.Thread(target=anon_worker.run_once, daemon=True)
+            aw_th.start()
+            try:
+                dl4 = time.monotonic() + 3.0
+                while app.pool.stats()["ws_workers"] < 2 and time.monotonic() < dl4:
+                    time.sleep(0.05)
+                _, _, raw_anon = http_req(port, "GET", "/v1/peers")
+                p_anon = json.loads(raw_anon)
+                assert p_anon["mesh_nodes_count"] == 0, f"Unauthenticated worker must not appear in mesh_nodes: {p_anon}"
+            finally:
+                anon_worker.stop()
+                aw_th.join(timeout=3.0)
+                app.allow_unauthenticated_workers = prev_anon
+            print("PASS 10: Honest NAT-resilient mesh_nodes + live_summary on /v1/peers (BIP-340, heartbeat, unauthed exclusion, zero active_peers pollution) verified")
+
+            print("\nALL 10 HOSTED_GATEWAY E2E TEST SUITES PASSED (100%)")
         finally:
             worker.stop()
             srv.shutdown()

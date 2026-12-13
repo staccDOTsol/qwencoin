@@ -6,12 +6,14 @@ import http.client
 import json
 import os
 import queue
+import re
 import secrets
 import select
 import sys
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
@@ -40,6 +42,72 @@ DEFAULT_HEDGE_TTFT_MS = 1500.0
 DEFAULT_EWMA_ALPHA = 0.3
 DEFAULT_PRIOR_TTFT_MS = 500.0
 DEFAULT_PRIOR_TPS = 30.0
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_STATUS_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
+
+
+def sanitize_node_metadata(raw: Any) -> dict[str, Any] | None:
+    """Strictly validate and sanitize worker-reported node/chain metadata (never trusts private IPs or raw blobs)."""
+    if not isinstance(raw, dict) or not raw:
+        return None
+    behind_nat = bool(raw.get("behind_nat", True))
+    local_reachable = bool(raw.get("local_node_reachable", False))
+
+    raw_status = str(raw.get("node_status") or "").strip().lower()
+    if not _SAFE_STATUS_RE.match(raw_status):
+        raw_status = "running" if local_reachable else "inference_only"
+
+    height: int | None = None
+    raw_h = raw.get("height")
+    if isinstance(raw_h, int) and not isinstance(raw_h, bool) and 0 <= raw_h <= 100_000_000:
+        height = raw_h
+
+    tip = ""
+    raw_tip = str(raw.get("tip") or "").strip().lower()
+    if _HEX64_RE.match(raw_tip):
+        tip = raw_tip
+
+    p2p_peers: int | None = None
+    raw_peers = raw.get("p2p_peers") if "p2p_peers" in raw else raw.get("peers")
+    if isinstance(raw_peers, int) and not isinstance(raw_peers, bool) and 0 <= raw_peers <= 10_000:
+        p2p_peers = raw_peers
+
+    bootstrap_height: int | None = None
+    raw_bh = raw.get("bootstrap_height")
+    if isinstance(raw_bh, int) and not isinstance(raw_bh, bool) and 0 <= raw_bh <= 100_000_000:
+        bootstrap_height = raw_bh
+
+    out: dict[str, Any] = {
+        "behind_nat": behind_nat,
+        "local_node_reachable": local_reachable,
+        "node_status": raw_status,
+        "height": height,
+        "tip": tip,
+        "p2p_peers": p2p_peers,
+        "tor_ready": bool(raw.get("tor_ready", False)),
+        "reported_at": int(time.time()),
+    }
+    if bootstrap_height is not None:
+        out["bootstrap_height"] = bootstrap_height
+    raw_ver = str(raw.get("version") or "").strip()
+    if raw_ver:
+        out["version"] = "".join(ch for ch in raw_ver[:48] if 32 <= ord(ch) <= 126)
+
+    raw_hw = raw.get("hardware")
+    if isinstance(raw_hw, dict):
+        hw_clean: dict[str, Any] = {}
+        if isinstance(raw_hw.get("os"), str) and raw_hw["os"].strip():
+            hw_clean["os"] = raw_hw["os"].strip()[:16]
+        if isinstance(raw_hw.get("arch"), str) and raw_hw["arch"].strip():
+            hw_clean["arch"] = raw_hw["arch"].strip()[:16]
+        ram_val = raw_hw.get("ram_gib")
+        if isinstance(ram_val, (int, float)) and not isinstance(ram_val, bool) and 0 <= float(ram_val) <= 16384:
+            hw_clean["ram_gib"] = round(float(ram_val), 1)
+        if isinstance(raw_hw.get("gpu"), str) and raw_hw["gpu"].strip():
+            hw_clean["gpu"] = "".join(ch for ch in raw_hw["gpu"].strip()[:64] if 32 <= ord(ch) <= 126)
+        if hw_clean:
+            out["hardware"] = hw_clean
+    return out
 
 
 def _ewma(prev: float | None, sample: float, alpha: float) -> float:
@@ -109,6 +177,9 @@ class ConnectedWorker:
     failed_jobs: int = 0
     hedged_wins: int = 0
     hedged_losses: int = 0
+    # NAT-resilient mesh presence metadata (peers-gossip-b)
+    authenticated: bool = False
+    node_meta: dict[str, Any] | None = None
 
     def is_routable(self) -> bool:
         return self.state in ("trusted", "verified", "degraded")
@@ -458,6 +529,48 @@ class WorkerPool:
             if model_id in self._http_upstreams or "*" in self._http_upstreams:
                 cnt += 1
             return cnt
+
+    def mesh_nodes_snapshot(self) -> list[dict[str, Any]]:
+        """Return sanitized presence entries for authenticated outbound WS workers reporting node metadata."""
+        now = time.time()
+        out: list[dict[str, Any]] = []
+        with self._lock:
+            for w in self._workers.values():
+                if not w.authenticated or w.node_meta is None:
+                    continue
+                nm = w.node_meta
+                behind_nat = bool(nm.get("behind_nat", True))
+                entry: dict[str, Any] = {
+                    "worker_id": w.worker_id,
+                    "reachability": "outbound_only_nat" if behind_nat else "outbound_only_ws",
+                    "direct_p2p_dialable": False,
+                    "behind_nat": behind_nat,
+                    "authenticated": True,
+                    "auth_method": w.auth_method,
+                    "models": list(w.models),
+                    "active_jobs": w.active_jobs,
+                    "max_concurrent": w.max_concurrent,
+                    "uptime_s": int(max(0.0, now - w.connected_at)),
+                    "last_seen_s_ago": int(max(0.0, now - w.last_seen)),
+                    "local_node_reachable": bool(nm.get("local_node_reachable", False)),
+                    "node_status": str(nm.get("node_status") or "inference_only"),
+                    "height": nm.get("height"),
+                    "tip": str(nm.get("tip") or ""),
+                    "p2p_peers": nm.get("p2p_peers"),
+                    "tor_ready": bool(nm.get("tor_ready", False)),
+                    "reported_at": nm.get("reported_at"),
+                }
+                if w.pubkey:
+                    entry["pubkey_prefix"] = w.pubkey[:12]
+                if nm.get("bootstrap_height") is not None:
+                    entry["bootstrap_height"] = nm["bootstrap_height"]
+                if nm.get("version"):
+                    entry["version"] = nm["version"]
+                if isinstance(nm.get("hardware"), dict):
+                    entry["hardware"] = dict(nm["hardware"])
+                out.append(entry)
+        out.sort(key=lambda e: (not e["local_node_reachable"], -(int(e["height"]) if isinstance(e.get("height"), int) else -1), e["worker_id"]))
+        return out
 
     def _choose_probe_model(self, cw: ConnectedWorker, idx: int = 0) -> str:
         concrete = [m for m in cw.models if m and m != "*"]
@@ -864,14 +977,23 @@ class WorkerPool:
         auth_method: str = "anon",
         auth_pubkey: str = "",
         auth_mode: str = "anon",
+        authenticated: bool | None = None,
+        auth_info: dict[str, Any] | None = None,
     ) -> None:
         """Serve an outbound worker WebSocket session until disconnect or quarantine."""
         worker_id = ""
         cw: ConnectedWorker | None = None
+        ai = auth_info if isinstance(auth_info, dict) else {}
         eff_lane = "community" if lane == "community" else "trusted"
-        eff_pubkey = str(pubkey or auth_pubkey or "").strip().lower()
-        eff_auth_method = auth_method if auth_method != "anon" else auth_mode
-        eff_auth_mode = auth_mode if auth_mode != "anon" else auth_method
+        eff_pubkey = str(pubkey or auth_pubkey or ai.get("pubkey") or "").strip().lower()
+        eff_auth_method = auth_method if auth_method != "anon" else (str(ai.get("method") or "") or auth_mode)
+        eff_auth_mode = auth_mode if auth_mode != "anon" else eff_auth_method
+        if authenticated is not None:
+            is_authed = bool(authenticated)
+        elif "authenticated" in ai:
+            is_authed = bool(ai.get("authenticated", False))
+        else:
+            is_authed = eff_auth_method not in ("anon", "unauthenticated", "unknown", "")
 
         try:
             reg = ws.recv_json()
@@ -975,6 +1097,7 @@ class WorkerPool:
                     else:
                         init_trust = 0.70
 
+                raw_node = reg.get("node") if isinstance(reg.get("node"), dict) else meta.get("node")
                 cw = ConnectedWorker(
                     worker_id=worker_id,
                     models=models,
@@ -990,6 +1113,8 @@ class WorkerPool:
                     payout_address=norm_payout,
                     payout_rail=payout_rail,
                     hello_verified=hello_verified,
+                    authenticated=is_authed,
+                    node_meta=sanitize_node_metadata(raw_node),
                 )
                 self._workers[worker_id] = cw
                 if need_probation:
@@ -1029,7 +1154,23 @@ class WorkerPool:
                 cw.last_seen = time.time()
                 mtype = str(msg.get("type") or "")
                 if mtype == "ping":
+                    upd_node = msg.get("node")
+                    if upd_node is None and isinstance(msg.get("meta"), dict):
+                        upd_node = msg["meta"].get("node")
+                    if upd_node is not None:
+                        clean = sanitize_node_metadata(upd_node)
+                        if clean is not None:
+                            with self._lock:
+                                cw.node_meta = clean
                     ws.send_json({"type": "pong", "ts": int(time.time())})
+                    continue
+                if mtype in ("node_heartbeat", "heartbeat"):
+                    raw_hb = msg.get("node") if isinstance(msg.get("node"), dict) else msg.get("meta")
+                    clean = sanitize_node_metadata(raw_hb)
+                    if clean is not None:
+                        with self._lock:
+                            cw.node_meta = clean
+                    ws.send_json({"type": "heartbeat_ack", "ts": int(time.time()), "accepted": clean is not None})
                     continue
                 jid = str(msg.get("job_id") or "")
                 if not jid:
@@ -1587,6 +1728,9 @@ class OutboundWorkerClient:
         bip340_seckey_hex: str | None = None,
         payout_address: str = "",
         metadata: dict[str, Any] | None = None,
+        meta: dict[str, Any] | None = None,
+        node_meta_fn: Callable[[], dict[str, Any] | None] | None = None,
+        on_status: Callable[[str, dict[str, Any]], None] | None = None,
         heartbeat_interval: float = 20.0,
         read_timeout: float = 65.0,
     ) -> None:
@@ -1601,13 +1745,49 @@ class OutboundWorkerClient:
         if not ok_p:
             raise ValueError(f"invalid_payout_address:{payout_address}")
         self.payout_address = norm_payout
-        self.metadata = dict(metadata) if isinstance(metadata, dict) else {}
-        self.heartbeat_interval = max(5.0, float(heartbeat_interval))
+        merged_meta: dict[str, Any] = {}
+        if isinstance(meta, dict):
+            merged_meta.update(meta)
+        if isinstance(metadata, dict):
+            merged_meta.update(metadata)
+        self.metadata = merged_meta
+        self.meta = merged_meta
+        self.node_meta_fn = node_meta_fn
+        self.on_status = on_status
+        self.heartbeat_interval = max(1.0, float(heartbeat_interval))
         self.read_timeout = max(self.heartbeat_interval * 2.5, float(read_timeout))
         self._stop = threading.Event()
         self._ws: WSConnection | None = None
+        self._out_q: queue.Queue[dict[str, Any]] | None = None
         self.cancelled_jobs: set[str] = set()
         self.last_registered: dict[str, Any] | None = None
+
+    def _collect_node_meta(self) -> dict[str, Any] | None:
+        if self.node_meta_fn is not None:
+            try:
+                res = self.node_meta_fn()
+                if isinstance(res, dict) and res:
+                    return res
+            except Exception:  # noqa: BLE001
+                pass
+        if isinstance(self.metadata.get("node"), dict) and self.metadata["node"]:
+            return dict(self.metadata["node"])
+        return None
+
+    def _emit_status(self, state: str, detail: dict[str, Any] | None = None) -> None:
+        if self.on_status is not None:
+            try:
+                self.on_status(state, dict(detail or {}))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def push_node_heartbeat(self, node_meta: dict[str, Any]) -> bool:
+        """Thread-safely queue an immediate `node_heartbeat` frame to the single I/O loop."""
+        q = self._out_q
+        if q is None or not isinstance(node_meta, dict):
+            return False
+        q.put({"type": "node_heartbeat", "ts": int(time.time()), "node": dict(node_meta)})
+        return True
 
     def _build_register_payload(self) -> dict[str, Any]:
         meta = dict(self.metadata)
@@ -1630,6 +1810,9 @@ class OutboundWorkerClient:
             meta.update(hello)
         if meta:
             payload["meta"] = meta
+        init_node = self._collect_node_meta()
+        if init_node is not None:
+            payload["node"] = init_node
         return payload
 
     def run_once(self) -> None:
@@ -1639,9 +1822,11 @@ class OutboundWorkerClient:
         if self.bip340_seckey_hex:
             ws_path = urllib.parse.urlparse(self.gateway_ws_url).path or "/v1/workers/connect"
             hdrs.update(build_bip340_worker_headers(self.bip340_seckey_hex, path=ws_path))
+        self._emit_status("connecting", {"gateway": self.gateway_ws_url})
         ws = connect_websocket_client(self.gateway_ws_url, headers=hdrs or None, timeout=10.0)
         self._ws = ws
         out_q: queue.Queue[dict[str, Any]] = queue.Queue()
+        self._out_q = out_q
         active_cancels: dict[str, threading.Event] = {}
         cancels_lock = threading.Lock()
         try:
@@ -1650,6 +1835,7 @@ class OutboundWorkerClient:
             if not isinstance(ack, dict) or ack.get("type") != "registered":
                 raise RuntimeError(f"Worker registration rejected: {ack}")
             self.last_registered = ack
+            self._emit_status("connected", {"worker_id": self.worker_id, "models": list(self.models)})
             try:
                 ws.sock.settimeout(self.read_timeout)
             except OSError:
@@ -1698,7 +1884,11 @@ class OutboundWorkerClient:
                 if now - last_rx >= self.read_timeout:
                     raise TimeoutError(f"worker keepalive pong timeout ({int(now - last_rx)}s)")
                 if now - last_ping >= self.heartbeat_interval:
-                    ws.send_json({"type": "ping", "ts": int(time.time())})
+                    ping_msg: dict[str, Any] = {"type": "ping", "ts": int(time.time())}
+                    hb_node = self._collect_node_meta()
+                    if hb_node is not None:
+                        ping_msg["node"] = hb_node
+                    ws.send_json(ping_msg)
                     last_ping = now
 
                 pending_fn = getattr(ws.sock, "pending", None)
@@ -1713,10 +1903,26 @@ class OutboundWorkerClient:
                 if not isinstance(msg, dict):
                     continue
                 mtype = str(msg.get("type") or "")
-                if mtype == "pong":
+                if mtype in ("pong", "heartbeat_ack"):
                     continue
                 if mtype == "ping":
+                    upd_node = msg.get("node")
+                    if upd_node is None and isinstance(msg.get("meta"), dict):
+                        upd_node = msg["meta"].get("node")
+                    if upd_node is not None:
+                        clean = sanitize_node_metadata(upd_node)
+                        if clean is not None:
+                            with self._lock:
+                                cw.node_meta = clean
                     ws.send_json({"type": "pong", "ts": int(time.time())})
+                    continue
+                if mtype in ("node_heartbeat", "heartbeat"):
+                    raw_hb = msg.get("node") if isinstance(msg.get("node"), dict) else msg.get("meta")
+                    clean = sanitize_node_metadata(raw_hb)
+                    if clean is not None:
+                        with self._lock:
+                            cw.node_meta = clean
+                    ws.send_json({"type": "heartbeat_ack", "ts": int(time.time()), "accepted": clean is not None})
                     continue
                 if mtype == "cancel":
                     cjid = str(msg.get("job_id") or "")
@@ -1737,12 +1943,14 @@ class OutboundWorkerClient:
         except (WebSocketClosed, OSError):
             pass
         finally:
+            self._out_q = None
             with cancels_lock:
                 for ev_c in active_cancels.values():
                     ev_c.set()
                 active_cancels.clear()
             ws.close()
             self._ws = None
+            self._emit_status("disconnected", {"worker_id": self.worker_id})
 
     def stop(self) -> None:
         self._stop.set()

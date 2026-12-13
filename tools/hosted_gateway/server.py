@@ -49,6 +49,27 @@ from .billing import (
 )
 from .canary import CanaryConfig
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
+from .circuits import (
+    BUILTIN_VERIFIABLE_TOOLS,
+    CIRCUIT_SPECS,
+    DEFAULT_CIRCUIT_TIMEOUT_S,
+    DEFAULT_MAX_HOPS,
+    TRACE_SCHEMA,
+    VERIFIABLE_CIRCUITS_SYSTEM_HINT,
+    CircuitRuntime,
+    ParsedCall,
+    SandboxedCircuitExecutor,
+    accumulate_tool_call_deltas,
+    extract_execute_request,
+    finalize_tool_call_accumulator,
+    has_tool_tag_prefix,
+    is_verifiable_circuit,
+    is_write_tool,
+    parse_all_tool_calls,
+    request_wants_verifiable_tools,
+    stream_with_verifiable_circuits,
+    verify_proof_envelope,
+)
 from .peer_gossip import (
     DEFAULT_PEER_TTL_S,
     DEFAULT_PROBE_INTERVAL_S,
@@ -80,14 +101,17 @@ from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 CORS_ALLOW_HEADERS = (
     "Accept, Content-Type, Authorization, Idempotency-Key, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
     "X-Qwencoin-Work, X-Aichat-Preimage, X-Aichat-Elysium-Tx, X-Payment-Token, X-Aichat-Payment-Token, "
-    "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id, X-Admin-Token"
+    "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id, X-Admin-Token, X-Aichat-Verify-Rails"
 )
 CORS_EXPOSE_HEADERS = (
     "WWW-Authenticate, X-Payment-Required, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
+    "X-Qwencoin-Circuit-Id, X-Qwencoin-Circuit-Verified, X-Qwencoin-Circuit-Result-Hash, "
+    "X-Qwencoin-Circuit-Hops, X-Qwencoin-Tools-Executed, X-Qwencoin-Attestation-Pubkey, "
     "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Balance-Sats, X-Aichat-Reserved-Sats, "
     "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Receipt-Url, X-Aichat-Proof-Url, "
     "X-Aichat-Receipt-Token, X-Aichat-Worker-Id, X-Aichat-TTFT-Ms, X-Aichat-TPS, "
-    "X-Aichat-Tx-Hash, X-Aichat-Hedged, X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id"
+    "X-Aichat-Tx-Hash, X-Aichat-Hedged, X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id, "
+    "X-Aichat-Tool-Proofs, X-Aichat-Verified-Rails"
 )
 GATEWAY_HTML_CSP = (
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
@@ -115,6 +139,7 @@ class StreamSession:
     created_at: float = field(default_factory=time.time)
     deltas: list[tuple[int, str]] = field(default_factory=list)
     tool_proofs: list[dict[str, Any]] = field(default_factory=list)
+    events: list[tuple[int, str, Any]] = field(default_factory=list)
     done_payload: dict[str, Any] | None = None
     error_payload: dict[str, Any] | None = None
     cancelled: bool = False
@@ -206,6 +231,9 @@ class HostedGatewayApp:
         receipt_seckey_hex: str | None = None,
         receipt_key_path: Path | None = None,
         persist_receipts: bool = True,
+        circuit_attest_key: str | None = None,
+        circuit_timeout_s: float = DEFAULT_CIRCUIT_TIMEOUT_S,
+        circuit_max_hops: int = DEFAULT_MAX_HOPS,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -230,6 +258,16 @@ class HostedGatewayApp:
             public_base_url=self.public_base_url,
         )
         self.stream_store = StreamReplayStore(max_sessions=64, ttl_s=180.0)
+        self.circuits = CircuitRuntime(
+            execution_mode="hosted_gateway",
+            attestation_seckey_hex=circuit_attest_key,
+        )
+        self.circuit_max_hops = max(1, min(int(circuit_max_hops), 4))
+        self.circuit_executor = SandboxedCircuitExecutor(
+            timeout_s=circuit_timeout_s,
+            catalog_provider=self._circuit_catalog_lookup,
+            circuit_runtime=self.circuits,
+        )
         raw_admin = os.environ.get("AICHAT_ADMIN_TOKEN", "") if admin_token is None else admin_token
         self.admin_token = str(raw_admin or "").strip()
         self.pool = WorkerPool(
@@ -325,6 +363,167 @@ class HostedGatewayApp:
         if has_system:
             return list(messages)
         return [{"role": "system", "content": self.default_system_prompt(spec)}, *messages]
+
+    def _circuit_catalog_lookup(self, model_q: str = "") -> dict[str, Any]:
+        models = self.list_models_payload()
+        q = model_q.strip().lower()
+        if q:
+            models = [m for m in models if q in str(m.get("id") or "").lower()]
+        return {
+            "ok": True,
+            "network": "mainnet",
+            "genesis_hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+            "models": [
+                {
+                    "id": m["id"],
+                    "quant": m["quant"],
+                    "ram_gb": m["ram_gb"],
+                    "live_workers": m["live_workers"],
+                    "spot_sats": m["spot_sats"],
+                }
+                for m in models
+            ],
+            "rails_count": len(list_nontraditional_rails()),
+        }
+
+    def _prepare_chat_with_rails(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        spec: ModelTierSpec,
+        tools: list[dict[str, Any]] | None,
+        verify_rails_raw: Any,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None, bool, bool]:
+        intercept_enabled, explicit_opt_in = request_wants_verifiable_tools(
+            verify_rails=verify_rails_raw,
+            tools=tools,
+            executor=self.circuit_executor,
+        )
+        eff_messages = self._prepare_messages(messages, spec=spec)
+        eff_tools = tools
+        if explicit_opt_in:
+            updated: list[dict[str, Any]] = [dict(m) for m in eff_messages]
+            sys_idx = next(
+                (i for i, m in enumerate(updated) if str(m.get("role") or "").strip().lower() in ("system", "developer")),
+                -1,
+            )
+            if sys_idx >= 0:
+                cur_sys = str(updated[sys_idx].get("content") or "")
+                if "verifiable qwencoin circuits" not in cur_sys.lower():
+                    updated[sys_idx]["content"] = (cur_sys + "\n\n" + VERIFIABLE_CIRCUITS_SYSTEM_HINT).strip()
+            else:
+                updated.insert(0, {"role": "system", "content": VERIFIABLE_CIRCUITS_SYSTEM_HINT})
+            eff_messages = updated
+            if eff_tools is None:
+                eff_tools = list(BUILTIN_VERIFIABLE_TOOLS)
+        return eff_messages, eff_tools, intercept_enabled, explicit_opt_in
+
+    @staticmethod
+    def _should_auto_fulfill_call(call: ParsedCall) -> bool:
+        """Return True iff `call` should be automatically fulfilled server-side as a verifiable circuit."""
+        if call.dialect == "openai_tool_calls":
+            low = call.name.strip().lower()
+            if not low.startswith("qwc_"):
+                return False
+            return is_verifiable_circuit(low, strict_qwc_prefix=True) or is_write_tool(low)
+        return is_verifiable_circuit(call.name, strict_qwc_prefix=False) or is_write_tool(call.name)
+
+    @staticmethod
+    def _next_hop_tool_choice(tool_choice: Any) -> Any:
+        """Relax forced tool_choice (`required` or specific function dict) to `auto` after hop 1."""
+        if isinstance(tool_choice, dict):
+            return "auto"
+        if isinstance(tool_choice, str) and tool_choice.strip().lower() == "required":
+            return "auto"
+        return tool_choice
+
+    @staticmethod
+    def _requests_qwc_tools(tools: list[dict[str, Any]] | None, tool_choice: Any) -> bool:
+        if isinstance(tool_choice, dict):
+            fn = tool_choice.get("function") if isinstance(tool_choice.get("function"), dict) else {}
+            if str(fn.get("name") or "").strip().lower().startswith("qwc_"):
+                return True
+        for t in tools or []:
+            if not isinstance(t, dict):
+                continue
+            fn = t.get("function") if isinstance(t.get("function"), dict) else {}
+            if str(fn.get("name") or t.get("name") or "").strip().lower().startswith("qwc_"):
+                return True
+        return False
+
+    def _build_circuits_trace_obj(
+        self,
+        *,
+        hops: int,
+        proofs: list[dict[str, Any]],
+        trace: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        return {
+            "schema": TRACE_SCHEMA,
+            "execution_mode": self.circuits.execution_mode,
+            "attestation_pubkey": self.circuits.attestation_pubkey,
+            "hops": hops,
+            "tools_executed": len(trace),
+            "verified_count": sum(1 for p in proofs if p.get("verified")),
+            "proofs": proofs,
+            "trace": trace,
+        }
+
+    def _fulfill_circuit_calls(
+        self,
+        *,
+        hop: int,
+        messages: list[dict[str, Any]],
+        content: str,
+        openai_tcs: list[dict[str, Any]],
+        auto_calls: list[ParsedCall],
+        proofs: list[dict[str, Any]],
+        trace: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Execute auto-fulfilled circuit calls, append tool responses to `messages`, return new envelopes."""
+        new_envelopes: list[dict[str, Any]] = []
+        has_openai = any(c.dialect == "openai_tool_calls" for c in auto_calls)
+        assistant_msg: dict[str, Any] = {"role": "assistant", "content": content or (None if has_openai else "")}
+        if has_openai and openai_tcs:
+            assistant_msg["tool_calls"] = openai_tcs
+        messages.append(assistant_msg)
+
+        tag_blocks: list[str] = []
+        for idx, call in enumerate(auto_calls):
+            env = self.circuits.execute_envelope(call.name, call.arguments)
+            new_envelopes.append(env)
+            proofs.append(env)
+            trace.append(
+                {
+                    "hop": hop,
+                    "dialect": call.dialect,
+                    "tool": call.name,
+                    "circuit_id": env["circuit_id"],
+                    "arguments": call.arguments,
+                    "result": env["result"],
+                    "proof": env,
+                }
+            )
+            env_json = json.dumps(env, separators=(",", ":"), ensure_ascii=False)
+            if call.dialect == "openai_tool_calls":
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.call_id or f"call_qwc_{hop}_{idx}",
+                        "name": call.name,
+                        "content": env_json,
+                    }
+                )
+            else:
+                tag_blocks.append(f'<tool_response name="{call.name}">{env_json}</tool_response>')
+        if tag_blocks:
+            messages.append(
+                {
+                    "role": "user",
+                    "content": "\n".join(tag_blocks) + "\nUse these verified Qwencoin circuit proof envelopes to give your final answer.",
+                }
+            )
+        return new_envelopes
 
     def _model_speed_sort_key(self, spec: ModelTierSpec, tel: dict[str, Any]) -> tuple[Any, ...]:
         live = int(tel.get("live_workers") or 0)
@@ -805,6 +1004,17 @@ class HostedGatewayApp:
                     "probation_workers": int(pool_stats.get("probation_workers") or 0),
                     "quarantined_pubkeys": int(pool_stats.get("quarantined_pubkeys") or 0),
                 },
+            },
+            "circuits": {
+                "count": len(CIRCUIT_SPECS),
+                "attestation_pubkey": self.circuits.attestation_pubkey,
+                "endpoints": ["/v1/circuits", "/v1/circuits/execute", "/v1/circuits/verify"],
+            },
+            "verifiable_circuits": {
+                "enabled": True,
+                "timeout_s": self.circuit_executor.timeout_s,
+                "max_hops": self.circuit_max_hops,
+                "rails": self.circuit_executor.available_rails(),
             },
         }
 
@@ -1431,6 +1641,15 @@ class HostedGatewayApp:
             self._send_json(handler, 200, {"object": "list", "data": self.list_models_payload()})
             return True
 
+        if p == "/v1/circuits":
+            cat = self.circuits.catalog_payload()
+            cat["timeout_s"] = self.circuit_executor.timeout_s
+            cat["max_hops"] = self.circuit_max_hops
+            cat["rails"] = self.circuit_executor.available_rails()
+            cat["verifiable_tools"] = BUILTIN_VERIFIABLE_TOOLS
+            self._send_json(handler, 200, cat)
+            return True
+
         if p == "/v1/peers":
             self._send_json(handler, 200, self.peers_payload())
             return True
@@ -1733,6 +1952,8 @@ class HostedGatewayApp:
             "/v1/delegations/revoke",
             "/v1/peers/announce",
             "/v1/receipts/verify",
+            "/v1/circuits/execute",
+            "/v1/circuits/verify",
         ):
             return False
 
@@ -1754,6 +1975,21 @@ class HostedGatewayApp:
 
         if p == "/v1/mcp":
             self._handle_http_mcp(handler, body)
+            return True
+
+        if p == "/v1/circuits/execute":
+            cname, cargs = extract_execute_request(body)
+            if not cname:
+                self._send_json(handler, 400, {"ok": False, "error": "circuit_id_required"})
+                return True
+            env = self.circuits.execute_envelope(cname, cargs)
+            status = 200 if env.get("ok") else (403 if (env.get("result") or {}).get("blocked") else 400)
+            self._send_json(handler, status, env, extra_headers=self.circuits.proof_headers(env))
+            return True
+
+        if p == "/v1/circuits/verify":
+            rep = verify_proof_envelope(body)
+            self._send_json(handler, 200, rep)
             return True
 
         if p == "/v1/delegations":
@@ -2114,15 +2350,67 @@ class HostedGatewayApp:
                     return
                 ip_slot_acquired = True
 
+            raw_tools = req.get("tools") if isinstance(req.get("tools"), list) else None
+            tool_choice = req.get("tool_choice")
+            verify_rails_raw = req.get("verify_rails") if "verify_rails" in req else handler.headers.get("X-Aichat-Verify-Rails")
+            explicit_verify_off = verify_rails_raw is False or (
+                isinstance(verify_rails_raw, str) and verify_rails_raw.strip().lower() in ("0", "false", "no", "off")
+            )
+            auto_exec = (
+                (req.get("auto_execute_circuits", True) is not False)
+                and (not explicit_verify_off)
+                and not (isinstance(tool_choice, str) and tool_choice.strip().lower() == "none")
+            )
+            eff_messages_rails, eff_tools_rails, _intercept_rails, explicit_verify_rails = self._prepare_chat_with_rails(
+                messages,
+                spec=spec,
+                tools=raw_tools,
+                verify_rails_raw=verify_rails_raw,
+            )
+            include_circuits_meta = self._requests_qwc_tools(raw_tools, tool_choice)
+            use_sandbox_rails = bool(explicit_verify_rails and auto_exec and not include_circuits_meta)
+            if use_sandbox_rails:
+                eff_messages = eff_messages_rails
+                eff_tools = eff_tools_rails
+            else:
+                eff_tools = raw_tools
+            eff_max_tokens = int(auth_res["max_tokens"])
+            eff_temp = req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None
+
             t_start = time.perf_counter()
             try:
-                worker_id, ev_iter = self.pool.stream_chat(
-                    model_id=spec.repo_id,
-                    messages=eff_messages,
-                    max_tokens=int(auth_res["max_tokens"]),
-                    temperature=req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None,
-                    tools=req.get("tools") if isinstance(req.get("tools"), list) else None,
-                )
+                if use_sandbox_rails:
+                    def _http_rails_hop(hop_msgs: list[dict[str, Any]], hop_tools: list[dict[str, Any]] | None):
+                        return self.pool.stream_chat(
+                            model_id=spec.repo_id,
+                            messages=hop_msgs,
+                            max_tokens=eff_max_tokens,
+                            temperature=eff_temp,
+                            tools=hop_tools,
+                            tool_choice=tool_choice,
+                        )
+
+                    raw_rails_iter = stream_with_verifiable_circuits(
+                        stream_hop_fn=_http_rails_hop,
+                        messages=eff_messages,
+                        tools=eff_tools,
+                        executor=self.circuit_executor,
+                        max_hops=self.circuit_max_hops,
+                    )
+                    first_ev = next(raw_rails_iter, None)
+                    if first_ev is None or first_ev.get("type") != "worker":
+                        raise RuntimeError("no_worker_event_from_circuit_loop")
+                    worker_id = str(first_ev.get("worker_id") or "")
+                    ev_iter = raw_rails_iter
+                else:
+                    worker_id, ev_iter = self.pool.stream_chat(
+                        model_id=spec.repo_id,
+                        messages=eff_messages,
+                        max_tokens=eff_max_tokens,
+                        temperature=eff_temp,
+                        tools=eff_tools,
+                        tool_choice=tool_choice,
+                    )
             except RuntimeError as exc:
                 err_hdrs: dict[str, str] = {}
                 if reservation_id and not finalized:
@@ -2149,6 +2437,9 @@ class HostedGatewayApp:
             cid = f"chatcmpl-hgw-{int(time.time() * 1000)}"
             stream_id = f"stm_{secrets.token_hex(6)}"
             cost_sats = int(auth_res["cost_sats"])
+            circuit_proofs: list[dict[str, Any]] = []
+            circuit_trace: list[dict[str, Any]] = []
+            circuit_hops = 0
 
             if stream:
                 rid = f"rcpt_{secrets.token_hex(8)}"
@@ -2162,6 +2453,7 @@ class HostedGatewayApp:
                 handler.send_header("Connection", "close")
                 handler.send_header("X-Qwencoin-HF-Repo", spec.repo_id)
                 handler.send_header("X-Qwencoin-Run-Local", spec.local_cmd)
+                handler.send_header("X-Qwencoin-Attestation-Pubkey", self.circuits.attestation_pubkey)
                 handler.send_header("X-Aichat-Rail", rail)
                 handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
                 handler.send_header("X-Aichat-Receipt-Id", rid)
@@ -2179,136 +2471,379 @@ class HostedGatewayApp:
                 t_first_tok: float | None = None
                 chunk_cnt = 0
                 seq = 0
+
+                def _emit_sse_chunk(obj: dict[str, Any], *, with_seq: bool = True) -> None:
+                    nonlocal seq
+                    if with_seq:
+                        seq += 1
+                        obj = {**obj, "stream_id": stream_id, "seq": seq}
+                        frame = f"id: {seq}\ndata: {json.dumps(obj, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                    else:
+                        frame = f"data: {json.dumps(obj, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                    handler.wfile.write(frame.encode("utf-8"))
+                    handler.wfile.flush()
+
+                def _finish_sse(
+                    *,
+                    eff_w: str,
+                    final_finish: str,
+                    usage_raw: dict[str, Any],
+                    done_ev_meta: dict[str, Any],
+                    tool_proofs_out: list[dict[str, Any]] | None = None,
+                ) -> None:
+                    nonlocal finalized
+                    t_end = time.perf_counter()
+                    full_resp = "".join(streamed_parts)
+                    pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, full_resp)
+                    ttft_ms, tps, total_ms, eff_comp = self._compute_stream_metrics(
+                        t_start, t_first_tok, t_end, full_text=full_resp, chunk_count=chunk_cnt, usage=usage_raw
+                    )
+                    self.pool.record_job_metrics(eff_w, spec.repo_id, ttft_ms=ttft_ms, tps=tps)
+                    settlement: dict[str, Any] | None = None
+                    eff_sse_cost = cost_sats
+                    if reservation_id and not finalized:
+                        settlement = self.ledger.settle_reservation(
+                            reservation_id,
+                            model_id=spec.repo_id,
+                            prompt_tokens=pt,
+                            completion_tokens=ct,
+                            receipt_id=rid,
+                        )
+                        finalized = True
+                        if settlement is not None:
+                            eff_sse_cost = int(settlement["cost_sats"])
+                    receipt = self._build_dual_receipt(
+                        receipt_id=rid,
+                        spec=spec,
+                        rail=rail,
+                        cost_sats=eff_sse_cost,
+                        worker_id=eff_w,
+                        prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
+                        completion_tokens=eff_comp if not reservation_id else ct,
+                        prompt_hash=prompt_hash,
+                        prompt_sha256=prompt_sha,
+                        output_text=full_resp,
+                        ttft_ms=ttft_ms,
+                        tps=tps,
+                        total_ms=total_ms,
+                    )
+                    self._record_worker_credit_from_done(
+                        receipt_id=rid,
+                        spec=spec,
+                        rail=rail,
+                        cost_sats=eff_sse_cost,
+                        done_ev=done_ev_meta,
+                        prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
+                        completion_tokens=eff_comp if not reservation_id else ct,
+                    )
+                    q_meta: dict[str, Any] = {
+                        "hf_repo": spec.repo_id,
+                        "huggingface_url": spec.huggingface_url,
+                        "local_cmd": spec.local_cmd,
+                        "worker_id": eff_w,
+                        "ttft_ms": ttft_ms,
+                        "tps": tps,
+                        "total_ms": total_ms,
+                        "receipt_id": rid,
+                        "receipt_url": receipt["receipt_url"],
+                        "proof_url": receipt["proof_url"],
+                        "receipt_token": receipt["token"],
+                        "receipt": receipt,
+                    }
+                    if settlement is not None:
+                        q_meta["cost_sats"] = settlement["cost_sats"]
+                        q_meta["reserved_sats"] = settlement["reserved_sats"]
+                        q_meta["refunded_sats"] = settlement["refunded_sats"]
+                        q_meta["balance_sats"] = settlement["balance_sats"]
+                    fin: dict[str, Any] = {
+                        "id": cid,
+                        "object": "chat.completion.chunk",
+                        "created": int(time.time()),
+                        "model": spec.repo_id,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": final_finish}],
+                        "usage": norm_usage if reservation_id else usage_raw,
+                        "qwencoin": q_meta,
+                    }
+                    if tool_proofs_out:
+                        fin["tool_proofs"] = tool_proofs_out
+                    if circuit_proofs or include_circuits_meta:
+                        fin["x_qwencoin_circuits"] = self._build_circuits_trace_obj(
+                            hops=circuit_hops, proofs=circuit_proofs, trace=circuit_trace
+                        )
+                    _emit_sse_chunk(fin)
+                    handler.wfile.write(b"data: [DONE]\n\n")
+                    handler.wfile.flush()
+
+                def _emit_sse_error(err_msg: str) -> None:
+                    nonlocal had_worker_error, finalized
+                    had_worker_error = True
+                    ref_info: dict[str, Any] | None = None
+                    if reservation_id and not finalized:
+                        ref_info = self.ledger.refund_reservation(reservation_id, reason=err_msg)
+                        finalized = True
+                    err_chunk: dict[str, Any] = {
+                        "stream_id": stream_id,
+                        "last_seq": seq,
+                        "error": {
+                            "message": err_msg,
+                            "local_cmd": spec.local_cmd,
+                        },
+                    }
+                    if ref_info is not None:
+                        err_chunk["qwencoin"] = {
+                            "cost_sats": 0,
+                            "refunded_sats": ref_info["refunded_sats"],
+                            "balance_sats": ref_info["balance_sats"],
+                        }
+                    handler.wfile.write(("data: " + json.dumps(err_chunk, ensure_ascii=False) + "\n\ndata: [DONE]\n\n").encode("utf-8"))
+                    handler.wfile.flush()
+
                 try:
-                    for ev in ev_iter:
-                        et = str(ev.get("type") or "")
-                        if et == "delta":
-                            piece = str(ev.get("content") or "")
-                            if piece:
+                    if use_sandbox_rails:
+                        for ev in ev_iter:
+                            et = str(ev.get("type") or "")
+                            if et == "delta":
+                                piece = str(ev.get("content") or "")
+                                if piece:
+                                    if t_first_tok is None:
+                                        t_first_tok = time.perf_counter()
+                                    chunk_cnt += 1
+                                    streamed_parts.append(piece)
+                                _emit_sse_chunk(
+                                    {
+                                        "id": cid,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": spec.repo_id,
+                                        "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+                                    }
+                                )
+                            elif et == "tool_proof":
+                                _emit_sse_chunk(
+                                    {
+                                        "id": cid,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": spec.repo_id,
+                                        **ev,
+                                        "choices": [{"index": 0, "delta": {}, "finish_reason": None}],
+                                    }
+                                )
+                            elif et == "tool_calls":
+                                _emit_sse_chunk(
+                                    {
+                                        "id": cid,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": spec.repo_id,
+                                        "choices": [{"index": 0, "delta": {"tool_calls": ev.get("tool_calls") or []}, "finish_reason": None}],
+                                    }
+                                )
+                            elif et == "done":
+                                eff_w = str(ev.get("worker_id") or worker_id)
+                                usage_raw = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+                                _finish_sse(
+                                    eff_w=eff_w,
+                                    final_finish=str(ev.get("finish_reason") or "stop"),
+                                    usage_raw=usage_raw,
+                                    done_ev_meta=ev,
+                                    tool_proofs_out=ev.get("tool_proofs") if isinstance(ev.get("tool_proofs"), list) else None,
+                                )
+                                break
+                            elif et == "error":
+                                _emit_sse_error(str(ev.get("error") or "worker_error"))
+                                break
+                        return
+
+                    # Multi-hop OpenAI qwc_* + XML circuit fulfillment over sequenced SSE
+                    cur_ev_iter = ev_iter
+                    cur_tool_choice = tool_choice
+                    final_finish = "stop"
+                    eff_w_last = worker_id
+                    done_ev_last: dict[str, Any] = {}
+                    total_sse_usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                    stream_had_error = False
+
+                    for hop_idx in range(self.circuit_max_hops):
+                        circuit_hops = hop_idx + 1
+                        hop_parts: list[str] = []
+                        buffered_parts: list[str] = []
+                        buffering_tags = False
+                        tc_acc: dict[int, dict[str, Any]] = {}
+                        raw_tcs: list[dict[str, Any]] = []
+                        hop_finish = "stop"
+                        hop_usage: dict[str, Any] = {}
+
+                        for ev in cur_ev_iter:
+                            et = str(ev.get("type") or "")
+                            if et == "delta":
+                                piece = str(ev.get("content") or "")
+                                hop_parts.append(piece)
+                                if auto_exec and (buffering_tags or has_tool_tag_prefix("".join(buffered_parts) + piece)):
+                                    buffering_tags = True
+                                    buffered_parts.append(piece)
+                                else:
+                                    if piece:
+                                        if t_first_tok is None:
+                                            t_first_tok = time.perf_counter()
+                                        chunk_cnt += 1
+                                        streamed_parts.append(piece)
+                                    _emit_sse_chunk(
+                                        {
+                                            "id": cid,
+                                            "object": "chat.completion.chunk",
+                                            "created": int(time.time()),
+                                            "model": spec.repo_id,
+                                            "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+                                        }
+                                    )
+                            elif et == "tool_calls_delta":
+                                if isinstance(ev.get("tool_calls"), list):
+                                    accumulate_tool_call_deltas(tc_acc, ev["tool_calls"])
+                            elif et == "tool_calls":
+                                if isinstance(ev.get("tool_calls"), list):
+                                    raw_tcs.extend([t for t in ev["tool_calls"] if isinstance(t, dict)])
+                            elif et == "done":
+                                done_ev_last = ev
+                                eff_w_last = str(ev.get("worker_id") or eff_w_last)
+                                hop_finish = str(ev.get("finish_reason") or "stop")
+                                if isinstance(ev.get("usage"), dict):
+                                    hop_usage = ev["usage"]
+                                break
+                            elif et == "error":
+                                stream_had_error = True
+                                _emit_sse_error(str(ev.get("error") or "worker_error"))
+                                break
+
+                        if stream_had_error:
+                            return
+
+                        total_sse_usage["prompt_tokens"] += int(hop_usage.get("prompt_tokens") or 0)
+                        total_sse_usage["completion_tokens"] += int(hop_usage.get("completion_tokens") or 0)
+                        total_sse_usage["total_tokens"] = total_sse_usage["prompt_tokens"] + total_sse_usage["completion_tokens"]
+
+                        hop_tcs = raw_tcs or finalize_tool_call_accumulator(tc_acc)
+                        hop_content = "".join(hop_parts)
+                        parsed = parse_all_tool_calls(hop_content, openai_tool_calls=hop_tcs)
+                        auto_calls = [c for c in parsed if auto_exec and self._should_auto_fulfill_call(c)]
+                        user_tcs = [
+                            tc
+                            for tc in hop_tcs
+                            if not (
+                                auto_exec
+                                and self._should_auto_fulfill_call(
+                                    ParsedCall(
+                                        name=str((tc.get("function") or {}).get("name") or tc.get("name") or ""),
+                                        arguments={},
+                                        dialect="openai_tool_calls",
+                                    )
+                                )
+                            )
+                        ]
+
+                        if auto_calls:
+                            new_envs = self._fulfill_circuit_calls(
+                                hop=circuit_hops,
+                                messages=eff_messages,
+                                content=hop_content,
+                                openai_tcs=hop_tcs,
+                                auto_calls=auto_calls,
+                                proofs=circuit_proofs,
+                                trace=circuit_trace,
+                            )
+                            for env in new_envs:
+                                _emit_sse_chunk(
+                                    {
+                                        "id": cid,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": spec.repo_id,
+                                        "choices": [{"index": 0, "delta": {}, "finish_reason": None}],
+                                        "x_qwencoin_circuit_proof": env,
+                                    }
+                                )
+                            if user_tcs:
+                                for idx, tc in enumerate(user_tcs):
+                                    _emit_sse_chunk(
+                                        {
+                                            "id": cid,
+                                            "object": "chat.completion.chunk",
+                                            "created": int(time.time()),
+                                            "model": spec.repo_id,
+                                            "choices": [
+                                                {
+                                                    "index": 0,
+                                                    "delta": {"tool_calls": [{**tc, "index": idx}]},
+                                                    "finish_reason": None,
+                                                }
+                                            ],
+                                        }
+                                    )
+                                final_finish = "tool_calls"
+                                break
+                            if hop_idx + 1 < self.circuit_max_hops:
+                                cur_tool_choice = self._next_hop_tool_choice(cur_tool_choice)
+                                try:
+                                    eff_w_last, cur_ev_iter = self.pool.stream_chat(
+                                        model_id=spec.repo_id,
+                                        messages=eff_messages,
+                                        max_tokens=eff_max_tokens,
+                                        temperature=eff_temp,
+                                        tools=eff_tools,
+                                        tool_choice=cur_tool_choice,
+                                    )
+                                    ev_iter = cur_ev_iter
+                                except RuntimeError as exc:
+                                    _emit_sse_error(str(exc))
+                                    return
+                                continue
+                            final_finish = hop_finish
+                            break
+
+                        if buffered_parts:
+                            buf_txt = "".join(buffered_parts)
+                            if buf_txt:
                                 if t_first_tok is None:
                                     t_first_tok = time.perf_counter()
                                 chunk_cnt += 1
-                                streamed_parts.append(piece)
-                            seq += 1
-                            chunk = {
-                                "id": cid,
-                                "object": "chat.completion.chunk",
-                                "created": int(time.time()),
-                                "model": spec.repo_id,
-                                "stream_id": stream_id,
-                                "seq": seq,
-                                "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
-                            }
-                            frame = f"id: {seq}\ndata: {json.dumps(chunk, ensure_ascii=False, separators=(',', ':'))}\n\n"
-                            handler.wfile.write(frame.encode("utf-8"))
-                            handler.wfile.flush()
-                        elif et == "done":
-                            t_end = time.perf_counter()
-                            eff_w = str(ev.get("worker_id") or worker_id)
-                            usage_raw = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
-                            full_resp = "".join(streamed_parts)
-                            pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, full_resp)
-                            ttft_ms, tps, total_ms, eff_comp = self._compute_stream_metrics(
-                                t_start, t_first_tok, t_end, full_text=full_resp, chunk_count=chunk_cnt, usage=usage_raw
-                            )
-                            self.pool.record_job_metrics(eff_w, spec.repo_id, ttft_ms=ttft_ms, tps=tps)
-                            settlement: dict[str, Any] | None = None
-                            eff_sse_cost = cost_sats
-                            if reservation_id and not finalized:
-                                settlement = self.ledger.settle_reservation(
-                                    reservation_id,
-                                    model_id=spec.repo_id,
-                                    prompt_tokens=pt,
-                                    completion_tokens=ct,
-                                    receipt_id=rid,
-                                )
-                                finalized = True
-                                if settlement is not None:
-                                    eff_sse_cost = int(settlement["cost_sats"])
-                            receipt = self._build_dual_receipt(
-                                receipt_id=rid,
-                                spec=spec,
-                                rail=rail,
-                                cost_sats=eff_sse_cost,
-                                worker_id=eff_w,
-                                prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
-                                completion_tokens=eff_comp if not reservation_id else ct,
-                                prompt_hash=prompt_hash,
-                                prompt_sha256=prompt_sha,
-                                output_text=full_resp,
-                                ttft_ms=ttft_ms,
-                                tps=tps,
-                                total_ms=total_ms,
-                            )
-                            self._record_worker_credit_from_done(
-                                receipt_id=rid,
-                                spec=spec,
-                                rail=rail,
-                                cost_sats=eff_sse_cost,
-                                done_ev=ev,
-                                prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
-                                completion_tokens=eff_comp if not reservation_id else ct,
-                            )
-                            seq += 1
-                            q_meta: dict[str, Any] = {
-                                "hf_repo": spec.repo_id,
-                                "huggingface_url": spec.huggingface_url,
-                                "local_cmd": spec.local_cmd,
-                                "worker_id": eff_w,
-                                "ttft_ms": ttft_ms,
-                                "tps": tps,
-                                "total_ms": total_ms,
-                                "receipt_id": rid,
-                                "receipt_url": receipt["receipt_url"],
-                                "proof_url": receipt["proof_url"],
-                                "receipt_token": receipt["token"],
-                                "receipt": receipt,
-                            }
-                            if settlement is not None:
-                                q_meta["cost_sats"] = settlement["cost_sats"]
-                                q_meta["reserved_sats"] = settlement["reserved_sats"]
-                                q_meta["refunded_sats"] = settlement["refunded_sats"]
-                                q_meta["balance_sats"] = settlement["balance_sats"]
-                            fin: dict[str, Any] = {
-                                "id": cid,
-                                "object": "chat.completion.chunk",
-                                "created": int(time.time()),
-                                "model": spec.repo_id,
-                                "stream_id": stream_id,
-                                "seq": seq,
-                                "choices": [{"index": 0, "delta": {}, "finish_reason": str(ev.get("finish_reason") or "stop")}],
-                                "usage": norm_usage if reservation_id else usage_raw,
-                                "qwencoin": q_meta,
-                            }
-                            fin_frame = f"id: {seq}\ndata: {json.dumps(fin, ensure_ascii=False, separators=(',', ':'))}\n\ndata: [DONE]\n\n"
-                            handler.wfile.write(fin_frame.encode("utf-8"))
-                            handler.wfile.flush()
-                            break
-                        elif et == "error":
-                            had_worker_error = True
-                            ref_info: dict[str, Any] | None = None
-                            if reservation_id and not finalized:
-                                ref_info = self.ledger.refund_reservation(
-                                    reservation_id, reason=str(ev.get("error") or "worker_error")
-                                )
-                                finalized = True
-                            err_chunk: dict[str, Any] = {
-                                "stream_id": stream_id,
-                                "last_seq": seq,
-                                "error": {
-                                    "message": str(ev.get("error") or "worker_error"),
-                                    "local_cmd": spec.local_cmd,
-                                },
-                            }
-                            if ref_info is not None:
-                                err_chunk["qwencoin"] = {
-                                    "cost_sats": 0,
-                                    "refunded_sats": ref_info["refunded_sats"],
-                                    "balance_sats": ref_info["balance_sats"],
+                                streamed_parts.append(buf_txt)
+                            _emit_sse_chunk(
+                                {
+                                    "id": cid,
+                                    "object": "chat.completion.chunk",
+                                    "created": int(time.time()),
+                                    "model": spec.repo_id,
+                                    "choices": [{"index": 0, "delta": {"content": buf_txt}, "finish_reason": None}],
                                 }
-                            handler.wfile.write(("data: " + json.dumps(err_chunk, ensure_ascii=False) + "\n\ndata: [DONE]\n\n").encode("utf-8"))
-                            handler.wfile.flush()
-                            break
+                            )
+                        if user_tcs:
+                            for idx, tc in enumerate(user_tcs):
+                                _emit_sse_chunk(
+                                    {
+                                        "id": cid,
+                                        "object": "chat.completion.chunk",
+                                        "created": int(time.time()),
+                                        "model": spec.repo_id,
+                                        "choices": [
+                                            {
+                                                "index": 0,
+                                                "delta": {"tool_calls": [{**tc, "index": idx}]},
+                                                "finish_reason": None,
+                                            }
+                                        ],
+                                    }
+                                )
+                            final_finish = "tool_calls"
+                        else:
+                            final_finish = hop_finish
+                        break
+
+                    _finish_sse(
+                        eff_w=eff_w_last,
+                        final_finish=final_finish,
+                        usage_raw=total_sse_usage,
+                        done_ev_meta=done_ev_last,
+                    )
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     pass
                 return
@@ -2321,44 +2856,170 @@ class HostedGatewayApp:
             eff_worker_id = worker_id
             t_first_tok_ns: float | None = None
             chunk_cnt_ns = 0
-            for ev in ev_iter:
-                et = str(ev.get("type") or "")
-                if et == "delta":
-                    piece = str(ev.get("content") or "")
-                    if piece:
-                        if t_first_tok_ns is None:
-                            t_first_tok_ns = time.perf_counter()
-                        chunk_cnt_ns += 1
-                        streamed_parts.append(piece)
-                elif et == "done":
-                    done_received = True
-                    done_ev = ev
-                    eff_worker_id = str(ev.get("worker_id") or worker_id)
-                    finish_reason = str(ev.get("finish_reason") or "stop")
-                    if isinstance(ev.get("usage"), dict):
-                        usage = ev["usage"]
-                    break
-                elif et == "error":
-                    had_worker_error = True
-                    err_hdrs = {}
-                    if reservation_id and not finalized:
-                        ref = self.ledger.refund_reservation(
-                            reservation_id, reason=str(ev.get("error") or "worker_error")
-                        )
-                        finalized = True
-                        if ref is not None:
-                            err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
-                            err_hdrs["X-Aichat-Cost-Sats"] = "0"
-                            err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
-                    self._send_json(
-                        handler,
-                        502,
-                        {"error": str(ev.get("error") or "worker_error"), "hf_repo": spec.repo_id, "local_cmd": spec.local_cmd},
-                        extra_headers=err_hdrs,
-                    )
-                    return
+            tool_proofs_ns: list[dict[str, Any]] = []
+            final_tool_calls: list[dict[str, Any]] = []
 
-            if reservation_id and not done_received and not streamed_parts:
+            if use_sandbox_rails:
+                for ev in ev_iter:
+                    et = str(ev.get("type") or "")
+                    if et == "delta":
+                        piece = str(ev.get("content") or "")
+                        if piece:
+                            if t_first_tok_ns is None:
+                                t_first_tok_ns = time.perf_counter()
+                            chunk_cnt_ns += 1
+                            streamed_parts.append(piece)
+                    elif et == "tool_proof":
+                        tool_proofs_ns.append(ev)
+                    elif et == "tool_calls":
+                        if isinstance(ev.get("tool_calls"), list):
+                            final_tool_calls.extend(ev["tool_calls"])
+                    elif et == "done":
+                        done_received = True
+                        done_ev = ev
+                        eff_worker_id = str(ev.get("worker_id") or worker_id)
+                        finish_reason = str(ev.get("finish_reason") or "stop")
+                        if isinstance(ev.get("usage"), dict):
+                            usage = ev["usage"]
+                        break
+                    elif et == "error":
+                        had_worker_error = True
+                        err_hdrs = {}
+                        if reservation_id and not finalized:
+                            ref = self.ledger.refund_reservation(
+                                reservation_id, reason=str(ev.get("error") or "worker_error")
+                            )
+                            finalized = True
+                            if ref is not None:
+                                err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
+                                err_hdrs["X-Aichat-Cost-Sats"] = "0"
+                                err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
+                        self._send_json(
+                            handler,
+                            502,
+                            {"error": str(ev.get("error") or "worker_error"), "hf_repo": spec.repo_id, "local_cmd": spec.local_cmd},
+                            extra_headers=err_hdrs,
+                        )
+                        return
+                output_text = "".join(streamed_parts)
+            else:
+                cur_ev_iter_ns = ev_iter
+                cur_tool_choice_ns = tool_choice
+                output_text = ""
+
+                for hop_idx in range(self.circuit_max_hops):
+                    circuit_hops = hop_idx + 1
+                    hop_parts_ns: list[str] = []
+                    tc_acc_ns: dict[int, dict[str, Any]] = {}
+                    raw_tcs_ns: list[dict[str, Any]] = []
+                    hop_finish_ns = "stop"
+                    hop_usage_ns: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+                    for ev in cur_ev_iter_ns:
+                        et = str(ev.get("type") or "")
+                        if et == "delta":
+                            piece = str(ev.get("content") or "")
+                            if piece:
+                                if t_first_tok_ns is None:
+                                    t_first_tok_ns = time.perf_counter()
+                                chunk_cnt_ns += 1
+                                hop_parts_ns.append(piece)
+                                streamed_parts.append(piece)
+                        elif et == "tool_calls_delta":
+                            if isinstance(ev.get("tool_calls"), list):
+                                accumulate_tool_call_deltas(tc_acc_ns, ev["tool_calls"])
+                        elif et == "tool_calls":
+                            if isinstance(ev.get("tool_calls"), list):
+                                raw_tcs_ns.extend([t for t in ev["tool_calls"] if isinstance(t, dict)])
+                        elif et == "done":
+                            done_received = True
+                            done_ev = ev
+                            eff_worker_id = str(ev.get("worker_id") or eff_worker_id)
+                            hop_finish_ns = str(ev.get("finish_reason") or "stop")
+                            if isinstance(ev.get("usage"), dict):
+                                hop_usage_ns = ev["usage"]
+                            break
+                        elif et == "error":
+                            had_worker_error = True
+                            err_hdrs = {}
+                            if reservation_id and not finalized:
+                                ref = self.ledger.refund_reservation(
+                                    reservation_id, reason=str(ev.get("error") or "worker_error")
+                                )
+                                finalized = True
+                                if ref is not None:
+                                    err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
+                                    err_hdrs["X-Aichat-Cost-Sats"] = "0"
+                                    err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
+                            self._send_json(
+                                handler,
+                                502,
+                                {"error": str(ev.get("error") or "worker_error"), "hf_repo": spec.repo_id, "local_cmd": spec.local_cmd},
+                                extra_headers=err_hdrs,
+                            )
+                            return
+
+                    usage["prompt_tokens"] += int(hop_usage_ns.get("prompt_tokens") or 0)
+                    usage["completion_tokens"] += int(hop_usage_ns.get("completion_tokens") or 0)
+                    usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+
+                    hop_content_ns = "".join(hop_parts_ns)
+                    hop_tcs_ns = raw_tcs_ns or finalize_tool_call_accumulator(tc_acc_ns)
+                    parsed_ns = parse_all_tool_calls(hop_content_ns, openai_tool_calls=hop_tcs_ns)
+                    auto_calls_ns = [c for c in parsed_ns if auto_exec and self._should_auto_fulfill_call(c)]
+                    user_tcs_ns = [
+                        tc
+                        for tc in hop_tcs_ns
+                        if not (
+                            auto_exec
+                            and self._should_auto_fulfill_call(
+                                ParsedCall(
+                                    name=str((tc.get("function") or {}).get("name") or tc.get("name") or ""),
+                                    arguments={},
+                                    dialect="openai_tool_calls",
+                                )
+                            )
+                        )
+                    ]
+
+                    if auto_calls_ns:
+                        self._fulfill_circuit_calls(
+                            hop=circuit_hops,
+                            messages=eff_messages,
+                            content=hop_content_ns,
+                            openai_tcs=hop_tcs_ns,
+                            auto_calls=auto_calls_ns,
+                            proofs=circuit_proofs,
+                            trace=circuit_trace,
+                        )
+                        if user_tcs_ns:
+                            output_text = hop_content_ns
+                            final_tool_calls = user_tcs_ns
+                            finish_reason = "tool_calls"
+                            break
+                        if hop_idx + 1 < self.circuit_max_hops:
+                            cur_tool_choice_ns = self._next_hop_tool_choice(cur_tool_choice_ns)
+                            try:
+                                eff_worker_id, cur_ev_iter_ns = self.pool.stream_chat(
+                                    model_id=spec.repo_id,
+                                    messages=eff_messages,
+                                    max_tokens=eff_max_tokens,
+                                    temperature=eff_temp,
+                                    tools=eff_tools,
+                                    tool_choice=cur_tool_choice_ns,
+                                )
+                                ev_iter = cur_ev_iter_ns
+                            except RuntimeError as exc:
+                                self._send_json(handler, 503, {"error": str(exc), "hf_repo": spec.repo_id})
+                                return
+                            continue
+
+                    output_text = hop_content_ns
+                    final_tool_calls = user_tcs_ns
+                    finish_reason = "tool_calls" if user_tcs_ns else hop_finish_ns
+                    break
+
+            if reservation_id and not done_received and not streamed_parts and not final_tool_calls:
                 had_worker_error = True
                 ref = self.ledger.refund_reservation(reservation_id, reason="worker_closed_empty")
                 finalized = True
@@ -2371,7 +3032,6 @@ class HostedGatewayApp:
                 return
 
             t_end_ns = time.perf_counter()
-            output_text = "".join(streamed_parts)
             ttft_ms_ns, tps_ns, total_ms_ns, eff_comp_ns = self._compute_stream_metrics(
                 t_start, t_first_tok_ns, t_end_ns, full_text=output_text, chunk_count=chunk_cnt_ns, usage=usage
             )
@@ -2418,7 +3078,10 @@ class HostedGatewayApp:
                 prompt_tokens=p_tok_c,
                 completion_tokens=c_tok_c,
             )
-            resp_obj = {
+            assistant_out: dict[str, Any] = {"role": "assistant", "content": output_text}
+            if final_tool_calls:
+                assistant_out["tool_calls"] = final_tool_calls
+            resp_obj: dict[str, Any] = {
                 "id": cid,
                 "object": "chat.completion",
                 "created": int(time.time()),
@@ -2426,7 +3089,7 @@ class HostedGatewayApp:
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": output_text},
+                        "message": assistant_out,
                         "finish_reason": finish_reason,
                     }
                 ],
@@ -2444,13 +3107,23 @@ class HostedGatewayApp:
                     "receipt_token": receipt["token"],
                     "receipt": receipt,
                     "hedged": bool(done_ev.get("hedged")),
+                    "tool_proofs": tool_proofs_ns,
                 },
             }
+            if tool_proofs_ns:
+                resp_obj["tool_proofs"] = tool_proofs_ns
+            if circuit_proofs or include_circuits_meta:
+                resp_obj["x_qwencoin_circuits"] = self._build_circuits_trace_obj(
+                    hops=circuit_hops, proofs=circuit_proofs, trace=circuit_trace
+                )
             if credit is not None:
                 resp_obj["qwencoin"]["worker_credit"] = credit
             extra_hdrs = {
                 "X-Qwencoin-HF-Repo": spec.repo_id,
                 "X-Qwencoin-Run-Local": spec.local_cmd,
+                "X-Qwencoin-Circuit-Hops": str(circuit_hops),
+                "X-Qwencoin-Tools-Executed": str(len(circuit_trace)),
+                "X-Qwencoin-Attestation-Pubkey": self.circuits.attestation_pubkey,
                 "X-Aichat-Rail": rail,
                 "X-Aichat-Cost-Sats": str(eff_cost_sats),
                 "X-Aichat-Receipt-Id": receipt["receipt_id"],
@@ -2461,7 +3134,11 @@ class HostedGatewayApp:
                 "X-Aichat-TTFT-Ms": str(ttft_ms_ns),
                 "X-Aichat-TPS": str(tps_ns),
                 "X-Aichat-Hedged": "1" if done_ev.get("hedged") else "0",
+                "X-Aichat-Tool-Proofs": str(len(tool_proofs_ns)),
             }
+            verified_rails = list(dict.fromkeys(str(p.get("rail") or "") for p in tool_proofs_ns if p.get("verified")))
+            if verified_rails:
+                extra_hdrs["X-Aichat-Verified-Rails"] = ",".join(verified_rails)
             if settlement_ns is not None:
                 extra_hdrs["X-Aichat-Balance-Sats"] = str(settlement_ns["balance_sats"])
                 extra_hdrs["X-Aichat-Reserved-Sats"] = str(settlement_ns["reserved_sats"])
@@ -2551,7 +3228,8 @@ class HostedGatewayApp:
     ) -> None:
         """Forward sequenced deltas, tool_proof frames, and final done/error from a StreamSession to a client WS."""
         sent_seq = max(0, int(after_seq))
-        sent_proofs = 0
+        sent_idx = 0
+        resuming = sent_seq > 0
         while True:
             try:
                 rdy, _, _ = select.select([ws.sock], [], [], 0.0)
@@ -2572,34 +3250,40 @@ class HostedGatewayApp:
                     return
 
             with session._cond:
-                pending = [item for item in session.deltas if item[0] > sent_seq]
-                pending_proofs = session.tool_proofs[sent_proofs:]
-                if not pending and not pending_proofs and not session.finished and not session.cancelled:
-                    session._cond.wait(timeout=0.05)
-                    pending = [item for item in session.deltas if item[0] > sent_seq]
-                    pending_proofs = session.tool_proofs[sent_proofs:]
+                if resuming:
+                    pending_deltas = [item for item in session.deltas if item[0] > sent_seq]
+                    if not pending_deltas and not session.finished and not session.cancelled:
+                        session._cond.wait(timeout=0.05)
+                        pending_deltas = [item for item in session.deltas if item[0] > sent_seq]
+                    pending_evs: list[tuple[int, str, Any]] = [(s, "delta", p) for s, p in pending_deltas]
+                else:
+                    pending_evs = session.events[sent_idx:]
+                    if not pending_evs and not session.finished and not session.cancelled:
+                        session._cond.wait(timeout=0.05)
+                        pending_evs = session.events[sent_idx:]
                 done_p = session.done_payload
                 err_p = session.error_payload
                 is_cancelled = session.cancelled
                 is_finished = session.finished
 
-            if pending_proofs:
-                for pf in pending_proofs:
-                    ws.send_json(pf)
-                    sent_proofs += 1
-            if pending:
-                for seq_no, piece in pending:
-                    ws.send_json(
-                        {
-                            "type": "delta",
-                            "stream_id": session.stream_id,
-                            "seq": seq_no,
-                            "content": piece,
-                        }
-                    )
-                    sent_seq = seq_no
-                continue
-            if pending_proofs:
+            if pending_evs:
+                for seq_no, kind, payload in pending_evs:
+                    if not resuming:
+                        sent_idx += 1
+                    if kind == "delta":
+                        ws.send_json(
+                            {
+                                "type": "delta",
+                                "stream_id": session.stream_id,
+                                "seq": seq_no,
+                                "content": payload,
+                            }
+                        )
+                        sent_seq = seq_no
+                    elif kind == "tool_proof":
+                        ws.send_json(payload)
+                    elif kind == "tool_calls":
+                        ws.send_json({"type": "tool_calls", "tool_calls": payload})
                 continue
 
             if is_cancelled:
@@ -2691,7 +3375,17 @@ class HostedGatewayApp:
                     )
                     continue
 
-                eff_messages = self._prepare_messages(messages, spec=spec)
+                raw_tools_ws = msg.get("tools") if isinstance(msg.get("tools"), list) else None
+                tool_choice_ws = msg.get("tool_choice")
+                verify_rails_ws = msg.get("verify_rails") if "verify_rails" in msg else handler.headers.get("X-Aichat-Verify-Rails")
+                eff_messages, eff_tools_ws, intercept_ws, _explicit_ws = self._prepare_chat_with_rails(
+                    messages,
+                    spec=spec,
+                    tools=raw_tools_ws,
+                    verify_rails_raw=verify_rails_ws,
+                )
+                if msg.get("auto_execute_circuits", True) is False:
+                    intercept_ws = False
                 prompt_hash_ws = compute_prompt_hash(messages)
                 prompt_sha_ws = hash_prompt_messages(messages)
                 raw_mt = msg.get("max_tokens")
@@ -2772,14 +3466,56 @@ class HostedGatewayApp:
                             self.pow_gate.release_ip_slot(client_ip)
 
                 t_start_ws = time.perf_counter()
+                eff_max_tok_ws = int(auth_res["max_tokens"])
+                eff_temp_ws = msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None
+                ws_cancel_box: list[StreamSession | None] = [None]
+
+                def _ws_is_cancelled(box: list[StreamSession | None] = ws_cancel_box) -> bool:
+                    s = box[0]
+                    return bool(s is not None and s.cancelled)
+
                 try:
-                    worker_id, ev_iter = self.pool.stream_chat(
-                        model_id=spec.repo_id,
-                        messages=eff_messages,
-                        max_tokens=int(auth_res["max_tokens"]),
-                        temperature=msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None,
-                        tools=msg.get("tools") if isinstance(msg.get("tools"), list) else None,
-                    )
+                    if intercept_ws:
+                        def _ws_hop(
+                            hop_msgs: list[dict[str, Any]],
+                            hop_tools: list[dict[str, Any]] | None,
+                            *,
+                            sp_h: ModelTierSpec = spec,
+                            mt_h: int = eff_max_tok_ws,
+                            tp_h: float | None = eff_temp_ws,
+                            tc_h: Any = tool_choice_ws,
+                        ):
+                            return self.pool.stream_chat(
+                                model_id=sp_h.repo_id,
+                                messages=hop_msgs,
+                                max_tokens=mt_h,
+                                temperature=tp_h,
+                                tools=hop_tools,
+                                tool_choice=tc_h,
+                            )
+
+                        raw_ws_iter = stream_with_verifiable_circuits(
+                            stream_hop_fn=_ws_hop,
+                            messages=eff_messages,
+                            tools=eff_tools_ws,
+                            executor=self.circuit_executor,
+                            max_hops=self.circuit_max_hops,
+                            should_cancel=_ws_is_cancelled,
+                        )
+                        first_ws_ev = next(raw_ws_iter, None)
+                        if first_ws_ev is None or first_ws_ev.get("type") != "worker":
+                            raise RuntimeError("no_worker_event_from_circuit_loop")
+                        worker_id = str(first_ws_ev.get("worker_id") or "")
+                        ev_iter = raw_ws_iter
+                    else:
+                        worker_id, ev_iter = self.pool.stream_chat(
+                            model_id=spec.repo_id,
+                            messages=eff_messages,
+                            max_tokens=eff_max_tok_ws,
+                            temperature=eff_temp_ws,
+                            tools=eff_tools_ws,
+                            tool_choice=tool_choice_ws,
+                        )
                 except RuntimeError as exc:
                     _release_once()
                     err_extra: dict[str, Any] = {}
@@ -2817,6 +3553,7 @@ class HostedGatewayApp:
                     worker_id=worker_id,
                 )
                 self.stream_store.put(session)
+                ws_cancel_box[0] = session
 
                 def _on_cancel(
                     sess: StreamSession = session,
@@ -2889,7 +3626,23 @@ class HostedGatewayApp:
                                 seq += 1
                                 with sess._cond:
                                     sess.deltas.append((seq, piece))
+                                    sess.events.append((seq, "delta", piece))
                                     sess._cond.notify_all()
+                            elif et == "tool_proof":
+                                with sess._cond:
+                                    sess.tool_proofs.append(ev)
+                                    sess.events.append((0, "tool_proof", ev))
+                                    sess._cond.notify_all()
+                            elif et == "tool_calls":
+                                tcs_payload = ev.get("tool_calls") or []
+                                with sess._cond:
+                                    sess.events.append((0, "tool_calls", tcs_payload))
+                                    sess._cond.notify_all()
+                            elif et == "cancelled":
+                                with sess._cond:
+                                    sess.cancelled = True
+                                    sess._cond.notify_all()
+                                return
                             elif et == "done":
                                 done_ev_p = ev
                                 eff_wid_p = str(ev.get("worker_id") or sess.worker_id)
@@ -3023,6 +3776,8 @@ class HostedGatewayApp:
                                 "llama_cmd": sess.llama_cmd,
                                 "hedged": bool(done_ev_p.get("hedged")),
                             }
+                            if sess.tool_proofs:
+                                done_obj["tool_proofs"] = list(sess.tool_proofs)
                             if credit_ws is not None:
                                 done_obj["worker_credit"] = credit_ws
                             if settlement_ws is not None:
@@ -3053,6 +3808,7 @@ class HostedGatewayApp:
                     "rail": rail,
                     "cost_sats": int(auth_res["cost_sats"]),
                     "worker_id": worker_id,
+                    "verify_rails": intercept_ws,
                 }
                 if reservation_id:
                     meta_msg["reserved_sats"] = int(auth_res["reserved_sats"])
@@ -3778,6 +4534,9 @@ def create_hosted_gateway(
     receipt_seckey_hex: str | None = None,
     receipt_key_path: Path | None = None,
     persist_receipts: bool = True,
+    circuit_attest_key: str | None = None,
+    circuit_timeout_s: float = DEFAULT_CIRCUIT_TIMEOUT_S,
+    circuit_max_hops: int = DEFAULT_MAX_HOPS,
 ) -> tuple[ThreadingHTTPServer, HostedGatewayApp]:
     app = HostedGatewayApp(
         db_path=db_path,
@@ -3811,6 +4570,9 @@ def create_hosted_gateway(
         receipt_seckey_hex=receipt_seckey_hex,
         receipt_key_path=receipt_key_path,
         persist_receipts=persist_receipts,
+        circuit_attest_key=circuit_attest_key,
+        circuit_timeout_s=circuit_timeout_s,
+        circuit_max_hops=circuit_max_hops,
     )
 
     class GatewayHandler(BaseHTTPRequestHandler):

@@ -1416,6 +1416,7 @@ class WorkerPool:
         max_tokens: int,
         temperature: float | None = None,
         tools: list[dict[str, Any]] | None = None,
+        tool_choice: Any = None,
         timeout: float = 120.0,
         hedge_ttft_ms: float | None = None,
     ) -> tuple[str, Iterator[dict[str, Any]]]:
@@ -1423,6 +1424,8 @@ class WorkerPool:
 
         Returns `(initial_worker_id, event_iterator)` yielding dicts:
           - `{"type": "delta", "content": "..."}`
+          - `{"type": "tool_calls_delta", "tool_calls": [...]}`
+          - `{"type": "tool_calls", "tool_calls": [...]}`
           - `{"type": "done", "finish_reason": "stop", "usage": {...}, "worker_id": ..., "worker_pubkey": ..., "hedged": bool, "ttft_ms": float, "tps": float}`
           - `{"type": "error", "error": "..."}`
         """
@@ -1459,18 +1462,19 @@ class WorkerPool:
                     self._job_queues[jid] = race_q
                     self._job_worker[jid] = w
                 try:
-                    w.ws.send_json(
-                        {
-                            "type": "infer",
-                            "job_id": jid,
-                            "model": model_id,
-                            "messages": messages,
-                            "max_tokens": max_tokens,
-                            "temperature": temperature,
-                            "tools": tools,
-                            "stream": True,
-                        }
-                    )
+                    infer_msg: dict[str, Any] = {
+                        "type": "infer",
+                        "job_id": jid,
+                        "model": model_id,
+                        "messages": messages,
+                        "max_tokens": max_tokens,
+                        "temperature": temperature,
+                        "tools": tools,
+                        "stream": True,
+                    }
+                    if tool_choice is not None:
+                        infer_msg["tool_choice"] = tool_choice
+                    w.ws.send_json(infer_msg)
                     return jid
                 except (WebSocketClosed, OSError):
                     self._record_failure(w)
@@ -1639,7 +1643,7 @@ class WorkerPool:
                                     return
                                 continue
 
-                            if et in ("delta", "done"):
+                            if et in ("delta", "tool_calls_delta", "tool_calls", "done"):
                                 now = time.monotonic()
                                 winner_jid = ev_jid
                                 winner_worker = ev_worker
@@ -1668,6 +1672,11 @@ class WorkerPool:
                                     out_d["worker_id"] = winner_worker.worker_id
                                     out_d["hedged"] = was_hedged
                                     yield out_d
+                                elif et in ("tool_calls_delta", "tool_calls"):
+                                    out_tc = dict(ev)
+                                    out_tc["worker_id"] = winner_worker.worker_id
+                                    out_tc["hedged"] = was_hedged
+                                    yield out_tc
                                 else:
                                     done_ev = _finalize_done(
                                         ev,
@@ -1695,6 +1704,8 @@ class WorkerPool:
                         if et == "delta":
                             delta_count += 1
                             delta_chars += len(str(ev.get("content") or ""))
+                            yield ev
+                        elif et in ("tool_calls_delta", "tool_calls"):
                             yield ev
                         elif et == "done":
                             assert winner_worker is not None
@@ -1738,6 +1749,7 @@ class WorkerPool:
                 max_tokens=max_tokens,
                 temperature=temperature,
                 tools=tools,
+                tool_choice=tool_choice,
                 timeout=timeout,
             )
 
@@ -1752,7 +1764,8 @@ class WorkerPool:
         max_tokens: int,
         temperature: float | None,
         tools: list[dict[str, Any]] | None,
-        timeout: float,
+        tool_choice: Any = None,
+        timeout: float = 120.0,
     ) -> Iterator[dict[str, Any]]:
         parsed = urllib.parse.urlparse(base_url)
         conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
@@ -1768,6 +1781,8 @@ class WorkerPool:
             payload["temperature"] = temperature
         if tools:
             payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
         try:
             conn.request(
                 "POST",
@@ -1780,7 +1795,28 @@ class WorkerPool:
                 err_txt = resp.read().decode("utf-8", errors="replace")[:300]
                 yield {"type": "error", "error": f"upstream_http_{resp.status}: {err_txt}"}
                 return
-            usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            ctype = str(resp.getheader("Content-Type") or "").lower()
+            if "application/json" in ctype:
+                raw_json = resp.read().decode("utf-8", errors="replace")
+                obj = json.loads(raw_json)
+                usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                choices = obj.get("choices") or []
+                finish_reason = "stop"
+                if choices and isinstance(choices[0], dict):
+                    ch0 = choices[0]
+                    msg = ch0.get("message") or {}
+                    if msg.get("content"):
+                        yield {"type": "delta", "content": str(msg["content"])}
+                    if isinstance(msg.get("tool_calls"), list) and msg["tool_calls"]:
+                        yield {"type": "tool_calls", "tool_calls": msg["tool_calls"]}
+                    if ch0.get("finish_reason"):
+                        finish_reason = str(ch0["finish_reason"])
+                done_msg_j: dict[str, Any] = {"type": "done", "finish_reason": finish_reason, "usage": usage}
+                if isinstance(obj.get("model"), str) and obj["model"].strip():
+                    done_msg_j["model"] = obj["model"].strip()
+                yield done_msg_j
+                return
+            usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
             finish_reason = "stop"
             served_model = ""
             while True:
@@ -1806,6 +1842,8 @@ class WorkerPool:
                     delta = ch0.get("delta") or {}
                     if delta.get("content"):
                         yield {"type": "delta", "content": str(delta["content"])}
+                    if isinstance(delta.get("tool_calls"), list) and delta["tool_calls"]:
+                        yield {"type": "tool_calls_delta", "tool_calls": delta["tool_calls"]}
                     if ch0.get("finish_reason"):
                         finish_reason = str(ch0["finish_reason"])
             done_msg: dict[str, Any] = {"type": "done", "finish_reason": finish_reason, "usage": usage}

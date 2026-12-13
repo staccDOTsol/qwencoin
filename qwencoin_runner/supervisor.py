@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -468,130 +468,21 @@ def _create_builtin_proxy_server(
     local_url: str,
     repo_id: str,
 ) -> ThreadingHTTPServer:
-    """Self-contained stdlib OpenAI + circuits proxy used when `backend.server` is not installed."""
-    upstream = local_url.rstrip("/")
+    """Self-contained stdlib OpenAI + verifiable circuits proxy used when `backend.server` is not installed.
 
-    class _ProxyHandler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
+    Delegates directly to `GgufCircuitProxy` so `uvx qwencoin run` users get full $0 parity with
+    hosted `aichat.fyi` (`/v1/circuits`, `/v1/circuits/execute`, `/v1/circuits/verify`, and
+    streaming/non-streaming OpenAI `tools`/`tool_choice` + automatic `qwc_*` fulfillment).
+    """
+    from .circuit_proxy import GgufCircuitProxy
 
-        def log_message(self, fmt: str, *args: Any) -> None:
-            sys.stderr.write(f"[qwencoin-runner] {self.address_string()} " + (fmt % args) + "\n")
-            sys.stderr.flush()
-
-        def _send_json(self, code: int, obj: Any) -> None:
-            body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Connection", "close")
-            self.end_headers()
-            self.wfile.write(body)
-            self.wfile.flush()
-
-        def do_OPTIONS(self) -> None:
-            self.send_response(204)
-            self.send_header("Access-Control-Allow-Origin", "*")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-            self.send_header("Content-Length", "0")
-            self.send_header("Connection", "close")
-            self.end_headers()
-
-        def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
-            if path == "/health":
-                self._send_json(200, {"ok": True, "service": "qwencoin-runner", "upstream": upstream, "model": repo_id})
-                return
-            if path in ("/v1/models", "/slots", "/props"):
-                code, obj = _http_json(f"{upstream}{path}", timeout=10.0)
-                if code == 200 and obj is not None:
-                    self._send_json(200, obj)
-                elif path == "/v1/models":
-                    self._send_json(200, {"object": "list", "data": [{"id": repo_id, "object": "model"}]})
-                else:
-                    self._send_json(code or 502, {"error": "upstream_unavailable"})
-                return
-            self._send_json(404, {"error": f"not_found: {path}"})
-
-        def do_POST(self) -> None:
-            path = self.path.split("?", 1)[0]
-            clen = int(self.headers.get("Content-Length") or "0")
-            raw = self.rfile.read(clen) if clen > 0 else b"{}"
-            try:
-                body = json.loads(raw.decode("utf-8"))
-            except json.JSONDecodeError:
-                self._send_json(400, {"ok": False, "error": "invalid_json"})
-                return
-
-            if path == "/aichat/circuits/sha256":
-                raw_hex = str(body.get("hex") or "").strip()
-                raw_text = body.get("text")
-                if raw_hex:
-                    try:
-                        data = bytes.fromhex(raw_hex)
-                    except ValueError:
-                        self._send_json(400, {"ok": False, "error": "invalid_hex"})
-                        return
-                elif isinstance(raw_text, str):
-                    data = raw_text.encode("utf-8")
-                else:
-                    data = b""
-                digest = hashlib.sha256(data).hexdigest()
-                self._send_json(200, {"ok": True, "in_weights": False, "result": {"digest": digest}, "digest": digest})
-                return
-
-            if path == "/v1/chat/completions":
-                req = urllib.request.Request(
-                    f"{upstream}/v1/chat/completions",
-                    data=json.dumps(body).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Accept": self.headers.get("Accept") or "application/json"},
-                    method="POST",
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=180.0) as resp:
-                        ctype = resp.headers.get("Content-Type") or "application/json; charset=utf-8"
-                        if "text/event-stream" in ctype.lower() or body.get("stream"):
-                            self.send_response(resp.status)
-                            self.send_header("Content-Type", ctype)
-                            self.send_header("Access-Control-Allow-Origin", "*")
-                            self.send_header("Cache-Control", "no-cache")
-                            self.send_header("Connection", "close")
-                            self.end_headers()
-                            while True:
-                                chunk = resp.read(1024)
-                                if not chunk:
-                                    break
-                                self.wfile.write(chunk)
-                                self.wfile.flush()
-                            return
-                        out = resp.read()
-                        self.send_response(resp.status)
-                        self.send_header("Content-Type", ctype)
-                        self.send_header("Content-Length", str(len(out)))
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.send_header("Connection", "close")
-                        self.end_headers()
-                        self.wfile.write(out)
-                        self.wfile.flush()
-                        return
-                except urllib.error.HTTPError as exc:
-                    err_b = exc.read()
-                    self.send_response(exc.code)
-                    self.send_header("Content-Type", "application/json; charset=utf-8")
-                    self.send_header("Content-Length", str(len(err_b)))
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    self.wfile.write(err_b)
-                    self.wfile.flush()
-                    return
-                except Exception as exc:  # noqa: BLE001
-                    self._send_json(502, {"error": f"upstream_error: {exc}"})
-                    return
-
-            self._send_json(404, {"error": f"not_found: {path}"})
-
-    srv = ThreadingHTTPServer((host, port), _ProxyHandler)
-    srv.daemon_threads = True
-    return srv
+    proxy = GgufCircuitProxy(
+        upstream_url=local_url,
+        host=host,
+        port=port,
+        inject_circuit_prompt=False,
+        allow_live_reads=False,
+        service_name="qwencoin-runner",
+        default_model_id=repo_id,
+    )
+    return proxy.build_server()

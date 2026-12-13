@@ -28,6 +28,8 @@ jobs:
           python -m venv /tmp/smoke-venv
           /tmp/smoke-venv/bin/pip install --no-deps dist/*.whl
           /tmp/smoke-venv/bin/qwencoin --help
+          /tmp/smoke-venv/bin/qwencoin proxy --print-env claude-code >/dev/null
+          /tmp/smoke-venv/bin/qwencoin run --proxy --no-local --dry-run --json >/dev/null
           /tmp/smoke-venv/bin/qwencoin bridge scan --json >/dev/null
           /tmp/smoke-venv/bin/qwencoin seed-audit --offline --allow-degraded --json >/dev/null
       - name: Upload build artifacts

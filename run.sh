@@ -96,9 +96,10 @@ Modes:
   --reuse-local-gguf     Scan local HF/LM Studio/Ollama caches and build 0-GiB redownload plan
   --join-worker          Attach running local Ollama/LM Studio/llama-server as a BIP-340 WS worker
   --doctor               Run preflight Node Doctor, multi-seed audit, and 15s live confirmation readout
-  --proxy                Start local OpenAI-compatible GGUF circuit proxy on 127.0.0.1:8787
+  --proxy                Start universal localhost AI API proxy (OpenAI + Anthropic + OpenRouter + Ollama on 127.0.0.1:4141)
+  --print-env [CLIENT]   Print copy-paste env vars for claude-code, cursor, cline, open-webui, codex, aider, ollama, or openrouter
   --seed-audit           Audit live clearnet/Tor/HF Qwencoin seeds and emit behind-NAT peer config
-  join|bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run
+  join|bridge|proxy|circuit-proxy|doctor|verify|worker|share|hardware|rails|seed-audit|lint|run
                          Pass directly to the canonical qwencoin CLI
   <hf_repo_id>           Launch supervised local runner for the given staccs/* Hugging Face repo
 EOF
@@ -120,15 +121,24 @@ EOF
     shift
     exec_qwencoin doctor --node-preflight "$@"
     ;;
-  --proxy)
+  --proxy|proxy)
     shift
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import qwencoin_runner.proxy" >/dev/null 2>&1; then
+      exec python3 -m qwencoin_runner.cli proxy "$@"
+    fi
+    exec_qwencoin proxy "$@"
+    ;;
+  --print-env)
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import qwencoin_runner.proxy" >/dev/null 2>&1; then
+      exec python3 -m qwencoin_runner.cli proxy "$@"
+    fi
     exec_qwencoin proxy "$@"
     ;;
   --seed-audit)
     shift
     exec_qwencoin seed-audit "$@"
     ;;
-  join|bridge|proxy|doctor|verify|worker|hardware|rails|seed-audit|run)
+  join|bridge|circuit-proxy|doctor|verify|worker|share|hardware|rails|seed-audit|lint|run)
     exec_qwencoin "$@"
     ;;
   "")

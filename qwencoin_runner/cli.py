@@ -11,7 +11,25 @@ import sys
 from pathlib import Path
 
 from .hardware import detect_hardware, preflight_check, select_model_for_hardware
+from .proxy import (
+    DEFAULT_HOST as PROXY_DEFAULT_HOST,
+    DEFAULT_PORT as PROXY_DEFAULT_PORT,
+    UniversalDesktopProxyServer,
+    format_env_snippet,
+)
 from .supervisor import QwencoinSupervisor, run_doctor, verify_repo_circuits
+
+ENV_TARGETS = (
+    "all",
+    "claude-code",
+    "cursor",
+    "cline",
+    "open-webui",
+    "codex",
+    "aider",
+    "ollama",
+    "openrouter",
+)
 
 
 def _cmd_hardware(args: argparse.Namespace) -> int:
@@ -31,11 +49,86 @@ def _cmd_hardware(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_universal_proxy(
+    *,
+    host: str,
+    port: int,
+    ollama_port: int | None,
+    upstream: str | None,
+    local_url: str | None,
+    local_ports_raw: str | None,
+    no_local: bool,
+    fallback: str,
+    default_model: str,
+    print_env: str | None,
+    dry_run: bool,
+    quiet: bool,
+    as_json: bool,
+) -> int:
+    if print_env is not None:
+        print(
+            format_env_snippet(
+                print_env,
+                host=host,
+                port=port,
+                ollama_port=ollama_port,
+            )
+        )
+        return 0
+
+    local_ports = [int(p.strip()) for p in str(local_ports_raw or "").split(",") if p.strip().isdigit()]
+    srv = UniversalDesktopProxyServer(
+        host=host,
+        port=port,
+        ollama_port=ollama_port,
+        upstream_url=upstream,
+        local_url=local_url,
+        local_enabled=not no_local,
+        local_ports=local_ports or [8080, 8089, 11434],
+        fallback_mode=fallback,
+        default_model=default_model or "",
+        quiet=quiet or as_json,
+    )
+    if dry_run:
+        health = srv.build_health_payload(force_refresh=True)
+        if as_json:
+            print(json.dumps(health, indent=2))
+        else:
+            ab = health["active_backend"]
+            print(
+                f"[qwencoin proxy] dry-run listen={health['listen']['base_url']} "
+                f"backend={ab['mode']} ({ab['url']}) model={ab['model']}"
+            )
+        return 0
+
+    srv.start(background=False)
+    return 0
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
+    if getattr(args, "proxy", False):
+        proxy_port = args.port if args.port is not None else PROXY_DEFAULT_PORT
+        return _run_universal_proxy(
+            host=args.host or PROXY_DEFAULT_HOST,
+            port=proxy_port,
+            ollama_port=args.ollama_port,
+            upstream=args.upstream_url,
+            local_url=args.local_url,
+            local_ports_raw=args.local_ports,
+            no_local=args.no_local,
+            fallback=args.fallback,
+            default_model=args.repo or args.default_model or "",
+            print_env=args.print_env,
+            dry_run=args.dry_run,
+            quiet=args.quiet,
+            as_json=args.json,
+        )
+
+    run_port = args.port if args.port is not None else 8089
     sup = QwencoinSupervisor(
         repo_id=args.repo,
         host=args.host,
-        port=args.port,
+        port=run_port,
         internal_llama_port=args.internal_llama_port,
         upstream_url=args.upstream_url,
         llama_bin=args.llama_bin,
@@ -182,9 +275,27 @@ def _cmd_bridge(args: argparse.Namespace) -> int:
 
 
 def _cmd_proxy(args: argparse.Namespace) -> int:
+    return _run_universal_proxy(
+        host=args.host,
+        port=args.port,
+        ollama_port=args.ollama_port,
+        upstream=args.upstream,
+        local_url=args.local_url,
+        local_ports_raw=args.local_ports,
+        no_local=args.no_local,
+        fallback=args.fallback,
+        default_model=args.default_model or "",
+        print_env=args.print_env,
+        dry_run=args.dry_run,
+        quiet=args.quiet,
+        as_json=args.json,
+    )
+
+
+def _cmd_circuit_proxy(args: argparse.Namespace) -> int:
     from .circuit_proxy import main as proxy_main
 
-    return int(proxy_main(list(args.proxy_args or [])))
+    return int(proxy_main(list(args.circuit_proxy_args or [])))
 
 
 def _cmd_seed_audit(args: argparse.Namespace) -> int:
@@ -481,12 +592,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_hw.add_argument("--bench", action="store_true", help="Include host sizing check (compatibility alias)")
     p_hw.set_defaults(func=_cmd_hardware)
 
-    p_run = sub.add_parser("run", help="Run a staccs/* model locally on a single supervised OpenAI /v1 port")
+    p_run = sub.add_parser("run", help="Run a staccs/* model locally or launch the universal desktop proxy (--proxy)")
     p_run.add_argument("repo", nargs="?", default=None, help="Optional HF repo_id (auto-sized for host if omitted)")
+    p_run.add_argument("--proxy", action="store_true", help="Launch universal localhost desktop AI API proxy on 127.0.0.1:4141")
     p_run.add_argument("--host", default="127.0.0.1")
-    p_run.add_argument("--port", type=int, default=8089)
+    p_run.add_argument("--port", "-p", type=int, default=None, help="Bind port (default: 4141 with --proxy, 8089 otherwise)")
+    p_run.add_argument("--ollama-port", type=int, default=None, help="Optional second listener for apps expecting Ollama on 11434 (with --proxy)")
     p_run.add_argument("--internal-llama-port", type=int, default=18090)
-    p_run.add_argument("--upstream-url", default=None, help="Attach to an already running llama-server URL")
+    p_run.add_argument("--upstream-url", default=None, help="Attach to an already running llama-server URL or custom upstream gateway")
+    p_run.add_argument("--local-url", default=None, help="Explicit local llama-server / Ollama URL (with --proxy)")
+    p_run.add_argument("--local-ports", default="8080,8089,11434", help="Comma-separated local ports to auto-probe (with --proxy)")
+    p_run.add_argument("--no-local", action="store_true", help="Skip local detection and route straight to upstream (with --proxy)")
+    p_run.add_argument("--fallback", choices=["auto", "openrouter", "anthropic", "openai", "none"], default="auto", help="BYOK frontier fallback mode (with --proxy)")
+    p_run.add_argument("--default-model", default="", help="Override default model ID (with --proxy)")
+    p_run.add_argument("--print-env", nargs="?", const="all", default=None, choices=list(ENV_TARGETS), help="Print copy-paste env setup for a desktop client (with --proxy)")
     p_run.add_argument("--llama-bin", default=None, help="Explicit path to llama-server binary")
     p_run.add_argument("--model-path", default=None, help="Local GGUF file path instead of -hf pull")
     p_run.add_argument("--leanify", action="store_true", help="Opt in to 2.34 GiB Leanify/1 warrant shard")
@@ -494,6 +613,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--dry-run", action="store_true", help="Print resolved plan without starting servers")
     p_run.add_argument("--ephemeral-key", action="store_true", help="Use ephemeral in-memory signing key")
     p_run.add_argument("--db-path", default=None)
+    p_run.add_argument("--quiet", "-q", action="store_true", help="Suppress startup banner and request logs (with --proxy)")
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=_cmd_run)
 
@@ -550,9 +670,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_br.add_argument("bridge_args", nargs=argparse.REMAINDER)
     p_br.set_defaults(func=_cmd_bridge)
 
-    p_prx = sub.add_parser("proxy", help="Localhost OpenAI-compatible GGUF circuit and tool proxy (127.0.0.1:8787)")
-    p_prx.add_argument("proxy_args", nargs=argparse.REMAINDER)
+    p_prx = sub.add_parser(
+        "proxy",
+        help="Run universal localhost desktop AI API proxy (OpenAI + Anthropic + OpenRouter + Ollama on :4141)",
+    )
+    p_prx.add_argument("--host", default=PROXY_DEFAULT_HOST)
+    p_prx.add_argument("--port", "-p", type=int, default=PROXY_DEFAULT_PORT)
+    p_prx.add_argument("--ollama-port", type=int, default=None, help="Optional second listener for apps expecting Ollama on 11434")
+    p_prx.add_argument("--upstream", default=None, help="Hosted gateway URL (default: https://aichat.fyi)")
+    p_prx.add_argument("--local-url", default=None, help="Explicit local llama-server / Ollama URL")
+    p_prx.add_argument("--local-ports", default="8080,8089,11434", help="Comma-separated local ports to auto-probe")
+    p_prx.add_argument("--no-local", action="store_true", help="Skip local detection and route straight to upstream")
+    p_prx.add_argument(
+        "--fallback",
+        choices=["auto", "openrouter", "anthropic", "openai", "none"],
+        default="auto",
+        help="BYOK frontier fallback mode when real keys are supplied",
+    )
+    p_prx.add_argument("--default-model", default="", help="Override default model ID")
+    p_prx.add_argument(
+        "--print-env",
+        nargs="?",
+        const="all",
+        default=None,
+        choices=list(ENV_TARGETS),
+        help="Print copy-paste env setup for a desktop client and exit",
+    )
+    p_prx.add_argument("--dry-run", action="store_true", help="Probe backends and print resolved config without binding ports")
+    p_prx.add_argument("--quiet", "-q", action="store_true", help="Suppress startup banner and request logs")
+    p_prx.add_argument("--json", action="store_true", help="Output JSON when used with --dry-run")
     p_prx.set_defaults(func=_cmd_proxy)
+
+    p_cprx = sub.add_parser("circuit-proxy", help="Localhost OpenAI-compatible GGUF circuit and tool proxy (127.0.0.1:8787)")
+    p_cprx.add_argument("circuit_proxy_args", nargs=argparse.REMAINDER)
+    p_cprx.set_defaults(func=_cmd_circuit_proxy)
 
     p_sa = sub.add_parser("seed-audit", help="Live TCP/Tor/P2P seed health monitor and behind-NAT peer-boost generator")
     p_sa.add_argument("seed_args", nargs=argparse.REMAINDER)
@@ -623,18 +774,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
-    if raw and raw[0] == "bridge":
-        from .bridge import main as bridge_main
+    if raw:
+        if raw[0] == "--proxy":
+            raw = ["proxy", *raw[1:]]
+        elif raw[0] == "--print-env":
+            raw = ["proxy", *raw]
+        elif raw[0] == "bridge":
+            from .bridge import main as bridge_main
 
-        return int(bridge_main(raw[1:] or ["plan"]))
-    if raw and raw[0] == "proxy":
-        from .circuit_proxy import main as proxy_main
+            return int(bridge_main(raw[1:] or ["plan"]))
+        elif raw[0] == "circuit-proxy":
+            from .circuit_proxy import main as proxy_main
 
-        return int(proxy_main(raw[1:]))
-    if raw and raw[0] == "seed-audit":
-        from .seed_resilience import main as seed_main
+            return int(proxy_main(raw[1:]))
+        elif raw[0] == "seed-audit":
+            from .seed_resilience import main as seed_main
 
-        return int(seed_main(raw[1:]))
+            return int(seed_main(raw[1:]))
     parser = build_parser()
     args = parser.parse_args(raw)
     return int(args.func(args))

@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qwencoin"
-version = "0.3.1"
-description = "Unified local runner, zero-redownload GGUF bridge, local circuit proxy, seed resilience auditor, hardware auto-sizer, weight-circuit verifier, and OpenRouter-compatible hosted gateway for staccs/* Qwencoin models on Hugging Face."
+version = "0.4.0"
+description = "Universal localhost OpenAI, Anthropic (Claude Code), OpenRouter, and Ollama AI API proxy (127.0.0.1:4141), local runner, zero-redownload GGUF bridge, seed resilience auditor, hardware auto-sizer, and circuit verifier for staccs/* models on aichat.fyi."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Jarett Dunn (stacc)" }]
-keywords = ["qwencoin", "gguf", "llama-cpp", "ollama", "lmstudio", "huggingface", "circuits", "lean4", "bitcoin"]
+keywords = ["qwencoin", "aichat", "proxy", "openai", "anthropic", "claude-code", "openrouter", "ollama", "gguf", "llama-cpp", "huggingface", "circuits", "lean4", "bitcoin"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
@@ -28,6 +28,7 @@ dependencies = []
 Homepage = "https://aichat.fyi"
 Repository = "https://github.com/staccDOTsol/qwencoin"
 Models = "https://huggingface.co/staccs"
+Pulse = "https://holosol.xyz/pulse"
 
 [project.optional-dependencies]
 circuits = ["numpy>=1.24"]

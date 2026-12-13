@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 
 from .billing import (
+    DELEGATION_SUPPORTED_ALGS,
+    DELEGATION_TOKEN_PREFIX,
     DEFAULT_BASE_POW_BITS,
     DEFAULT_ELYSIUM_CHAIN_ID,
     DEFAULT_SPOT_SATS,
@@ -34,6 +36,10 @@ from .billing import (
     LightningInvoiceBackend,
     PaymentLedger,
     build_402_payload,
+    estimate_completion_tokens_from_text,
+    estimate_prompt_tokens,
+    extract_bearer_qwc_key,
+    pricing_table_dict,
 )
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
 from .web_pages import (
@@ -51,13 +57,15 @@ from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
 CORS_ALLOW_HEADERS = (
-    "Accept, Content-Type, Authorization, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
+    "Accept, Content-Type, Authorization, Idempotency-Key, X-API-KEY, X-API-EXPIRES, X-API-NONCE, X-API-SIGNATURE, "
     "X-Qwencoin-Work, X-Aichat-Preimage, X-Aichat-Elysium-Tx, X-Payment-Token, X-Aichat-Payment-Token, "
-    "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id"
+    "X-Aichat-Mode, X-Aichat-Max-Sats, X-Aichat-Approval-Id, X-Admin-Token"
 )
 CORS_EXPOSE_HEADERS = (
-    "WWW-Authenticate, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
-    "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash"
+    "WWW-Authenticate, X-Payment-Required, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
+    "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Balance-Sats, X-Aichat-Reserved-Sats, "
+    "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash, "
+    "X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id"
 )
 GATEWAY_HTML_CSP = (
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
@@ -87,6 +95,9 @@ class HostedGatewayApp:
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
         peers_provider: Callable[[], dict[str, Any]] | None = None,
+        admin_token: str | None = None,
+        delegation_seckey_hex: str | None = None,
+        delegation_pubkeys: set[str] | list[str] | None = None,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
@@ -94,7 +105,15 @@ class HostedGatewayApp:
         self.default_model_id = HERO_TIERS[1].repo_id  # staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF
         self.pow_gate = AdaptivePoWGate(base_bits=base_pow_bits)
         eff_db = db_path or (Path(tempfile.gettempdir()) / "qwencoin_hosted_gateway.db")
-        self.ledger = PaymentLedger(eff_db, ln_backend=ln_backend, elysium_door=elysium_door)
+        self.ledger = PaymentLedger(
+            eff_db,
+            ln_backend=ln_backend,
+            elysium_door=elysium_door,
+            delegation_seckey_hex=delegation_seckey_hex,
+            delegation_pubkeys=delegation_pubkeys,
+        )
+        raw_admin = os.environ.get("AICHAT_ADMIN_TOKEN", "") if admin_token is None else admin_token
+        self.admin_token = str(raw_admin or "").strip()
         self.pool = WorkerPool(http_upstreams=http_upstreams)
         self.peers_provider = peers_provider
         self.allow_test_settle = allow_test_settle
@@ -222,10 +241,20 @@ class HostedGatewayApp:
                 "challenge_url": f"{base}/v1/pow-challenge",
             },
             "any_paid_door_live": bool(ln_st["live"] or ely_st["live"]),
+            "prepaid_vault": {
+                "enabled": True,
+                "auth_header": "Authorization: Bearer qwc_<token>",
+                "fund_url": f"{base}/v1/credits/fund",
+                "balance_url": f"{base}/v1/credits/balance",
+                "base_url": f"{base}/v1",
+                "pricing_sats_per_1k": pricing_table_dict(),
+            },
             "test_commands": {
                 "step1_get_402_challenge": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":64}}'",
                 "step2_elysium_paid_verify": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -H 'Authorization: L402-Elysium <macaroon>:<0x_elysium_tx_hash>' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":512}}'",
                 "step2_ln_paid_verify": f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' -H 'Authorization: L402 <macaroon>:<64_hex_preimage>' -d '{{\"model\":\"auto\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}],\"max_tokens\":512}}'",
+                "fund_prepaid_vault": f"curl -s -X POST {base}/v1/credits/fund -H 'Content-Type: application/json' -d '{{\"tx_hash\":\"<0x_elysium_tx_hash>\"}}'",
+                "check_prepaid_balance": f"curl -s {base}/v1/credits/balance -H 'Authorization: Bearer qwc_<token>'",
                 "poll_ln_invoice": f"curl -s {base}/v1/l402/invoice/<payment_hash>",
             },
         }
@@ -255,6 +284,274 @@ class HostedGatewayApp:
             "disclosure": "Plain immutable ERC-20 discovery funnel on Montra Markets (Elysium 99901). Not equity, not a 1:1 QWC bridge, not governance, not a roadmap.",
         }
 
+    def agent_card_payload(self) -> dict[str, Any]:
+        """Machine-readable A2A Agent Card (`/.well-known/agent-card.json`) with live models, rails, and SDK snippets."""
+        base = self.public_base_url or "https://aichat.fyi"
+        wss_base = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+        models = self.list_models_payload()
+        live_total = sum(int(m["live_workers"]) for m in models)
+        default_model = models[0]["id"] if models else self.default_model_id
+        ln_st = self.ledger.ln_backend.status_dict()
+        ely_st = self.ledger.elysium_door.status_dict()
+        return {
+            "schema": "a2a-agent-card/1.0",
+            "protocolVersion": "0.2.5",
+            "name": "aichat.fyi (Qwencoin Hosted Inference Gateway)",
+            "description": (
+                "OpenRouter-compatible open-weights inference gateway with zero-signup adaptive PoW free tier, "
+                "prepaid SQLite credit vault (qwc_*), on-chain Elysium HYPE & Lightning L402 micropayments, "
+                "zero-dependency MCP JSON-RPC 2.0 bridge, and cryptographically scoped budget delegation sub-keys."
+            ),
+            "url": base,
+            "provider": {
+                "organization": "Qwencoin / staccs",
+                "url": "https://huggingface.co/staccs/qwencoin",
+            },
+            "version": "0.2.0",
+            "documentationUrl": f"{base}/llms.txt",
+            "defaultInputModes": ["application/json", "text/plain"],
+            "defaultOutputModes": ["application/json", "text/event-stream", "text/plain"],
+            "capabilities": {
+                "streaming": True,
+                "websocket": True,
+                "mcp": True,
+                "a2a": True,
+                "prepaidVault": True,
+                "budgetDelegation": True,
+                "localGraduation": True,
+                "pushNotifications": False,
+                "stateTransitionHistory": False,
+            },
+            "endpoints": {
+                "openai_chat": f"{base}/v1/chat/completions",
+                "models": f"{base}/v1/models",
+                "mcp": f"{base}/v1/mcp",
+                "websocket_stream": f"{wss_base}/v1/stream",
+                "pow_challenge": f"{base}/v1/pow-challenge",
+                "l402_status": f"{base}/v1/l402/status",
+                "invoices": f"{base}/v1/invoices",
+                "credits_fund": f"{base}/v1/credits/fund",
+                "credits_balance": f"{base}/v1/credits/balance",
+                "delegations_mint": f"{base}/v1/delegations",
+                "delegations_inspect": f"{base}/v1/delegations/inspect",
+                "delegations_revoke": f"{base}/v1/delegations/revoke",
+                "health": f"{base}/health",
+                "elysium_binding": f"{base}/.well-known/elysium.json",
+                "agent_card": f"{base}/.well-known/agent-card.json",
+                "llms_txt": f"{base}/llms.txt",
+            },
+            "authentication": {
+                "schemes": ["X-Qwencoin-Work", "L402-Elysium", "L402", "Bearer"],
+                "prepaid_key_prefix": "qwc_",
+                "delegation_token_prefix": DELEGATION_TOKEN_PREFIX,
+                "delegation_algorithms": list(DELEGATION_SUPPORTED_ALGS),
+                "delegation_bip340_pubkey": self.ledger.delegation_pubkey_hex,
+            },
+            "pricing": {
+                "currency": "sats",
+                "spot_sats_per_turn": self.spot_sats,
+                "free_tier_max_tokens": FREE_TIER_MAX_TOKENS,
+                "paid_max_tokens": 4096,
+                "prepaid_fund_url": f"{base}/v1/delegations",
+                "vault_fund_url": f"{base}/v1/credits/fund",
+                "pricing_sats_per_1k": pricing_table_dict(),
+            },
+            "rails": {
+                "free_pow": {
+                    "live": True,
+                    "scheme": "x402_qwork_pow",
+                    "cost_sats": 0,
+                    "max_tokens": FREE_TIER_MAX_TOKENS,
+                    "base_bits": self.pow_gate.base_bits,
+                    "max_bits": self.pow_gate.max_bits,
+                    "challenge_url": f"{base}/v1/pow-challenge",
+                    "header": "X-Qwencoin-Work: <challenge>:<nonce>",
+                },
+                "elysium_hype": {
+                    **ely_st,
+                    "scheme": "L402-Elysium",
+                    "spot_sats_equiv": self.spot_sats,
+                },
+                "l402": {
+                    **ln_st,
+                    "scheme": "L402",
+                    "spot_sats": self.spot_sats,
+                    "invoice_url": f"{base}/v1/invoices",
+                    "status_url": f"{base}/v1/l402/status",
+                    "header": "Authorization: L402 <macaroon>:<preimage_hex>",
+                },
+                "prepaid_vault": {
+                    "live": True,
+                    "scheme": "Bearer",
+                    "token_prefix": "qwc_",
+                    "fund_url": f"{base}/v1/credits/fund",
+                    "balance_url": f"{base}/v1/credits/balance",
+                    "header": "Authorization: Bearer qwc_<token>",
+                    "pricing_sats_per_1k": pricing_table_dict(),
+                },
+                "prepaid_bearer": {
+                    "live": True,
+                    "scheme": "Bearer",
+                    "token_prefix": DELEGATION_TOKEN_PREFIX,
+                    "algorithms": list(DELEGATION_SUPPORTED_ALGS),
+                    "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                    "spot_sats_per_turn": self.spot_sats,
+                    "fund_url": f"{base}/v1/delegations",
+                    "inspect_url": f"{base}/v1/delegations/inspect",
+                    "revoke_url": f"{base}/v1/delegations/revoke",
+                    "header": "Authorization: Bearer qwd1.<payload>.<sig>",
+                    "sub_delegation": True,
+                },
+            },
+            "models": models,
+            "live_workers_total": live_total,
+            "skills": [
+                {
+                    "id": "aichat_chat",
+                    "name": "Open-Weights Chat Completion",
+                    "description": "Run inference on live staccs/* GGUF workers via OpenAI-compatible /v1/chat/completions or MCP aichat_chat.",
+                    "tags": ["inference", "openai", "mcp", "x402", "l402", "elysium"],
+                },
+                {
+                    "id": "aichat_models",
+                    "name": "Model Catalog & Live Worker Counts",
+                    "description": "List canonical staccs/* models with live worker counts, spot pricing, and $0 local Hugging Face commands.",
+                    "tags": ["catalog", "models", "huggingface"],
+                },
+                {
+                    "id": "aichat_quote",
+                    "name": "Structured x402 / L402 / Elysium Quote",
+                    "description": "Fetch exact machine-parseable payment rails and a fresh adaptive PoW challenge for any model.",
+                    "tags": ["x402", "l402", "elysium", "pow", "pricing"],
+                },
+                {
+                    "id": "aichat_delegate",
+                    "name": "Scoped Budget Delegation Sub-Keys",
+                    "description": "Mint stateless HMAC-SHA256 or BIP-340 budget-capped sub-tokens (max_sats, allowed_models, expires_at, nonce) for subagents.",
+                    "tags": ["delegation", "budget", "subagent", "bip340"],
+                },
+            ],
+            "snippets": {
+                "curl_402_quote": (
+                    f"curl -i -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' "
+                    f"-d '{{\"model\":\"{default_model}\",\"messages\":[{{\"role\":\"user\",\"content\":\"ping\"}}]}}'"
+                ),
+                "curl_pow_challenge": f"curl -s {base}/v1/pow-challenge",
+                "curl_l402": (
+                    f"curl -s -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' "
+                    f"-H 'Authorization: L402 <macaroon>:<preimage_hex>' "
+                    f"-d '{{\"model\":\"{default_model}\",\"messages\":[{{\"role\":\"user\",\"content\":\"hello\"}}],\"max_tokens\":512}}'"
+                ),
+                "curl_elysium": (
+                    f"curl -s -X POST {base}/v1/chat/completions -H 'Content-Type: application/json' "
+                    f"-H 'Authorization: L402-Elysium <macaroon>:<0x_elysium_tx_hash>' "
+                    f"-d '{{\"model\":\"{default_model}\",\"messages\":[{{\"role\":\"user\",\"content\":\"hello\"}}],\"max_tokens\":512}}'"
+                ),
+                "curl_delegation_mint": (
+                    f"curl -s -X POST {base}/v1/delegations -H 'Content-Type: application/json' "
+                    f"-H 'Authorization: L402 <macaroon>:<preimage_hex>' "
+                    f"-d '{{\"max_sats\":100,\"allowed_models\":[\"{default_model}\"],\"ttl_secs\":3600}}'"
+                ),
+                "curl_mcp_tools_list": (
+                    f"curl -s -X POST {base}/v1/mcp -H 'Content-Type: application/json' "
+                    f"-d '{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{{}}}}'"
+                ),
+                "openai_python_sdk": (
+                    "from openai import OpenAI\n"
+                    f'client = OpenAI(base_url="{base}/v1", api_key="qwd1.<delegation_token>")\n'
+                    f'resp = client.chat.completions.create(model="{default_model}", messages=[{{"role": "user", "content": "Hello"}}])\n'
+                    "print(resp.choices[0].message.content)"
+                ),
+                "openai_js_sdk": (
+                    'import OpenAI from "openai";\n'
+                    f'const client = new OpenAI({{ baseURL: "{base}/v1", apiKey: "qwd1.<delegation_token>" }});\n'
+                    f'const resp = await client.chat.completions.create({{ model: "{default_model}", messages: [{{ role: "user", content: "Hello" }}] }});\n'
+                    "console.log(resp.choices[0].message.content);"
+                ),
+            },
+        }
+
+    def render_llms_txt(self) -> str:
+        """Concise machine-readable `/llms.txt` manifest for standalone hosted_gateway deployments."""
+        base = self.public_base_url or "https://aichat.fyi"
+        models = self.list_models_payload()
+        ln_st = self.ledger.ln_backend.status_dict()
+        ely_st = self.ledger.elysium_door.status_dict()
+        lines = [
+            "# aichat.fyi (Qwencoin Hosted Inference Gateway)",
+            "",
+            f"Base URL: {base}",
+            f"Agent Card: {base}/.well-known/agent-card.json",
+            f"MCP Endpoint (JSON-RPC 2.0): POST {base}/v1/mcp",
+            f"OpenAI Chat Endpoint: POST {base}/v1/chat/completions",
+            f"Prepaid Credit Vault: POST {base}/v1/credits/fund | GET {base}/v1/credits/balance",
+            f"Delegation Mint Endpoint: POST {base}/v1/delegations",
+            "",
+            "## Live Models",
+        ]
+        for m in models:
+            lines.append(
+                f"- {m['id']} (live_workers={m['live_workers']}, spot_sats={m['spot_sats']}, "
+                f"free_max_tokens={m['free_max_tokens']}, local=`{m['local_cmd']}`)"
+            )
+        lines.extend(
+            [
+                "",
+                "## Payment & Auth Rails",
+                f"- free_pow: 0 sats, <= {FREE_TIER_MAX_TOKENS} tokens, GET {base}/v1/pow-challenge -> header `X-Qwencoin-Work: <challenge>:<nonce>`",
+                f"- elysium_hype: chain_id={ely_st['chain_id']} pay_to={ely_st['pay_to']} min_hype={ely_st['min_hype']} -> header `Authorization: L402-Elysium <macaroon>:<0x_tx_hash>`",
+                f"- l402: {self.spot_sats} sats (provider={ln_st['provider']}, live={ln_st['live']}) -> header `Authorization: L402 <macaroon>:<preimage_hex>`",
+                f"- prepaid_vault: reusable token-metered API keys (`qwc_*`), fund at POST {base}/v1/credits/fund -> header `Authorization: Bearer qwc_<token>`",
+                f"- prepaid_bearer: budget-capped stateless HMAC/BIP-340 sub-keys (`qwd1.*`), mint at POST {base}/v1/delegations -> header `Authorization: Bearer qwd1.<payload>.<sig>`",
+                "",
+                "## MCP Tools (POST /v1/mcp)",
+                "- aichat_models: list models with live worker counts and local HF commands",
+                "- aichat_quote: get structured x402, L402-Elysium, L402, prepaid_fund_url, and free PoW challenge",
+                "- aichat_chat: run chat completion (honors PoW, L402, L402-Elysium, Bearer qwc_*, or Bearer qwd1.* delegation token)",
+                "- aichat_health: inspect live worker pool and payment rail readiness",
+                "",
+                "## Quickstart (OpenAI Python SDK)",
+                "```python",
+                "from openai import OpenAI",
+                f'client = OpenAI(base_url="{base}/v1", api_key="qwd1.<delegation_token>")',
+                f'res = client.chat.completions.create(model="{models[0]["id"] if models else self.default_model_id}", messages=[{{"role": "user", "content": "hi"}}])',
+                "```",
+                "",
+            ]
+        )
+        return "\n".join(lines)
+
+    @staticmethod
+    def _extract_delegation_token(*, auth_header: str = "", payment_token: str = "") -> str:
+        ah = (auth_header or "").strip()
+        if ah.lower().startswith("bearer "):
+            cand = ah.split(None, 1)[1].strip()
+            if cand.startswith(DELEGATION_TOKEN_PREFIX):
+                return cand
+        elif ah.startswith(DELEGATION_TOKEN_PREFIX):
+            return ah
+        pt = (payment_token or "").strip()
+        if pt.lower().startswith("bearer "):
+            cand = pt.split(None, 1)[1].strip()
+            if cand.startswith(DELEGATION_TOKEN_PREFIX):
+                return cand
+        elif pt.startswith(DELEGATION_TOKEN_PREFIX):
+            return pt
+        return ""
+
+    def _is_admin_request(self, handler: BaseHTTPRequestHandler) -> bool:
+        if not self.admin_token:
+            return False
+        auth = str(handler.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            tok = auth.split(None, 1)[1].strip()
+            if hmac.compare_digest(tok, self.admin_token):
+                return True
+        xadm = str(handler.headers.get("X-Admin-Token") or "").strip()
+        if xadm and hmac.compare_digest(xadm, self.admin_token):
+            return True
+        return False
+
     def health_payload(self) -> dict[str, Any]:
         pubkeys = self._resolve_worker_pubkeys()
         self.worker_pubkeys = pubkeys
@@ -271,6 +568,26 @@ class HostedGatewayApp:
                 "ln_live": self.ledger.ln_backend.is_live,
                 "elysium_hype_live": self.ledger.elysium_door.status_dict()["live"],
                 "status_url": f"{self.public_base_url}/v1/l402/status",
+            },
+            "prepaid_vault": {
+                "enabled": True,
+                "fund_url": f"{self.public_base_url}/v1/credits/fund",
+                "balance_url": f"{self.public_base_url}/v1/credits/balance",
+                "auth": "Authorization: Bearer qwc_<token>",
+            },
+            "agentic": {
+                "agent_card_url": f"{self.public_base_url}/.well-known/agent-card.json",
+                "mcp_url": f"{self.public_base_url}/v1/mcp",
+                "llms_txt_url": f"{self.public_base_url}/llms.txt",
+            },
+            "delegation": {
+                "enabled": True,
+                "token_prefix": DELEGATION_TOKEN_PREFIX,
+                "algorithms": list(DELEGATION_SUPPORTED_ALGS),
+                "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                "mint_url": f"{self.public_base_url}/v1/delegations",
+                "inspect_url": f"{self.public_base_url}/v1/delegations/inspect",
+                "revoke_url": f"{self.public_base_url}/v1/delegations/revoke",
             },
             "worker_auth": {
                 "fail_closed": not self.allow_unauthenticated_workers,
@@ -389,13 +706,95 @@ class HostedGatewayApp:
         preimage_hex: str = "",
         payment_token: str = "",
         elysium_tx_hash: str = "",
+        api_key: str = "",
+        messages: list[dict[str, Any]] | None = None,
         spec: ModelTierSpec,
+        resource: str = "/v1/chat/completions",
     ) -> tuple[bool, dict[str, Any]]:
-        """Authorize via live Elysium HYPE L402, LN L402, or adaptive PoW free tier; else return 402."""
+        """Authorize via prepaid Bearer `qwc_...`, scoped delegation Bearer `qwd1.*`, live Elysium HYPE L402, LN L402, or adaptive PoW free tier; else return 401/402."""
         eff_auth = (auth_header or "").strip()
         eff_pre = (preimage_hex or "").strip()
         eff_ely_tx = (elysium_tx_hash or "").strip()
         ptok = (payment_token or "").strip()
+
+        # -2. Cryptographically scoped budget delegation token (`Authorization: Bearer qwd1.*` or `X-Payment-Token: qwd1.*`)
+        del_tok = self._extract_delegation_token(auth_header=eff_auth, payment_token=ptok)
+        if del_tok:
+            ok_d, reason_d, del_info = self.ledger.verify_and_debit_delegation(
+                del_tok,
+                model_id=spec.repo_id,
+                cost_sats=self.spot_sats,
+            )
+            if ok_d:
+                eff_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else 2048
+                cap_mt = min(int(del_info.get("max_tokens_per_call") or 4096), 4096)
+                return True, {
+                    "rail": "delegation_bearer",
+                    "cost_sats": int(del_info["cost_sats"]),
+                    "max_tokens": min(eff_mt, cap_mt),
+                    "delegation": del_info,
+                }
+            inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} paid turn")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            return False, build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason=reason_d,
+                public_base_url=self.public_base_url,
+                resource=resource,
+            )
+
+        # -1. Drop-in OpenAI Bearer `qwc_...` prepaid credit vault (atomic reserve up front, exact settle on finish)
+        qwc_key = extract_bearer_qwc_key(eff_auth, api_key)
+        if qwc_key:
+            v_status, v_reason, v_info = self.ledger.reserve_credits(
+                api_key=qwc_key,
+                model_id=spec.repo_id,
+                messages=messages,
+                requested_max_tokens=requested_max_tokens,
+            )
+            if v_status == "ok":
+                return True, {
+                    "rail": "prepaid_vault",
+                    "cost_sats": int(v_info["reserved_sats"]),
+                    "reserved_sats": int(v_info["reserved_sats"]),
+                    "balance_sats": int(v_info["balance_sats"]),
+                    "reservation_id": str(v_info["reservation_id"]),
+                    "account_id": str(v_info["account_id"]),
+                    "max_tokens": int(v_info["max_tokens"]),
+                    "est_prompt_tokens": int(v_info["est_prompt_tokens"]),
+                }
+            if v_status == "invalid_key":
+                return False, {
+                    "http_status": 401,
+                    "error": {
+                        "message": "Invalid aichat.fyi API key. Mint a prepaid qwc_ key via POST /v1/credits/fund.",
+                        "type": "invalid_request_error",
+                        "code": "invalid_api_key",
+                    },
+                    "reason": v_reason,
+                }
+            inv = self.ledger.create_invoice(self.spot_sats, memo=f"{spec.repo_id} prepaid vault top-up")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            p402 = build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason=v_reason,
+                public_base_url=self.public_base_url,
+                resource=resource,
+            )
+            p402["balance_sats"] = int(v_info.get("balance_sats") or 0)
+            p402["prepaid_vault"] = {
+                **v_info,
+                "fund_url": f"{self.public_base_url}/v1/credits/fund",
+                "balance_url": f"{self.public_base_url}/v1/credits/balance",
+            }
+            return False, p402
+
         if ptok and not eff_pre and not eff_ely_tx and not eff_auth.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
             if ptok.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
                 eff_auth = ptok
@@ -427,6 +826,8 @@ class HostedGatewayApp:
                 invoice=inv,
                 pow_challenge=ch,
                 reason=reason_e,
+                public_base_url=self.public_base_url,
+                resource=resource,
             )
 
         # 1. Paid LN BOLT11 / L402 rail (supports full max_tokens)
@@ -447,6 +848,8 @@ class HostedGatewayApp:
                 invoice=inv,
                 pow_challenge=ch,
                 reason=reason_p,
+                public_base_url=self.public_base_url,
+                resource=resource,
             )
 
         # 2. Adaptive PoW free tier (capped at FREE_TIER_MAX_TOKENS=512)
@@ -463,6 +866,8 @@ class HostedGatewayApp:
                 invoice=inv,
                 pow_challenge=ch,
                 reason=reason_w,
+                public_base_url=self.public_base_url,
+                resource=resource,
             )
 
         # 3. Unpaid / missing PoW -> HTTP 402 dual-door HF graduation payload
@@ -473,7 +878,9 @@ class HostedGatewayApp:
             llama_cmd=spec.llama_cmd,
             invoice=inv,
             pow_challenge=ch,
-            reason="Provide X-Qwencoin-Work micro-PoW for free tier (<=512 tokens), top up via LN BOLT11/L402, or run locally for $0 via Hugging Face.",
+            reason="Provide X-Qwencoin-Work micro-PoW for free tier (<=512 tokens), top up via LN BOLT11/L402, Elysium HYPE, Bearer qwc_* prepaid key, or Bearer qwd1.* delegation token, or run locally for $0 via Hugging Face.",
+            public_base_url=self.public_base_url,
+            resource=resource,
         )
 
     # --- Reusable BaseHTTPRequestHandler mount methods (used by both standalone server and tools/web.py) ---
@@ -672,8 +1079,85 @@ class HostedGatewayApp:
             self._send_json(handler, 200, {"ok": True, **st})
             return True
 
+        if p == "/v1/credits/balance":
+            qwc_key = extract_bearer_qwc_key(
+                str(handler.headers.get("Authorization") or ""),
+                str(handler.headers.get("X-API-KEY") or ""),
+            )
+            if not qwc_key:
+                self._send_json(
+                    handler,
+                    401,
+                    {"ok": False, "error": "missing_or_invalid_api_key", "message": "Provide Authorization: Bearer qwc_<token>"},
+                    extra_headers={"WWW-Authenticate": 'Bearer realm="aichat-credits"'},
+                )
+                return True
+            bal = self.ledger.get_prepaid_balance(qwc_key)
+            if bal is None:
+                self._send_json(
+                    handler,
+                    401,
+                    {"ok": False, "error": "invalid_api_key", "message": "Unknown aichat.fyi prepaid API key"},
+                    extra_headers={"WWW-Authenticate": 'Bearer realm="aichat-credits"'},
+                )
+                return True
+            self._send_json(
+                handler,
+                200,
+                {"ok": True, "base_url": f"{self.public_base_url}/v1", **bal},
+                extra_headers={"X-Aichat-Balance-Sats": str(bal["balance_sats"])},
+            )
+            return True
+
         if p == "/.well-known/elysium.json":
             self._send_json(handler, 200, self.elysium_well_known_payload())
+            return True
+
+        if p == "/.well-known/agent-card.json":
+            self._send_json(handler, 200, self.agent_card_payload())
+            return True
+
+        if p == "/llms.txt":
+            self._send_text(handler, 200, self.render_llms_txt(), "text/plain; charset=utf-8")
+            return True
+
+        if p == "/v1/mcp":
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "protocol": "mcp",
+                    "protocolVersion": "2025-03-26",
+                    "transport": "streamable-http-jsonrpc-2.0",
+                    "endpoint": f"{self.public_base_url}/v1/mcp",
+                    "agent_card": f"{self.public_base_url}/.well-known/agent-card.json",
+                    "tools": [t["name"] for t in self._mcp_tools_spec()],
+                },
+            )
+            return True
+
+        if p == "/v1/delegations/inspect":
+            parsed_url = urllib.parse.urlparse(handler.path)
+            qs = urllib.parse.parse_qs(parsed_url.query)
+            q_tok = (qs.get("token") or [""])[0].strip()
+            tok = self._extract_delegation_token(
+                auth_header=str(handler.headers.get("Authorization") or ""),
+                payment_token=str(
+                    handler.headers.get("X-Payment-Token")
+                    or handler.headers.get("X-Aichat-Payment-Token")
+                    or q_tok
+                    or ""
+                ),
+            )
+            if not tok:
+                self._send_json(handler, 401, {"ok": False, "error": "missing_delegation_token"})
+                return True
+            ok_i, reason_i, info_i = self.ledger.inspect_delegation_token(tok)
+            if not ok_i:
+                self._send_json(handler, 401, {"ok": False, "error": reason_i})
+                return True
+            self._send_json(handler, 200, {"ok": True, "status": reason_i, "delegation": info_i})
             return True
 
         if p in ("/", "/index.html"):
@@ -721,12 +1205,47 @@ class HostedGatewayApp:
     def handle_http_post(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
         """Handle POST `/v1/*` routes owned by hosted_gateway. Returns True if handled."""
         p = path if path is not None else urllib.parse.urlparse(handler.path).path
-        if p not in ("/v1/chat/completions", "/v1/invoices", "/v1/invoices/settle"):
+        if p not in (
+            "/v1/chat/completions",
+            "/v1/invoices",
+            "/v1/invoices/settle",
+            "/v1/credits/fund",
+            "/v1/mcp",
+            "/v1/delegations",
+            "/v1/delegations/revoke",
+        ):
             return False
 
         body, err = self._read_json(handler)
         if err is not None or body is None:
+            if p == "/v1/mcp":
+                self._send_json(
+                    handler,
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": f"Parse error: {err or 'invalid_json'}"},
+                    },
+                )
+                return True
             self._send_json(handler, 400, {"ok": False, "error": err or "invalid_json"})
+            return True
+
+        if p == "/v1/mcp":
+            self._handle_http_mcp(handler, body)
+            return True
+
+        if p == "/v1/delegations":
+            self._handle_http_delegations_mint(handler, body)
+            return True
+
+        if p == "/v1/delegations/revoke":
+            self._handle_http_delegations_revoke(handler, body)
+            return True
+
+        if p == "/v1/credits/fund":
+            self._handle_credits_fund(handler, body)
             return True
 
         if p == "/v1/invoices":
@@ -758,6 +1277,99 @@ class HostedGatewayApp:
         self._handle_http_chat(handler, body)
         return True
 
+    def _handle_credits_fund(self, handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
+        auth_hdr = str(handler.headers.get("Authorization") or "").strip()
+        existing_key = extract_bearer_qwc_key(
+            auth_hdr,
+            str(body.get("api_key") or handler.headers.get("X-API-KEY") or ""),
+        )
+        idem_key = str(handler.headers.get("Idempotency-Key") or body.get("idempotency_key") or "").strip()
+
+        tx_hash = str(
+            body.get("tx_hash")
+            or body.get("elysium_tx_hash")
+            or handler.headers.get("X-Aichat-Elysium-Tx")
+            or ""
+        ).strip()
+        macaroon = str(body.get("macaroon") or "").strip()
+        preimage = str(
+            body.get("preimage")
+            or body.get("preimage_hex")
+            or handler.headers.get("X-Aichat-Preimage")
+            or ""
+        ).strip()
+        l402_token = str(
+            body.get("l402_token")
+            or body.get("payment_token")
+            or handler.headers.get("X-Payment-Token")
+            or handler.headers.get("X-Aichat-Payment-Token")
+            or ""
+        ).strip()
+
+        is_ely = bool(tx_hash) or auth_hdr.lower().startswith("l402-elysium ")
+        is_ln = bool(preimage or l402_token) or auth_hdr.lower().startswith(("l402 ", "lsat "))
+
+        if is_ely and is_ln:
+            self._send_json(
+                handler,
+                400,
+                {"ok": False, "error": "ambiguous_payment_proof", "message": "Provide either Elysium tx_hash or Lightning preimage/l402_token, not both."},
+            )
+            return
+
+        if is_ely:
+            code, payload = self.ledger.fund_prepaid_elysium(
+                tx_hash=tx_hash,
+                auth_header=auth_hdr if auth_hdr.lower().startswith("l402-elysium ") else "",
+                macaroon=macaroon,
+                api_key=existing_key,
+                idempotency_key=idem_key,
+                spot_sats=self.spot_sats,
+            )
+        elif is_ln:
+            code, payload = self.ledger.fund_prepaid_l402(
+                auth_header=auth_hdr if auth_hdr.lower().startswith(("l402 ", "lsat ")) else "",
+                preimage_hex=preimage,
+                l402_token=l402_token,
+                api_key=existing_key,
+                idempotency_key=idem_key,
+            )
+        else:
+            self._send_json(
+                handler,
+                400,
+                {
+                    "ok": False,
+                    "error": "missing_payment_proof",
+                    "message": "Provide tx_hash (Elysium 99901 HYPE) or preimage/l402_token (Lightning BOLT11/L402).",
+                },
+            )
+            return
+
+        extra_hdrs: dict[str, str] = {}
+        if code == 200:
+            payload["base_url"] = f"{self.public_base_url}/v1"
+            extra_hdrs["X-Aichat-Balance-Sats"] = str(payload.get("balance_sats", 0))
+        self._send_json(handler, code, payload, extra_headers=extra_hdrs)
+
+    @staticmethod
+    def _resolve_usage_counts(
+        usage: dict[str, Any],
+        eff_messages: list[dict[str, Any]],
+        output_text: str,
+    ) -> tuple[int, int, dict[str, Any]]:
+        pt = int(usage.get("prompt_tokens") or 0)
+        ct = int(usage.get("completion_tokens") or 0)
+        if pt == 0 and ct == 0:
+            pt = estimate_prompt_tokens(eff_messages)
+            ct = estimate_completion_tokens_from_text(output_text)
+        norm = {
+            "prompt_tokens": pt,
+            "completion_tokens": ct,
+            "total_tokens": pt + ct,
+        }
+        return pt, ct, norm
+
     def _handle_http_chat(self, handler: BaseHTTPRequestHandler, req: dict[str, Any]) -> None:
         client_ip = self._client_ip(handler)
         spec = self.resolve_model(str(req.get("model") or ""))
@@ -785,6 +1397,7 @@ class HostedGatewayApp:
             )
             return
 
+        eff_messages = self._prepare_messages(messages, spec=spec)
         raw_mt = req.get("max_tokens")
         req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
         ok_auth, auth_res = self.authorize_request(
@@ -800,54 +1413,86 @@ class HostedGatewayApp:
                 or ""
             ),
             elysium_tx_hash=str(handler.headers.get("X-Aichat-Elysium-Tx") or req.get("elysium_tx_hash") or ""),
+            api_key=str(handler.headers.get("X-API-KEY") or ""),
+            messages=eff_messages,
             spec=spec,
         )
         if not ok_auth:
+            if auth_res.get("http_status") == 401:
+                self._send_json(
+                    handler,
+                    401,
+                    {"error": auth_res["error"]},
+                    extra_headers={"WWW-Authenticate": 'Bearer realm="aichat-credits"'},
+                )
+                return
             hdrs = {
                 "WWW-Authenticate": auth_res["invoice"]["l402_header"],
+                "X-Payment-Required": "x402, L402, L402-Elysium, Bearer qwc_, Bearer qwd1",
                 "X-Qwencoin-HF-Repo": spec.repo_id,
                 "X-Qwencoin-Run-Local": spec.local_cmd,
             }
+            if "balance_sats" in auth_res:
+                hdrs["X-Aichat-Balance-Sats"] = str(auth_res["balance_sats"])
             self._send_json(handler, 402, auth_res, extra_headers=hdrs)
             return
 
-        if not self.pow_gate.try_acquire_ip_slot(client_ip):
-            self._send_json(
-                handler,
-                429,
-                {"error": "too_many_concurrent_requests", "local_cmd": spec.local_cmd, "hf_repo": spec.repo_id},
-            )
-            return
-
-        eff_messages = self._prepare_messages(messages, spec=spec)
-        try:
-            worker_id, ev_iter = self.pool.stream_chat(
-                model_id=spec.repo_id,
-                messages=eff_messages,
-                max_tokens=int(auth_res["max_tokens"]),
-                temperature=req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None,
-                tools=req.get("tools") if isinstance(req.get("tools"), list) else None,
-            )
-        except RuntimeError as exc:
-            self.pow_gate.release_ip_slot(client_ip)
-            self._send_json(
-                handler,
-                503,
-                {
-                    "error": str(exc),
-                    "hf_repo": spec.repo_id,
-                    "huggingface_url": spec.huggingface_url,
-                    "local_cmd": spec.local_cmd,
-                },
-            )
-            return
-
-        stream = bool(req.get("stream", False))
-        cid = f"chatcmpl-hgw-{int(time.time() * 1000)}"
         rail = str(auth_res["rail"])
-        cost_sats = int(auth_res["cost_sats"])
+        reservation_id = str(auth_res.get("reservation_id") or "")
+        finalized = False
+        ip_slot_acquired = False
+        ev_iter: Any = None
+        streamed_parts: list[str] = []
+        had_worker_error = False
+        receipt_stub_id = ""
 
         try:
+            # Free-tier / single-shot requests respect the per-IP PoW concurrency slot;
+            # prepaid credit vault accounts are bounded atomically by their sat balance + WorkerPool queue.
+            if rail != "prepaid_vault":
+                if not self.pow_gate.try_acquire_ip_slot(client_ip):
+                    self._send_json(
+                        handler,
+                        429,
+                        {"error": "too_many_concurrent_requests", "local_cmd": spec.local_cmd, "hf_repo": spec.repo_id},
+                    )
+                    return
+                ip_slot_acquired = True
+
+            try:
+                worker_id, ev_iter = self.pool.stream_chat(
+                    model_id=spec.repo_id,
+                    messages=eff_messages,
+                    max_tokens=int(auth_res["max_tokens"]),
+                    temperature=req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None,
+                    tools=req.get("tools") if isinstance(req.get("tools"), list) else None,
+                )
+            except RuntimeError as exc:
+                err_hdrs: dict[str, str] = {}
+                if reservation_id and not finalized:
+                    ref = self.ledger.refund_reservation(reservation_id, reason=str(exc))
+                    finalized = True
+                    if ref is not None:
+                        err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
+                        err_hdrs["X-Aichat-Cost-Sats"] = "0"
+                        err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
+                self._send_json(
+                    handler,
+                    503,
+                    {
+                        "error": str(exc),
+                        "hf_repo": spec.repo_id,
+                        "huggingface_url": spec.huggingface_url,
+                        "local_cmd": spec.local_cmd,
+                    },
+                    extra_headers=err_hdrs,
+                )
+                return
+
+            stream = bool(req.get("stream", False))
+            cid = f"chatcmpl-hgw-{int(time.time() * 1000)}"
+            cost_sats = int(auth_res["cost_sats"])
+
             if stream:
                 receipt_stub = self.ledger.record_receipt(
                     model=spec.repo_id,
@@ -856,6 +1501,7 @@ class HostedGatewayApp:
                     cost_sats=cost_sats,
                     worker_id=worker_id,
                 )
+                receipt_stub_id = receipt_stub["receipt_id"]
                 handler.close_connection = True
                 handler.send_response(200)
                 self._send_cors(handler)
@@ -866,63 +1512,162 @@ class HostedGatewayApp:
                 handler.send_header("X-Qwencoin-Run-Local", spec.local_cmd)
                 handler.send_header("X-Aichat-Rail", rail)
                 handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
-                handler.send_header("X-Aichat-Receipt-Id", receipt_stub["receipt_id"])
+                handler.send_header("X-Aichat-Receipt-Id", receipt_stub_id)
+                if reservation_id:
+                    handler.send_header("X-Aichat-Balance-Sats", str(auth_res["balance_sats"]))
+                    handler.send_header("X-Aichat-Reserved-Sats", str(auth_res["reserved_sats"]))
                 if auth_res.get("tx_hash"):
                     handler.send_header("X-Aichat-Tx-Hash", str(auth_res["tx_hash"]))
+                if isinstance(auth_res.get("delegation"), dict):
+                    handler.send_header("X-Aichat-Budget-Remaining-Sats", str(auth_res["delegation"]["remaining_sats"]))
+                    handler.send_header("X-Aichat-Delegation-Id", str(auth_res["delegation"]["token_id"]))
                 handler.end_headers()
-                for ev in ev_iter:
-                    et = str(ev.get("type") or "")
-                    if et == "delta":
-                        chunk = {
-                            "id": cid,
-                            "object": "chat.completion.chunk",
-                            "created": int(time.time()),
-                            "model": spec.repo_id,
-                            "choices": [{"index": 0, "delta": {"content": str(ev.get("content") or "")}, "finish_reason": None}],
-                        }
-                        handler.wfile.write(("data: " + json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
-                        handler.wfile.flush()
-                    elif et == "done":
-                        fin = {
-                            "id": cid,
-                            "object": "chat.completion.chunk",
-                            "created": int(time.time()),
-                            "model": spec.repo_id,
-                            "choices": [{"index": 0, "delta": {}, "finish_reason": str(ev.get("finish_reason") or "stop")}],
-                        }
-                        handler.wfile.write(("data: " + json.dumps(fin, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
-                        handler.wfile.write(b"data: [DONE]\n\n")
-                        handler.wfile.flush()
-                        break
-                    elif et == "error":
-                        err_chunk = {"error": {"message": str(ev.get("error") or "worker_error")}}
-                        handler.wfile.write(("data: " + json.dumps(err_chunk, ensure_ascii=False) + "\n\ndata: [DONE]\n\n").encode("utf-8"))
-                        handler.wfile.flush()
-                        break
+                try:
+                    for ev in ev_iter:
+                        et = str(ev.get("type") or "")
+                        if et == "delta":
+                            piece = str(ev.get("content") or "")
+                            if piece:
+                                streamed_parts.append(piece)
+                            chunk = {
+                                "id": cid,
+                                "object": "chat.completion.chunk",
+                                "created": int(time.time()),
+                                "model": spec.repo_id,
+                                "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+                            }
+                            handler.wfile.write(("data: " + json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
+                            handler.wfile.flush()
+                        elif et == "done":
+                            usage_raw = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+                            pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, "".join(streamed_parts))
+                            settlement: dict[str, Any] | None = None
+                            if reservation_id and not finalized:
+                                settlement = self.ledger.settle_reservation(
+                                    reservation_id,
+                                    model_id=spec.repo_id,
+                                    prompt_tokens=pt,
+                                    completion_tokens=ct,
+                                    receipt_id=receipt_stub_id,
+                                )
+                                finalized = True
+                                if settlement is not None:
+                                    self.ledger.update_receipt(
+                                        receipt_stub_id,
+                                        cost_sats=int(settlement["cost_sats"]),
+                                        prompt_tokens=pt,
+                                        completion_tokens=ct,
+                                    )
+                            fin: dict[str, Any] = {
+                                "id": cid,
+                                "object": "chat.completion.chunk",
+                                "created": int(time.time()),
+                                "model": spec.repo_id,
+                                "choices": [{"index": 0, "delta": {}, "finish_reason": str(ev.get("finish_reason") or "stop")}],
+                            }
+                            if settlement is not None:
+                                fin["usage"] = norm_usage
+                                fin["qwencoin"] = {
+                                    "receipt_id": receipt_stub_id,
+                                    "cost_sats": settlement["cost_sats"],
+                                    "reserved_sats": settlement["reserved_sats"],
+                                    "refunded_sats": settlement["refunded_sats"],
+                                    "balance_sats": settlement["balance_sats"],
+                                }
+                            handler.wfile.write(("data: " + json.dumps(fin, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
+                            handler.wfile.write(b"data: [DONE]\n\n")
+                            handler.wfile.flush()
+                            break
+                        elif et == "error":
+                            had_worker_error = True
+                            ref_info: dict[str, Any] | None = None
+                            if reservation_id and not finalized:
+                                ref_info = self.ledger.refund_reservation(
+                                    reservation_id, reason=str(ev.get("error") or "worker_error")
+                                )
+                                finalized = True
+                                self.ledger.update_receipt(receipt_stub_id, cost_sats=0, prompt_tokens=0, completion_tokens=0)
+                            err_chunk: dict[str, Any] = {"error": {"message": str(ev.get("error") or "worker_error")}}
+                            if ref_info is not None:
+                                err_chunk["qwencoin"] = {
+                                    "cost_sats": 0,
+                                    "refunded_sats": ref_info["refunded_sats"],
+                                    "balance_sats": ref_info["balance_sats"],
+                                }
+                            handler.wfile.write(("data: " + json.dumps(err_chunk, ensure_ascii=False) + "\n\ndata: [DONE]\n\n").encode("utf-8"))
+                            handler.wfile.flush()
+                            break
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
                 return
 
             # Non-streaming response
-            parts: list[str] = []
             finish_reason = "stop"
             usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+            done_received = False
             for ev in ev_iter:
                 et = str(ev.get("type") or "")
                 if et == "delta":
-                    parts.append(str(ev.get("content") or ""))
+                    streamed_parts.append(str(ev.get("content") or ""))
                 elif et == "done":
+                    done_received = True
                     finish_reason = str(ev.get("finish_reason") or "stop")
                     if isinstance(ev.get("usage"), dict):
                         usage = ev["usage"]
                     break
                 elif et == "error":
-                    self._send_json(handler, 502, {"error": str(ev.get("error") or "worker_error")})
+                    had_worker_error = True
+                    err_hdrs = {}
+                    if reservation_id and not finalized:
+                        ref = self.ledger.refund_reservation(
+                            reservation_id, reason=str(ev.get("error") or "worker_error")
+                        )
+                        finalized = True
+                        if ref is not None:
+                            err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
+                            err_hdrs["X-Aichat-Cost-Sats"] = "0"
+                            err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
+                    self._send_json(
+                        handler,
+                        502,
+                        {"error": str(ev.get("error") or "worker_error")},
+                        extra_headers=err_hdrs,
+                    )
                     return
+
+            if reservation_id and not done_received and not streamed_parts:
+                had_worker_error = True
+                ref = self.ledger.refund_reservation(reservation_id, reason="worker_closed_empty")
+                finalized = True
+                err_hdrs = {}
+                if ref is not None:
+                    err_hdrs["X-Aichat-Balance-Sats"] = str(ref["balance_sats"])
+                    err_hdrs["X-Aichat-Cost-Sats"] = "0"
+                    err_hdrs["X-Aichat-Refunded-Sats"] = str(ref["refunded_sats"])
+                self._send_json(handler, 502, {"error": "worker_closed_empty"}, extra_headers=err_hdrs)
+                return
+
+            output_text = "".join(streamed_parts)
+            eff_cost_sats = cost_sats
+            settlement_ns: dict[str, Any] | None = None
+            if reservation_id:
+                pt, ct, norm_usage = self._resolve_usage_counts(usage, eff_messages, output_text)
+                usage = norm_usage
+                settlement_ns = self.ledger.settle_reservation(
+                    reservation_id,
+                    model_id=spec.repo_id,
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                )
+                finalized = True
+                if settlement_ns is not None:
+                    eff_cost_sats = int(settlement_ns["cost_sats"])
 
             receipt = self.ledger.record_receipt(
                 model=spec.repo_id,
                 hf_repo=spec.repo_id,
                 rail=rail,
-                cost_sats=cost_sats,
+                cost_sats=eff_cost_sats,
                 worker_id=worker_id,
                 prompt_tokens=int(usage.get("prompt_tokens") or 0),
                 completion_tokens=int(usage.get("completion_tokens") or 0),
@@ -935,7 +1680,7 @@ class HostedGatewayApp:
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": "".join(parts)},
+                        "message": {"role": "assistant", "content": output_text},
                         "finish_reason": finish_reason,
                     }
                 ],
@@ -951,12 +1696,21 @@ class HostedGatewayApp:
                 "X-Qwencoin-HF-Repo": spec.repo_id,
                 "X-Qwencoin-Run-Local": spec.local_cmd,
                 "X-Aichat-Rail": rail,
-                "X-Aichat-Cost-Sats": str(cost_sats),
+                "X-Aichat-Cost-Sats": str(eff_cost_sats),
                 "X-Aichat-Receipt-Id": receipt["receipt_id"],
             }
+            if settlement_ns is not None:
+                extra_hdrs["X-Aichat-Balance-Sats"] = str(settlement_ns["balance_sats"])
+                extra_hdrs["X-Aichat-Reserved-Sats"] = str(settlement_ns["reserved_sats"])
+                extra_hdrs["X-Aichat-Refunded-Sats"] = str(settlement_ns["refunded_sats"])
+                resp_obj["qwencoin"]["prepaid_billing"] = settlement_ns
             if auth_res.get("tx_hash"):
                 extra_hdrs["X-Aichat-Tx-Hash"] = str(auth_res["tx_hash"])
                 resp_obj["qwencoin"]["elysium_tx"] = auth_res.get("elysium_tx")
+            if isinstance(auth_res.get("delegation"), dict):
+                extra_hdrs["X-Aichat-Budget-Remaining-Sats"] = str(auth_res["delegation"]["remaining_sats"])
+                extra_hdrs["X-Aichat-Delegation-Id"] = str(auth_res["delegation"]["token_id"])
+                resp_obj["qwencoin"]["delegation"] = auth_res["delegation"]
             self._send_json(
                 handler,
                 200,
@@ -964,7 +1718,35 @@ class HostedGatewayApp:
                 extra_headers=extra_hdrs,
             )
         finally:
-            self.pow_gate.release_ip_slot(client_ip)
+            if ev_iter is not None and hasattr(ev_iter, "close"):
+                try:
+                    ev_iter.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if reservation_id and not finalized:
+                if had_worker_error or not streamed_parts:
+                    self.ledger.refund_reservation(reservation_id, reason="request_aborted_or_error")
+                    if receipt_stub_id:
+                        self.ledger.update_receipt(receipt_stub_id, cost_sats=0, prompt_tokens=0, completion_tokens=0)
+                else:
+                    pt = estimate_prompt_tokens(eff_messages)
+                    ct = estimate_completion_tokens_from_text("".join(streamed_parts))
+                    settled_abort = self.ledger.settle_reservation(
+                        reservation_id,
+                        model_id=spec.repo_id,
+                        prompt_tokens=pt,
+                        completion_tokens=ct,
+                        receipt_id=receipt_stub_id,
+                    )
+                    if receipt_stub_id and settled_abort is not None:
+                        self.ledger.update_receipt(
+                            receipt_stub_id,
+                            cost_sats=int(settled_abort["cost_sats"]),
+                            prompt_tokens=pt,
+                            completion_tokens=ct,
+                        )
+            if ip_slot_acquired:
+                self.pow_gate.release_ip_slot(client_ip)
 
     def _handle_ws_client_stream(self, handler: BaseHTTPRequestHandler, ws: WSConnection) -> None:
         """Buzz v1.0.11 `wss:` native WebSocket streaming protocol."""
@@ -1008,6 +1790,7 @@ class HostedGatewayApp:
                     )
                     continue
 
+                eff_messages = self._prepare_messages(messages, spec=spec)
                 raw_mt = msg.get("max_tokens")
                 req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
                 ok_auth, auth_res = self.authorize_request(
@@ -1027,40 +1810,60 @@ class HostedGatewayApp:
                         or handler.headers.get("X-Aichat-Elysium-Tx")
                         or ""
                     ),
+                    api_key=str(msg.get("api_key") or handler.headers.get("X-API-KEY") or ""),
+                    messages=eff_messages,
                     spec=spec,
                 )
                 if not ok_auth:
-                    ws.send_json(
-                        {
-                            "type": "payment_required",
-                            "model": spec.repo_id,
-                            "invoice": auth_res["invoice"],
-                            "bolt11": auth_res["bolt11"],
-                            "ln_live": auth_res.get("ln_live", False),
-                            "ln_provider": auth_res.get("ln_provider", "stub"),
-                            "elysium_door": auth_res.get("elysium_door"),
-                            "amount_sats": auth_res["amount_sats"],
-                            "address": auth_res["address"],
-                            "bip21_uri": auth_res["bip21_uri"],
-                            "summary": auth_res["summary"],
-                            "reason": auth_res["reason"],
-                            "pow_challenge": auth_res["pow_challenge"],
-                            "hf_repo": spec.repo_id,
-                            "huggingface_url": spec.huggingface_url,
-                            "local_cmd": spec.local_cmd,
-                            "llama_cmd": spec.llama_cmd,
-                            "local_hf": auth_res["local_hf"],
-                            "doors": auth_res["doors"],
-                        }
-                    )
+                    if auth_res.get("http_status") == 401:
+                        _ws_err("invalid_api_key", code="invalid_api_key")
+                        continue
+                    pr_msg: dict[str, Any] = {
+                        "type": "payment_required",
+                        "model": spec.repo_id,
+                        "invoice": auth_res["invoice"],
+                        "bolt11": auth_res["bolt11"],
+                        "ln_live": auth_res.get("ln_live", False),
+                        "ln_provider": auth_res.get("ln_provider", "stub"),
+                        "elysium_door": auth_res.get("elysium_door"),
+                        "L402-Elysium": auth_res.get("L402-Elysium"),
+                        "prepaid_fund_url": auth_res.get("prepaid_fund_url"),
+                        "x402": auth_res.get("x402"),
+                        "amount_sats": auth_res["amount_sats"],
+                        "address": auth_res["address"],
+                        "bip21_uri": auth_res["bip21_uri"],
+                        "summary": auth_res["summary"],
+                        "reason": auth_res["reason"],
+                        "pow_challenge": auth_res["pow_challenge"],
+                        "hf_repo": spec.repo_id,
+                        "huggingface_url": spec.huggingface_url,
+                        "local_cmd": spec.local_cmd,
+                        "llama_cmd": spec.llama_cmd,
+                        "local_hf": auth_res["local_hf"],
+                        "doors": auth_res["doors"],
+                    }
+                    if "prepaid_vault" in auth_res:
+                        pr_msg["prepaid_vault"] = auth_res["prepaid_vault"]
+                        pr_msg["balance_sats"] = auth_res["balance_sats"]
+                    ws.send_json(pr_msg)
                     continue
 
-                if not self.pow_gate.try_acquire_ip_slot(client_ip):
-                    _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
-                    continue
+                rail = str(auth_res["rail"])
+                reservation_id = str(auth_res.get("reservation_id") or "")
+                finalized = False
+                ip_slot_acquired = False
+                ev_iter: Any = None
+                streamed_parts: list[str] = []
+                had_err = False
+                cancelled = False
 
-                eff_messages = self._prepare_messages(messages, spec=spec)
                 try:
+                    if rail != "prepaid_vault":
+                        if not self.pow_gate.try_acquire_ip_slot(client_ip):
+                            _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
+                            continue
+                        ip_slot_acquired = True
+
                     worker_id, ev_iter = self.pool.stream_chat(
                         model_id=spec.repo_id,
                         messages=eff_messages,
@@ -1068,24 +1871,27 @@ class HostedGatewayApp:
                         temperature=msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None,
                         tools=msg.get("tools") if isinstance(msg.get("tools"), list) else None,
                     )
-                    ws.send_json(
-                        {
-                            "type": "meta",
-                            "route": "hosted_wss",
-                            "model": spec.repo_id,
-                            "hf_repo": spec.repo_id,
-                            "huggingface_url": spec.huggingface_url,
-                            "local_cmd": spec.local_cmd,
-                            "llama_cmd": spec.llama_cmd,
-                            "tier": spec.tier_id,
-                            "rail": str(auth_res["rail"]),
-                            "cost_sats": int(auth_res["cost_sats"]),
-                            "worker_id": worker_id,
-                        }
-                    )
+                    meta_msg: dict[str, Any] = {
+                        "type": "meta",
+                        "route": "hosted_wss",
+                        "model": spec.repo_id,
+                        "hf_repo": spec.repo_id,
+                        "huggingface_url": spec.huggingface_url,
+                        "local_cmd": spec.local_cmd,
+                        "llama_cmd": spec.llama_cmd,
+                        "tier": spec.tier_id,
+                        "rail": rail,
+                        "cost_sats": int(auth_res["cost_sats"]),
+                        "worker_id": worker_id,
+                    }
+                    if reservation_id:
+                        meta_msg["reserved_sats"] = int(auth_res["reserved_sats"])
+                        meta_msg["balance_sats"] = int(auth_res["balance_sats"])
+                    if isinstance(auth_res.get("delegation"), dict):
+                        meta_msg["delegation"] = auth_res["delegation"]
+                    ws.send_json(meta_msg)
+
                     usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                    had_err = False
-                    cancelled = False
                     for ev in ev_iter:
                         try:
                             rdy, _, _ = select.select([ws.sock], [], [], 0.0)
@@ -1095,47 +1901,796 @@ class HostedGatewayApp:
                             ctrl = ws.recv_json()
                             if isinstance(ctrl, dict) and str(ctrl.get("type") or "") == "cancel":
                                 cancelled = True
-                                ws.send_json({"type": "cancelled", "ok": True})
+                                cancel_payload: dict[str, Any] = {"type": "cancelled", "ok": True}
+                                if reservation_id and not finalized:
+                                    if streamed_parts:
+                                        pt = estimate_prompt_tokens(eff_messages)
+                                        ct = estimate_completion_tokens_from_text("".join(streamed_parts))
+                                        set_c = self.ledger.settle_reservation(
+                                            reservation_id,
+                                            model_id=spec.repo_id,
+                                            prompt_tokens=pt,
+                                            completion_tokens=ct,
+                                        )
+                                    else:
+                                        set_c = self.ledger.refund_reservation(reservation_id, reason="ws_cancelled")
+                                    finalized = True
+                                    if set_c is not None:
+                                        cancel_payload["cost_sats"] = set_c["cost_sats"]
+                                        cancel_payload["refunded_sats"] = set_c["refunded_sats"]
+                                        cancel_payload["balance_sats"] = set_c["balance_sats"]
+                                ws.send_json(cancel_payload)
                                 break
                         et = str(ev.get("type") or "")
                         if et == "delta":
-                            ws.send_json({"type": "delta", "content": str(ev.get("content") or "")})
+                            piece = str(ev.get("content") or "")
+                            if piece:
+                                streamed_parts.append(piece)
+                            ws.send_json({"type": "delta", "content": piece})
                         elif et == "done":
                             if isinstance(ev.get("usage"), dict):
                                 usage = ev["usage"]
                             break
                         elif et == "error":
                             had_err = True
-                            _ws_err(str(ev.get("error") or "worker_error"))
+                            err_extra: dict[str, Any] = {}
+                            if reservation_id and not finalized:
+                                ref_w = self.ledger.refund_reservation(
+                                    reservation_id, reason=str(ev.get("error") or "worker_error")
+                                )
+                                finalized = True
+                                if ref_w is not None:
+                                    err_extra["cost_sats"] = 0
+                                    err_extra["refunded_sats"] = ref_w["refunded_sats"]
+                                    err_extra["balance_sats"] = ref_w["balance_sats"]
+                            _ws_err(str(ev.get("error") or "worker_error"), **err_extra)
                             break
+
                     if not had_err and not cancelled:
+                        eff_cost_sats = int(auth_res["cost_sats"])
+                        settlement_ws: dict[str, Any] | None = None
+                        if reservation_id and not finalized:
+                            pt, ct, norm_usage = self._resolve_usage_counts(usage, eff_messages, "".join(streamed_parts))
+                            usage = norm_usage
+                            settlement_ws = self.ledger.settle_reservation(
+                                reservation_id,
+                                model_id=spec.repo_id,
+                                prompt_tokens=pt,
+                                completion_tokens=ct,
+                            )
+                            finalized = True
+                            if settlement_ws is not None:
+                                eff_cost_sats = int(settlement_ws["cost_sats"])
+
                         receipt = self.ledger.record_receipt(
                             model=spec.repo_id,
                             hf_repo=spec.repo_id,
-                            rail=str(auth_res["rail"]),
-                            cost_sats=int(auth_res["cost_sats"]),
+                            rail=rail,
+                            cost_sats=eff_cost_sats,
                             worker_id=worker_id,
                             prompt_tokens=int(usage.get("prompt_tokens") or 0),
                             completion_tokens=int(usage.get("completion_tokens") or 0),
                         )
-                        ws.send_json(
-                            {
-                                "type": "done",
-                                "receipt": receipt,
-                                "hf_repo": spec.repo_id,
-                                "huggingface_url": spec.huggingface_url,
-                                "local_cmd": spec.local_cmd,
-                                "llama_cmd": spec.llama_cmd,
-                            }
-                        )
+                        done_msg: dict[str, Any] = {
+                            "type": "done",
+                            "receipt": receipt,
+                            "hf_repo": spec.repo_id,
+                            "huggingface_url": spec.huggingface_url,
+                            "local_cmd": spec.local_cmd,
+                            "llama_cmd": spec.llama_cmd,
+                        }
+                        if settlement_ws is not None:
+                            done_msg["usage"] = usage
+                            done_msg["cost_sats"] = settlement_ws["cost_sats"]
+                            done_msg["reserved_sats"] = settlement_ws["reserved_sats"]
+                            done_msg["refunded_sats"] = settlement_ws["refunded_sats"]
+                            done_msg["balance_sats"] = settlement_ws["balance_sats"]
+                        ws.send_json(done_msg)
                 except RuntimeError as exc:
-                    _ws_err(str(exc), hf_repo=spec.repo_id, local_cmd=spec.local_cmd)
+                    had_err = True
+                    err_extra = {}
+                    if reservation_id and not finalized:
+                        ref_r = self.ledger.refund_reservation(reservation_id, reason=str(exc))
+                        finalized = True
+                        if ref_r is not None:
+                            err_extra["cost_sats"] = 0
+                            err_extra["refunded_sats"] = ref_r["refunded_sats"]
+                            err_extra["balance_sats"] = ref_r["balance_sats"]
+                    _ws_err(str(exc), hf_repo=spec.repo_id, local_cmd=spec.local_cmd, **err_extra)
                 finally:
-                    self.pow_gate.release_ip_slot(client_ip)
+                    if ev_iter is not None and hasattr(ev_iter, "close"):
+                        try:
+                            ev_iter.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if reservation_id and not finalized:
+                        if had_err or not streamed_parts:
+                            self.ledger.refund_reservation(reservation_id, reason="ws_aborted_or_disconnected")
+                        else:
+                            pt = estimate_prompt_tokens(eff_messages)
+                            ct = estimate_completion_tokens_from_text("".join(streamed_parts))
+                            self.ledger.settle_reservation(
+                                reservation_id,
+                                model_id=spec.repo_id,
+                                prompt_tokens=pt,
+                                completion_tokens=ct,
+                            )
+                    if ip_slot_acquired:
+                        self.pow_gate.release_ip_slot(client_ip)
         except (WebSocketClosed, OSError, json.JSONDecodeError):
             pass
         finally:
             ws.close()
+
+    def _handle_http_delegations_mint(self, handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
+        """Mint a cryptographically scoped budget delegation token (qwd1.*) via admin, parent sub-delegation, L402, or Elysium."""
+        auth_hdr = str(handler.headers.get("Authorization") or "").strip()
+        ptok = str(
+            handler.headers.get("X-Payment-Token")
+            or handler.headers.get("X-Aichat-Payment-Token")
+            or body.get("payment_token")
+            or ""
+        ).strip()
+        pre_hex = str(handler.headers.get("X-Aichat-Preimage") or body.get("preimage") or "").strip()
+        ely_tx = str(handler.headers.get("X-Aichat-Elysium-Tx") or body.get("elysium_tx_hash") or "").strip()
+
+        raw_allowed = body.get("allowed_models")
+        allowed_models: list[str] | None = None
+        if raw_allowed is not None:
+            if not isinstance(raw_allowed, list) or not raw_allowed or not all(isinstance(x, str) and x.strip() for x in raw_allowed):
+                self._send_json(handler, 400, {"ok": False, "error": "invalid_allowed_models"})
+                return
+            allowed_models = [x.strip() for x in raw_allowed]
+
+        raw_alg = str(body.get("alg") or "hmac-sha256").strip().lower()
+        if raw_alg not in DELEGATION_SUPPORTED_ALGS:
+            self._send_json(handler, 400, {"ok": False, "error": f"unsupported_delegation_alg:{raw_alg}"})
+            return
+
+        raw_max_sats = body.get("max_sats")
+        if raw_max_sats is not None and (isinstance(raw_max_sats, bool) or not isinstance(raw_max_sats, int) or raw_max_sats <= 0):
+            self._send_json(handler, 400, {"ok": False, "error": "invalid_max_sats"})
+            return
+
+        raw_ttl = body.get("ttl_secs")
+        if raw_ttl is not None and (isinstance(raw_ttl, bool) or not isinstance(raw_ttl, int) or raw_ttl <= 0):
+            self._send_json(handler, 400, {"ok": False, "error": "invalid_ttl_secs"})
+            return
+
+        raw_exp = body.get("expires_at")
+        if raw_exp is not None and (isinstance(raw_exp, bool) or not isinstance(raw_exp, int)):
+            self._send_json(handler, 400, {"ok": False, "error": "invalid_expires_at"})
+            return
+
+        raw_mt = body.get("max_tokens_per_call")
+        if raw_mt is not None and (isinstance(raw_mt, bool) or not isinstance(raw_mt, int) or not (1 <= raw_mt <= 4096)):
+            self._send_json(handler, 400, {"ok": False, "error": "invalid_max_tokens_per_call"})
+            return
+
+        nonce_arg = body.get("nonce")
+        nonce_val = str(nonce_arg).strip() if nonce_arg is not None else None
+
+        # 1. Parent delegation sub-delegation (strict attenuation: budget, models, expiry, max_tokens)
+        parent_tok = self._extract_delegation_token(
+            auth_header=auth_hdr,
+            payment_token=str(body.get("parent_token") or ptok),
+        )
+        if parent_tok:
+            if raw_max_sats is None:
+                self._send_json(handler, 400, {"ok": False, "error": "max_sats_required_for_sub_delegation"})
+                return
+            ok_sub, reason_sub, res_sub = self.ledger.sub_delegate_token(
+                parent_tok,
+                max_sats=int(raw_max_sats),
+                allowed_models=allowed_models,
+                ttl_secs=int(raw_ttl) if raw_ttl is not None else None,
+                expires_at=int(raw_exp) if raw_exp is not None else None,
+                max_tokens_per_call=int(raw_mt) if raw_mt is not None else None,
+                alg=raw_alg,
+                nonce=nonce_val,
+            )
+            if not ok_sub:
+                code = 403 if ("exceed" in reason_sub or "after_parent" in reason_sub or "revoked" in reason_sub or "insufficient" in reason_sub) else 401
+                self._send_json(handler, code, {"ok": False, "error": reason_sub})
+                return
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "mode": "sub_delegation",
+                    "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                    **res_sub,
+                },
+            )
+            return
+
+        # 2. Admin / operator minting
+        if self._is_admin_request(handler):
+            eff_max = int(raw_max_sats) if raw_max_sats is not None else (self.spot_sats * 4)
+            try:
+                minted = self.ledger.mint_delegation_token(
+                    max_sats=eff_max,
+                    allowed_models=allowed_models,
+                    ttl_secs=int(raw_ttl) if raw_ttl is not None else 3600,
+                    expires_at=int(raw_exp) if raw_exp is not None else None,
+                    max_tokens_per_call=int(raw_mt) if raw_mt is not None else 4096,
+                    alg=raw_alg,
+                    funding_ref="admin",
+                    nonce=nonce_val,
+                )
+            except ValueError as exc:
+                self._send_json(handler, 400, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "mode": "admin",
+                    "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                    **minted,
+                },
+            )
+            return
+
+        # Normalize payment_token alias for L402 / L402-Elysium funding
+        eff_auth = auth_hdr
+        if ptok and not pre_hex and not ely_tx and not eff_auth.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
+            if ptok.lower().startswith(("l402 ", "lsat ", "l402-elysium ")):
+                eff_auth = ptok
+            elif ":" in ptok:
+                eff_auth = f"L402 {ptok}"
+            else:
+                pre_hex = ptok
+
+        # 3. Funded via verified Elysium 99901 HYPE tx
+        if ely_tx or eff_auth.lower().startswith("l402-elysium "):
+            ok_e, reason_e, tx_info = self.ledger.verify_and_consume_elysium_tx(
+                auth_header=eff_auth,
+                tx_hash=ely_tx,
+            )
+            if not ok_e:
+                self._send_json(handler, 402, {"ok": False, "error": reason_e})
+                return
+            val_wei = int(tx_info.get("value_wei") or "0")
+            min_wei = max(1, int(self.ledger.elysium_door.min_wei))
+            funded_sats = max(self.spot_sats, (val_wei // min_wei) * self.spot_sats)
+            eff_max = int(raw_max_sats) if raw_max_sats is not None else funded_sats
+            if eff_max > funded_sats:
+                eff_max = funded_sats
+            try:
+                minted = self.ledger.mint_delegation_token(
+                    max_sats=eff_max,
+                    allowed_models=allowed_models,
+                    ttl_secs=int(raw_ttl) if raw_ttl is not None else 3600,
+                    expires_at=int(raw_exp) if raw_exp is not None else None,
+                    max_tokens_per_call=int(raw_mt) if raw_mt is not None else 4096,
+                    alg=raw_alg,
+                    funding_ref=f"elysium:{tx_info.get('tx_hash', '')}",
+                    nonce=nonce_val,
+                )
+            except ValueError as exc:
+                self._send_json(handler, 400, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "mode": "elysium_funded",
+                    "funded_sats": funded_sats,
+                    "elysium_tx": tx_info,
+                    "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                    **minted,
+                },
+            )
+            return
+
+        # 4. Funded via LN BOLT11 / L402 paid invoice
+        if pre_hex or eff_auth.lower().startswith(("l402 ", "lsat ")):
+            ok_p, reason_p, funded_sats = self.ledger.verify_and_consume_l402(
+                auth_header=eff_auth,
+                preimage_hex=pre_hex,
+                min_sats=1,
+            )
+            if not ok_p:
+                self._send_json(handler, 402, {"ok": False, "error": reason_p})
+                return
+            eff_max = int(raw_max_sats) if raw_max_sats is not None else funded_sats
+            if eff_max > funded_sats:
+                eff_max = funded_sats
+            try:
+                minted = self.ledger.mint_delegation_token(
+                    max_sats=eff_max,
+                    allowed_models=allowed_models,
+                    ttl_secs=int(raw_ttl) if raw_ttl is not None else 3600,
+                    expires_at=int(raw_exp) if raw_exp is not None else None,
+                    max_tokens_per_call=int(raw_mt) if raw_mt is not None else 4096,
+                    alg=raw_alg,
+                    funding_ref=f"l402:{funded_sats}sats",
+                    nonce=nonce_val,
+                )
+            except ValueError as exc:
+                self._send_json(handler, 400, {"ok": False, "error": str(exc)})
+                return
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "mode": "l402_funded",
+                    "funded_sats": funded_sats,
+                    "bip340_pubkey": self.ledger.delegation_pubkey_hex,
+                    **minted,
+                },
+            )
+            return
+
+        # 5. Unfunded -> HTTP 402 structured quote for funding a prepaid delegation key
+        spec = self.resolve_model(allowed_models[0] if allowed_models else None)
+        quote_sats = int(raw_max_sats) if raw_max_sats is not None else (self.spot_sats * 4)
+        inv = self.ledger.create_invoice(quote_sats, memo="aichat.fyi prepaid delegation key")
+        ch = self.pow_gate.issue_challenge(self._client_ip(handler))
+        payload402 = build_402_payload(
+            hf_repo=spec.repo_id,
+            llama_cmd=spec.llama_cmd,
+            invoice=inv,
+            pow_challenge=ch,
+            reason="Fund a scoped delegation token via L402, L402-Elysium, parent Bearer qwd1.* sub-delegation, or admin bearer token.",
+            public_base_url=self.public_base_url,
+            resource="/v1/delegations",
+        )
+        self._send_json(
+            handler,
+            402,
+            payload402,
+            extra_headers={
+                "WWW-Authenticate": inv["l402_header"],
+                "X-Payment-Required": "x402, L402, L402-Elysium, Bearer qwc_, Bearer qwd1",
+            },
+        )
+
+    def _handle_http_delegations_revoke(self, handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
+        """Revoke a delegation token (self-revocation by token bearer or operator revocation via admin token)."""
+        is_admin = self._is_admin_request(handler)
+        tok = self._extract_delegation_token(
+            auth_header=str(handler.headers.get("Authorization") or ""),
+            payment_token=str(body.get("token") or handler.headers.get("X-Payment-Token") or ""),
+        )
+        tid = str(body.get("token_id") or "").strip()
+        if is_admin:
+            ok_r, reason_r, info_r = self.ledger.revoke_delegation_token(token_id=tid, token=tok)
+            if not ok_r:
+                self._send_json(handler, 400, {"ok": False, "error": reason_r})
+                return
+            self._send_json(handler, 200, {"ok": True, **info_r})
+            return
+        if not tok:
+            self._send_json(handler, 401, {"ok": False, "error": "delegation_token_or_admin_required"})
+            return
+        ok_r, reason_r, info_r = self.ledger.revoke_delegation_token(token=tok)
+        if not ok_r:
+            self._send_json(handler, 401, {"ok": False, "error": reason_r})
+            return
+        self._send_json(handler, 200, {"ok": True, **info_r})
+
+    def _mcp_tools_spec(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": "aichat_models",
+                "description": "List canonical staccs/* models with live worker counts, spot sat pricing, free PoW caps, and $0 local Hugging Face commands.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "live_only": {
+                            "type": "boolean",
+                            "description": "If true, only return models that currently have >= 1 live worker online.",
+                        }
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "aichat_quote",
+                "description": "Get a live machine-parseable payment quote (x402, L402-Elysium, L402 BOLT11, prepaid_fund_url, and fresh free PoW challenge) for a model.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "model": {"type": "string", "description": "Model repo ID or 'auto'."},
+                        "amount_sats": {"type": "integer", "minimum": 1, "description": "Optional invoice amount in sats (defaults to gateway spot_sats)."},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "aichat_chat",
+                "description": "Run chat completion on aichat.fyi live workers. Honors free PoW (pow), Lightning L402, Elysium HYPE (L402-Elysium), prepaid vault Bearer qwc_*, or scoped delegation Bearer qwd1.* tokens via arguments or HTTP headers.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "model": {"type": "string", "description": "Model repo ID or 'auto'."},
+                        "messages": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "role": {"type": "string"},
+                                    "content": {"type": "string"},
+                                },
+                                "required": ["role", "content"],
+                            },
+                            "description": "OpenAI-style chat messages array.",
+                        },
+                        "prompt": {"type": "string", "description": "Shorthand single user prompt (used if messages is omitted)."},
+                        "max_tokens": {"type": "integer", "minimum": 1, "maximum": 4096},
+                        "temperature": {"type": "number"},
+                        "pow": {"description": "Free-tier PoW stamp ('challenge:nonce' string or {challenge, nonce} object)."},
+                        "authorization": {"type": "string", "description": "Optional Authorization header value (Bearer qwc_*, Bearer qwd1.*, L402 ..., or L402-Elysium ...)."},
+                        "payment_token": {"type": "string", "description": "Optional payment/delegation token alias."},
+                        "preimage": {"type": "string", "description": "Optional 64-hex Lightning preimage."},
+                        "elysium_tx_hash": {"type": "string", "description": "Optional 0x Elysium transaction hash."},
+                    },
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "name": "aichat_health",
+                "description": "Inspect live gateway health, connected worker pool counts, payment rail readiness, and BIP-340 delegation pubkey.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+            },
+        ]
+
+    def _mcp_call_tool(
+        self,
+        handler: BaseHTTPRequestHandler,
+        tool_name: str,
+        arguments: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """Execute an MCP tool call. Returns (tool_result, jsonrpc_error)."""
+        client_ip = self._client_ip(handler)
+
+        if tool_name == "aichat_health":
+            payload = self.health_payload()
+            return {
+                "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                "structuredContent": payload,
+                "isError": False,
+            }, None
+
+        if tool_name == "aichat_models":
+            live_only = bool(arguments.get("live_only", False))
+            models = self.list_models_payload()
+            if live_only:
+                models = [m for m in models if int(m.get("live_workers") or 0) > 0]
+            payload = {
+                "object": "list",
+                "count": len(models),
+                "live_workers_total": sum(int(m["live_workers"]) for m in models),
+                "data": models,
+            }
+            return {
+                "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                "structuredContent": payload,
+                "isError": False,
+            }, None
+
+        if tool_name == "aichat_quote":
+            spec = self.resolve_model(str(arguments.get("model") or ""))
+            raw_amt = arguments.get("amount_sats")
+            if raw_amt is not None and (isinstance(raw_amt, bool) or not isinstance(raw_amt, int) or raw_amt <= 0):
+                return None, {"code": -32602, "message": "Invalid params: amount_sats must be a positive integer"}
+            amt = int(raw_amt) if raw_amt is not None else self.spot_sats
+            inv = self.ledger.create_invoice(amt, memo=f"{spec.repo_id} mcp quote")
+            ch = self.pow_gate.issue_challenge(client_ip)
+            quote = build_402_payload(
+                hf_repo=spec.repo_id,
+                llama_cmd=spec.llama_cmd,
+                invoice=inv,
+                pow_challenge=ch,
+                reason="Live inference quote for free PoW, Elysium HYPE, Lightning L402, prepaid vault Bearer qwc_*, or delegation Bearer qwd1.* token.",
+                public_base_url=self.public_base_url,
+                resource="/v1/mcp",
+            )
+            payload = {
+                "model": spec.repo_id,
+                "live_workers": self.pool.live_worker_count_for(spec.repo_id),
+                "spot_sats": amt,
+                "free_max_tokens": FREE_TIER_MAX_TOKENS,
+                "prepaid_fund_url": quote["prepaid_fund_url"],
+                "vault_fund_url": quote["vault_fund_url"],
+                "L402-Elysium": quote["L402-Elysium"],
+                "x402": quote["x402"],
+                "pow_challenge": ch,
+                "invoice": inv,
+                "local_hf": quote["local_hf"],
+            }
+            return {
+                "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+                "structuredContent": payload,
+                "isError": False,
+            }, None
+
+        if tool_name == "aichat_chat":
+            spec = self.resolve_model(str(arguments.get("model") or ""))
+            messages = arguments.get("messages")
+            if messages is None and isinstance(arguments.get("prompt"), str) and arguments["prompt"].strip():
+                messages = [{"role": "user", "content": arguments["prompt"]}]
+            if not isinstance(messages, list) or not messages:
+                return None, {"code": -32602, "message": "Invalid params: messages array or non-empty prompt is required"}
+
+            if self.pool.live_worker_count_for(spec.repo_id) == 0:
+                live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+                err_payload = {
+                    "status": 503,
+                    "error": f"no_live_worker_for_model:{spec.repo_id}",
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "available_live_models": live_models,
+                }
+                return {
+                    "content": [{"type": "text", "text": json.dumps(err_payload, ensure_ascii=False)}],
+                    "structuredContent": err_payload,
+                    "isError": True,
+                }, None
+
+            eff_messages = self._prepare_messages(messages, spec=spec)
+            raw_mt = arguments.get("max_tokens")
+            req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
+            ok_auth, auth_res = self.authorize_request(
+                client_ip=client_ip,
+                requested_max_tokens=req_mt,
+                auth_header=str(arguments.get("authorization") or handler.headers.get("Authorization") or ""),
+                pow_raw=arguments.get("pow") or handler.headers.get("X-Qwencoin-Work"),
+                preimage_hex=str(arguments.get("preimage") or handler.headers.get("X-Aichat-Preimage") or ""),
+                payment_token=str(
+                    arguments.get("payment_token")
+                    or handler.headers.get("X-Payment-Token")
+                    or handler.headers.get("X-Aichat-Payment-Token")
+                    or ""
+                ),
+                elysium_tx_hash=str(arguments.get("elysium_tx_hash") or handler.headers.get("X-Aichat-Elysium-Tx") or ""),
+                api_key=str(handler.headers.get("X-API-KEY") or ""),
+                messages=eff_messages,
+                spec=spec,
+                resource="/v1/mcp",
+            )
+            if not ok_auth:
+                status_c = int(auth_res.get("http_status") or 402)
+                err_402 = {"status": status_c, **auth_res}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(err_402, ensure_ascii=False)}],
+                    "structuredContent": err_402,
+                    "isError": True,
+                }, None
+
+            rail = str(auth_res["rail"])
+            reservation_id = str(auth_res.get("reservation_id") or "")
+            finalized = False
+            ip_slot_acquired = False
+            if rail != "prepaid_vault":
+                if not self.pow_gate.try_acquire_ip_slot(client_ip):
+                    err_429 = {"status": 429, "error": "too_many_concurrent_requests", "local_cmd": spec.local_cmd}
+                    return {
+                        "content": [{"type": "text", "text": json.dumps(err_429, ensure_ascii=False)}],
+                        "structuredContent": err_429,
+                        "isError": True,
+                    }, None
+                ip_slot_acquired = True
+
+            try:
+                worker_id, ev_iter = self.pool.stream_chat(
+                    model_id=spec.repo_id,
+                    messages=eff_messages,
+                    max_tokens=int(auth_res["max_tokens"]),
+                    temperature=arguments.get("temperature") if isinstance(arguments.get("temperature"), (int, float)) else None,
+                    tools=None,
+                )
+                parts: list[str] = []
+                finish_reason = "stop"
+                usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                for ev in ev_iter:
+                    et = str(ev.get("type") or "")
+                    if et == "delta":
+                        parts.append(str(ev.get("content") or ""))
+                    elif et == "done":
+                        finish_reason = str(ev.get("finish_reason") or "stop")
+                        if isinstance(ev.get("usage"), dict):
+                            usage = ev["usage"]
+                        break
+                    elif et == "error":
+                        if reservation_id and not finalized:
+                            self.ledger.refund_reservation(reservation_id, reason=str(ev.get("error") or "worker_error"))
+                            finalized = True
+                        err_502 = {"status": 502, "error": str(ev.get("error") or "worker_error")}
+                        return {
+                            "content": [{"type": "text", "text": json.dumps(err_502, ensure_ascii=False)}],
+                            "structuredContent": err_502,
+                            "isError": True,
+                        }, None
+                text_out = "".join(parts)
+                eff_cost = int(auth_res["cost_sats"])
+                settlement_mcp: dict[str, Any] | None = None
+                if reservation_id and not finalized:
+                    pt, ct, norm_usage = self._resolve_usage_counts(usage, eff_messages, text_out)
+                    usage = norm_usage
+                    settlement_mcp = self.ledger.settle_reservation(
+                        reservation_id,
+                        model_id=spec.repo_id,
+                        prompt_tokens=pt,
+                        completion_tokens=ct,
+                    )
+                    finalized = True
+                    if settlement_mcp is not None:
+                        eff_cost = int(settlement_mcp["cost_sats"])
+                receipt = self.ledger.record_receipt(
+                    model=spec.repo_id,
+                    hf_repo=spec.repo_id,
+                    rail=rail,
+                    cost_sats=eff_cost,
+                    worker_id=worker_id,
+                    prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                    completion_tokens=int(usage.get("completion_tokens") or 0),
+                )
+                structured: dict[str, Any] = {
+                    "model": spec.repo_id,
+                    "content": text_out,
+                    "finish_reason": finish_reason,
+                    "usage": usage,
+                    "rail": rail,
+                    "cost_sats": eff_cost,
+                    "worker_id": worker_id,
+                    "receipt": receipt,
+                    "hf_repo": spec.repo_id,
+                    "local_cmd": spec.local_cmd,
+                }
+                if settlement_mcp is not None:
+                    structured["prepaid_billing"] = settlement_mcp
+                if isinstance(auth_res.get("delegation"), dict):
+                    structured["delegation"] = auth_res["delegation"]
+                return {
+                    "content": [{"type": "text", "text": text_out}],
+                    "structuredContent": structured,
+                    "isError": False,
+                }, None
+            except RuntimeError as exc:
+                if reservation_id and not finalized:
+                    self.ledger.refund_reservation(reservation_id, reason=str(exc))
+                    finalized = True
+                err_503 = {"status": 503, "error": str(exc), "local_cmd": spec.local_cmd}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(err_503, ensure_ascii=False)}],
+                    "structuredContent": err_503,
+                    "isError": True,
+                }, None
+            finally:
+                if reservation_id and not finalized:
+                    self.ledger.refund_reservation(reservation_id, reason="mcp_aborted")
+                if ip_slot_acquired:
+                    self.pow_gate.release_ip_slot(client_ip)
+
+        return None, {"code": -32602, "message": f"Unknown tool: {tool_name}"}
+
+    def _handle_http_mcp(self, handler: BaseHTTPRequestHandler, req: dict[str, Any]) -> None:
+        """Zero-dependency MCP JSON-RPC 2.0 endpoint (`initialize`, `ping`, `tools/list`, `tools/call`)."""
+        has_id = "id" in req
+        req_id = req.get("id")
+        if req.get("jsonrpc") != "2.0" or not isinstance(req.get("method"), str) or not req["method"].strip():
+            self._send_json(
+                handler,
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id if has_id else None,
+                    "error": {"code": -32600, "message": "Invalid Request: jsonrpc='2.0' and string method required"},
+                },
+            )
+            return
+
+        method = req["method"].strip()
+        params = req.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            self._send_json(
+                handler,
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id if has_id else None,
+                    "error": {"code": -32602, "message": "Invalid params: object expected"},
+                },
+            )
+            return
+
+        # Notifications (no id) such as notifications/initialized
+        if not has_id and method.startswith("notifications/"):
+            handler.close_connection = True
+            handler.send_response(202)
+            self._send_cors(handler)
+            handler.send_header("Content-Length", "0")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            return
+
+        if method == "initialize":
+            req_ver = str(params.get("protocolVersion") or "").strip()
+            eff_ver = req_ver if req_ver in ("2024-11-05", "2025-03-26", "2025-06-18") else "2025-03-26"
+            self._send_json(
+                handler,
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "protocolVersion": eff_ver,
+                        "capabilities": {"tools": {"listChanged": False}},
+                        "serverInfo": {
+                            "name": "aichat-fyi-gateway",
+                            "version": "0.2.0",
+                        },
+                        "instructions": (
+                            "Call aichat_models to see live staccs/* workers, aichat_quote to get structured x402/L402/Elysium "
+                            "pricing and a free PoW challenge, aichat_chat to run inference, and aichat_health for gateway status."
+                        ),
+                    },
+                },
+            )
+            return
+
+        if method == "ping":
+            self._send_json(handler, 200, {"jsonrpc": "2.0", "id": req_id, "result": {}})
+            return
+
+        if method == "tools/list":
+            self._send_json(
+                handler,
+                200,
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {"tools": self._mcp_tools_spec()},
+                },
+            )
+            return
+
+        if method == "tools/call":
+            tname = str(params.get("name") or "").strip()
+            targs = params.get("arguments")
+            if targs is None:
+                targs = {}
+            if not tname or not isinstance(targs, dict):
+                self._send_json(
+                    handler,
+                    200,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32602, "message": "Invalid params: name (string) and arguments (object) required"},
+                    },
+                )
+                return
+            res_obj, rpc_err = self._mcp_call_tool(handler, tname, targs)
+            if rpc_err is not None:
+                self._send_json(handler, 200, {"jsonrpc": "2.0", "id": req_id, "error": rpc_err})
+                return
+            self._send_json(handler, 200, {"jsonrpc": "2.0", "id": req_id, "result": res_obj})
+            return
+
+        self._send_json(
+            handler,
+            200,
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32601, "message": f"Method not found: {method}"},
+            },
+        )
 
 
 def create_hosted_gateway(
@@ -1151,6 +2706,11 @@ def create_hosted_gateway(
     worker_token: str | None = None,
     worker_pubkeys: set[str] | list[str] | None = None,
     allow_unauthenticated_workers: bool | None = None,
+    ln_backend: LightningInvoiceBackend | None = None,
+    elysium_door: ElysiumPaidDoor | None = None,
+    admin_token: str | None = None,
+    delegation_seckey_hex: str | None = None,
+    delegation_pubkeys: set[str] | list[str] | None = None,
 ) -> tuple[ThreadingHTTPServer, HostedGatewayApp]:
     app = HostedGatewayApp(
         db_path=db_path,
@@ -1162,6 +2722,11 @@ def create_hosted_gateway(
         worker_token=worker_token,
         worker_pubkeys=worker_pubkeys,
         allow_unauthenticated_workers=allow_unauthenticated_workers,
+        ln_backend=ln_backend,
+        elysium_door=elysium_door,
+        admin_token=admin_token,
+        delegation_seckey_hex=delegation_seckey_hex,
+        delegation_pubkeys=delegation_pubkeys,
     )
 
     class GatewayHandler(BaseHTTPRequestHandler):

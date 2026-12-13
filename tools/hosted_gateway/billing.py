@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import base64
+import fnmatch
 import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import ssl
@@ -15,8 +17,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import deque
+import contextlib
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
+
+from .worker_auth import derive_pubkey_hex, generate_seckey_hex, schnorr_sign, schnorr_verify
 
 FREE_TIER_MAX_TOKENS = 512
 DEFAULT_SPOT_SATS = 25
@@ -36,6 +41,323 @@ DEFAULT_ELYSIUM_MIN_WEI = 200_000_000_000_000
 NOFLOWERS_TOKEN_ADDRESS = "0xF761f24d99Df4717DE6ba8d5543b39440a6B726b"
 NOFLOWERS_POOL_ID = "0x81ae299992e05c5b44906d1b10261b42ab462bf9926be3d243849f6e84233d9c"
 NOFLOWERS_FEE_SPLITTER = "0xe5fd98490ec40554c533b2c6a83dbe1f031f9c65"
+
+DELEGATION_TOKEN_PREFIX = "qwd1."
+DELEGATION_SUPPORTED_ALGS = ("hmac-sha256", "bip340")
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_TOKEN_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,64}$")
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(s: str) -> bytes:
+    pad = "=" * ((4 - len(s) % 4) % 4)
+    return base64.urlsafe_b64decode((s + pad).encode("ascii"))
+
+
+def _normalize_allowed_models(allowed_models: list[str] | tuple[str, ...] | None) -> list[str]:
+    if not allowed_models:
+        return ["*"]
+    out: list[str] = []
+    for item in allowed_models:
+        s = str(item or "").strip()
+        if s and s not in out:
+            out.append(s)
+    return out or ["*"]
+
+
+def delegation_model_allowed(allowed_models: list[str], model_id: str) -> bool:
+    target = str(model_id or "").strip().lower()
+    if not target:
+        return False
+    for pat in allowed_models:
+        p = str(pat or "").strip().lower()
+        if p in ("*", "auto"):
+            return True
+        if fnmatch.fnmatchcase(target, p):
+            return True
+    return False
+
+
+def _delegation_models_subset(child_models: list[str], parent_models: list[str]) -> bool:
+    if any(str(p).strip().lower() in ("*", "auto") for p in parent_models):
+        return True
+    for cm in child_models:
+        c = str(cm).strip().lower()
+        if c in ("*", "auto"):
+            return False
+        if not any(fnmatch.fnmatchcase(c, str(pm).strip().lower()) for pm in parent_models):
+            return False
+    return True
+
+
+def _build_delegation_claims(
+    *,
+    alg: str,
+    issuer: str,
+    max_sats: int,
+    allowed_models: list[str] | tuple[str, ...] | None = None,
+    expires_at: int | None = None,
+    ttl_secs: int = 3600,
+    max_tokens_per_call: int = 4096,
+    nonce: str | None = None,
+    funding_ref: str = "admin",
+    token_id: str | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    cur = int(time.time() if now is None else now)
+    if alg not in DELEGATION_SUPPORTED_ALGS:
+        raise ValueError(f"unsupported_delegation_alg:{alg}")
+    if isinstance(max_sats, bool) or not isinstance(max_sats, int) or max_sats <= 0:
+        raise ValueError("invalid_max_sats")
+    if isinstance(max_tokens_per_call, bool) or not isinstance(max_tokens_per_call, int) or not (1 <= max_tokens_per_call <= 4096):
+        raise ValueError("invalid_max_tokens_per_call")
+    eff_exp = int(expires_at) if expires_at is not None else (cur + max(1, int(ttl_secs)))
+    if eff_exp <= cur:
+        raise ValueError("expires_at_must_be_in_future")
+    eff_nonce = (str(nonce).strip() if nonce is not None else secrets.token_hex(16))
+    if not eff_nonce or len(eff_nonce) > 128:
+        raise ValueError("invalid_nonce")
+    eff_tid = (str(token_id).strip() if token_id is not None else f"del_{secrets.token_hex(8)}")
+    if not _TOKEN_ID_RE.fullmatch(eff_tid):
+        raise ValueError("invalid_token_id")
+    models = _normalize_allowed_models(allowed_models)
+    return {
+        "v": 1,
+        "alg": alg,
+        "token_id": eff_tid,
+        "issuer": str(issuer).strip(),
+        "max_sats": int(max_sats),
+        "allowed_models": models,
+        "max_tokens_per_call": int(max_tokens_per_call),
+        "issued_at": cur,
+        "expires_at": eff_exp,
+        "nonce": eff_nonce,
+        "funding_ref": str(funding_ref or "admin").strip()[:128],
+    }
+
+
+def mint_hmac_delegation_token(
+    hmac_secret: bytes,
+    *,
+    max_sats: int,
+    allowed_models: list[str] | tuple[str, ...] | None = None,
+    expires_at: int | None = None,
+    ttl_secs: int = 3600,
+    max_tokens_per_call: int = 4096,
+    nonce: str | None = None,
+    funding_ref: str = "admin",
+    issuer: str = "gateway",
+    token_id: str | None = None,
+    now: float | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Mint a stateless HMAC-SHA256 budget-capped delegation token (`qwd1.<payload>.<sig>`)."""
+    claims = _build_delegation_claims(
+        alg="hmac-sha256",
+        issuer=issuer,
+        max_sats=max_sats,
+        allowed_models=allowed_models,
+        expires_at=expires_at,
+        ttl_secs=ttl_secs,
+        max_tokens_per_call=max_tokens_per_call,
+        nonce=nonce,
+        funding_ref=funding_ref,
+        token_id=token_id,
+        now=now,
+    )
+    payload_bytes = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    sig = hmac.new(hmac_secret, b"qwd1:" + payload_bytes, hashlib.sha256).digest()
+    token = f"{DELEGATION_TOKEN_PREFIX}{_b64url_encode(payload_bytes)}.{_b64url_encode(sig)}"
+    return token, claims
+
+
+def mint_bip340_delegation_token(
+    seckey_hex: str,
+    *,
+    max_sats: int,
+    allowed_models: list[str] | tuple[str, ...] | None = None,
+    expires_at: int | None = None,
+    ttl_secs: int = 3600,
+    max_tokens_per_call: int = 4096,
+    nonce: str | None = None,
+    funding_ref: str = "bip340",
+    token_id: str | None = None,
+    now: float | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Mint a stateless BIP-340 Schnorr budget-capped delegation token (`qwd1.<payload>.<sig>`)."""
+    sec = bytes.fromhex(seckey_hex.strip())
+    pub_hex = derive_pubkey_hex(seckey_hex)
+    claims = _build_delegation_claims(
+        alg="bip340",
+        issuer=pub_hex,
+        max_sats=max_sats,
+        allowed_models=allowed_models,
+        expires_at=expires_at,
+        ttl_secs=ttl_secs,
+        max_tokens_per_call=max_tokens_per_call,
+        nonce=nonce,
+        funding_ref=funding_ref,
+        token_id=token_id,
+        now=now,
+    )
+    payload_bytes = json.dumps(claims, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    msg32 = hashlib.sha256(b"qwd1:" + payload_bytes).digest()
+    sig = schnorr_sign(sec, msg32)
+    token = f"{DELEGATION_TOKEN_PREFIX}{_b64url_encode(payload_bytes)}.{_b64url_encode(sig)}"
+    return token, claims
+
+
+def verify_delegation_token_stateless(
+    token: str,
+    *,
+    hmac_secret: bytes | None = None,
+    allowed_bip340_pubkeys: set[str] | None = None,
+    now: float | None = None,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Statelessly verify a `qwd1.<payload>.<sig>` delegation token's signature, schema, and expiry."""
+    raw = str(token or "").strip()
+    if not raw.startswith(DELEGATION_TOKEN_PREFIX):
+        return False, "not_delegation_token", {}
+    parts = raw.split(".")
+    if len(parts) != 3 or parts[0] != "qwd1" or not parts[1] or not parts[2]:
+        return False, "malformed_delegation_token", {}
+    try:
+        payload_bytes = _b64url_decode(parts[1])
+        sig_bytes = _b64url_decode(parts[2])
+        claims = json.loads(payload_bytes.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return False, "malformed_delegation_payload", {}
+    if not isinstance(claims, dict):
+        return False, "malformed_delegation_claims", {}
+
+    alg = str(claims.get("alg") or "")
+    if claims.get("v") != 1 or alg not in DELEGATION_SUPPORTED_ALGS:
+        return False, "unsupported_delegation_version_or_alg", {}
+
+    # Always verify cryptographic signature BEFORE checking expiry or other claims
+    if alg == "hmac-sha256":
+        if hmac_secret is None:
+            return False, "hmac_verification_unavailable", {}
+        expected = hmac.new(hmac_secret, b"qwd1:" + payload_bytes, hashlib.sha256).digest()
+        if not hmac.compare_digest(sig_bytes, expected):
+            return False, "delegation_invalid_signature", {}
+    elif alg == "bip340":
+        issuer = str(claims.get("issuer") or "").strip().lower()
+        if not _HEX64_RE.fullmatch(issuer):
+            return False, "delegation_invalid_issuer_pubkey", {}
+        if allowed_bip340_pubkeys is not None and issuer not in allowed_bip340_pubkeys:
+            return False, "delegation_unknown_issuer", {}
+        msg32 = hashlib.sha256(b"qwd1:" + payload_bytes).digest()
+        if not schnorr_verify(bytes.fromhex(issuer), sig_bytes, msg32):
+            return False, "delegation_invalid_signature", {}
+
+    token_id = str(claims.get("token_id") or "").strip()
+    if not _TOKEN_ID_RE.fullmatch(token_id):
+        return False, "delegation_invalid_token_id", {}
+    max_sats = claims.get("max_sats")
+    if isinstance(max_sats, bool) or not isinstance(max_sats, int) or max_sats <= 0:
+        return False, "delegation_invalid_max_sats", {}
+    max_tpc = claims.get("max_tokens_per_call", 4096)
+    if isinstance(max_tpc, bool) or not isinstance(max_tpc, int) or not (1 <= max_tpc <= 4096):
+        return False, "delegation_invalid_max_tokens_per_call", {}
+    models = claims.get("allowed_models")
+    if not isinstance(models, list) or not models or not all(isinstance(m, str) and m.strip() for m in models):
+        return False, "delegation_invalid_allowed_models", {}
+    nonce = str(claims.get("nonce") or "").strip()
+    if not nonce:
+        return False, "delegation_missing_nonce", {}
+    exp = claims.get("expires_at")
+    if isinstance(exp, bool) or not isinstance(exp, int):
+        return False, "delegation_invalid_expires_at", {}
+    cur = time.time() if now is None else float(now)
+    if cur >= exp:
+        return False, "delegation_expired", {}
+
+    return True, "ok", claims
+
+PREPAID_KEY_PREFIX = "qwc_"
+DEFAULT_MODEL_TOKEN_RATES: tuple[int, int] = (3, 10)  # (input_sats_per_1k, output_sats_per_1k)
+MODEL_TOKEN_RATES_SATS_PER_1K: dict[str, tuple[int, int]] = {
+    "staccs/Qwen3-4B-Instruct-2507-Qwencoin": (2, 6),
+    "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF": (3, 10),
+    "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin": (6, 20),
+    "staccs/DeepSeek-V4.1-Flash-1017-lecore-vq10sh12-GGUF": (12, 40),
+}
+
+
+def hash_api_key(api_key: str) -> str:
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def extract_bearer_qwc_key(auth_header: str = "", api_key: str = "") -> str:
+    """Extract a `qwc_...` prepaid vault bearer key from Authorization or explicit api_key."""
+    ah = (auth_header or "").strip()
+    if ah.lower().startswith("bearer "):
+        tok = ah.split(None, 1)[1].strip()
+        if tok.startswith(PREPAID_KEY_PREFIX):
+            return tok
+    ak = (api_key or "").strip()
+    if ak.startswith(PREPAID_KEY_PREFIX):
+        return ak
+    return ""
+
+
+def get_model_token_rates(model_id: str) -> tuple[int, int]:
+    mid = (model_id or "").strip()
+    if mid in MODEL_TOKEN_RATES_SATS_PER_1K:
+        return MODEL_TOKEN_RATES_SATS_PER_1K[mid]
+    low = mid.lower()
+    for k, rates in MODEL_TOKEN_RATES_SATS_PER_1K.items():
+        if k.lower() == low:
+            return rates
+    return DEFAULT_MODEL_TOKEN_RATES
+
+
+def pricing_table_dict() -> dict[str, dict[str, int]]:
+    return {
+        model_id: {"input_sats_per_1k": rates[0], "output_sats_per_1k": rates[1]}
+        for model_id, rates in MODEL_TOKEN_RATES_SATS_PER_1K.items()
+    }
+
+
+def estimate_prompt_tokens(messages: list[dict[str, Any]] | None) -> int:
+    """Conservative upper-bound prompt token estimate for atomic pre-request reservation."""
+    if not messages:
+        return 16
+    total_chars = 0
+    for m in messages:
+        if not isinstance(m, dict):
+            total_chars += len(str(m))
+            continue
+        content = m.get("content")
+        if isinstance(content, str):
+            total_chars += len(content)
+        elif content is not None:
+            total_chars += len(json.dumps(content, ensure_ascii=False, separators=(",", ":")))
+        if m.get("tool_calls"):
+            total_chars += len(json.dumps(m["tool_calls"], ensure_ascii=False, separators=(",", ":")))
+    return max(1, (total_chars // 3) + (8 * len(messages)) + 8)
+
+
+def estimate_completion_tokens_from_text(text: str) -> int:
+    s = text or ""
+    if not s:
+        return 0
+    return max(1, (len(s) + 3) // 4)
+
+
+def calculate_token_cost_sats(model_id: str, prompt_tokens: int, completion_tokens: int) -> int:
+    """Deterministic integer-sat token metering (ceil to integer sats, min 1 sat for non-zero usage)."""
+    pt = max(0, int(prompt_tokens))
+    ct = max(0, int(completion_tokens))
+    if pt == 0 and ct == 0:
+        return 0
+    in_rate, out_rate = get_model_token_rates(model_id)
+    # Rates are sats per 1,000 tokens -> numerator is exact millisats.
+    millisats = (pt * in_rate) + (ct * out_rate)
+    return max(1, (millisats + 999) // 1000)
 
 
 def leading_zero_bits(digest: bytes) -> int:
@@ -608,7 +930,7 @@ class ElysiumPaidDoor:
 
 
 class PaymentLedger:
-    """SQLite-backed LN BOLT11/L402 + live Elysium 99901 HYPE ledger with single-use replay protection."""
+    """SQLite WAL-backed LN BOLT11/L402 + live Elysium 99901 HYPE + Prepaid Credit Vault ledger."""
 
     def __init__(
         self,
@@ -617,75 +939,213 @@ class PaymentLedger:
         hmac_secret: bytes | None = None,
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
+        delegation_seckey_hex: str | None = None,
+        delegation_pubkeys: set[str] | list[str] | None = None,
     ) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._secret = hmac_secret or secrets.token_bytes(32)
         self.ln_backend = ln_backend or LightningInvoiceBackend()
         self.elysium_door = elysium_door or ElysiumPaidDoor()
+        raw_dsk = (
+            delegation_seckey_hex
+            if delegation_seckey_hex is not None
+            else os.environ.get("AICHAT_DELEGATION_BIP340_SECKEY", "")
+        ).strip().lower()
+        self.delegation_seckey_hex = raw_dsk if _HEX64_RE.fullmatch(raw_dsk) else generate_seckey_hex()
+        self.delegation_pubkey_hex = derive_pubkey_hex(self.delegation_seckey_hex)
+        extra_pks: set[str] = {self.delegation_pubkey_hex}
+        raw_env_pks = os.environ.get("AICHAT_DELEGATION_PUBKEYS", "")
+        for tok in raw_env_pks.replace(";", ",").split(","):
+            k = tok.strip().lower()
+            if _HEX64_RE.fullmatch(k):
+                extra_pks.add(k)
+        for item in delegation_pubkeys or ():
+            k = str(item or "").strip().lower()
+            if _HEX64_RE.fullmatch(k):
+                extra_pks.add(k)
+        self.delegation_pubkeys = extra_pks
         self._lock = threading.Lock()
         self._init_db()
 
     def _conn(self) -> sqlite3.Connection:
-        c = sqlite3.connect(str(self.db_path), timeout=10)
+        c = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
         c.row_factory = sqlite3.Row
+        c.execute("PRAGMA busy_timeout=15000")
+        c.execute("PRAGMA foreign_keys=ON")
         return c
 
+    @contextlib.contextmanager
+    def _write_tx(self) -> Iterator[sqlite3.Connection]:
+        """Acquire both in-process lock and SQLite WAL BEGIN IMMEDIATE write transaction."""
+        with self._lock:
+            c = self._conn()
+            try:
+                c.execute("BEGIN IMMEDIATE")
+                yield c
+                c.execute("COMMIT")
+            except BaseException:
+                try:
+                    if c.in_transaction:
+                        c.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                c.close()
+
+    @contextlib.contextmanager
+    def _read_conn(self) -> Iterator[sqlite3.Connection]:
+        c = self._conn()
+        try:
+            yield c
+        finally:
+            c.close()
+
     def _init_db(self) -> None:
-        with self._conn() as c:
-            c.execute(
-                """
-                CREATE TABLE IF NOT EXISTS invoices (
-                    payment_hash TEXT PRIMARY KEY,
-                    preimage_hex TEXT NOT NULL,
-                    bolt11 TEXT NOT NULL,
-                    macaroon TEXT NOT NULL,
-                    amount_sats INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    consumed_at REAL,
-                    provider TEXT NOT NULL DEFAULT 'stub',
-                    provider_ref TEXT NOT NULL DEFAULT '',
-                    ln_live INTEGER NOT NULL DEFAULT 0
+        with self._lock:
+            c = self._conn()
+            try:
+                c.execute("PRAGMA journal_mode=WAL")
+                c.execute("PRAGMA synchronous=NORMAL")
+                c.execute("BEGIN IMMEDIATE")
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS invoices (
+                        payment_hash TEXT PRIMARY KEY,
+                        preimage_hex TEXT NOT NULL,
+                        bolt11 TEXT NOT NULL,
+                        macaroon TEXT NOT NULL,
+                        amount_sats INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        consumed_at REAL,
+                        provider TEXT NOT NULL DEFAULT 'stub',
+                        provider_ref TEXT NOT NULL DEFAULT '',
+                        ln_live INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
                 )
-                """
-            )
-            # Backwards-compatible migration for existing gateway.db files
-            cols = {row["name"] for row in c.execute("PRAGMA table_info(invoices)").fetchall()}
-            if "provider" not in cols:
-                c.execute("ALTER TABLE invoices ADD COLUMN provider TEXT NOT NULL DEFAULT 'stub'")
-            if "provider_ref" not in cols:
-                c.execute("ALTER TABLE invoices ADD COLUMN provider_ref TEXT NOT NULL DEFAULT ''")
-            if "ln_live" not in cols:
-                c.execute("ALTER TABLE invoices ADD COLUMN ln_live INTEGER NOT NULL DEFAULT 0")
-            c.execute(
-                """
-                CREATE TABLE IF NOT EXISTS consumed_evm_txs (
-                    tx_hash TEXT PRIMARY KEY,
-                    chain_id INTEGER NOT NULL,
-                    payer TEXT NOT NULL,
-                    value_wei TEXT NOT NULL,
-                    block_number INTEGER NOT NULL,
-                    payment_hash TEXT NOT NULL DEFAULT '',
-                    consumed_at REAL NOT NULL
+                # Backwards-compatible migration for existing gateway.db files
+                cols = {row["name"] for row in c.execute("PRAGMA table_info(invoices)").fetchall()}
+                if "provider" not in cols:
+                    c.execute("ALTER TABLE invoices ADD COLUMN provider TEXT NOT NULL DEFAULT 'stub'")
+                if "provider_ref" not in cols:
+                    c.execute("ALTER TABLE invoices ADD COLUMN provider_ref TEXT NOT NULL DEFAULT ''")
+                if "ln_live" not in cols:
+                    c.execute("ALTER TABLE invoices ADD COLUMN ln_live INTEGER NOT NULL DEFAULT 0")
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS consumed_evm_txs (
+                        tx_hash TEXT PRIMARY KEY,
+                        chain_id INTEGER NOT NULL,
+                        payer TEXT NOT NULL,
+                        value_wei TEXT NOT NULL,
+                        block_number INTEGER NOT NULL,
+                        payment_hash TEXT NOT NULL DEFAULT '',
+                        consumed_at REAL NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            c.execute(
-                """
-                CREATE TABLE IF NOT EXISTS receipts (
-                    receipt_id TEXT PRIMARY KEY,
-                    model TEXT NOT NULL,
-                    hf_repo TEXT NOT NULL,
-                    rail TEXT NOT NULL,
-                    cost_sats INTEGER NOT NULL,
-                    worker_id TEXT NOT NULL,
-                    prompt_tokens INTEGER NOT NULL,
-                    completion_tokens INTEGER NOT NULL,
-                    created_at REAL NOT NULL
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS receipts (
+                        receipt_id TEXT PRIMARY KEY,
+                        model TEXT NOT NULL,
+                        hf_repo TEXT NOT NULL,
+                        rail TEXT NOT NULL,
+                        cost_sats INTEGER NOT NULL,
+                        worker_id TEXT NOT NULL,
+                        prompt_tokens INTEGER NOT NULL,
+                        completion_tokens INTEGER NOT NULL,
+                        created_at REAL NOT NULL
+                    )
+                    """
                 )
-                """
-            )
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS prepaid_accounts (
+                        account_id TEXT PRIMARY KEY,
+                        key_hash TEXT UNIQUE NOT NULL,
+                        key_prefix TEXT NOT NULL,
+                        balance_sats INTEGER NOT NULL DEFAULT 0 CHECK (balance_sats >= 0),
+                        reserved_sats INTEGER NOT NULL DEFAULT 0 CHECK (reserved_sats >= 0),
+                        total_funded_sats INTEGER NOT NULL DEFAULT 0,
+                        total_spent_sats INTEGER NOT NULL DEFAULT 0,
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL
+                    )
+                    """
+                )
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS credit_deposits (
+                        deposit_id TEXT PRIMARY KEY,
+                        rail TEXT NOT NULL,
+                        proof_ref TEXT UNIQUE NOT NULL,
+                        idempotency_key TEXT,
+                        account_id TEXT NOT NULL REFERENCES prepaid_accounts(account_id),
+                        amount_sats INTEGER NOT NULL CHECK (amount_sats > 0),
+                        raw_value TEXT NOT NULL DEFAULT '',
+                        metadata_json TEXT NOT NULL DEFAULT '{}',
+                        created_at REAL NOT NULL
+                    )
+                    """
+                )
+                c.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_deposits_idem
+                    ON credit_deposits(idempotency_key)
+                    WHERE idempotency_key IS NOT NULL AND idempotency_key != ''
+                    """
+                )
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS credit_reservations (
+                        reservation_id TEXT PRIMARY KEY,
+                        account_id TEXT NOT NULL REFERENCES prepaid_accounts(account_id),
+                        model TEXT NOT NULL,
+                        reserved_sats INTEGER NOT NULL CHECK (reserved_sats > 0),
+                        settled_sats INTEGER,
+                        refunded_sats INTEGER,
+                        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                        completion_tokens INTEGER NOT NULL DEFAULT 0,
+                        status TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        finalized_at REAL,
+                        receipt_id TEXT NOT NULL DEFAULT ''
+                    )
+                    """
+                )
+                c.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_credit_reservations_acct_status
+                    ON credit_reservations(account_id, status)
+                    """
+                )
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS delegation_spend (
+                        token_id TEXT PRIMARY KEY,
+                        issuer TEXT NOT NULL,
+                        max_sats INTEGER NOT NULL,
+                        spent_sats INTEGER NOT NULL DEFAULT 0,
+                        uses INTEGER NOT NULL DEFAULT 0,
+                        revoked INTEGER NOT NULL DEFAULT 0,
+                        expires_at INTEGER NOT NULL,
+                        funding_ref TEXT NOT NULL DEFAULT '',
+                        created_at REAL NOT NULL,
+                        last_used_at REAL
+                    )
+                    """
+                )
+                c.execute("COMMIT")
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
+            finally:
+                c.close()
 
     def create_invoice(self, amount_sats: int = DEFAULT_SPOT_SATS, memo: str = "aichat.fyi inference") -> dict[str, Any]:
         amt = max(1, int(amount_sats))
@@ -718,7 +1178,7 @@ class PaymentLedger:
             self._secret, f"l402:{payment_hash}:{amt}".encode("utf-8"), hashlib.sha256
         ).hexdigest()
         now = time.time()
-        with self._lock, self._conn() as c:
+        with self._write_tx() as c:
             c.execute(
                 "INSERT OR REPLACE INTO invoices(payment_hash, preimage_hex, bolt11, macaroon, amount_sats, status, created_at, provider, provider_ref, ln_live) "
                 "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
@@ -748,7 +1208,7 @@ class PaymentLedger:
     def get_invoice_status(self, payment_hash: str) -> dict[str, Any] | None:
         """Look up an invoice and poll the live LN provider if still pending."""
         ph = (payment_hash or "").strip().lower()
-        with self._lock, self._conn() as c:
+        with self._read_conn() as c:
             row = c.execute("SELECT * FROM invoices WHERE payment_hash = ?", (ph,)).fetchone()
             if row is None:
                 return None
@@ -772,7 +1232,7 @@ class PaymentLedger:
                         preimage_hex = hmac.new(
                             self._secret, f"settled:{ph}".encode("utf-8"), hashlib.sha256
                         ).hexdigest()
-                    with self._lock, self._conn() as c:
+                    with self._write_tx() as c:
                         c.execute(
                             "UPDATE invoices SET status = 'paid', preimage_hex = ? WHERE payment_hash = ? AND status = 'pending'",
                             (preimage_hex, ph),
@@ -797,7 +1257,7 @@ class PaymentLedger:
 
     def settle_invoice_for_test(self, payment_hash: str) -> dict[str, Any] | None:
         """Mark a pending invoice paid and return its preimage (simulates LN payment webhook/settlement)."""
-        with self._lock, self._conn() as c:
+        with self._write_tx() as c:
             row = c.execute("SELECT * FROM invoices WHERE payment_hash = ?", (payment_hash,)).fetchone()
             if row is None:
                 return None
@@ -840,7 +1300,7 @@ class PaymentLedger:
             return False, "non_hex_preimage", 0
         phash = hashlib.sha256(pre_bytes).hexdigest()
 
-        with self._lock, self._conn() as c:
+        with self._write_tx() as c:
             row = c.execute("SELECT * FROM invoices WHERE payment_hash = ?", (phash,)).fetchone()
             is_poll_token = False
             if row is None and mac:
@@ -896,14 +1356,14 @@ class PaymentLedger:
 
         expected_ph = ""
         if mac:
-            with self._lock, self._conn() as c:
+            with self._read_conn() as c:
                 row = c.execute("SELECT payment_hash, macaroon FROM invoices WHERE macaroon = ?", (mac,)).fetchone()
                 if row is None:
                     return False, "unknown_macaroon", {}
                 expected_ph = str(row["payment_hash"])
 
         norm_txh = txh.lower() if txh.lower().startswith("0x") else ("0x" + txh.lower())
-        with self._lock, self._conn() as c:
+        with self._read_conn() as c:
             seen = c.execute("SELECT tx_hash FROM consumed_evm_txs WHERE tx_hash = ?", (norm_txh,)).fetchone()
             if seen is not None:
                 return False, "elysium_tx_already_consumed", {}
@@ -912,7 +1372,7 @@ class PaymentLedger:
         if not ok:
             return False, why, {}
 
-        with self._lock, self._conn() as c:
+        with self._write_tx() as c:
             try:
                 c.execute(
                     "INSERT INTO consumed_evm_txs(tx_hash, chain_id, payer, value_wei, block_number, payment_hash, consumed_at) "
@@ -931,6 +1391,611 @@ class PaymentLedger:
                 return False, "elysium_tx_already_consumed", {}
         return True, "ok", info
 
+    # --- Prepaid Session Credit Vault (SQLite WAL + Atomic Reserve/Settle) ---
+
+    def _lookup_account_by_key_conn(self, c: sqlite3.Connection, api_key: str) -> sqlite3.Row | None:
+        ak = (api_key or "").strip()
+        if not ak.startswith(PREPAID_KEY_PREFIX) or len(ak) < 20:
+            return None
+        kh = hash_api_key(ak)
+        return c.execute("SELECT * FROM prepaid_accounts WHERE key_hash = ?", (kh,)).fetchone()
+
+    def get_prepaid_balance(self, api_key: str) -> dict[str, Any] | None:
+        """Look up prepaid credit account balance for `Bearer qwc_...`."""
+        with self._read_conn() as c:
+            row = self._lookup_account_by_key_conn(c, api_key)
+            if row is None:
+                return None
+            acct_id = str(row["account_id"])
+            active_res = int(
+                c.execute(
+                    "SELECT COUNT(*) AS cnt FROM credit_reservations WHERE account_id = ? AND status = 'active'",
+                    (acct_id,),
+                ).fetchone()["cnt"]
+            )
+            bal = int(row["balance_sats"])
+            res = int(row["reserved_sats"])
+            return {
+                "account_id": acct_id,
+                "key_prefix": str(row["key_prefix"]),
+                "balance_sats": bal,
+                "available_sats": bal,
+                "reserved_sats": res,
+                "total_funded_sats": int(row["total_funded_sats"]),
+                "total_spent_sats": int(row["total_spent_sats"]),
+                "active_reservations": active_res,
+                "created_at": int(row["created_at"]),
+                "updated_at": int(row["updated_at"]),
+                "pricing_sats_per_1k": pricing_table_dict(),
+            }
+
+    def _format_idempotent_deposit(
+        self,
+        c: sqlite3.Connection,
+        dep_row: sqlite3.Row,
+        acct_row: sqlite3.Row,
+    ) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "created": False,
+            "idempotent": True,
+            "account_id": str(acct_row["account_id"]),
+            "key_prefix": str(acct_row["key_prefix"]),
+            "rail": str(dep_row["rail"]),
+            "deposit_id": str(dep_row["deposit_id"]),
+            "credited_sats": 0,
+            "original_credited_sats": int(dep_row["amount_sats"]),
+            "balance_sats": int(acct_row["balance_sats"]),
+            "reserved_sats": int(acct_row["reserved_sats"]),
+            "total_funded_sats": int(acct_row["total_funded_sats"]),
+            "total_spent_sats": int(acct_row["total_spent_sats"]),
+        }
+
+    def fund_prepaid_elysium(
+        self,
+        *,
+        tx_hash: str = "",
+        auth_header: str = "",
+        macaroon: str = "",
+        api_key: str = "",
+        idempotency_key: str = "",
+        spot_sats: int = DEFAULT_SPOT_SATS,
+    ) -> tuple[int, dict[str, Any]]:
+        """Verify an Elysium 99901 HYPE tx and atomically mint or top up a `qwc_...` prepaid vault account."""
+        mac = (macaroon or "").strip().lower()
+        txh = (tx_hash or "").strip()
+        ah = (auth_header or "").strip()
+        if ah.lower().startswith("l402-elysium "):
+            tok = ah.split(None, 1)[1].strip()
+            if ":" in tok:
+                mac, txh = tok.split(":", 1)
+                mac, txh = mac.strip().lower(), txh.strip()
+            else:
+                txh = tok
+        if not txh:
+            return 400, {"ok": False, "error": "missing_elysium_tx_hash"}
+
+        norm_txh = txh.lower() if txh.lower().startswith("0x") else ("0x" + txh.lower())
+        if len(norm_txh) != 66:
+            return 400, {"ok": False, "error": "invalid_elysium_tx_hash"}
+        try:
+            bytes.fromhex(norm_txh[2:])
+        except ValueError:
+            return 400, {"ok": False, "error": "non_hex_elysium_tx_hash"}
+
+        idem = (idempotency_key or "").strip()
+        proof_ref = f"elysium:{norm_txh}"
+        target_account_id: str | None = None
+
+        with self._read_conn() as c:
+            if api_key:
+                acct_row = self._lookup_account_by_key_conn(c, api_key)
+                if acct_row is None:
+                    return 401, {"ok": False, "error": "invalid_api_key"}
+                target_account_id = str(acct_row["account_id"])
+            if idem:
+                dep_idem = c.execute("SELECT * FROM credit_deposits WHERE idempotency_key = ?", (idem,)).fetchone()
+                if dep_idem is not None:
+                    if target_account_id and str(dep_idem["account_id"]) == target_account_id and str(dep_idem["proof_ref"]) == proof_ref:
+                        acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (target_account_id,)).fetchone()
+                        if acct is not None:
+                            return 200, self._format_idempotent_deposit(c, dep_idem, acct)
+                    return 409, {"ok": False, "error": "idempotency_key_conflict"}
+            if (
+                c.execute("SELECT 1 FROM credit_deposits WHERE proof_ref = ?", (proof_ref,)).fetchone() is not None
+                or c.execute("SELECT 1 FROM consumed_evm_txs WHERE tx_hash = ?", (norm_txh,)).fetchone() is not None
+            ):
+                return 409, {"ok": False, "error": "elysium_tx_already_consumed"}
+
+            expected_ph = ""
+            if mac:
+                inv_row = c.execute("SELECT payment_hash FROM invoices WHERE macaroon = ?", (mac,)).fetchone()
+                if inv_row is None:
+                    return 402, {"ok": False, "error": "unknown_macaroon"}
+                expected_ph = str(inv_row["payment_hash"])
+
+        ok, why, info = self.elysium_door.verify_tx(norm_txh, expected_payment_hash=expected_ph)
+        if not ok:
+            return 402, {"ok": False, "error": why}
+
+        val_wei = int(info["value_wei"])
+        min_wei = max(1, int(self.elysium_door.min_wei))
+        credited_sats = max(max(1, int(spot_sats)), (val_wei * max(1, int(spot_sats))) // min_wei)
+        now = time.time()
+        dep_id = f"dep_{secrets.token_hex(8)}"
+
+        with self._write_tx() as c:
+            # Re-verify idempotency + replay under exclusive BEGIN IMMEDIATE write lock
+            if target_account_id:
+                acct_row = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (target_account_id,)).fetchone()
+                if acct_row is None:
+                    return 401, {"ok": False, "error": "invalid_api_key"}
+            if idem:
+                dep_idem = c.execute("SELECT * FROM credit_deposits WHERE idempotency_key = ?", (idem,)).fetchone()
+                if dep_idem is not None:
+                    if target_account_id and str(dep_idem["account_id"]) == target_account_id and str(dep_idem["proof_ref"]) == proof_ref:
+                        acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (target_account_id,)).fetchone()
+                        if acct is not None:
+                            return 200, self._format_idempotent_deposit(c, dep_idem, acct)
+                    return 409, {"ok": False, "error": "idempotency_key_conflict"}
+            if (
+                c.execute("SELECT 1 FROM credit_deposits WHERE proof_ref = ?", (proof_ref,)).fetchone() is not None
+                or c.execute("SELECT 1 FROM consumed_evm_txs WHERE tx_hash = ?", (info["tx_hash"],)).fetchone() is not None
+            ):
+                return 409, {"ok": False, "error": "elysium_tx_already_consumed"}
+
+            c.execute(
+                "INSERT INTO consumed_evm_txs(tx_hash, chain_id, payer, value_wei, block_number, payment_hash, consumed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    info["tx_hash"],
+                    int(info["chain_id"]),
+                    info["from"],
+                    info["value_wei"],
+                    int(info["block_number"]),
+                    expected_ph,
+                    now,
+                ),
+            )
+
+            created = False
+            raw_key = ""
+            if target_account_id:
+                c.execute(
+                    "UPDATE prepaid_accounts SET balance_sats = balance_sats + ?, total_funded_sats = total_funded_sats + ?, updated_at = ? "
+                    "WHERE account_id = ?",
+                    (credited_sats, credited_sats, now, target_account_id),
+                )
+                acct_id = target_account_id
+            else:
+                created = True
+                raw_key = f"{PREPAID_KEY_PREFIX}{secrets.token_hex(24)}"
+                acct_id = f"acct_{secrets.token_hex(8)}"
+                c.execute(
+                    "INSERT INTO prepaid_accounts(account_id, key_hash, key_prefix, balance_sats, reserved_sats, total_funded_sats, total_spent_sats, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)",
+                    (acct_id, hash_api_key(raw_key), raw_key[:12], credited_sats, credited_sats, now, now),
+                )
+
+            c.execute(
+                "INSERT INTO credit_deposits(deposit_id, rail, proof_ref, idempotency_key, account_id, amount_sats, raw_value, metadata_json, created_at) "
+                "VALUES (?, 'elysium_hype', ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    dep_id,
+                    proof_ref,
+                    idem or None,
+                    acct_id,
+                    credited_sats,
+                    info["value_wei"],
+                    json.dumps(info, separators=(",", ":")),
+                    now,
+                ),
+            )
+            acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+
+        res: dict[str, Any] = {
+            "ok": True,
+            "created": created,
+            "idempotent": False,
+            "account_id": str(acct["account_id"]),
+            "key_prefix": str(acct["key_prefix"]),
+            "rail": "elysium_hype",
+            "deposit_id": dep_id,
+            "credited_sats": credited_sats,
+            "balance_sats": int(acct["balance_sats"]),
+            "reserved_sats": int(acct["reserved_sats"]),
+            "total_funded_sats": int(acct["total_funded_sats"]),
+            "total_spent_sats": int(acct["total_spent_sats"]),
+            "proof": info,
+        }
+        if created:
+            res["api_key"] = raw_key
+        return 200, res
+
+    def fund_prepaid_l402(
+        self,
+        *,
+        auth_header: str = "",
+        preimage_hex: str = "",
+        l402_token: str = "",
+        api_key: str = "",
+        idempotency_key: str = "",
+    ) -> tuple[int, dict[str, Any]]:
+        """Verify an LN BOLT11/L402 preimage (or poll-settled token) and atomically mint or top up a `qwc_...` account."""
+        mac = ""
+        pre = (preimage_hex or "").strip().lower()
+        tok_raw = (l402_token or "").strip()
+        ah = (auth_header or "").strip()
+        if ah.lower().startswith(("l402 ", "lsat ")):
+            tok = ah.split(None, 1)[1].strip()
+            if ":" in tok:
+                mac, pre = tok.split(":", 1)
+                mac, pre = mac.strip().lower(), pre.strip().lower()
+        elif tok_raw:
+            if tok_raw.lower().startswith(("l402 ", "lsat ")):
+                tok_raw = tok_raw.split(None, 1)[1].strip()
+            if ":" in tok_raw:
+                mac, pre = tok_raw.split(":", 1)
+                mac, pre = mac.strip().lower(), pre.strip().lower()
+            else:
+                pre = tok_raw.lower()
+
+        if len(pre) != 64:
+            return 400, {"ok": False, "error": "missing_or_invalid_preimage"}
+        try:
+            pre_bytes = bytes.fromhex(pre)
+        except ValueError:
+            return 400, {"ok": False, "error": "non_hex_preimage"}
+
+        phash = hashlib.sha256(pre_bytes).hexdigest()
+        idem = (idempotency_key or "").strip()
+        now = time.time()
+
+        with self._write_tx() as c:
+            target_account_id: str | None = None
+            if api_key:
+                acct_row = self._lookup_account_by_key_conn(c, api_key)
+                if acct_row is None:
+                    return 401, {"ok": False, "error": "invalid_api_key"}
+                target_account_id = str(acct_row["account_id"])
+
+            row = c.execute("SELECT * FROM invoices WHERE payment_hash = ?", (phash,)).fetchone()
+            is_poll_token = False
+            if row is None and mac:
+                row = c.execute("SELECT * FROM invoices WHERE macaroon = ?", (mac,)).fetchone()
+                if row is not None and row["status"] in ("paid", "consumed") and row["preimage_hex"] and hmac.compare_digest(pre, str(row["preimage_hex"]).lower()):
+                    is_poll_token = True
+                    phash = str(row["payment_hash"])
+                else:
+                    row = None
+            if row is None:
+                return 402, {"ok": False, "error": "unknown_payment_hash"}
+            if mac and not hmac.compare_digest(mac, str(row["macaroon"]).lower()):
+                return 402, {"ok": False, "error": "macaroon_mismatch"}
+
+            proof_ref = f"ln:{phash}"
+            if idem:
+                dep_idem = c.execute("SELECT * FROM credit_deposits WHERE idempotency_key = ?", (idem,)).fetchone()
+                if dep_idem is not None:
+                    if target_account_id and str(dep_idem["account_id"]) == target_account_id and str(dep_idem["proof_ref"]) == proof_ref:
+                        acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (target_account_id,)).fetchone()
+                        if acct is not None:
+                            return 200, self._format_idempotent_deposit(c, dep_idem, acct)
+                    return 409, {"ok": False, "error": "idempotency_key_conflict"}
+
+            if row["status"] == "consumed" or c.execute("SELECT 1 FROM credit_deposits WHERE proof_ref = ?", (proof_ref,)).fetchone() is not None:
+                return 409, {"ok": False, "error": "invoice_already_consumed"}
+
+            ln_live = bool(row["ln_live"])
+            if row["status"] != "paid":
+                if not (ln_live and not is_poll_token):
+                    return 402, {"ok": False, "error": "invoice_not_settled"}
+
+            credited_sats = int(row["amount_sats"])
+            if credited_sats <= 0:
+                return 402, {"ok": False, "error": "invalid_invoice_amount"}
+
+            cur = c.execute(
+                "UPDATE invoices SET status = 'consumed', preimage_hex = ?, consumed_at = ? "
+                "WHERE payment_hash = ? AND status IN ('paid', 'pending')",
+                (pre, now, phash),
+            )
+            if cur.rowcount != 1:
+                return 409, {"ok": False, "error": "invoice_already_consumed"}
+
+            created = False
+            raw_key = ""
+            if target_account_id:
+                c.execute(
+                    "UPDATE prepaid_accounts SET balance_sats = balance_sats + ?, total_funded_sats = total_funded_sats + ?, updated_at = ? "
+                    "WHERE account_id = ?",
+                    (credited_sats, credited_sats, now, target_account_id),
+                )
+                acct_id = target_account_id
+            else:
+                created = True
+                raw_key = f"{PREPAID_KEY_PREFIX}{secrets.token_hex(24)}"
+                acct_id = f"acct_{secrets.token_hex(8)}"
+                c.execute(
+                    "INSERT INTO prepaid_accounts(account_id, key_hash, key_prefix, balance_sats, reserved_sats, total_funded_sats, total_spent_sats, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)",
+                    (acct_id, hash_api_key(raw_key), raw_key[:12], credited_sats, credited_sats, now, now),
+                )
+
+            dep_id = f"dep_{secrets.token_hex(8)}"
+            proof_meta = {
+                "payment_hash": phash,
+                "amount_sats": credited_sats,
+                "provider": str(row["provider"] or "stub"),
+                "ln_live": ln_live,
+            }
+            c.execute(
+                "INSERT INTO credit_deposits(deposit_id, rail, proof_ref, idempotency_key, account_id, amount_sats, raw_value, metadata_json, created_at) "
+                "VALUES (?, 'ln_l402', ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    dep_id,
+                    proof_ref,
+                    idem or None,
+                    acct_id,
+                    credited_sats,
+                    str(credited_sats),
+                    json.dumps(proof_meta, separators=(",", ":")),
+                    now,
+                ),
+            )
+            acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+
+        res: dict[str, Any] = {
+            "ok": True,
+            "created": created,
+            "idempotent": False,
+            "account_id": str(acct["account_id"]),
+            "key_prefix": str(acct["key_prefix"]),
+            "rail": "ln_l402",
+            "deposit_id": dep_id,
+            "credited_sats": credited_sats,
+            "balance_sats": int(acct["balance_sats"]),
+            "reserved_sats": int(acct["reserved_sats"]),
+            "total_funded_sats": int(acct["total_funded_sats"]),
+            "total_spent_sats": int(acct["total_spent_sats"]),
+            "proof": proof_meta,
+        }
+        if created:
+            res["api_key"] = raw_key
+        return 200, res
+
+    def reserve_credits(
+        self,
+        *,
+        api_key: str,
+        model_id: str,
+        messages: list[dict[str, Any]] | None,
+        requested_max_tokens: int | None = None,
+    ) -> tuple[str, str, dict[str, Any]]:
+        """Atomically reserve estimated max cost up front from a prepaid `qwc_...` account.
+
+        Returns `(status, reason, data)` where `status` is one of:
+          - `"ok"`
+          - `"invalid_key"`
+          - `"insufficient_balance"`
+        """
+        est_prompt_tokens = estimate_prompt_tokens(messages)
+        now = time.time()
+
+        with self._write_tx() as c:
+            row = self._lookup_account_by_key_conn(c, api_key)
+            if row is None:
+                return "invalid_key", "invalid_api_key", {}
+            acct_id = str(row["account_id"])
+            balance = int(row["balance_sats"])
+            reserved = int(row["reserved_sats"])
+
+            if requested_max_tokens is not None and requested_max_tokens > 0:
+                eff_mt = min(int(requested_max_tokens), 4096)
+                reserve_sats = calculate_token_cost_sats(model_id, est_prompt_tokens, eff_mt)
+            else:
+                default_mt = 2048
+                default_reserve = calculate_token_cost_sats(model_id, est_prompt_tokens, default_mt)
+                if balance >= default_reserve:
+                    eff_mt = default_mt
+                    reserve_sats = default_reserve
+                else:
+                    min_reserve = calculate_token_cost_sats(model_id, est_prompt_tokens, 1)
+                    if balance >= min_reserve:
+                        in_rate, out_rate = get_model_token_rates(model_id)
+                        budget_milli = (balance * 1000) - (est_prompt_tokens * in_rate)
+                        eff_mt = max(1, min(default_mt, budget_milli // max(1, out_rate)))
+                        reserve_sats = min(balance, max(1, calculate_token_cost_sats(model_id, est_prompt_tokens, eff_mt)))
+                    else:
+                        eff_mt = default_mt
+                        reserve_sats = min_reserve
+
+            if reserve_sats <= 0:
+                reserve_sats = 1
+
+            cur = c.execute(
+                "UPDATE prepaid_accounts "
+                "SET balance_sats = balance_sats - ?, reserved_sats = reserved_sats + ?, updated_at = ? "
+                "WHERE account_id = ? AND balance_sats >= ?",
+                (reserve_sats, reserve_sats, now, acct_id, reserve_sats),
+            )
+            if cur.rowcount != 1:
+                return (
+                    "insufficient_balance",
+                    "insufficient_credit_balance",
+                    {
+                        "account_id": acct_id,
+                        "key_prefix": str(row["key_prefix"]),
+                        "balance_sats": balance,
+                        "reserved_sats": reserved,
+                        "required_sats": reserve_sats,
+                        "requested_max_tokens": eff_mt,
+                    },
+                )
+
+            res_id = f"res_{secrets.token_hex(8)}"
+            c.execute(
+                "INSERT INTO credit_reservations(reservation_id, account_id, model, reserved_sats, status, created_at) "
+                "VALUES (?, ?, ?, ?, 'active', ?)",
+                (res_id, acct_id, model_id, reserve_sats, now),
+            )
+            return (
+                "ok",
+                "ok",
+                {
+                    "reservation_id": res_id,
+                    "account_id": acct_id,
+                    "key_prefix": str(row["key_prefix"]),
+                    "reserved_sats": reserve_sats,
+                    "balance_sats": balance - reserve_sats,
+                    "account_reserved_sats": reserved + reserve_sats,
+                    "max_tokens": eff_mt,
+                    "est_prompt_tokens": est_prompt_tokens,
+                },
+            )
+
+    def settle_reservation(
+        self,
+        reservation_id: str,
+        *,
+        model_id: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        receipt_id: str = "",
+    ) -> dict[str, Any] | None:
+        """Atomically settle exact token cost for an active reservation and refund unused sats (idempotent)."""
+        now = time.time()
+        with self._write_tx() as c:
+            row = c.execute("SELECT * FROM credit_reservations WHERE reservation_id = ?", (reservation_id,)).fetchone()
+            if row is None:
+                return None
+            acct_id = str(row["account_id"])
+            reserved_sats = int(row["reserved_sats"])
+            if str(row["status"]) != "active":
+                acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+                return {
+                    "reservation_id": reservation_id,
+                    "account_id": acct_id,
+                    "status": str(row["status"]),
+                    "reserved_sats": reserved_sats,
+                    "cost_sats": int(row["settled_sats"] or 0),
+                    "refunded_sats": int(row["refunded_sats"] or 0),
+                    "balance_sats": int(acct["balance_sats"]) if acct is not None else 0,
+                    "account_reserved_sats": int(acct["reserved_sats"]) if acct is not None else 0,
+                    "prompt_tokens": int(row["prompt_tokens"] or 0),
+                    "completion_tokens": int(row["completion_tokens"] or 0),
+                }
+
+            pt = max(0, int(prompt_tokens))
+            ct = max(0, int(completion_tokens))
+            raw_cost = calculate_token_cost_sats(model_id or str(row["model"]), pt, ct)
+            actual_cost = max(0, min(reserved_sats, raw_cost))
+            refund_sats = reserved_sats - actual_cost
+
+            cur = c.execute(
+                "UPDATE credit_reservations "
+                "SET status = 'settled', settled_sats = ?, refunded_sats = ?, prompt_tokens = ?, completion_tokens = ?, finalized_at = ?, receipt_id = ? "
+                "WHERE reservation_id = ? AND status = 'active'",
+                (actual_cost, refund_sats, pt, ct, now, receipt_id, reservation_id),
+            )
+            if cur.rowcount == 1:
+                c.execute(
+                    "UPDATE prepaid_accounts "
+                    "SET balance_sats = balance_sats + ?, reserved_sats = MAX(0, reserved_sats - ?), total_spent_sats = total_spent_sats + ?, updated_at = ? "
+                    "WHERE account_id = ?",
+                    (refund_sats, reserved_sats, actual_cost, now, acct_id),
+                )
+            acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+            return {
+                "reservation_id": reservation_id,
+                "account_id": acct_id,
+                "status": "settled",
+                "reserved_sats": reserved_sats,
+                "cost_sats": actual_cost,
+                "refunded_sats": refund_sats,
+                "balance_sats": int(acct["balance_sats"]) if acct is not None else 0,
+                "account_reserved_sats": int(acct["reserved_sats"]) if acct is not None else 0,
+                "prompt_tokens": pt,
+                "completion_tokens": ct,
+            }
+
+    def refund_reservation(self, reservation_id: str, *, reason: str = "") -> dict[str, Any] | None:
+        """Atomically refund 100% of an active reservation (e.g. on worker error / pre-stream failure, idempotent)."""
+        now = time.time()
+        with self._write_tx() as c:
+            row = c.execute("SELECT * FROM credit_reservations WHERE reservation_id = ?", (reservation_id,)).fetchone()
+            if row is None:
+                return None
+            acct_id = str(row["account_id"])
+            reserved_sats = int(row["reserved_sats"])
+            if str(row["status"]) != "active":
+                acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+                return {
+                    "reservation_id": reservation_id,
+                    "account_id": acct_id,
+                    "status": str(row["status"]),
+                    "reserved_sats": reserved_sats,
+                    "cost_sats": int(row["settled_sats"] or 0),
+                    "refunded_sats": int(row["refunded_sats"] or 0),
+                    "balance_sats": int(acct["balance_sats"]) if acct is not None else 0,
+                    "account_reserved_sats": int(acct["reserved_sats"]) if acct is not None else 0,
+                    "reason": reason,
+                }
+            cur = c.execute(
+                "UPDATE credit_reservations "
+                "SET status = 'refunded', settled_sats = 0, refunded_sats = ?, finalized_at = ? "
+                "WHERE reservation_id = ? AND status = 'active'",
+                (reserved_sats, now, reservation_id),
+            )
+            if cur.rowcount == 1:
+                c.execute(
+                    "UPDATE prepaid_accounts "
+                    "SET balance_sats = balance_sats + ?, reserved_sats = MAX(0, reserved_sats - ?), updated_at = ? "
+                    "WHERE account_id = ?",
+                    (reserved_sats, reserved_sats, now, acct_id),
+                )
+            acct = c.execute("SELECT * FROM prepaid_accounts WHERE account_id = ?", (acct_id,)).fetchone()
+            return {
+                "reservation_id": reservation_id,
+                "account_id": acct_id,
+                "status": "refunded",
+                "reserved_sats": reserved_sats,
+                "cost_sats": 0,
+                "refunded_sats": reserved_sats,
+                "balance_sats": int(acct["balance_sats"]) if acct is not None else 0,
+                "account_reserved_sats": int(acct["reserved_sats"]) if acct is not None else 0,
+                "reason": reason,
+            }
+
+    def reap_stale_reservations(self, max_age_secs: float = 900.0) -> int:
+        """Refund any orphaned active reservations older than `max_age_secs`."""
+        cutoff = time.time() - max(1.0, float(max_age_secs))
+        now = time.time()
+        reaped = 0
+        with self._write_tx() as c:
+            rows = c.execute(
+                "SELECT reservation_id, account_id, reserved_sats FROM credit_reservations "
+                "WHERE status = 'active' AND created_at <= ?",
+                (cutoff,),
+            ).fetchall()
+            for r in rows:
+                res_id = str(r["reservation_id"])
+                acct_id = str(r["account_id"])
+                reserved_sats = int(r["reserved_sats"])
+                cur = c.execute(
+                    "UPDATE credit_reservations SET status = 'refunded', settled_sats = 0, refunded_sats = ?, finalized_at = ? "
+                    "WHERE reservation_id = ? AND status = 'active'",
+                    (reserved_sats, now, res_id),
+                )
+                if cur.rowcount == 1:
+                    c.execute(
+                        "UPDATE prepaid_accounts SET balance_sats = balance_sats + ?, reserved_sats = MAX(0, reserved_sats - ?), updated_at = ? "
+                        "WHERE account_id = ?",
+                        (reserved_sats, reserved_sats, now, acct_id),
+                    )
+                    reaped += 1
+        return reaped
+
     def record_receipt(
         self,
         *,
@@ -944,7 +2009,7 @@ class PaymentLedger:
     ) -> dict[str, Any]:
         rid = f"rcpt_{secrets.token_hex(8)}"
         now = time.time()
-        with self._lock, self._conn() as c:
+        with self._write_tx() as c:
             c.execute(
                 "INSERT INTO receipts(receipt_id, model, hf_repo, rail, cost_sats, worker_id, prompt_tokens, completion_tokens, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -962,6 +2027,299 @@ class PaymentLedger:
             "created_at": int(now),
         }
 
+    def update_receipt(
+        self,
+        receipt_id: str,
+        *,
+        cost_sats: int,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> None:
+        with self._write_tx() as c:
+            c.execute(
+                "UPDATE receipts SET cost_sats = ?, prompt_tokens = ?, completion_tokens = ? WHERE receipt_id = ?",
+                (int(cost_sats), int(prompt_tokens), int(completion_tokens), receipt_id),
+            )
+
+    def mint_delegation_token(
+        self,
+        *,
+        max_sats: int,
+        allowed_models: list[str] | tuple[str, ...] | None = None,
+        ttl_secs: int = 3600,
+        expires_at: int | None = None,
+        max_tokens_per_call: int = 4096,
+        alg: str = "hmac-sha256",
+        funding_ref: str = "admin",
+        nonce: str | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        eff_alg = str(alg or "hmac-sha256").strip().lower()
+        if eff_alg == "bip340":
+            token, claims = mint_bip340_delegation_token(
+                self.delegation_seckey_hex,
+                max_sats=max_sats,
+                allowed_models=allowed_models,
+                ttl_secs=ttl_secs,
+                expires_at=expires_at,
+                max_tokens_per_call=max_tokens_per_call,
+                nonce=nonce,
+                funding_ref=funding_ref,
+                now=now,
+            )
+        elif eff_alg == "hmac-sha256":
+            token, claims = mint_hmac_delegation_token(
+                self._secret,
+                max_sats=max_sats,
+                allowed_models=allowed_models,
+                ttl_secs=ttl_secs,
+                expires_at=expires_at,
+                max_tokens_per_call=max_tokens_per_call,
+                nonce=nonce,
+                funding_ref=funding_ref,
+                now=now,
+            )
+        else:
+            raise ValueError(f"unsupported_delegation_alg:{eff_alg}")
+        return {
+            "token": token,
+            "claims": claims,
+            "spent_sats": 0,
+            "remaining_sats": int(claims["max_sats"]),
+            "revoked": False,
+        }
+
+    def inspect_delegation_token(
+        self,
+        token: str,
+        *,
+        now: float | None = None,
+    ) -> tuple[bool, str, dict[str, Any]]:
+        ok, reason, claims = verify_delegation_token_stateless(
+            token,
+            hmac_secret=self._secret,
+            allowed_bip340_pubkeys=self.delegation_pubkeys,
+            now=now,
+        )
+        if not ok:
+            return False, reason, {}
+        tid = str(claims["token_id"])
+        with self._read_conn() as c:
+            row = c.execute("SELECT * FROM delegation_spend WHERE token_id = ?", (tid,)).fetchone()
+        spent = int(row["spent_sats"]) if row is not None else 0
+        uses = int(row["uses"]) if row is not None else 0
+        revoked = bool(row["revoked"]) if row is not None else False
+        eff_cap = min(int(claims["max_sats"]), int(row["max_sats"])) if row is not None else int(claims["max_sats"])
+        remaining = max(0, eff_cap - spent)
+        return True, ("delegation_revoked" if revoked else "ok"), {
+            **claims,
+            "spent_sats": spent,
+            "remaining_sats": remaining,
+            "uses": uses,
+            "revoked": revoked,
+            "active": (not revoked) and remaining > 0,
+        }
+
+    def verify_and_debit_delegation(
+        self,
+        token: str,
+        *,
+        model_id: str,
+        cost_sats: int,
+        now: float | None = None,
+    ) -> tuple[bool, str, dict[str, Any]]:
+        ok, reason, claims = verify_delegation_token_stateless(
+            token,
+            hmac_secret=self._secret,
+            allowed_bip340_pubkeys=self.delegation_pubkeys,
+            now=now,
+        )
+        if not ok:
+            return False, reason, {}
+        if not delegation_model_allowed(claims["allowed_models"], model_id):
+            return False, f"delegation_model_not_allowed:{model_id}", {}
+        charge = max(1, int(cost_sats))
+        tid = str(claims["token_id"])
+        cur_ts = time.time() if now is None else float(now)
+        with self._write_tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO delegation_spend(token_id, issuer, max_sats, spent_sats, uses, revoked, expires_at, funding_ref, created_at) "
+                "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)",
+                (
+                    tid,
+                    str(claims["issuer"]),
+                    int(claims["max_sats"]),
+                    int(claims["expires_at"]),
+                    str(claims.get("funding_ref") or ""),
+                    cur_ts,
+                ),
+            )
+            row = c.execute("SELECT * FROM delegation_spend WHERE token_id = ?", (tid,)).fetchone()
+            assert row is not None
+            if int(row["revoked"]) != 0:
+                return False, "delegation_revoked", {}
+            eff_cap = min(int(claims["max_sats"]), int(row["max_sats"]))
+            spent = int(row["spent_sats"])
+            remaining = max(0, eff_cap - spent)
+            if spent + charge > eff_cap:
+                return False, f"delegation_budget_exhausted:need_{charge}_remaining_{remaining}", {}
+            new_spent = spent + charge
+            new_uses = int(row["uses"]) + 1
+            c.execute(
+                "UPDATE delegation_spend SET spent_sats = ?, uses = ?, last_used_at = ? WHERE token_id = ?",
+                (new_spent, new_uses, cur_ts, tid),
+            )
+        return True, "ok", {
+            "token_id": tid,
+            "alg": claims["alg"],
+            "issuer": claims["issuer"],
+            "cost_sats": charge,
+            "max_sats": eff_cap,
+            "spent_sats": new_spent,
+            "remaining_sats": eff_cap - new_spent,
+            "uses": new_uses,
+            "max_tokens_per_call": int(claims["max_tokens_per_call"]),
+            "allowed_models": list(claims["allowed_models"]),
+            "expires_at": int(claims["expires_at"]),
+        }
+
+    def sub_delegate_token(
+        self,
+        parent_token: str,
+        *,
+        max_sats: int,
+        allowed_models: list[str] | tuple[str, ...] | None = None,
+        ttl_secs: int | None = None,
+        expires_at: int | None = None,
+        max_tokens_per_call: int | None = None,
+        alg: str = "hmac-sha256",
+        nonce: str | None = None,
+        now: float | None = None,
+    ) -> tuple[bool, str, dict[str, Any]]:
+        """Carve a strictly attenuated child delegation token out of a valid parent delegation token."""
+        ok, reason, p_claims = verify_delegation_token_stateless(
+            parent_token,
+            hmac_secret=self._secret,
+            allowed_bip340_pubkeys=self.delegation_pubkeys,
+            now=now,
+        )
+        if not ok:
+            return False, reason, {}
+        if isinstance(max_sats, bool) or not isinstance(max_sats, int) or max_sats <= 0:
+            return False, "invalid_max_sats", {}
+        cur_ts = time.time() if now is None else float(now)
+        p_exp = int(p_claims["expires_at"])
+        if expires_at is not None:
+            if isinstance(expires_at, bool) or not isinstance(expires_at, int) or expires_at <= int(cur_ts):
+                return False, "invalid_expires_at", {}
+            if expires_at > p_exp:
+                return False, "child_expires_after_parent", {}
+            eff_exp = expires_at
+        elif ttl_secs is not None:
+            if isinstance(ttl_secs, bool) or not isinstance(ttl_secs, int) or ttl_secs <= 0:
+                return False, "invalid_ttl_secs", {}
+            eff_exp = min(int(cur_ts) + ttl_secs, p_exp)
+        else:
+            eff_exp = p_exp
+
+        p_models = list(p_claims["allowed_models"])
+        child_models = _normalize_allowed_models(allowed_models) if allowed_models is not None else p_models
+        if not _delegation_models_subset(child_models, p_models):
+            return False, "child_models_exceed_parent_scope", {}
+
+        p_mt = int(p_claims["max_tokens_per_call"])
+        if max_tokens_per_call is not None:
+            if isinstance(max_tokens_per_call, bool) or not isinstance(max_tokens_per_call, int) or max_tokens_per_call <= 0:
+                return False, "invalid_max_tokens_per_call", {}
+            if max_tokens_per_call > p_mt:
+                return False, "child_max_tokens_exceeds_parent", {}
+            eff_mt = max_tokens_per_call
+        else:
+            eff_mt = p_mt
+
+        eff_alg = str(alg or "hmac-sha256").strip().lower()
+        if eff_alg not in DELEGATION_SUPPORTED_ALGS:
+            return False, f"unsupported_delegation_alg:{eff_alg}", {}
+
+        parent_tid = str(p_claims["token_id"])
+        # Reserve child's full max_sats from parent's budget atomically so parent + children can never overspend
+        with self._write_tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO delegation_spend(token_id, issuer, max_sats, spent_sats, uses, revoked, expires_at, funding_ref, created_at) "
+                "VALUES (?, ?, ?, 0, 0, 0, ?, ?, ?)",
+                (
+                    parent_tid,
+                    str(p_claims["issuer"]),
+                    int(p_claims["max_sats"]),
+                    p_exp,
+                    str(p_claims.get("funding_ref") or ""),
+                    cur_ts,
+                ),
+            )
+            row = c.execute("SELECT * FROM delegation_spend WHERE token_id = ?", (parent_tid,)).fetchone()
+            assert row is not None
+            if int(row["revoked"]) != 0:
+                return False, "delegation_revoked", {}
+            eff_cap = min(int(p_claims["max_sats"]), int(row["max_sats"]))
+            spent = int(row["spent_sats"])
+            remaining = max(0, eff_cap - spent)
+            if spent + max_sats > eff_cap:
+                return False, f"parent_budget_insufficient:need_{max_sats}_remaining_{remaining}", {}
+            new_parent_spent = spent + max_sats
+            c.execute(
+                "UPDATE delegation_spend SET spent_sats = ?, last_used_at = ? WHERE token_id = ?",
+                (new_parent_spent, cur_ts, parent_tid),
+            )
+
+        minted = self.mint_delegation_token(
+            max_sats=max_sats,
+            allowed_models=child_models,
+            expires_at=eff_exp,
+            max_tokens_per_call=eff_mt,
+            alg=eff_alg,
+            funding_ref=f"parent:{parent_tid}",
+            nonce=nonce,
+            now=cur_ts,
+        )
+        minted["parent_token_id"] = parent_tid
+        minted["parent_remaining_sats"] = eff_cap - new_parent_spent
+        return True, "ok", minted
+
+    def revoke_delegation_token(
+        self,
+        *,
+        token_id: str = "",
+        token: str = "",
+    ) -> tuple[bool, str, dict[str, Any]]:
+        tid = str(token_id or "").strip()
+        issuer = "unknown"
+        max_sats = 0
+        expires_at = 0
+        if token:
+            ok, reason, claims = verify_delegation_token_stateless(
+                token,
+                hmac_secret=self._secret,
+                allowed_bip340_pubkeys=self.delegation_pubkeys,
+            )
+            if not ok and reason != "delegation_expired":
+                return False, reason, {}
+            if ok:
+                tid = str(claims["token_id"])
+                issuer = str(claims["issuer"])
+                max_sats = int(claims["max_sats"])
+                expires_at = int(claims["expires_at"])
+        if not tid or not _TOKEN_ID_RE.fullmatch(tid):
+            return False, "invalid_token_id", {}
+        now = time.time()
+        with self._write_tx() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO delegation_spend(token_id, issuer, max_sats, spent_sats, uses, revoked, expires_at, funding_ref, created_at) "
+                "VALUES (?, ?, ?, 0, 0, 1, ?, 'revoked', ?)",
+                (tid, issuer, max_sats, expires_at, now),
+            )
+            c.execute("UPDATE delegation_spend SET revoked = 1, last_used_at = ? WHERE token_id = ?", (now, tid))
+        return True, "ok", {"token_id": tid, "revoked": True}
+
 
 def build_402_payload(
     *,
@@ -970,15 +2328,116 @@ def build_402_payload(
     invoice: dict[str, Any],
     pow_challenge: dict[str, Any],
     reason: str = "payment_or_pow_required",
+    public_base_url: str = "https://aichat.fyi",
+    resource: str = "/v1/chat/completions",
 ) -> dict[str, Any]:
-    """Multi-door HTTP 402 / WS payment_required payload: LN L402 + live Elysium 99901 HYPE + $0 local via HF."""
+    """Multi-door HTTP 402 / WS payment_required payload: x402 + LN L402 + live Elysium 99901 HYPE + prepaid vault + delegation + $0 local via HF."""
+    base = (public_base_url or "https://aichat.fyi").rstrip("/")
+    prepaid_fund_url = f"{base}/v1/delegations"
+    vault_fund_url = f"{base}/v1/credits/fund"
     hf_url = f"https://huggingface.co/{hf_repo}"
     local_cmd = f"uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run {hf_repo}"
-    run_sh = "curl -fsSL https://aichat.fyi/run.sh | sh"
+    run_sh = f"curl -fsSL {base}/run.sh | sh"
     l1_addr = invoice["taproot_l1_address"]
     ln_live = bool(invoice.get("ln_live"))
     ln_provider = str(invoice.get("provider") or "stub")
     ely_door = invoice.get("elysium_door") or {}
+    ely_chain_id = int(ely_door.get("chain_id") or DEFAULT_ELYSIUM_CHAIN_ID)
+    ely_pay_to = str(ely_door.get("pay_to") or DEFAULT_ELYSIUM_PAY_TO)
+    ely_min_wei = str(ely_door.get("min_wei") or DEFAULT_ELYSIUM_MIN_WEI)
+    ely_min_hype = float(ely_door.get("min_hype") or round(int(ely_min_wei) / 1e18, 6))
+    ely_rpc = str(ely_door.get("rpc") or DEFAULT_ELYSIUM_RPC)
+    ely_mac = str(ely_door.get("macaroon") or invoice.get("macaroon") or "")
+    ely_memo = str(ely_door.get("memo_data") or f"0x{invoice['payment_hash']}")
+    ely_live = bool(ely_door.get("live", True))
+    l402_elysium_quote = {
+        "scheme": "L402-Elysium",
+        "live": ely_live,
+        "chain": str(ely_door.get("chain") or "Elysium"),
+        "chain_id": ely_chain_id,
+        "rpc": ely_rpc,
+        "asset": "HYPE",
+        "pay_to": ely_pay_to,
+        "min_wei": ely_min_wei,
+        "min_hype": ely_min_hype,
+        "macaroon": ely_mac,
+        "memo_data": ely_memo,
+        "auth_header": "Authorization: L402-Elysium <macaroon>:<0x_tx_hash>",
+        "alt_header": "X-Aichat-Elysium-Tx: <0x_tx_hash>",
+        "challenge": (
+            f'L402-Elysium macaroon="{ely_mac}", chain_id="{ely_chain_id}", '
+            f'pay_to="{ely_pay_to}", min_wei="{ely_min_wei}", memo="{ely_memo}"'
+        ),
+    }
+    x402_quote = {
+        "x402Version": 1,
+        "scheme": "exact",
+        "resource": resource,
+        "model": hf_repo,
+        "spot_sats": int(invoice["amount_sats"]),
+        "prepaid_fund_url": prepaid_fund_url,
+        "vault_fund_url": vault_fund_url,
+        "accepts": [
+            {
+                "rail": "free_pow",
+                "scheme": "x402_qwork_pow",
+                "network": "qwencoin-pow",
+                "asset": "WORK",
+                "maxAmountRequired": "0",
+                "maxTokens": FREE_TIER_MAX_TOKENS,
+                "challengeUrl": f"{base}/v1/pow-challenge",
+                "challenge": pow_challenge.get("challenge", ""),
+                "bits": int(pow_challenge.get("bits") or DEFAULT_BASE_POW_BITS),
+                "expiresAt": int(pow_challenge.get("expires_at") or 0),
+                "header": "X-Qwencoin-Work: <challenge>:<nonce>",
+                "live": True,
+            },
+            {
+                "rail": "elysium_hype",
+                "scheme": "L402-Elysium",
+                "network": f"eip155:{ely_chain_id}",
+                "chainId": ely_chain_id,
+                "rpc": ely_rpc,
+                "asset": "HYPE",
+                "payTo": ely_pay_to,
+                "maxAmountRequired": ely_min_wei,
+                "minHype": ely_min_hype,
+                "memoData": ely_memo,
+                "macaroon": ely_mac,
+                "header": "Authorization: L402-Elysium <macaroon>:<0x_tx_hash>",
+                "live": ely_live,
+            },
+            {
+                "rail": "l402",
+                "scheme": "L402",
+                "network": "bitcoin-lightning",
+                "asset": "SATS",
+                "maxAmountRequired": str(int(invoice["amount_sats"])),
+                "bolt11": invoice["bolt11"],
+                "paymentHash": invoice["payment_hash"],
+                "macaroon": invoice["macaroon"],
+                "provider": ln_provider,
+                "invoiceStatusUrl": f"{base}/v1/l402/invoice/{invoice['payment_hash']}",
+                "header": "Authorization: L402 <macaroon>:<preimage_hex>",
+                "live": ln_live,
+            },
+            {
+                "rail": "prepaid_bearer",
+                "scheme": "Bearer",
+                "network": "aichat-delegation-v1",
+                "asset": "SATS",
+                "maxAmountRequired": str(int(invoice["amount_sats"])),
+                "tokenPrefix": DELEGATION_TOKEN_PREFIX,
+                "vaultTokenPrefix": PREPAID_KEY_PREFIX,
+                "fundUrl": prepaid_fund_url,
+                "vaultFundUrl": vault_fund_url,
+                "inspectUrl": f"{base}/v1/delegations/inspect",
+                "balanceUrl": f"{base}/v1/credits/balance",
+                "header": "Authorization: Bearer qwd1.<payload>.<sig>",
+                "live": True,
+            },
+        ],
+    }
     return {
         "error": {
             "code": "payment_required",
@@ -993,6 +2452,10 @@ def build_402_payload(
         "address": l1_addr,
         "bip21_uri": f"bitcoin:{l1_addr}",
         "elysium_door": ely_door,
+        "L402-Elysium": l402_elysium_quote,
+        "prepaid_fund_url": prepaid_fund_url,
+        "vault_fund_url": vault_fund_url,
+        "x402": x402_quote,
         "hf_repo": hf_repo,
         "huggingface_url": hf_url,
         "local_cmd": local_cmd,
@@ -1024,8 +2487,24 @@ def build_402_payload(
                 "taproot_l1_address": l1_addr,
             },
             "elysium_hype_onchain": {
-                "label": f"Verified on-chain paid door: send >= {ely_door.get('min_hype', 0.0002)} HYPE on Elysium (99901) and pass Authorization: L402-Elysium <macaroon>:<tx_hash>",
+                "label": f"Verified on-chain paid door: send >= {ely_min_hype} HYPE on Elysium ({ely_chain_id}) and pass Authorization: L402-Elysium <macaroon>:<tx_hash>",
                 **ely_door,
+            },
+            "prepaid_vault": {
+                "label": f"Fund a reusable OpenAI Bearer key (qwc_*) at {vault_fund_url} for token-metered inference",
+                "fund_url": vault_fund_url,
+                "balance_url": f"{base}/v1/credits/balance",
+                "token_prefix": PREPAID_KEY_PREFIX,
+                "header": "Authorization: Bearer qwc_<token>",
+            },
+            "prepaid_delegation": {
+                "label": f"Mint a budget-capped prepaid Bearer token (qwd1.*) at {prepaid_fund_url} and reuse across subagents",
+                "fund_url": prepaid_fund_url,
+                "inspect_url": f"{base}/v1/delegations/inspect",
+                "revoke_url": f"{base}/v1/delegations/revoke",
+                "token_prefix": DELEGATION_TOKEN_PREFIX,
+                "header": "Authorization: Bearer qwd1.<payload>.<sig>",
+                "spot_sats_per_turn": int(invoice["amount_sats"]),
             },
             "run_locally_free": {
                 "label": f"Graduate to $0 unlimited locally from huggingface.co/{hf_repo}",

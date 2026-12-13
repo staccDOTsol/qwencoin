@@ -1,7 +1,8 @@
 {
-  "bytes": 50116,
+  "bytes": 52828,
   "categories": {
     "admitted_debt": 1,
+    "amendment_lint_provenance": 1,
     "axiom_selection": 2,
     "derived_axioms": 3,
     "derived_pure": 1,
@@ -10,10 +11,10 @@
     "search_exhausted": 2,
     "warrant_gate": 2
   },
-  "count": 14,
-  "hashlib_sha256": "800569b86d4e5dac151129eb5052a98999d91e5e229004dcb35a695e819aa811",
+  "count": 15,
+  "hashlib_sha256": "8858b53c48c54a59b2f73bfef4f8391ee4adfa2b468fc07bbbe9bd5082a22a3a",
   "path": "leanify/samples/samples.jsonl",
-  "resident_sha256": "800569b86d4e5dac151129eb5052a98999d91e5e229004dcb35a695e819aa811",
+  "resident_sha256": "8858b53c48c54a59b2f73bfef4f8391ee4adfa2b468fc07bbbe9bd5082a22a3a",
   "sample_ids": [
     "01a_reject_withdraw_valid",
     "01b_reject_kept_broken",
@@ -28,7 +29,8 @@
     "06b_tool_call_accepted_with_warrant_and_live_custody_vote_gates",
     "07a_selected_with_preference",
     "07b_no_pick_without_preference_and_intersection",
-    "08a_positions_tor_vs_clearnet_seed"
+    "08a_positions_tor_vs_clearnet_seed",
+    "09a_amendment_lint_and_provenance_separation"
   ],
   "sha256_match": true
 }

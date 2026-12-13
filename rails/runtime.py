@@ -43,6 +43,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from rails.tools import Node, parse_calls  # noqa: E402
 
+# A template baked by bake/qwencoin_bake.py (the "qwencoin: default tools" guard) swaps in its own catalog when the
+# caller declares no tools: the compact aichat_catalog/aichat_exec/leanify_verify set, which has no `sha256`.
+# The merged weights were trained on the checkpoint's own functions (the `sha256` call is what starts the hash
+# machine), so with the swapped catalog the model calls aichat_exec and no hash is computed in the stream (CI join
+# run 48959139277). The node pins the checkpoint's own functions: the guard's off switch hands the declaration
+# back to the native block. A template without the guard ignores the extra variable.
+NATIVE_TOOLS = {"qwencoin_tools": "off"}
+
 GUARDED_TOOLS = frozenset({
     "wallet_send", "ord_send", "ord_inscribe", "draw",
     "graph_bond", "graph_vouch", "graph_unvouch", "graph_post", "graph_tip", "graph_audit", "graph_leave",
@@ -137,7 +145,7 @@ class Session:
     def _open(self, question: str) -> int:
         msgs = [{"role": "user", "content": question}]
         if self.cache is None:  # the first turn: the template's system block, then the question
-            full = self.tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
+            full = self.tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False, **NATIVE_TOOLS)
             cut = full.index("<|im_end|>\n") + len("<|im_end|>\n") if full.startswith("<|im_start|>system") else 0
             if cut:
                 self._feed(self._enc(full[:cut]))
@@ -162,7 +170,8 @@ class Session:
         action, not wording); the text or picture a call publishes is drawn as ever."""
         t0 = time.time()
         full = self.tok.apply_chat_template([{"role": "system", "content": system}] + list(messages), tools=tools,
-                                            add_generation_prompt=True, tokenize=False)
+                                            add_generation_prompt=True, tokenize=False,
+                                            **(NATIVE_TOOLS if tools is None else {}))
         cut = full.index("<|im_end|>\n") + len("<|im_end|>\n")
         heads = self.__dict__.setdefault("talk_heads", {})  # system block -> (the model's state after it, its length)
         if full[:cut] not in heads:

@@ -153,8 +153,14 @@ theorem encodeChannel_unspecified_ne_tor (k : ChannelKind) :
 
 /-! ## Clearnet Actions and the Public Qwencoin Seed (Spec 05 & 06) -/
 
-/-- The public Qwencoin clearnet seed endpoint (Spec 05 & 06). -/
+/-- Historical public Qwencoin clearnet seed endpoint (Spec 05 & 06). -/
 def publicClearnetSeed : String := "157.157.221.29:56877"
+
+/-- Active public Qwencoin clearnet seed endpoint matching repository `SEEDS`. -/
+def activeClearnetSeed : String := "157.157.221.30:21561"
+
+/-- All known public Qwencoin clearnet seed endpoints (active + historical). -/
+def knownClearnetSeeds : List String := [activeClearnetSeed, publicClearnetSeed]
 
 /-- Concrete network moves that stamp a channel's transport. -/
 inductive NetworkMove where
@@ -183,6 +189,10 @@ theorem addr_gossip_writes_clearnet (addr : String) :
 
 theorem public_seed_fetch_writes_clearnet (k : ChannelKind) :
     (channelOfMove (.clearnetSeedFetch publicClearnetSeed) k).transport =
+      .specified .clearnet := rfl
+
+theorem active_seed_fetch_writes_clearnet (k : ChannelKind) :
+    (channelOfMove (.clearnetSeedFetch activeClearnetSeed) k).transport =
       .specified .clearnet := rfl
 
 theorem public_seed_is_not_tor (k : ChannelKind) :

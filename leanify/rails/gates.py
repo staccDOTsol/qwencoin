@@ -26,7 +26,7 @@ from typing import Any
 from leanify import lkb as _lkb
 
 from .channel import ClaimChannel, Verdict, parse_verdict_lines
-from .spec import CLEARNET_SEED_ADDR
+from .spec import CLEARNET_SEED_ADDR, KNOWN_CLEARNET_SEEDS, PUBLIC_CLEARNET_SEED
 
 VALID_INTENSITIES = frozenset({"Hold", "Endorse", "Exercise", "hold", "endorse", "exercise"})
 VALID_TRANSPORTS = frozenset({"tor", "clearnet"})
@@ -44,20 +44,70 @@ _INTENSITY_TO_INFO_SET = {"hold": "closed_hand", "endorse": "open_trick", "exerc
 _HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
+def _default_gate_audit_receipt(
+    gate: str,
+    reason: str,
+    details: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach a human-auditable challenge receipt to every refused gate (`spec/07` §5)."""
+    low = reason.lower()
+    if gate == "custody":
+        if "warrant hash" in low:
+            rule, fk, fix = "spec/02:warrant_hash_bound_in_signed_bytes", "dangling_ref", "Include the 64-hex derived warrant_hash (raw 32B or ASCII hex) inside signed_bytes before signing."
+        elif "bip340" in low:
+            rule, fk, fix = "spec/02:bip340_signature_verified", "wrong_reference", "Verify the BIP-340 x-only pubkey, 64-byte Schnorr signature, and exact signed_bytes against leanify.custody.verify_bip340."
+        else:
+            rule, fk, fix = "spec/02:permitted_payload_derived", "conflicting_rules", "Check P4IEscrow conservation, bond solvency, and BFT quorum bounds on payload via leanify.custody.check_permitted."
+    elif gate == "vote":
+        rule, fk, fix = "spec/02:valid_vote_derived", "dangling_ref", "Obtain a derived[] valid_vote verdict (non-equivocating height/round/block) from leanify before gossiping."
+    else:
+        if "unspecified" in low:
+            rule, fk, fix = "spec/06:unspecified_ne_tor", "missing_word", "Set channel.transport explicitly to 'tor' or 'clearnet'; omitting transport is 'unspecified', never 'tor'."
+        elif "clearnet" in low:
+            rule, fk, fix = "spec/06:clearnet_move_stamps_clearnet", "wrong_reference", "Set channel.transport='clearnet' for any clearnet IP/DNS dial, addr gossip, or public clearnet seed fetch."
+        elif "queued" in low or "mempool" in low or "silence" in low or "hold" in low:
+            rule, fk, fix = "spec/05:channel_finality_honesty", "conflicting_rules", "Match intensity to confirmed channel finality (queued != inscribed, mempool != spent, silence != signature, hold != spend)."
+        elif "collapse" in low:
+            rule, fk, fix = "spec/05:explicit_identity_collapse", "missing_word", "Provide a non-empty collapse seat-to-player map in the position certificate."
+        else:
+            rule, fk, fix = "spec/04:position_certificate_valid", "wrong_reference", "Verify (channel, collapse, intensity) and equilibrium profile against leanify.games.validate_position_certificate."
+    return {
+        "rule_applied": rule,
+        "site": f"gate:{gate}",
+        "fault_kind": fk,
+        "provenance": "mechanical_check",
+        "strength": "strong",
+        "enters_claim_channel": False,
+        "proposed_excerpt": str(details or reason),
+        "official_target": f"Leanify/1 {gate} gate invariant ({rule})",
+        "what_changed": reason,
+        "plain_explanation": reason,
+        "how_to_challenge": fix,
+    }
+
+
 @dataclass(frozen=True)
 class GateResult:
     allowed: bool
     gate: str
     reason: str = ""
     details: dict[str, Any] = field(default_factory=dict)
+    audit_receipt: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if not self.allowed and self.audit_receipt is None:
+            object.__setattr__(self, "audit_receipt", _default_gate_audit_receipt(self.gate, self.reason, self.details))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "allowed": self.allowed,
             "gate": self.gate,
             "reason": self.reason,
             "details": self.details,
         }
+        if self.audit_receipt is not None:
+            out["audit_receipt"] = self.audit_receipt
+        return out
 
 
 def default_transport() -> str:
@@ -79,7 +129,7 @@ def _is_clearnet_addr(addr: str) -> bool:
     s = (addr or "").strip().lower()
     if not s:
         return False
-    if CLEARNET_SEED_ADDR in s:
+    if any(seed in s for seed in KNOWN_CLEARNET_SEEDS):
         return True
     if ".onion" in s:
         return False
@@ -378,7 +428,7 @@ def check_position_gate(
         or ""
     ).strip().lower()
     is_clearnet_move = (
-        CLEARNET_SEED_ADDR in addr
+        any(seed in addr for seed in KNOWN_CLEARNET_SEEDS)
         or action in CLEARNET_ACTIONS
         or kind in CLEARNET_KINDS
         or (bool(addr) and _is_clearnet_addr(addr))
@@ -388,7 +438,12 @@ def check_position_gate(
             False,
             "position",
             f"clearnet move/seed ({addr or action or kind}) must write transport='clearnet', got {transport!r}",
-            {"addr": addr, "transport": transport, "clearnet_seed": CLEARNET_SEED_ADDR},
+            {
+                "addr": addr,
+                "transport": transport,
+                "clearnet_seed": PUBLIC_CLEARNET_SEED if PUBLIC_CLEARNET_SEED in addr else CLEARNET_SEED_ADDR,
+                "known_clearnet_seeds": list(KNOWN_CLEARNET_SEEDS),
+            },
         )
 
     collapse = certificate["collapse"]

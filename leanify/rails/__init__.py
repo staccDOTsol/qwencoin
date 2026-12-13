@@ -38,6 +38,7 @@ from .ledger import (
 )
 from .spec import (
     CLEARNET_SEED_ADDR,
+    KNOWN_CLEARNET_SEEDS,
     LEAN_GITHASH,
     LEAN_VERSION,
     LEANIFY_CLAIM_CHANNEL_PREFACE,
@@ -45,6 +46,7 @@ from .spec import (
     LEANIFY_TOOL,
     LKB_VERSION,
     NANODA_VERSION,
+    PUBLIC_CLEARNET_SEED,
 )
 
 __all__ = [
@@ -53,6 +55,7 @@ __all__ = [
     "CLEARNET_SEED_ADDR",
     "ClaimChannel",
     "GateResult",
+    "KNOWN_CLEARNET_SEEDS",
     "LEAN_GITHASH",
     "LEAN_VERSION",
     "LEANIFY_CLAIM_CHANNEL_PREFACE",
@@ -62,6 +65,7 @@ __all__ = [
     "LedgerEntry",
     "LedgerError",
     "NANODA_VERSION",
+    "PUBLIC_CLEARNET_SEED",
     "ReplayResult",
     "TraceViolation",
     "VALID_INTENSITIES",

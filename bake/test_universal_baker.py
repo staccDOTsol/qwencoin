@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import struct
 import subprocess
 import sys
@@ -747,6 +748,36 @@ def test_templates_all_dialects(inspect_dir: Path) -> int:
         assert qb.strip_qwencoin_baking(baked_uni) == stock_lf
         checks += 1
 
+    # Native Qwencoin checkpoint regression check (merged hashformer checkpoints declaring their own
+    # trained `sha256` tool via NATIVE_QWENCOIN_TOOLS_MARK): default render must keep the native block,
+    # with compact 3-tool set available as opt-in `qwencoin_tools="compact"`.
+    native_stock = (
+        f"{qb.NATIVE_QWENCOIN_TOOLS_MARK}\n"
+        "{%- if tools is not defined or tools is none %}\n"
+        '    {%- set tools = [{"type":"function","function":{"name":"sha256","description":"SHA-256","parameters":{"type":"object","properties":{"hex":{"type":"string"}},"required":["hex"]}}}] %}\n'
+        "{%- endif %}\n"
+        + SYNTHETIC_QWEN35_XML_TEMPLATE.replace("\r\n", "\n")
+    )
+    assert qb.has_native_qwencoin_tools(native_stock)
+    nbaked, ninfo = qb.bake_template(native_stock)
+    assert ninfo["native_default_preserved"] is True
+    assert qb.bake_template(nbaked)[0] == nbaked, "native_default baking is NOT idempotent!"
+    assert qb.strip_qwencoin_baking(nbaked) == native_stock, "strip(native_default) failed!"
+    if HAS_JINJA2:
+        for env_name, env in envs:
+            ctx = {"messages": sample_messages, "add_generation_prompt": True, "bos_token": "<bos>", "eos_token": "<eos>"}
+            r_def = env.from_string(nbaked).render(**ctx)
+            r_off = env.from_string(nbaked).render(**ctx, qwencoin_tools="off")
+            r_stock = env.from_string(native_stock).render(**ctx)
+            assert r_def == r_off == r_stock, f"native/{env_name}: default render shadowed native tools!"
+            assert '"sha256"' in r_def and "aichat_exec" not in r_def
+            r_cmp = env.from_string(nbaked).render(**ctx, qwencoin_tools="compact")
+            assert "aichat_exec" in r_cmp and "aichat_catalog" in r_cmp and "leanify_verify" in r_cmp
+            r_full = env.from_string(nbaked).render(**ctx, qwencoin_tools="full")
+            assert "birth_pcr_extend" in r_full and "sha256" in r_full
+            assert env.from_string(nbaked).render(**ctx, tools=[]) == env.from_string(native_stock).render(**ctx, tools=[])
+    checks += 1
+
     return checks
 
 
@@ -1120,6 +1151,67 @@ def test_leanify_and_qwencoin_bake_repo(
     return checks
 
 
+def test_verify_gate_portability() -> int:
+    checks = 0
+    # 1. Default repo-relative gate load and fail-closed publish gating under isolated HOME / TENSORFOLD_DIR.
+    with tempfile.TemporaryDirectory() as td:
+        tmp_root = Path(td)
+        iso_home = tmp_root / "home"
+        iso_home.mkdir()
+        out_dir = tmp_root / "gated_out"
+        env = dict(os.environ)
+        env["HOME"] = str(iso_home)
+        env.pop("QWENCOIN_BAKE_DIR", None)
+        env.pop("TENSORFOLD_DIR", None)
+        code = (
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            f"sys.path.insert(0, {str(HERE)!r})\n"
+            "import qwencoin_bake as qb, leanify_bake as lb\n"
+            f"exp = (Path({str(HERE)!r}) / 'qwencoin_verify_gate.py').resolve()\n"
+            "assert Path(qb._qvg.__file__).resolve() == exp, qb._qvg.__file__\n"
+            "assert Path(lb._qvg.__file__).resolve() == exp, lb._qvg.__file__\n"
+            "seen = {}\n"
+            "def _inner(**kw):\n"
+            "    seen.update(kw)\n"
+            "    return {'ok': True}\n"
+            f"qb._qvg.gated_bake(_inner, {{'out_dir': Path({str(out_dir)!r}), 'target_repo': 'demo/m', 'publish': True}})\n"
+            "assert seen['publish'] is False, seen\n"
+            f"m = json.loads((Path({str(out_dir)!r}) / 'qwencoin-circuits.json').read_text(encoding='utf-8'))\n"
+            "assert m['sha256']['kept'] == 'sidecar'\n"
+            "assert m['sha256']['verification'] == 'unavailable'\n"
+            "assert m['published'] is False\n"
+        )
+        subprocess.run([sys.executable, "-B", "-c", code], env=env, check=True, capture_output=True, text=True)
+        checks += 1
+
+        # 2. QWENCOIN_BAKE_DIR override loads external gate module.
+        ov_dir = tmp_root / "override_gate"
+        ov_dir.mkdir()
+        (ov_dir / "qwencoin_verify_gate.py").write_text(
+            "OVERRIDE_MARKER = 'ok'\ndef gated_bake(inner, kwargs):\n    return inner(**kwargs)\n",
+            encoding="utf-8",
+        )
+        env_ov = dict(env)
+        env_ov["QWENCOIN_BAKE_DIR"] = str(ov_dir)
+        code_ov = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(HERE)!r})\n"
+            "import qwencoin_bake as qb\n"
+            "assert getattr(qb._qvg, 'OVERRIDE_MARKER', None) == 'ok'\n"
+        )
+        subprocess.run([sys.executable, "-B", "-c", code_ov], env=env_ov, check=True, capture_output=True, text=True)
+        checks += 1
+
+    # 3. Generated model card tags have no spaces.
+    for mod in (qb, lb):
+        src = (HERE / f"{mod.__name__}.py").read_text(encoding="utf-8")
+        assert '"verify-gated-sidecar-circuits"' in src
+        assert '"verify-gated sidecar-circuits"' not in src
+    checks += 1
+    return checks
+
+
 def test_self_hygiene() -> int:
     failures_bake = qb.scan_dir_for_hygiene(HERE)
     assert not failures_bake, f"Hygiene failures inside bake/: {failures_bake}"
@@ -1185,9 +1277,13 @@ def main() -> int:
     print(f"[PASS] bake_repo (leanify + qwencoin default + --no-leanify + collisions + CLI): {c4} checks")
     total += c4
 
-    c5 = test_self_hygiene()
-    print(f"[PASS] self_hygiene: {c5} checks (0 secrets, 0 local paths)")
+    c5 = test_verify_gate_portability()
+    print(f"[PASS] verify_gate_portability: {c5} checks (env override, fail-closed, tags)")
     total += c5
+
+    c6 = test_self_hygiene()
+    print(f"[PASS] self_hygiene: {c6} checks (0 secrets, 0 local paths)")
+    total += c6
 
     summary = {
         "status": "PASSED",
@@ -1198,7 +1294,8 @@ def main() -> int:
             "bake_shard": c2,
             "bake_template": c3,
             "bake_repo": c4,
-            "self_hygiene": c5,
+            "verify_gate_portability": c5,
+            "self_hygiene": c6,
         },
     }
     if args.out_receipt is not None:

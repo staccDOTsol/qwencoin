@@ -49,6 +49,7 @@ from leanify.rails import (  # noqa: E402
     check_vote_gate,
     execute_leanify_fragment,
     normalize_position_transport,
+    parse_verdict_line,
     parse_verdict_lines,
     resident_sha256,
     validate_trace,
@@ -232,6 +233,77 @@ def _run_real_custody_and_vote_gates() -> dict[str, Any]:
         "vote_gate_live_ok": vote_ok.to_dict(),
         "vote_gate_equivocating_refused": vote_bad.to_dict(),
     }
+
+
+def build_amendment_lint_samples() -> list[dict[str, Any]]:
+    """Category 9 (`spec/07`): pre-enactment amendment linting, 4-tier provenance non-escalation,
+    and rollback impact receipts (H.R. 930 original -> revised, Qwencoin protocol amendment)."""
+    from leanify.lint import (
+        ProvenanceTier,
+        build_hr930_fixture,
+        build_qwencoin_amendment_fixture,
+        lint_amendment,
+    )
+
+    hr_base, hr_orig, hr_rev = build_hr930_fixture()
+    hr_bad_rep = lint_amendment(hr_base, hr_orig, current_epoch=2025)
+    hr_ok_rep = lint_amendment(hr_base, hr_rev, current_epoch=2025)
+
+    qw_base, qw_orig, qw_rev = build_qwencoin_amendment_fixture()
+    qw_bad_rep = lint_amendment(qw_base, qw_orig, current_epoch=100)
+    qw_ok_rep = lint_amendment(qw_base, qw_rev, current_epoch=100)
+
+    # Verify non-proved tiers (mechanical_check, official_record, dual_reading) NEVER enter ClaimChannel.trusted
+    ch = ClaimChannel()
+    mech_finding = hr_bad_rep.findings[0]
+    dual_finding = next(f for f in hr_bad_rep.findings if f.provenance == ProvenanceTier.DUAL_READING)
+    entered_mech = ch.submit_claim(mech_finding)
+    entered_dual = ch.submit_claim(dual_finding)
+
+    # Verify rollback impact lint catches external references broken by retracting a declaration
+    led = VerdictLedger()
+    v1 = parse_verdict_line("1 two_two derived[]").with_canonical("Eq Nat (Nat.add 2 2) 4")
+    v2 = parse_verdict_line("2 perm_mono derived[Permitted]").with_canonical("Permitted a -> Permitted b")
+    led.extend(v1)
+    led.extend(v2)
+    rb_lint = led.lint_rollback(1, external_refs=[{"site": "escrow_policy:rule_2", "target_name": "perm_mono"}])
+
+    trace_9a = [
+        {"kind": "draft", "text": "Mechanical lint and dual reading findings stay outside ClaimChannel.trusted."},
+        {"kind": "verdict", "verdict": v1.to_dict()},
+        {"kind": "rely", "name": "two_two", "sentence": v1.canonical_type, "claimed_pure": True},
+    ]
+
+    sample_9a = {
+        "id": "09a_amendment_lint_and_provenance_separation",
+        "category": "amendment_lint_provenance",
+        "title": "Pre-enactment amendment lint (H.R. 930 + Qwencoin) and 4-tier provenance non-escalation",
+        "description": (
+            "Spec/07: applies unpatched vs revised amendments to a corpus snapshot, catching dangling refs, "
+            "silent renumbering repoints (wrong_reference), duplicate/gapped designations, wrong level words, "
+            "and overlapping rule windows with hand-replayable AuditReceipts while keeping mechanical_check, "
+            "official_record, and dual_reading strictly outside ClaimChannel.trusted."
+        ),
+        "hr930_original_findings": len(hr_bad_rep.findings),
+        "hr930_revised_findings": len(hr_ok_rep.findings),
+        "qwencoin_original_findings": len(qw_bad_rep.findings),
+        "qwencoin_revised_findings": len(qw_ok_rep.findings),
+        "non_proved_entered_claim_channel": {
+            "mechanical_check": entered_mech,
+            "dual_reading": entered_dual,
+            "trusted_count_after_submissions": len(ch.trusted),
+        },
+        "rollback_lint_preview": rb_lint,
+        "trace_events": trace_9a,
+        "trace_validation": validate_trace(trace_9a),
+        "expected_trace_valid": True,
+        "provenance": {
+            "lean_version": LEAN_VERSION,
+            "lean_githash": LEAN_GITHASH,
+            "nanoda_version": NANODA_VERSION,
+        },
+    }
+    return [sample_9a]
 
 
 def build_samples() -> list[dict[str, Any]]:
@@ -669,6 +741,7 @@ def build_samples() -> list[dict[str, Any]]:
             "lean_githash": LEAN_GITHASH,
             "nanoda_version": NANODA_VERSION,
         }
+    samples.extend(build_amendment_lint_samples())
     return samples
 
 

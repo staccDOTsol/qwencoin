@@ -29,6 +29,7 @@ from qwencoin_runner.bridge import (  # noqa: E402
 )
 from qwencoin_runner.cli import main as cli_main  # noqa: E402
 from tools.hosted_gateway.billing import solve_pow_stamp  # noqa: E402
+from tools.hosted_gateway.canary import CanaryConfig  # noqa: E402
 from tools.hosted_gateway.server import create_hosted_gateway  # noqa: E402
 
 MODEL_9B = "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF"
@@ -182,6 +183,7 @@ def test_llama_health_probe_backoff_and_e2e_community_share() -> None:
             base_pow_bits=8,
             allow_unauthenticated_workers=False,
             community_workers_enabled=True,
+            canary_config=CanaryConfig(join_canary_count=0, canary_interval_s=3600.0),
         )
         gw_port = gw_srv.server_address[1]
         threading.Thread(target=gw_srv.serve_forever, daemon=True).start()

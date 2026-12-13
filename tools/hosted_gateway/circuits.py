@@ -2355,6 +2355,7 @@ def stream_with_verifiable_circuits(
     finish_reason = "stop"
     max_h = max(1, min(int(max_hops), 4))
     announced_worker = False
+    last_done_meta: dict[str, Any] = {}
 
     for hop in range(max_h):
         if should_cancel is not None and should_cancel():
@@ -2432,6 +2433,9 @@ def stream_with_verifiable_circuits(
                 elif et == "done":
                     hop_finish_reason = str(ev.get("finish_reason") or "stop")
                     _merge_usage(total_usage, ev.get("usage"))
+                    for mk in ("worker_id", "worker_pubkey", "worker_payout_address", "worker_payout_rail", "hedged", "ttft_ms", "tps", "model"):
+                        if mk in ev:
+                            last_done_meta[mk] = ev[mk]
                     break
                 elif et == "error":
                     hop_had_error = True
@@ -2492,6 +2496,7 @@ def stream_with_verifiable_circuits(
         if openai_external:
             yield {"type": "tool_calls", "tool_calls": openai_external}
             yield {
+                **last_done_meta,
                 "type": "done",
                 "finish_reason": "tool_calls",
                 "usage": total_usage,
@@ -2503,6 +2508,7 @@ def stream_with_verifiable_circuits(
         if not hop_executed and not openai_executed:
             finish_reason = hop_finish_reason
             yield {
+                **last_done_meta,
                 "type": "done",
                 "finish_reason": finish_reason,
                 "usage": total_usage,
@@ -2514,6 +2520,7 @@ def stream_with_verifiable_circuits(
         if hop + 1 >= max_h:
             finish_reason = "stop"
             yield {
+                **last_done_meta,
                 "type": "done",
                 "finish_reason": finish_reason,
                 "usage": total_usage,

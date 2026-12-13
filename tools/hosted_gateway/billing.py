@@ -25,6 +25,7 @@ from .worker_auth import derive_pubkey_hex, generate_seckey_hex, schnorr_sign, s
 
 FREE_TIER_MAX_TOKENS = 512
 DEFAULT_SPOT_SATS = 25
+DEFAULT_WORKER_SHARE_BPS = 8000
 DEFAULT_BASE_POW_BITS = 12
 DEFAULT_MAX_POW_BITS = 20
 DEFAULT_TAPROOT_DEPOSIT_ADDR = os.environ.get(
@@ -941,12 +942,22 @@ class PaymentLedger:
         elysium_door: ElysiumPaidDoor | None = None,
         delegation_seckey_hex: str | None = None,
         delegation_pubkeys: set[str] | list[str] | None = None,
+        worker_share_bps: int | None = None,
     ) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._secret = hmac_secret or secrets.token_bytes(32)
         self.ln_backend = ln_backend or LightningInvoiceBackend()
         self.elysium_door = elysium_door or ElysiumPaidDoor()
+        if worker_share_bps is None:
+            raw_bps = os.environ.get("AICHAT_WORKER_SHARE_BPS", str(DEFAULT_WORKER_SHARE_BPS))
+            try:
+                eff_bps = int(raw_bps)
+            except ValueError:
+                eff_bps = DEFAULT_WORKER_SHARE_BPS
+        else:
+            eff_bps = int(worker_share_bps)
+        self.worker_share_bps = min(10_000, max(0, eff_bps))
         raw_dsk = (
             delegation_seckey_hex
             if delegation_seckey_hex is not None
@@ -1138,6 +1149,34 @@ class PaymentLedger:
                         last_used_at REAL
                     )
                     """
+                )
+                c.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS worker_credits (
+                        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                        credit_id TEXT UNIQUE NOT NULL,
+                        receipt_id TEXT NOT NULL,
+                        worker_pubkey TEXT NOT NULL,
+                        payout_address TEXT NOT NULL DEFAULT '',
+                        payout_rail TEXT NOT NULL DEFAULT 'none',
+                        model TEXT NOT NULL,
+                        rail TEXT NOT NULL,
+                        prompt_tokens INTEGER NOT NULL,
+                        completion_tokens INTEGER NOT NULL,
+                        sats_earned INTEGER NOT NULL,
+                        work_credits INTEGER NOT NULL,
+                        ttft_ms REAL,
+                        tps REAL,
+                        hedged INTEGER NOT NULL DEFAULT 0,
+                        created_at REAL NOT NULL,
+                        prev_hash TEXT NOT NULL,
+                        entry_hash TEXT NOT NULL,
+                        entry_sig TEXT NOT NULL
+                    )
+                    """
+                )
+                c.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_worker_credits_pubkey ON worker_credits(worker_pubkey, seq)"
                 )
                 c.execute("COMMIT")
             except BaseException:
@@ -2319,6 +2358,288 @@ class PaymentLedger:
             )
             c.execute("UPDATE delegation_spend SET revoked = 1, last_used_at = ? WHERE token_id = ?", (now, tid))
         return True, "ok", {"token_id": tid, "revoked": True}
+
+    @staticmethod
+    def _worker_credit_hash(
+        *,
+        credit_id: str,
+        receipt_id: str,
+        worker_pubkey: str,
+        payout_address: str,
+        model: str,
+        rail: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        sats_earned: int,
+        work_credits: int,
+        created_at_ms: int,
+        prev_hash: str,
+    ) -> str:
+        canonical = (
+            f"qwg-credit-v1|{credit_id}|{receipt_id}|{worker_pubkey}|{payout_address}|"
+            f"{model}|{rail}|{prompt_tokens}|{completion_tokens}|{sats_earned}|{work_credits}|"
+            f"{created_at_ms}|{prev_hash}"
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def record_worker_credit(
+        self,
+        *,
+        receipt_id: str,
+        worker_pubkey: str,
+        payout_address: str = "",
+        payout_rail: str = "none",
+        model: str,
+        rail: str,
+        cost_sats: int = 0,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        ttft_ms: float | None = None,
+        tps: float | None = None,
+        hedged: bool = False,
+    ) -> dict[str, Any] | None:
+        """Append a signed, hash-chained work-credit entry for a verified BIP-340 worker pubkey."""
+        pub = str(worker_pubkey or "").strip().lower()
+        if len(pub) != 64:
+            return None
+        try:
+            bytes.fromhex(pub)
+        except ValueError:
+            return None
+
+        cid = f"crd_{secrets.token_hex(8)}"
+        p_tok = max(0, int(prompt_tokens))
+        c_tok = max(0, int(completion_tokens))
+        sats = (max(0, int(cost_sats)) * self.worker_share_bps) // 10_000 if int(cost_sats) > 0 else 0
+        credits = c_tok + (sats * 10)
+        now_ms = int(time.time() * 1000)
+        now_s = now_ms / 1000.0
+        p_addr = str(payout_address or "").strip()
+        p_rail = str(payout_rail or ("none" if not p_addr else "custom")).strip()
+
+        with self._write_tx() as c:
+            prev_row = c.execute("SELECT entry_hash FROM worker_credits ORDER BY seq DESC LIMIT 1").fetchone()
+            prev_hash = str(prev_row["entry_hash"]) if prev_row is not None else ("0" * 64)
+            entry_hash = self._worker_credit_hash(
+                credit_id=cid,
+                receipt_id=receipt_id,
+                worker_pubkey=pub,
+                payout_address=p_addr,
+                model=model,
+                rail=rail,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                sats_earned=sats,
+                work_credits=credits,
+                created_at_ms=now_ms,
+                prev_hash=prev_hash,
+            )
+            entry_sig = hmac.new(self._secret, entry_hash.encode("ascii"), hashlib.sha256).hexdigest()
+            cur = c.execute(
+                "INSERT INTO worker_credits("
+                "credit_id, receipt_id, worker_pubkey, payout_address, payout_rail, model, rail, "
+                "prompt_tokens, completion_tokens, sats_earned, work_credits, ttft_ms, tps, hedged, "
+                "created_at, prev_hash, entry_hash, entry_sig"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cid,
+                    receipt_id,
+                    pub,
+                    p_addr,
+                    p_rail,
+                    model,
+                    rail,
+                    p_tok,
+                    c_tok,
+                    sats,
+                    credits,
+                    float(ttft_ms) if ttft_ms is not None else None,
+                    float(tps) if tps is not None else None,
+                    1 if hedged else 0,
+                    now_s,
+                    prev_hash,
+                    entry_hash,
+                    entry_sig,
+                ),
+            )
+            seq = int(cur.lastrowid or 0)
+        return {
+            "seq": seq,
+            "credit_id": cid,
+            "receipt_id": receipt_id,
+            "pubkey": pub,
+            "payout_address": p_addr,
+            "payout_rail": p_rail,
+            "model": model,
+            "rail": rail,
+            "prompt_tokens": p_tok,
+            "completion_tokens": c_tok,
+            "sats_earned": sats,
+            "work_credits": credits,
+            "hedged": bool(hedged),
+            "prev_hash": prev_hash,
+            "entry_hash": entry_hash,
+            "entry_sig": entry_sig,
+            "created_at": int(now_s),
+        }
+
+    def verify_worker_ledger_chain(self) -> tuple[bool, int, str]:
+        """Verify append-only hash chain and HMAC signatures across all worker_credits rows."""
+        prev = "0" * 64
+        count = 0
+        with self._read_conn() as c:
+            rows = c.execute("SELECT * FROM worker_credits ORDER BY seq ASC").fetchall()
+        for r in rows:
+            count += 1
+            if str(r["prev_hash"]) != prev:
+                return False, count, prev
+            created_ms = int(round(float(r["created_at"]) * 1000))
+            expected_hash = self._worker_credit_hash(
+                credit_id=str(r["credit_id"]),
+                receipt_id=str(r["receipt_id"]),
+                worker_pubkey=str(r["worker_pubkey"]),
+                payout_address=str(r["payout_address"]),
+                model=str(r["model"]),
+                rail=str(r["rail"]),
+                prompt_tokens=int(r["prompt_tokens"]),
+                completion_tokens=int(r["completion_tokens"]),
+                sats_earned=int(r["sats_earned"]),
+                work_credits=int(r["work_credits"]),
+                created_at_ms=created_ms,
+                prev_hash=prev,
+            )
+            if str(r["entry_hash"]) != expected_hash:
+                return False, count, prev
+            expected_sig = hmac.new(self._secret, expected_hash.encode("ascii"), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(str(r["entry_sig"]), expected_sig):
+                return False, count, prev
+            prev = expected_hash
+        return True, count, prev
+
+    def worker_leaderboard(
+        self,
+        *,
+        online_by_pubkey: dict[str, dict[str, Any]] | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Return pubkey-keyed, zero-PII worker earnings & throughput leaderboard."""
+        eff_limit = min(200, max(1, int(limit)))
+        online = online_by_pubkey or {}
+        valid, ledger_entries, head_hash = self.verify_worker_ledger_chain()
+
+        by_pub: dict[str, dict[str, Any]] = {}
+        with self._read_conn() as c:
+            agg_rows = c.execute(
+                """
+                SELECT
+                    worker_pubkey,
+                    COUNT(*) AS jobs_completed,
+                    SUM(prompt_tokens) AS prompt_tokens,
+                    SUM(completion_tokens) AS completion_tokens,
+                    SUM(sats_earned) AS sats_earned,
+                    SUM(work_credits) AS work_credits,
+                    AVG(ttft_ms) AS avg_ttft_ms,
+                    AVG(tps) AS avg_tps,
+                    SUM(hedged) AS hedged_wins,
+                    MAX(created_at) AS last_active_at
+                FROM worker_credits
+                GROUP BY worker_pubkey
+                """
+            ).fetchall()
+            latest_payouts: dict[str, tuple[str, str]] = {}
+            for pr in c.execute(
+                """
+                SELECT worker_pubkey, payout_address, payout_rail
+                FROM worker_credits
+                WHERE payout_address != ''
+                ORDER BY seq ASC
+                """
+            ).fetchall():
+                latest_payouts[str(pr["worker_pubkey"])] = (str(pr["payout_address"]), str(pr["payout_rail"]))
+
+        for r in agg_rows:
+            pub = str(r["worker_pubkey"])
+            p_addr, p_rail = latest_payouts.get(pub, ("", "none"))
+            by_pub[pub] = {
+                "pubkey": pub,
+                "payout_address": p_addr,
+                "payout_rail": p_rail,
+                "online": False,
+                "models": [],
+                "jobs_completed": int(r["jobs_completed"] or 0),
+                "prompt_tokens": int(r["prompt_tokens"] or 0),
+                "completion_tokens": int(r["completion_tokens"] or 0),
+                "sats_earned": int(r["sats_earned"] or 0),
+                "work_credits": int(r["work_credits"] or 0),
+                "avg_ttft_ms": round(float(r["avg_ttft_ms"]), 2) if r["avg_ttft_ms"] is not None else None,
+                "avg_tps": round(float(r["avg_tps"]), 2) if r["avg_tps"] is not None else None,
+                "ewma_ttft_ms": None,
+                "ewma_tps": None,
+                "hedged_wins": int(r["hedged_wins"] or 0),
+                "last_active_at": int(r["last_active_at"] or 0),
+            }
+
+        for pub, live in online.items():
+            rec = by_pub.get(pub)
+            if rec is None:
+                rec = {
+                    "pubkey": pub,
+                    "payout_address": str(live.get("payout_address") or ""),
+                    "payout_rail": str(live.get("payout_rail") or "none"),
+                    "online": True,
+                    "models": list(live.get("models") or []),
+                    "jobs_completed": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "sats_earned": 0,
+                    "work_credits": 0,
+                    "avg_ttft_ms": None,
+                    "avg_tps": None,
+                    "ewma_ttft_ms": live.get("ewma_ttft_ms"),
+                    "ewma_tps": live.get("ewma_tps"),
+                    "hedged_wins": int(live.get("hedged_wins") or 0),
+                    "last_active_at": 0,
+                }
+                by_pub[pub] = rec
+            else:
+                rec["online"] = True
+                rec["models"] = list(live.get("models") or [])
+                rec["ewma_ttft_ms"] = live.get("ewma_ttft_ms")
+                rec["ewma_tps"] = live.get("ewma_tps")
+                if live.get("payout_address"):
+                    rec["payout_address"] = str(live["payout_address"])
+                    rec["payout_rail"] = str(live.get("payout_rail") or rec["payout_rail"])
+
+        ranked = sorted(
+            by_pub.values(),
+            key=lambda x: (
+                -int(x["sats_earned"]),
+                -int(x["work_credits"]),
+                -int(x["completion_tokens"]),
+                -int(x["jobs_completed"]),
+                0 if x["online"] else 1,
+                str(x["pubkey"]),
+            ),
+        )
+        total_sats = sum(int(x["sats_earned"]) for x in ranked)
+        total_comp = sum(int(x["completion_tokens"]) for x in ranked)
+        out_rows = []
+        for idx, item in enumerate(ranked[:eff_limit], start=1):
+            out_rows.append({"rank": idx, **item})
+
+        return {
+            "ok": True,
+            "schema": "aichat-worker-leaderboard/1",
+            "worker_share_bps": self.worker_share_bps,
+            "ledger_entries": ledger_entries,
+            "ledger_head_hash": head_hash,
+            "ledger_valid": valid,
+            "total_workers": len(ranked),
+            "online_workers": sum(1 for x in ranked if x["online"]),
+            "total_sats_earned": total_sats,
+            "total_completion_tokens": total_comp,
+            "leaderboard": out_rows,
+        }
 
 
 def build_402_payload(

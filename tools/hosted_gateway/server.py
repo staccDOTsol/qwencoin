@@ -41,6 +41,7 @@ from .billing import (
     extract_bearer_qwc_key,
     pricing_table_dict,
 )
+from .canary import CanaryConfig
 from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
 from .web_pages import (
     DEFAULT_HYPE_CA,
@@ -52,7 +53,7 @@ from .web_pages import (
     render_run_sh,
     resolve_hype_link,
 )
-from .worker_auth import WorkerBip340Verifier, load_worker_pubkeys
+from .worker_auth import WorkerBip340Verifier, extract_worker_pubkey, load_worker_pubkeys
 from .worker_pool import WorkerPool
 from .ws_proto import WSConnection, WebSocketClosed, accept_websocket_handshake
 
@@ -64,7 +65,7 @@ CORS_ALLOW_HEADERS = (
 CORS_EXPOSE_HEADERS = (
     "WWW-Authenticate, X-Payment-Required, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
     "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Balance-Sats, X-Aichat-Reserved-Sats, "
-    "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash, "
+    "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash, X-Aichat-Hedged, "
     "X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id"
 )
 GATEWAY_HTML_CSP = (
@@ -92,6 +93,11 @@ class HostedGatewayApp:
         worker_pubkeys: set[str] | list[str] | None = None,
         worker_pubkeys_path: Path | None = None,
         allow_unauthenticated_workers: bool | None = None,
+        community_workers_enabled: bool | None = None,
+        community_max_workers: int | None = None,
+        canary_config: CanaryConfig | None = None,
+        hedge_ttft_ms: float | None = None,
+        worker_share_bps: int | None = None,
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
         peers_provider: Callable[[], dict[str, Any]] | None = None,
@@ -111,10 +117,16 @@ class HostedGatewayApp:
             elysium_door=elysium_door,
             delegation_seckey_hex=delegation_seckey_hex,
             delegation_pubkeys=delegation_pubkeys,
+            worker_share_bps=worker_share_bps,
         )
         raw_admin = os.environ.get("AICHAT_ADMIN_TOKEN", "") if admin_token is None else admin_token
         self.admin_token = str(raw_admin or "").strip()
-        self.pool = WorkerPool(http_upstreams=http_upstreams)
+        self.pool = WorkerPool(
+            http_upstreams=http_upstreams,
+            canary_config=canary_config,
+            default_model_id=self.default_model_id,
+            hedge_ttft_ms=hedge_ttft_ms,
+        )
         self.peers_provider = peers_provider
         self.allow_test_settle = allow_test_settle
         raw_wt = os.environ.get("QWEN_WORKER_TOKEN", "") if worker_token is None else worker_token
@@ -129,8 +141,14 @@ class HostedGatewayApp:
             self.allow_unauthenticated_workers = os.environ.get("QWEN_ALLOW_ANON_WORKERS", "0") == "1"
         else:
             self.allow_unauthenticated_workers = bool(allow_unauthenticated_workers)
-        self.community_workers_enabled = os.environ.get("QWEN_COMMUNITY_WORKERS", "0").strip() in ("1", "true", "yes")
-        self.community_max_workers = max(1, int(os.environ.get("QWEN_COMMUNITY_MAX_WORKERS", "16") or "16"))
+        if community_workers_enabled is None:
+            self.community_workers_enabled = os.environ.get("QWEN_COMMUNITY_WORKERS", "0").strip().lower() in ("1", "true", "yes")
+        else:
+            self.community_workers_enabled = bool(community_workers_enabled)
+        if community_max_workers is None:
+            self.community_max_workers = max(1, int(os.environ.get("QWEN_COMMUNITY_MAX_WORKERS", "16") or "16"))
+        else:
+            self.community_max_workers = max(1, int(community_max_workers))
 
     def _resolve_worker_pubkeys(self) -> set[str]:
         if self._explicit_pubkeys is not None:
@@ -555,11 +573,12 @@ class HostedGatewayApp:
     def health_payload(self) -> dict[str, Any]:
         pubkeys = self._resolve_worker_pubkeys()
         self.worker_pubkeys = pubkeys
+        pool_stats = self.pool.stats()
         return {
             "ok": True,
             "service": "qwencoin-hosted-gateway",
             "version": "0.2.0",
-            "pool": self.pool.stats(),
+            "pool": pool_stats,
             "models_count": len(HERO_TIERS),
             "free_max_tokens": FREE_TIER_MAX_TOKENS,
             "spot_sats": self.spot_sats,
@@ -593,14 +612,44 @@ class HostedGatewayApp:
                 "fail_closed": not self.allow_unauthenticated_workers,
                 "bearer_configured": bool(self.worker_token),
                 "bip340_pubkeys_count": len(pubkeys),
+                "leaderboard_url": f"{self.public_base_url}/v1/workers/leaderboard",
+                "worker_share_bps": self.ledger.worker_share_bps,
                 "community_lane": {
                     "enabled": self.community_workers_enabled,
                     "max_workers": self.community_max_workers,
                     "env_flag": "QWEN_COMMUNITY_WORKERS=1",
                     "auth": "bip340_signed_self_enroll",
+                    "canary_auditor": "active",
+                    "telemetry_url": f"{self.public_base_url}/v1/workers/telemetry",
+                    "verified_workers": int(pool_stats.get("verified_community_workers") or 0),
+                    "probation_workers": int(pool_stats.get("probation_workers") or 0),
+                    "quarantined_pubkeys": int(pool_stats.get("quarantined_pubkeys") or 0),
                 },
             },
         }
+
+    def workers_telemetry_payload(self) -> dict[str, Any]:
+        """Transparent, secret/IP-redacted fleet health, canary audit, and quarantine telemetry."""
+        tel = self.pool.telemetry()
+        return {
+            "ok": True,
+            "service": "qwencoin-hosted-gateway",
+            "ts": int(time.time()),
+            "community_lane": {
+                "enabled": self.community_workers_enabled,
+                "max_workers": self.community_max_workers,
+                "env_flag": "QWEN_COMMUNITY_WORKERS=1",
+                "auth": "bip340_signed_self_enroll",
+                "canary_auditor": "active",
+            },
+            **tel,
+        }
+
+    def leaderboard_payload(self, *, limit: int = 50) -> dict[str, Any]:
+        return self.ledger.worker_leaderboard(
+            online_by_pubkey=self.pool.online_workers_by_pubkey(),
+            limit=limit,
+        )
 
     @staticmethod
     def _is_public_peer_endpoint(addr: str) -> bool:
@@ -983,49 +1032,116 @@ class HostedGatewayApp:
                 extra_headers={"Upgrade": "websocket"},
             )
             return True
-        if path == "/v1/workers/connect" and not self.allow_unauthenticated_workers:
-            authed = False
-            auth = str(handler.headers.get("Authorization") or "").strip()
-            if self.worker_token and hmac.compare_digest(auth, f"Bearer {self.worker_token}"):
-                authed = True
-            if not authed:
-                pubkeys = self._resolve_worker_pubkeys()
-                self.worker_pubkeys = pubkeys
-                if pubkeys:
-                    ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
-                    if ok_b:
-                        authed = True
-            if not authed and self.community_workers_enabled:
-                cur_workers = int((self.pool.stats() or {}).get("ws_workers") or 0)
-                if cur_workers < (len(self.worker_pubkeys) + self.community_max_workers):
-                    ok_c, _why_c, _pub_c = self.bip340_verifier.verify_community_bip340(
+        worker_lane = "trusted"
+        worker_pubkey = ""
+        worker_auth_method = "anon"
+        if path == "/v1/workers/connect":
+            if not self.allow_unauthenticated_workers:
+                authed = False
+                auth = str(handler.headers.get("Authorization") or "").strip()
+                if self.worker_token and hmac.compare_digest(auth, f"Bearer {self.worker_token}"):
+                    authed = True
+                    worker_lane = "trusted"
+                    worker_auth_method = "bearer"
+                if not authed:
+                    pubkeys = self._resolve_worker_pubkeys()
+                    self.worker_pubkeys = pubkeys
+                    if pubkeys:
+                        ok_b, _why_b = self.bip340_verifier.verify(handler.headers, path, pubkeys)
+                        if ok_b:
+                            authed = True
+                            worker_lane = "trusted"
+                            worker_auth_method = "bip340_allowlist"
+                            worker_pubkey = extract_worker_pubkey(handler.headers)
+                if not authed and self.community_workers_enabled:
+                    cur_comm = self.pool.community_worker_count()
+                    if cur_comm >= self.community_max_workers:
+                        self._send_json(
+                            handler,
+                            503,
+                            {
+                                "error": "community_lane_full",
+                                "message": "Community worker lane is at capacity",
+                                "max_workers": self.community_max_workers,
+                            },
+                        )
+                        return True
+                    ok_c, why_c, pub_c = self.bip340_verifier.verify_community_bip340(
                         handler.headers,
                         path,
                         client_ip=self._client_ip(handler),
                     )
                     if ok_c:
+                        q_active, retry_after_s, q_reason, perm_ban = self.pool.check_pubkey_quarantine(pub_c)
+                        if q_active:
+                            q_hdrs: dict[str, str] = {}
+                            if not perm_ban and retry_after_s is not None and retry_after_s > 0:
+                                q_hdrs["Retry-After"] = str(max(1, int(retry_after_s)))
+                            self._send_json(
+                                handler,
+                                403,
+                                {
+                                    "error": "worker_pubkey_banned" if perm_ban else "worker_pubkey_quarantined",
+                                    "message": "Community worker pubkey is quarantined due to failed verification",
+                                    "reason": q_reason,
+                                    "permanent_ban": perm_ban,
+                                    "retry_after_s": None if perm_ban else max(1, int(retry_after_s or 0)),
+                                },
+                                extra_headers=q_hdrs,
+                            )
+                            return True
                         authed = True
-            if not authed:
-                self._send_json(
-                    handler,
-                    401,
-                    {
-                        "error": "worker_auth_required",
-                        "message": "Valid Bearer token or allowlisted BIP-340 worker signature required",
-                        "methods": ["bearer", "bip340"],
-                        "community_lane_enabled": self.community_workers_enabled,
-                        "local_bridge_cmd": "curl -fsSL https://aichat.fyi/run.sh | sh -s -- --reuse-local-gguf",
-                    },
-                    extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
-                )
-                return True
+                        worker_lane = "community"
+                        worker_auth_method = "community_bip340"
+                        worker_pubkey = pub_c
+                    elif why_c == "community_worker_rate_limited":
+                        self._send_json(
+                            handler,
+                            429,
+                            {
+                                "error": "community_worker_rate_limited",
+                                "message": "Too many community worker connection attempts",
+                            },
+                            extra_headers={"Retry-After": "60"},
+                        )
+                        return True
+                if not authed:
+                    self._send_json(
+                        handler,
+                        401,
+                        {
+                            "error": "worker_auth_required",
+                            "message": "Valid Bearer token or allowlisted BIP-340 worker signature required",
+                            "methods": ["bearer", "bip340"],
+                            "community_lane_enabled": self.community_workers_enabled,
+                            "local_bridge_cmd": "curl -fsSL https://aichat.fyi/run.sh | sh -s -- --reuse-local-gguf",
+                        },
+                        extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
+                    )
+                    return True
+            else:
+                # Even in local dev/anon mode, verify BIP-340 headers if present so pubkey accounting works
+                if handler.headers.get("X-Worker-Pubkey") and handler.headers.get("X-Worker-Sig"):
+                    ok_c, _why_c, pub_c = self.bip340_verifier.verify_community_bip340(
+                        handler.headers,
+                        path,
+                        client_ip=self._client_ip(handler),
+                    )
+                    if ok_c:
+                        worker_auth_method = "bip340"
+                        worker_pubkey = pub_c
         ws = accept_websocket_handshake(handler)
         if ws is None:
             return True
         if path == "/v1/stream":
             self._handle_ws_client_stream(handler, ws)
         else:
-            self.pool.handle_worker_connection(ws)
+            self.pool.handle_worker_connection(
+                ws,
+                lane=worker_lane,
+                pubkey=worker_pubkey,
+                auth_method=worker_auth_method,
+            )
         return True
 
     def handle_http_get(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
@@ -1037,6 +1153,20 @@ class HostedGatewayApp:
 
         if p in ("/health", "/v1/health"):
             self._send_json(handler, 200, self.health_payload())
+            return True
+
+        if p == "/v1/workers/telemetry":
+            self._send_json(handler, 200, self.workers_telemetry_payload())
+            return True
+
+        if p == "/v1/workers/leaderboard":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query)
+            raw_lim = (qs.get("limit") or ["50"])[0]
+            try:
+                lim = int(raw_lim)
+            except ValueError:
+                lim = 50
+            self._send_json(handler, 200, self.leaderboard_payload(limit=lim))
             return True
 
         if p == "/v1/models":
@@ -1542,6 +1672,7 @@ class HostedGatewayApp:
                             usage_raw = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
                             pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, "".join(streamed_parts))
                             settlement: dict[str, Any] | None = None
+                            eff_sse_cost = cost_sats
                             if reservation_id and not finalized:
                                 settlement = self.ledger.settle_reservation(
                                     reservation_id,
@@ -1552,12 +1683,22 @@ class HostedGatewayApp:
                                 )
                                 finalized = True
                                 if settlement is not None:
+                                    eff_sse_cost = int(settlement["cost_sats"])
                                     self.ledger.update_receipt(
                                         receipt_stub_id,
-                                        cost_sats=int(settlement["cost_sats"]),
+                                        cost_sats=eff_sse_cost,
                                         prompt_tokens=pt,
                                         completion_tokens=ct,
                                     )
+                            self._record_worker_credit_from_done(
+                                receipt_id=receipt_stub_id,
+                                spec=spec,
+                                rail=rail,
+                                cost_sats=eff_sse_cost,
+                                done_ev=ev,
+                                prompt_tokens=pt,
+                                completion_tokens=ct,
+                            )
                             fin: dict[str, Any] = {
                                 "id": cid,
                                 "object": "chat.completion.chunk",
@@ -1605,12 +1746,16 @@ class HostedGatewayApp:
             finish_reason = "stop"
             usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
             done_received = False
+            done_ev: dict[str, Any] = {}
+            eff_worker_id = worker_id
             for ev in ev_iter:
                 et = str(ev.get("type") or "")
                 if et == "delta":
                     streamed_parts.append(str(ev.get("content") or ""))
                 elif et == "done":
                     done_received = True
+                    done_ev = ev
+                    eff_worker_id = str(ev.get("worker_id") or worker_id)
                     finish_reason = str(ev.get("finish_reason") or "stop")
                     if isinstance(ev.get("usage"), dict):
                         usage = ev["usage"]
@@ -1668,9 +1813,22 @@ class HostedGatewayApp:
                 hf_repo=spec.repo_id,
                 rail=rail,
                 cost_sats=eff_cost_sats,
-                worker_id=worker_id,
+                worker_id=eff_worker_id,
                 prompt_tokens=int(usage.get("prompt_tokens") or 0),
                 completion_tokens=int(usage.get("completion_tokens") or 0),
+            )
+            p_tok_c = int(usage.get("prompt_tokens") or 0)
+            c_tok_c = int(usage.get("completion_tokens") or 0)
+            if c_tok_c <= 0 and output_text:
+                c_tok_c = max(len(streamed_parts), len(output_text) // 4, 1)
+            credit = self._record_worker_credit_from_done(
+                receipt_id=receipt["receipt_id"],
+                spec=spec,
+                rail=rail,
+                cost_sats=eff_cost_sats,
+                done_ev=done_ev,
+                prompt_tokens=p_tok_c,
+                completion_tokens=c_tok_c,
             )
             resp_obj = {
                 "id": cid,
@@ -1690,14 +1848,18 @@ class HostedGatewayApp:
                     "huggingface_url": spec.huggingface_url,
                     "local_cmd": spec.local_cmd,
                     "receipt": receipt,
+                    "hedged": bool(done_ev.get("hedged")),
                 },
             }
+            if credit is not None:
+                resp_obj["qwencoin"]["worker_credit"] = credit
             extra_hdrs = {
                 "X-Qwencoin-HF-Repo": spec.repo_id,
                 "X-Qwencoin-Run-Local": spec.local_cmd,
                 "X-Aichat-Rail": rail,
                 "X-Aichat-Cost-Sats": str(eff_cost_sats),
                 "X-Aichat-Receipt-Id": receipt["receipt_id"],
+                "X-Aichat-Hedged": "1" if done_ev.get("hedged") else "0",
             }
             if settlement_ns is not None:
                 extra_hdrs["X-Aichat-Balance-Sats"] = str(settlement_ns["balance_sats"])
@@ -1747,6 +1909,35 @@ class HostedGatewayApp:
                         )
             if ip_slot_acquired:
                 self.pow_gate.release_ip_slot(client_ip)
+
+    def _record_worker_credit_from_done(
+        self,
+        *,
+        receipt_id: str,
+        spec: ModelTierSpec,
+        rail: str,
+        cost_sats: int,
+        done_ev: dict[str, Any],
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> dict[str, Any] | None:
+        worker_pub = str(done_ev.get("worker_pubkey") or "").strip().lower()
+        if not worker_pub:
+            return None
+        return self.ledger.record_worker_credit(
+            receipt_id=receipt_id,
+            worker_pubkey=worker_pub,
+            payout_address=str(done_ev.get("worker_payout_address") or ""),
+            payout_rail=str(done_ev.get("worker_payout_rail") or "none"),
+            model=spec.repo_id,
+            rail=rail,
+            cost_sats=cost_sats,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            ttft_ms=done_ev.get("ttft_ms") if isinstance(done_ev.get("ttft_ms"), (int, float)) else None,
+            tps=done_ev.get("tps") if isinstance(done_ev.get("tps"), (int, float)) else None,
+            hedged=bool(done_ev.get("hedged")),
+        )
 
     def _handle_ws_client_stream(self, handler: BaseHTTPRequestHandler, ws: WSConnection) -> None:
         """Buzz v1.0.11 `wss:` native WebSocket streaming protocol."""
@@ -1892,6 +2083,8 @@ class HostedGatewayApp:
                     ws.send_json(meta_msg)
 
                     usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+                    done_ev_ws: dict[str, Any] = {}
+                    eff_worker_id_ws = worker_id
                     for ev in ev_iter:
                         try:
                             rdy, _, _ = select.select([ws.sock], [], [], 0.0)
@@ -1928,6 +2121,8 @@ class HostedGatewayApp:
                                 streamed_parts.append(piece)
                             ws.send_json({"type": "delta", "content": piece})
                         elif et == "done":
+                            done_ev_ws = ev
+                            eff_worker_id_ws = str(ev.get("worker_id") or worker_id)
                             if isinstance(ev.get("usage"), dict):
                                 usage = ev["usage"]
                             break
@@ -1962,14 +2157,28 @@ class HostedGatewayApp:
                             if settlement_ws is not None:
                                 eff_cost_sats = int(settlement_ws["cost_sats"])
 
+                        p_tok_ws = int(usage.get("prompt_tokens") or 0)
+                        c_tok_ws = int(usage.get("completion_tokens") or 0)
+                        ws_text_out = "".join(streamed_parts)
+                        if c_tok_ws <= 0 and ws_text_out:
+                            c_tok_ws = max(len(streamed_parts), len(ws_text_out) // 4, 1)
                         receipt = self.ledger.record_receipt(
                             model=spec.repo_id,
                             hf_repo=spec.repo_id,
                             rail=rail,
                             cost_sats=eff_cost_sats,
-                            worker_id=worker_id,
-                            prompt_tokens=int(usage.get("prompt_tokens") or 0),
-                            completion_tokens=int(usage.get("completion_tokens") or 0),
+                            worker_id=eff_worker_id_ws,
+                            prompt_tokens=p_tok_ws,
+                            completion_tokens=c_tok_ws,
+                        )
+                        credit_ws = self._record_worker_credit_from_done(
+                            receipt_id=receipt["receipt_id"],
+                            spec=spec,
+                            rail=rail,
+                            cost_sats=eff_cost_sats,
+                            done_ev=done_ev_ws,
+                            prompt_tokens=p_tok_ws,
+                            completion_tokens=c_tok_ws,
                         )
                         done_msg: dict[str, Any] = {
                             "type": "done",
@@ -1978,7 +2187,10 @@ class HostedGatewayApp:
                             "huggingface_url": spec.huggingface_url,
                             "local_cmd": spec.local_cmd,
                             "llama_cmd": spec.llama_cmd,
+                            "hedged": bool(done_ev_ws.get("hedged")),
                         }
+                        if credit_ws is not None:
+                            done_msg["worker_credit"] = credit_ws
                         if settlement_ws is not None:
                             done_msg["usage"] = usage
                             done_msg["cost_sats"] = settlement_ws["cost_sats"]
@@ -2706,6 +2918,11 @@ def create_hosted_gateway(
     worker_token: str | None = None,
     worker_pubkeys: set[str] | list[str] | None = None,
     allow_unauthenticated_workers: bool | None = None,
+    community_workers_enabled: bool | None = None,
+    community_max_workers: int | None = None,
+    canary_config: CanaryConfig | None = None,
+    hedge_ttft_ms: float | None = None,
+    worker_share_bps: int | None = None,
     ln_backend: LightningInvoiceBackend | None = None,
     elysium_door: ElysiumPaidDoor | None = None,
     admin_token: str | None = None,
@@ -2722,6 +2939,11 @@ def create_hosted_gateway(
         worker_token=worker_token,
         worker_pubkeys=worker_pubkeys,
         allow_unauthenticated_workers=allow_unauthenticated_workers,
+        community_workers_enabled=community_workers_enabled,
+        community_max_workers=community_max_workers,
+        canary_config=canary_config,
+        hedge_ttft_ms=hedge_ttft_ms,
+        worker_share_bps=worker_share_bps,
         ln_backend=ln_backend,
         elysium_door=elysium_door,
         admin_token=admin_token,
@@ -2767,6 +2989,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--http-upstream", default=None, help="Optional fallback HTTP OpenAI upstream URL for all models")
     ap.add_argument("--allow-test-settle", action="store_true")
     ap.add_argument("--allow-anon-workers", action="store_true", help="Allow unauthenticated WS workers (local dev/tests only)")
+    ap.add_argument("--community-workers", action="store_true", help="Enable BIP-340 signed community self-enroll worker lane")
+    ap.add_argument("--hedge-ttft-ms", type=float, default=None, help="Hedged backup TTFT timeout in ms (0 disables)")
     args = ap.parse_args(argv)
 
     upstreams = {"*": args.http_upstream} if args.http_upstream else None
@@ -2780,6 +3004,8 @@ def main(argv: list[str] | None = None) -> int:
         http_upstreams=upstreams,
         allow_test_settle=args.allow_test_settle,
         allow_unauthenticated_workers=True if args.allow_anon_workers else None,
+        hedge_ttft_ms=args.hedge_ttft_ms,
+        community_workers_enabled=True if args.community_workers else None,
     )
     print(f"[hosted-gw] listening on http://{args.host}:{srv.server_address[1]} (WS /v1/stream + /v1/workers/connect)", flush=True)
     try:
@@ -2787,6 +3013,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        _app.pool.close()
         srv.shutdown()
         srv.server_close()
     return 0

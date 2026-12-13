@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
@@ -22,6 +22,9 @@ G = (GX, GY)
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _HEX_NONCE = re.compile(r"^[0-9a-f]{1,64}$")
 _HEX128 = re.compile(r"^[0-9a-f]{128}$")
+_EVM_ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
+_BTC_BECH32 = re.compile(r"^(?:bc1|tb1)[ac-hj-np-z02-9]{11,87}$")
+_BTC_BASE58 = re.compile(r"^[13][1-9A-HJ-NP-Za-km-z]{25,34}$")
 
 
 def _sha256(data: bytes) -> bytes:
@@ -106,6 +109,28 @@ def derive_pubkey_hex(seckey_hex: str) -> str:
     return px.hex()
 
 
+def extract_worker_pubkey(headers: Mapping[str, Any]) -> str:
+    """Extract normalized lowercase 64-hex BIP-340 pubkey from request headers, or empty string."""
+    val = headers.get("X-Worker-Pubkey")
+    if val is None:
+        for hk, hv in headers.items():
+            if str(hk).lower() == "x-worker-pubkey":
+                val = hv
+                break
+    pub = str(val or "").strip().lower()
+    return pub if _HEX64.fullmatch(pub) else ""
+
+
+def redact_pubkey(pubkey_hex: str) -> str:
+    """Return a compact redacted pubkey fingerprint (e.g. '1cba8d82...5a871f')."""
+    pk = str(pubkey_hex or "").strip().lower()
+    if not pk:
+        return ""
+    if _HEX64.fullmatch(pk):
+        return f"{pk[:8]}...{pk[-6:]}"
+    return f"{pk[:6]}...{pk[-4:]}" if len(pk) > 12 else pk
+
+
 def schnorr_sign(seckey_bytes: bytes, msg32: bytes) -> bytes:
     """BIP-340 Schnorr signature over a 32-byte digest."""
     d, px = _even_priv(seckey_bytes)
@@ -142,6 +167,94 @@ def schnorr_verify(pub32: bytes, sig64: bytes, msg32: bytes) -> bool:
 
 def worker_auth_digest(path: str, ts: int | str, nonce: str) -> bytes:
     return _sha256(f"qwg-worker-auth-v1:{path}:{ts}:{nonce}".encode("utf-8"))
+
+
+def validate_payout_address(address: str | None) -> tuple[bool, str, str]:
+    """Validate an optional non-PII worker payout address (Elysium 0x, BTC bech32/base58, or 64-hex BIP-340 pubkey).
+
+    Returns `(ok, normalized_address, rail)` where rail is one of
+    `'none'`, `'elysium'`, `'btc_bech32'`, `'btc_legacy'`, `'bip340_pubkey'`, or `'invalid'`.
+    """
+    raw = str(address or "").strip()
+    if not raw:
+        return True, "", "none"
+    if len(raw) > 128 or any(ch.isspace() for ch in raw):
+        return False, "", "invalid"
+    if _EVM_ADDR.fullmatch(raw):
+        return True, raw, "elysium"
+    low = raw.lower()
+    if _BTC_BECH32.fullmatch(low):
+        return True, low, "btc_bech32"
+    if _BTC_BASE58.fullmatch(raw):
+        return True, raw, "btc_legacy"
+    if _HEX64.fullmatch(low):
+        return True, low, "bip340_pubkey"
+    return False, "", "invalid"
+
+
+def worker_hello_digest(worker_id: str, pubkey_hex: str, payout_address: str, ts: int | str) -> bytes:
+    return _sha256(
+        f"qwg-worker-hello-v1:{worker_id}:{pubkey_hex.strip().lower()}:{payout_address.strip()}:{ts}".encode("utf-8")
+    )
+
+
+def sign_worker_hello(
+    seckey_hex: str,
+    *,
+    worker_id: str,
+    payout_address: str = "",
+    ts: int | None = None,
+) -> dict[str, Any]:
+    """Sign worker registration hello metadata (binding worker_id + payout_address to BIP-340 pubkey)."""
+    sec = bytes.fromhex(seckey_hex.strip())
+    _, px = _even_priv(sec)
+    pub_hex = px.hex()
+    ok_p, norm_payout, payout_rail = validate_payout_address(payout_address)
+    if not ok_p:
+        raise ValueError(f"invalid_payout_address:{payout_address}")
+    eff_ts = int(time.time()) if ts is None else int(ts)
+    digest = worker_hello_digest(worker_id, pub_hex, norm_payout, eff_ts)
+    sig = schnorr_sign(sec, digest)
+    return {
+        "pubkey": pub_hex,
+        "payout_address": norm_payout,
+        "payout_rail": payout_rail,
+        "hello_ts": eff_ts,
+        "hello_sig": sig.hex(),
+    }
+
+
+def verify_worker_hello(
+    pubkey_hex: str,
+    *,
+    worker_id: str,
+    payout_address: str,
+    ts: int | str,
+    sig_hex: str,
+    max_skew_s: int = 300,
+    now: float | None = None,
+) -> tuple[bool, str]:
+    """Verify BIP-340 Schnorr signature over worker hello metadata."""
+    pub = str(pubkey_hex or "").strip().lower()
+    sig = str(sig_hex or "").strip().lower()
+    if not _HEX64.fullmatch(pub):
+        return False, "invalid_hello_pubkey"
+    if not _HEX128.fullmatch(sig):
+        return False, "invalid_hello_sig_format"
+    try:
+        ts_val = int(ts)
+    except (TypeError, ValueError):
+        return False, "invalid_hello_ts"
+    cur = time.time() if now is None else float(now)
+    if abs(cur - ts_val) > max_skew_s:
+        return False, "hello_ts_expired"
+    ok_p, norm_payout, _rail = validate_payout_address(payout_address)
+    if not ok_p:
+        return False, "invalid_payout_address"
+    digest = worker_hello_digest(worker_id, pub, norm_payout, ts_val)
+    if not schnorr_verify(bytes.fromhex(pub), bytes.fromhex(sig), digest):
+        return False, "hello_sig_invalid"
+    return True, "ok"
 
 
 def build_bip340_worker_headers(
@@ -265,6 +378,7 @@ class WorkerBip340Verifier:
         client_ip: str = "127.0.0.1",
         max_per_ip_per_min: int = 12,
         now: float | None = None,
+        quarantine_check: Callable[[str], tuple[bool, float | None, str, bool]] | None = None,
     ) -> tuple[bool, str, str]:
         """Verify any valid fresh BIP-340 Schnorr handshake for the opt-in rate-limited community lane."""
         def _hdr(name: str) -> str:
@@ -318,4 +432,9 @@ class WorkerBip340Verifier:
             if cache_key in self._seen and self._seen[cache_key] >= cutoff:
                 return False, "worker_nonce_replayed", pub_hex
             self._seen[cache_key] = cur
+
+        if quarantine_check is not None:
+            q_active, _retry_s, _reason, perm_ban = quarantine_check(pub_hex)
+            if q_active:
+                return False, ("worker_pubkey_banned" if perm_ban else "worker_pubkey_quarantined"), pub_hex
         return True, "community_bip340_ok", pub_hex

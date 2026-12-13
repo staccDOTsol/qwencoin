@@ -8301,6 +8301,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in (
             "/", "/index.html", "/buzz", "/run.sh", "/health", "/rails",
             "/v1/models", "/v1/peers", "/v1/rails", "/v1/pow-challenge", "/v1/health",
+            "/v1/workers/telemetry", "/v1/workers/leaderboard",
             "/v1/l402", "/v1/l402/status", "/v1/credits/balance", "/v1/mcp",
             "/v1/delegations/inspect", "/.well-known/elysium.json", "/.well-known/agent-card.json",
         ) or u.path.startswith("/v1/l402/invoice/"):

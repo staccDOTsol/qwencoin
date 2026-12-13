@@ -1,6 +1,7 @@
 """Minimal kinetic instant chat (/), 1-click Buzz install (/buzz), 12 rails (/rails), and /lab HTML surfaces."""
 from __future__ import annotations
 
+import datetime as _datetime
 import html as _html
 import json
 import os
@@ -278,14 +279,31 @@ def render_home_html(
   }}
 
   .footer-cta {{
-    margin-top:9px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    margin-top:9px; display:flex; align-items:center; gap:7px; flex-wrap:wrap;
     font-size:12px; color:var(--muted);
   }}
+  .stat-pill {{
+    display:inline-flex; align-items:center; gap:4px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; font-weight:600;
+    color:#a5f3fc; background:rgba(34,211,238,0.08); border:1px solid rgba(34,211,238,0.22);
+    border-radius:999px; padding:2px 8px; white-space:nowrap;
+  }}
+  .stat-pill.sats {{ color:#6ee7b7; background:rgba(52,211,153,0.09); border-color:rgba(52,211,153,0.26); }}
   .footer-cta button, .footer-cta a {{
     font:inherit; font-size:11.5px; color:var(--subtle); background:rgba(255,255,255,0.03);
     border:1px solid var(--line); border-radius:999px; padding:3px 10px;
     text-decoration:none; cursor:pointer;
     transition:transform 180ms var(--spring), border-color 140ms ease, color 140ms ease, background 140ms ease;
+  }}
+  .footer-cta button.proof-btn {{
+    color:#05060a; font-weight:650;
+    background:linear-gradient(135deg, #6ee7b7 0%, #67e8f9 100%);
+    border-color:rgba(110,231,183,0.75);
+    box-shadow:0 0 14px rgba(52,211,153,0.25);
+  }}
+  .footer-cta button.proof-btn:hover {{
+    color:#05060a; background:linear-gradient(135deg, #a7f3d0 0%, #a5f3fc 100%);
+    box-shadow:0 0 22px rgba(34,211,238,0.45);
   }}
   .footer-cta button:hover, .footer-cta a:hover {{
     transform:translateY(-1px); border-color:rgba(34,211,238,0.5); color:var(--fg); background:rgba(34,211,238,0.08);
@@ -294,8 +312,133 @@ def render_home_html(
     border-color:rgba(52,211,153,0.65); color:#6ee7b7; background:rgba(52,211,153,0.14);
     transform:scale(1.06);
   }}
+  .recovery-bar {{
+    margin-top:9px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:7px 10px; border-radius:11px;
+    background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.34);
+    font-size:12px; color:#fde68a;
+  }}
+  .recovery-bar button, .recovery-bar a {{
+    font:inherit; font-size:11.5px; border-radius:999px; padding:4px 11px;
+    text-decoration:none; cursor:pointer;
+    transition:transform 180ms var(--spring), border-color 140ms ease, background 140ms ease;
+  }}
+  .recovery-bar button.run-local-cta {{
+    background:linear-gradient(135deg, #ffffff 0%, #fde68a 100%); color:#05060a;
+    border:none; font-weight:700; box-shadow:0 0 16px rgba(245,158,11,0.3);
+  }}
+  .recovery-bar button.run-local-cta:hover {{ transform:translateY(-1px) scale(1.03); }}
+  .recovery-bar button.retry-btn, .recovery-bar a {{
+    color:#f3f4f6; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.18);
+  }}
+  .recovery-bar button.copied {{
+    background:rgba(52,211,153,0.2); color:#6ee7b7; border:1px solid rgba(52,211,153,0.65);
+  }}
 
-  .dock {{ width:100%; flex-shrink:0; display:flex; flex-direction:column; gap:10px; padding-top:4px; }}
+  /* Compact mid-stream verifiable circuit proof pills */
+  .proof-tray {{
+    display:flex; flex-direction:column; gap:6px; margin-bottom:8px;
+  }}
+  .proof-item {{
+    display:flex; flex-direction:column; align-items:flex-start; gap:5px;
+    animation:msgIn 200ms var(--spring) both;
+  }}
+  .proof-pill {{
+    font:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:11.5px; line-height:1.2; padding:4px 10px; border-radius:999px;
+    display:inline-flex; align-items:center; gap:6px; cursor:pointer;
+    border:1px solid rgba(52,211,153,0.42); background:rgba(52,211,153,0.10); color:#a7f3d0;
+    box-shadow:0 0 16px rgba(52,211,153,0.12);
+    transition:transform 180ms var(--spring), border-color 140ms ease, background 140ms ease;
+  }}
+  .proof-pill:hover {{
+    transform:translateY(-1px); border-color:rgba(52,211,153,0.72); background:rgba(52,211,153,0.16);
+  }}
+  .proof-pill.is-failed {{
+    border-color:rgba(245,158,11,0.48); background:rgba(245,158,11,0.10); color:#fde68a;
+    box-shadow:0 0 14px rgba(245,158,11,0.12);
+  }}
+  .proof-pill .proof-hash {{ opacity:0.78; font-size:11px; }}
+  .proof-pill .proof-ms {{ opacity:0.68; font-size:10.5px; }}
+  .proof-detail {{
+    display:none; width:100%; max-width:680px; border-radius:10px;
+    background:rgba(10,12,19,0.94); border:1px solid rgba(255,255,255,0.12);
+    padding:9px 11px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:11.5px; line-height:1.45; color:#d1d5db;
+  }}
+  .proof-detail.open {{ display:flex; flex-direction:column; gap:6px; }}
+  .proof-detail-head {{
+    display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:11px;
+  }}
+  .proof-detail pre {{
+    margin:0; white-space:pre-wrap; word-break:break-all; color:#e5e7eb; max-height:180px; overflow-y:auto;
+  }}
+  .proof-copy {{
+    font:inherit; font-size:10.5px; color:var(--subtle); background:rgba(255,255,255,0.04);
+    border:1px solid var(--line); border-radius:6px; padding:2px 7px; cursor:pointer;
+  }}
+  .proof-copy:hover {{ color:#ffffff; border-color:rgba(34,211,238,0.5); }}
+  .proof-copy.copied {{ color:#6ee7b7; border-color:rgba(52,211,153,0.65); }}
+
+  .dock {{ width:100%; flex-shrink:0; display:flex; flex-direction:column; gap:8px; padding-top:4px; }}
+
+  /* Compact live fleet capacity heatbar (shows exact live workers per model so 0-worker tiers never trap users) */
+  .fleet-bar {{
+    width:100%; display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap;
+  }}
+  .fleet-pill {{
+    font:inherit; font-size:11.5px; color:var(--subtle);
+    background:rgba(15,18,28,0.8); border:1px solid var(--line); border-radius:999px;
+    padding:4px 10px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
+    transition:transform 180ms var(--spring), border-color 140ms ease, background 140ms ease, color 140ms ease;
+  }}
+  .fleet-pill:hover {{ transform:translateY(-1px); border-color:rgba(34,211,238,0.45); color:var(--fg); }}
+  .fleet-pill.is-active {{
+    border-color:rgba(52,211,153,0.62); color:#ffffff; background:rgba(52,211,153,0.11);
+    box-shadow:0 0 16px rgba(52,211,153,0.16);
+  }}
+  .fleet-pill.is-dead {{ opacity:0.52; border-style:dashed; }}
+  .fleet-pill.is-dead:hover {{ opacity:0.86; border-color:rgba(245,158,11,0.5); }}
+  .fleet-cnt {{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:10.5px; font-weight:700;
+    padding:1px 6px; border-radius:999px;
+  }}
+  .fleet-cnt.live {{ color:#6ee7b7; background:rgba(52,211,153,0.16); }}
+  .fleet-cnt.zero {{ color:#9ca3af; background:rgba(255,255,255,0.06); }}
+  .fleet-heat {{
+    width:24px; height:4px; border-radius:999px; background:rgba(255,255,255,0.08); overflow:hidden; display:inline-block;
+  }}
+  .fleet-fill {{
+    display:block; height:100%; border-radius:999px;
+    background:linear-gradient(90deg, #34d399, #22d3ee); transition:width 260ms ease;
+  }}
+  .offline-note {{
+    display:none; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;
+    font-size:11.5px; color:#fde68a; background:rgba(245,158,11,0.08);
+    border:1px solid rgba(245,158,11,0.28); border-radius:10px; padding:5px 10px;
+  }}
+  .offline-note.open {{ display:flex; }}
+  .offline-note button {{
+    font:inherit; font-size:11px; font-weight:650; color:#05060a;
+    background:#fde68a; border:none; border-radius:999px; padding:2px 9px; cursor:pointer;
+  }}
+
+  /* Live Armed / 0ms ready PoW pre-solver pill */
+  .pow-pill {{
+    height:24px; padding:0 9px; border-radius:999px;
+    border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.03);
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; font-weight:600;
+    color:var(--muted); display:inline-flex; align-items:center; gap:6px; white-space:nowrap;
+    transition:border-color 180ms ease, color 180ms ease, background 180ms ease;
+  }}
+  .pow-dot {{ width:7px; height:7px; border-radius:999px; background:var(--amber); flex-shrink:0; }}
+  .pow-pill.is-arming .pow-dot {{ background:var(--amber); box-shadow:0 0 9px rgba(245,158,11,0.9); animation:orbFast 0.7s ease-in-out infinite; }}
+  .pow-pill.is-armed {{ color:#6ee7b7; border-color:rgba(52,211,153,0.42); background:rgba(52,211,153,0.09); }}
+  .pow-pill.is-armed .pow-dot {{ background:#34d399; box-shadow:0 0 10px rgba(52,211,153,0.95); }}
+  .pow-pill.is-stream {{ color:#67e8f9; border-color:rgba(34,211,238,0.45); background:rgba(34,211,238,0.09); }}
+  .pow-pill.is-stream .pow-dot {{ background:#22d3ee; box-shadow:0 0 10px rgba(34,211,238,0.95); animation:orbFast 0.75s ease-in-out infinite; }}
+  .pow-pill.is-retry {{ color:#fde68a; border-color:rgba(245,158,11,0.48); background:rgba(245,158,11,0.11); }}
+  .pow-pill.is-retry .pow-dot {{ background:#f59e0b; box-shadow:0 0 10px rgba(245,158,11,0.95); animation:orbFast 0.55s ease-in-out infinite; }}
 
   /* 3 tiny magnetic 2-word zero-reading starter spark chips */
   .sparks {{
@@ -442,6 +585,8 @@ def render_home_html(
       <button type="button" class="spark-chip" data-prompt="Audit a Bitcoin BIP-340 Schnorr signature verifier for subtle edge cases in 5 bullets."><span class="spark-dot" style="background:#a78bfa;box-shadow:0 0 8px #a78bfa;"></span>Audit logic</button>
       <button type="button" class="spark-chip" data-prompt="Explain zero-knowledge SNARKs in 3 crisp sentences."><span class="spark-dot" style="background:#34d399;box-shadow:0 0 8px #34d399;"></span>Explain fast</button>
     </div>
+    <div class="fleet-bar" id="fleetBar" aria-label="Live fleet capacity"></div>
+    <div class="offline-note" id="offlineNote"></div>
     <div class="composer-aura" id="composerAura">
       <div class="composer-box">
         <textarea id="prompt" rows="1" placeholder="Message aichat.fyi" autofocus></textarea>
@@ -451,6 +596,7 @@ def render_home_html(
             <div class="model-pop" id="modelPop">
               <select id="model" aria-label="Model"></select>
             </div>
+            <span class="pow-pill is-arming" id="powPill" data-role="powBadge" title="Background PoW pre-solver"><span class="pow-dot"></span><span id="powText">Arming...</span></span>
             <span id="status"></span>
           </div>
           <button type="button" id="send" aria-label="Send">&#8593;</button>
@@ -656,23 +802,139 @@ const fx = (() => {{
   }};
 }})();
 
-const preferredModel =
-  (MODELS.slice().reverse().find(m => Number(m.live_workers || 0) > 0) ||
-   MODELS.find(m => m.id === "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF") ||
-   MODELS[0] || {{ id: "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF" }}).id;
-
-for (const m of MODELS) {{
-  const opt = document.createElement("option");
-  opt.value = m.id;
-  opt.textContent = m.id;
-  if (m.id === preferredModel) opt.selected = true;
-  sel.appendChild(opt);
-}}
+let liveModels = Array.isArray(MODELS) ? MODELS.slice() : [];
+const fleetBarEl = document.getElementById("fleetBar");
+const offlineNoteEl = document.getElementById("offlineNote");
+const powPillEl = document.getElementById("powPill");
+const powTextEl = document.getElementById("powText");
+const powBadgeEl = document.getElementById("powBadge") || powPillEl;
+let activeBusy = false;
 
 function shortName(id) {{
   const tail = String(id || "").split("/").pop() || "Auto";
-  return tail.replace(/-GGUF$/i, "").replace(/-Qwencoin$/i, "").slice(0, 20);
+  return tail.replace(/-GGUF$/i, "").replace(/-Qwencoin$/i, "").slice(0, 18);
 }}
+
+function pickBestLiveModel(models) {{
+  const live = models.filter(m => Number(m.live_workers || 0) > 0);
+  if (live.length) return live[0].id;
+  const fallback = models.find(m => m.id === "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF") || models[0];
+  return (fallback && fallback.id) || "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF";
+}}
+
+let preferredModel = pickBestLiveModel(liveModels);
+
+function getModelSpec(modelId) {{
+  return liveModels.find(m => m.id === modelId) || liveModels[0] || {{
+    id: modelId || preferredModel,
+    local_cmd: "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run",
+    huggingface_url: "https://huggingface.co/staccs",
+    live_workers: 0,
+  }};
+}}
+
+function showOfflineDisclosure(spec) {{
+  if (!offlineNoteEl) return;
+  while (offlineNoteEl.firstChild) offlineNoteEl.removeChild(offlineNoteEl.firstChild);
+  const txt = document.createElement("span");
+  txt.textContent = `${{shortName(spec.id)}} has 0 live workers right now. Run locally ($0):`;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = "Copy Run Local";
+  btn.onclick = () => {{
+    if (navigator.clipboard) navigator.clipboard.writeText(spec.local_cmd || "").catch(() => {{}});
+    flashCopied(btn, "Copy Run Local");
+  }};
+  offlineNoteEl.appendChild(txt);
+  offlineNoteEl.appendChild(btn);
+  offlineNoteEl.classList.add("open");
+}}
+
+function hideOfflineDisclosure() {{
+  if (offlineNoteEl) offlineNoteEl.classList.remove("open");
+}}
+
+function renderFleetControls(keepSelection) {{
+  const prev = keepSelection ? sel.value : preferredModel;
+  preferredModel = pickBestLiveModel(liveModels);
+  let targetId = prev;
+  const prevSpec = liveModels.find(m => m.id === prev);
+  if (!prevSpec || (Number(prevSpec.live_workers || 0) === 0 && liveModels.some(m => Number(m.live_workers || 0) > 0))) {{
+    targetId = preferredModel;
+  }}
+
+  while (sel.firstChild) sel.removeChild(sel.firstChild);
+  for (const m of liveModels) {{
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    const lw = Number(m.live_workers || 0);
+    opt.textContent = `${{m.id}} (${{lw}} live)`;
+    if (m.id === targetId) opt.selected = true;
+    sel.appendChild(opt);
+  }}
+  toggleBtn.textContent = `${{shortName(sel.value)}} \\u25be`;
+
+  if (!fleetBarEl) return;
+  while (fleetBarEl.firstChild) fleetBarEl.removeChild(fleetBarEl.firstChild);
+  const maxW = Math.max(1, ...liveModels.map(m => Number(m.live_workers || 0)));
+  for (const m of liveModels) {{
+    const lw = Number(m.live_workers || 0);
+    const pill = document.createElement("button");
+    pill.type = "button";
+    pill.className = "fleet-pill" + (m.id === sel.value ? " is-active" : "") + (lw === 0 ? " is-dead" : "");
+    pill.title = lw > 0 ? `${{m.id}}: ${{lw}} live worker(s)` : `${{m.id}}: 0 workers online (click for Run Local command)`;
+
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = shortName(m.id);
+
+    const cntSpan = document.createElement("span");
+    cntSpan.className = "fleet-cnt " + (lw > 0 ? "live" : "zero");
+    cntSpan.textContent = lw > 0 ? `${{lw}} live` : "0";
+
+    const heat = document.createElement("span");
+    heat.className = "fleet-heat";
+    const fill = document.createElement("span");
+    fill.className = "fleet-fill";
+    fill.style.width = lw > 0 ? `${{Math.max(22, Math.round((lw / maxW) * 100))}}%` : "0%";
+    heat.appendChild(fill);
+
+    pill.appendChild(nameSpan);
+    pill.appendChild(cntSpan);
+    pill.appendChild(heat);
+    pill.onclick = () => {{
+      if (lw === 0) {{
+        showOfflineDisclosure(m);
+        return;
+      }}
+      hideOfflineDisclosure();
+      sel.value = m.id;
+      toggleBtn.textContent = `${{shortName(m.id)}} \\u25be`;
+      renderFleetControls(true);
+    }};
+    fleetBarEl.appendChild(pill);
+  }}
+}}
+
+renderFleetControls(false);
+
+async function refreshFleetCapacity() {{
+  try {{
+    const resp = await fetch("/v1/models", {{ cache: "no-store" }});
+    if (!resp.ok) return;
+    const payload = await resp.json();
+    if (payload && Array.isArray(payload.data) && payload.data.length) {{
+      const prevSel = sel.value;
+      liveModels = payload.data;
+      if (!activeBusy) {{
+        renderFleetControls(true);
+        if (sel.value !== prevSel && statusEl && !statusEl.textContent) {{
+          statusEl.textContent = `Switched to ${{shortName(sel.value)}} (live)`;
+        }}
+      }}
+    }}
+  }} catch (_e) {{}}
+}}
+setInterval(refreshFleetCapacity, 15000);
 
 toggleBtn.onclick = (e) => {{
   e.stopPropagation();
@@ -681,9 +943,16 @@ toggleBtn.onclick = (e) => {{
   toggleBtn.setAttribute("aria-expanded", String(next));
 }};
 sel.onchange = () => {{
+  const sp = getModelSpec(sel.value);
+  if (Number(sp.live_workers || 0) === 0 && liveModels.some(m => Number(m.live_workers || 0) > 0)) {{
+    showOfflineDisclosure(sp);
+  }} else {{
+    hideOfflineDisclosure();
+  }}
   toggleBtn.textContent = `${{shortName(sel.value)}} \\u25be`;
   pop.classList.remove("open");
   toggleBtn.setAttribute("aria-expanded", "false");
+  renderFleetControls(true);
 }};
 document.addEventListener("click", (e) => {{
   if (!pop.contains(e.target) && e.target !== toggleBtn) {{
@@ -743,13 +1012,374 @@ function leadingZeroBitsHex(hex) {{
   }}
   return bits;
 }}
-async function solvePow(ch, bits) {{
+function yieldIdleSlice() {{
+  return new Promise((resolve) => {{
+    if (typeof requestIdleCallback === "function") {{
+      requestIdleCallback(() => resolve(), {{ timeout: 32 }});
+    }} else {{
+      setTimeout(resolve, 0);
+    }}
+  }});
+}}
+async function solvePowIdle(ch, bits) {{
   for (let n = 0; n < 500000; n++) {{
     const h = await sha256Hex(`${{ch}}:${{n}}`);
-    if (leadingZeroBitsHex(h) >= bits) return {{ challenge: ch, nonce: String(n), digest: h }};
+    if (leadingZeroBitsHex(h) >= bits) return {{ challenge: ch, nonce: String(n), digest: h, bits }};
+    if ((n & 127) === 127) await yieldIdleSlice();
   }}
   throw new Error("PoW budget exceeded");
 }}
+let powWorker = null;
+function ensurePowWorker() {{
+  if (powWorker) return powWorker;
+  if (typeof Worker !== "function" || typeof Blob !== "function" || typeof URL === "undefined") return null;
+  try {{
+    const src = [
+      "async function sha256Hex(s){{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}}",
+      "function lz(h){{let b=0;for(const c of h){{const v=parseInt(c,16);if(v===0)b+=4;else{{b+=4-v.toString(2).length;break;}}}}return b;}}",
+      "self.onmessage=async(e)=>{{const{{id,ch,bits}}=e.data;try{{for(let n=0;n<500000;n++){{const h=await sha256Hex(ch+':'+n);if(lz(h)>=bits){{self.postMessage({{id,ok:true,pow:{{challenge:ch,nonce:String(n),digest:h,bits}}}});return;}}}}self.postMessage({{id,ok:false,err:'PoW budget exceeded'}});}}catch(err){{self.postMessage({{id,ok:false,err:String(err)}});}}}};",
+    ].join("\\n");
+    const blob = new Blob([src], {{ type: "application/javascript" }});
+    const url = URL.createObjectURL(blob);
+    powWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+    return powWorker;
+  }} catch (_e) {{
+    return null;
+  }}
+}}
+function solvePow(ch, bits) {{
+  const w = ensurePowWorker();
+  if (!w) return solvePowIdle(ch, bits);
+  return new Promise((resolve, reject) => {{
+    const id = Math.random().toString(36).slice(2);
+    const onMsg = (ev) => {{
+      if (!ev.data || ev.data.id !== id) return;
+      w.removeEventListener("message", onMsg);
+      w.removeEventListener("error", onErr);
+      if (ev.data.ok) resolve(ev.data.pow);
+      else solvePowIdle(ch, bits).then(resolve, reject);
+    }};
+    const onErr = () => {{
+      w.removeEventListener("message", onMsg);
+      w.removeEventListener("error", onErr);
+      powWorker = null;
+      solvePowIdle(ch, bits).then(resolve, reject);
+    }};
+    w.addEventListener("message", onMsg);
+    w.addEventListener("error", onErr);
+    w.postMessage({{ id, ch, bits }});
+  }});
+}}
+
+const powState = {{
+  stamp: null,
+  expiresAt: 0,
+  bits: 0,
+  inflight: null,
+  refreshTimer: null,
+}};
+
+function setPowHud(mode, text, title) {{
+  if (!powPillEl || !powTextEl) return;
+  powPillEl.className = "pow-pill is-" + mode;
+  powTextEl.textContent = text;
+  if (title) powPillEl.title = title;
+}}
+
+function hasFreshPreSolvedPow() {{
+  return Boolean(powState.stamp && (powState.expiresAt - 6) > (Date.now() / 1000));
+}}
+
+function armPowInBackground() {{
+  if (hasFreshPreSolvedPow()) {{
+    if (!activeBusy) setPowHud("armed", "Armed \\u00b7 0ms ready", `Pre-solved ${{powState.bits}}-bit PoW ready`);
+    return Promise.resolve(powState.stamp);
+  }}
+  if (powState.inflight) return powState.inflight;
+  if (!activeBusy) setPowHud("arming", "Arming...", "Pre-solving PoW in background");
+  const p = (async () => {{
+    try {{
+      const chResp = await (await fetch("/v1/pow-challenge", {{ cache: "no-store" }})).json();
+      const solved = await solvePow(chResp.challenge, chResp.bits);
+      powState.stamp = solved;
+      powState.expiresAt = Number(chResp.expires_at || (Math.floor(Date.now() / 1000) + 240));
+      powState.bits = Number(chResp.bits || 12);
+      if (!activeBusy) setPowHud("armed", "Armed \\u00b7 0ms ready", `Pre-solved ${{powState.bits}}-bit PoW ready (0ms send)`);
+      if (powState.refreshTimer) clearTimeout(powState.refreshTimer);
+      const msUntilRefresh = Math.max(15000, (powState.expiresAt - (Date.now() / 1000) - 25) * 1000);
+      powState.refreshTimer = setTimeout(() => {{
+        powState.stamp = null;
+        armPowInBackground();
+      }}, msUntilRefresh);
+      return solved;
+    }} catch (_e) {{
+      if (!activeBusy) setPowHud("arming", "Standby", "Will solve PoW on send");
+      return null;
+    }} finally {{
+      powState.inflight = null;
+    }}
+  }})();
+  powState.inflight = p;
+  return p;
+}}
+
+async function consumeReadyPow() {{
+  if (hasFreshPreSolvedPow()) {{
+    const s = powState.stamp;
+    powState.stamp = null;
+    powState.expiresAt = 0;
+    setTimeout(() => armPowInBackground(), 80);
+    return {{ pow: s, prewarmed: true }};
+  }}
+  const waited = await armPowInBackground();
+  if (waited && powState.stamp === waited) {{
+    powState.stamp = null;
+    powState.expiresAt = 0;
+    setTimeout(() => armPowInBackground(), 80);
+    return {{ pow: waited, prewarmed: false }};
+  }}
+  const chResp = await (await fetch("/v1/pow-challenge", {{ cache: "no-store" }})).json();
+  const solved = await solvePow(chResp.challenge, chResp.bits);
+  setTimeout(() => armPowInBackground(), 80);
+  return {{ pow: solved, prewarmed: false }};
+}}
+
+armPowInBackground();
+const SHA256_K = [
+  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+];
+function sha256SyncBytes(bytes) {{
+  const l = bytes.length;
+  const bitLenHi = Math.floor((l * 8) / 4294967296);
+  const bitLenLo = (l * 8) >>> 0;
+  const padLen = ((l + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes, 0);
+  buf[l] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(padLen - 8, bitLenHi, false);
+  dv.setUint32(padLen - 4, bitLenLo, false);
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Int32Array(64);
+  for (let off = 0; off < padLen; off += 64) {{
+    for (let i = 0; i < 16; i++) w[i] = dv.getInt32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {{
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }}
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {{
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ ((~e) & g);
+      const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0;
+      d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }}
+    h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
+    h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
+  }}
+  const out = new Uint8Array(32);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, h0 >>> 0, false); odv.setUint32(4, h1 >>> 0, false);
+  odv.setUint32(8, h2 >>> 0, false); odv.setUint32(12, h3 >>> 0, false);
+  odv.setUint32(16, h4 >>> 0, false); odv.setUint32(20, h5 >>> 0, false);
+  odv.setUint32(24, h6 >>> 0, false); odv.setUint32(28, h7 >>> 0, false);
+  return out;
+}}
+function bytesToHex(u8) {{
+  let s = "";
+  for (let i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0");
+  return s;
+}}
+function leadingZeroBitsBytes(u8) {{
+  let bits = 0;
+  for (let i = 0; i < u8.length; i++) {{
+    const b = u8[i];
+    if (b === 0) {{ bits += 8; }}
+    else {{ bits += Math.clz32(b) - 24; break; }}
+  }}
+  return bits;
+}}
+function sha256HexSync(str) {{
+  return bytesToHex(sha256SyncBytes(new TextEncoder().encode(String(str || ""))));
+}}
+
+const POW_WORKER_SRC = [
+  "const SHA256_K = " + JSON.stringify(SHA256_K) + ";",
+  sha256SyncBytes.toString(),
+  bytesToHex.toString(),
+  leadingZeroBitsBytes.toString(),
+  "const enc = new TextEncoder();",
+  "self.onmessage = function(ev) {{",
+  "  const d = ev.data || {{}};",
+  "  const ch = String(d.challenge || '');",
+  "  const bits = Number(d.bits || 12);",
+  "  const maxIters = Number(d.maxIters || 2000000);",
+  "  const prefix = ch + ':';",
+  "  for (let n = 0; n < maxIters; n++) {{",
+  "    const dig = sha256SyncBytes(enc.encode(prefix + n));",
+  "    if (leadingZeroBitsBytes(dig) >= bits) {{",
+  "      self.postMessage({{ id: d.id, ok: true, challenge: ch, nonce: String(n), digest: bytesToHex(dig), bits }});",
+  "      return;",
+  "    }}",
+  "  }}",
+  "  self.postMessage({{ id: d.id, ok: false, error: 'PoW budget exceeded' }});",
+  "}};",
+].join("\\n");
+
+let powCache = null;
+let powInFlight = null;
+let powSyncWorker = null;
+let powSyncWorkerDisabled = false;
+let powSeq = 0;
+const powPending = new Map();
+
+function getPowWorker() {{
+  if (powSyncWorkerDisabled || typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined") {{
+    return null;
+  }}
+  if (powSyncWorker) return powSyncWorker;
+  try {{
+    const blob = new Blob([POW_WORKER_SRC], {{ type: "application/javascript" }});
+    const url = URL.createObjectURL(blob);
+    const w = new Worker(url);
+    URL.revokeObjectURL(url);
+    w.onmessage = (ev) => {{
+      const msg = ev.data || {{}};
+      const p = powPending.get(msg.id);
+      if (!p) return;
+      powPending.delete(msg.id);
+      if (msg.ok) p.resolve({{ challenge: msg.challenge, nonce: msg.nonce, digest: msg.digest, bits: msg.bits, via: "worker" }});
+      else p.reject(new Error(msg.error || "worker_pow_failed"));
+    }};
+    w.onerror = () => {{
+      powSyncWorkerDisabled = true;
+      powSyncWorker = null;
+      for (const [k, p] of powPending.entries()) {{
+        powPending.delete(k);
+        p.reject(new Error("worker_error"));
+      }}
+    }};
+    powSyncWorker = w;
+    return w;
+  }} catch (_e) {{
+    powSyncWorkerDisabled = true;
+    return null;
+  }}
+}}
+
+async function solvePowMainThread(ch, bits) {{
+  const enc = new TextEncoder();
+  const prefix = `${{ch}}:`;
+  const slice = 2048;
+  for (let n = 0; n < 2000000; ) {{
+    const end = Math.min(2000000, n + slice);
+    for (; n < end; n++) {{
+      const dig = sha256SyncBytes(enc.encode(prefix + n));
+      if (leadingZeroBitsBytes(dig) >= bits) {{
+        return {{ challenge: ch, nonce: String(n), digest: bytesToHex(dig), bits, via: "main-thread" }};
+      }}
+    }}
+    await new Promise(r => setTimeout(r, 0));
+  }}
+  throw new Error("PoW budget exceeded");
+}}
+
+async function solvePowSyncWorker(ch, bits) {{
+  const w = getPowWorker();
+  if (w) {{
+    try {{
+      const id = ++powSeq;
+      return await new Promise((resolve, reject) => {{
+        powPending.set(id, {{ resolve, reject }});
+        w.postMessage({{ id, challenge: ch, bits, maxIters: 2000000 }});
+      }});
+    }} catch (_e) {{
+      // Graceful fallback to chunked main-thread solver
+    }}
+  }}
+  return solvePowMainThread(ch, bits);
+}}
+
+function isPowFresh(stamp) {{
+  if (!stamp || !stamp.challenge || stamp.nonce === undefined) return false;
+  const expMs = Number(stamp.expires_at || 0) * 1000;
+  return !expMs || (expMs - Date.now()) > 15000;
+}}
+
+function setPowBadge(cls, text, title) {{
+  if (!powBadgeEl) return;
+  powBadgeEl.className = "pow-pill " + cls;
+  powBadgeEl.textContent = text;
+  if (title) powBadgeEl.title = title;
+}}
+
+async function warmPow(force) {{
+  if (!force && isPowFresh(powCache)) return powCache;
+  if (powInFlight) return powInFlight;
+  setPowBadge("warming", "PoW...", "Pre-warming micro-PoW in background Web Worker");
+  powInFlight = (async () => {{
+    try {{
+      const resp = await fetch("/v1/pow-challenge", {{ cache: "no-store" }});
+      if (!resp.ok) throw new Error("pow_challenge_http_" + resp.status);
+      const chResp = await resp.json();
+      const t0 = performance.now();
+      const solved = await solvePowSyncWorker(chResp.challenge, Number(chResp.bits || 12));
+      const solvedMs = Math.max(1, Math.round(performance.now() - t0));
+      const stamp = {{
+        challenge: solved.challenge,
+        nonce: solved.nonce,
+        digest: solved.digest,
+        bits: Number(chResp.bits || 12),
+        expires_at: Number(chResp.expires_at || 0),
+        solved_ms: solvedMs,
+        via: solved.via || "worker",
+      }};
+      powCache = stamp;
+      setPowBadge(
+        "ready",
+        `0ms PoW`,
+        `${{stamp.bits}}-bit stamp pre-warmed in ${{solvedMs}}ms (${{stamp.via}}) - ready for instant send`
+      );
+      return stamp;
+    }} catch (_err) {{
+      setPowBadge("warming", "PoW standby", "Will solve PoW on send");
+      return null;
+    }} finally {{
+      powInFlight = null;
+    }}
+  }})();
+  return powInFlight;
+}}
+
+async function acquirePowStamp() {{
+  if (isPowFresh(powCache)) {{
+    const hit = powCache;
+    powCache = null;
+    setTimeout(() => {{ warmPow(true); }}, 0);
+    return {{ stamp: hit, waitMs: 0, prewarmed: true }};
+  }}
+  const t0 = performance.now();
+  const hit = await warmPow(true);
+  if (!hit) throw new Error("PoW challenge unavailable");
+  powCache = null;
+  setTimeout(() => {{ warmPow(true); }}, 0);
+  return {{ stamp: hit, waitMs: Math.max(0, Math.round(performance.now() - t0)), prewarmed: false }};
+}}
+
 function isSafeHref(rawUrl) {{
   const u = String(rawUrl || "").trim();
   if (!u || /[\\u0000-\\u001f\\s]/.test(u)) return "";
@@ -968,7 +1598,93 @@ function addMsg(role, text) {{
   div.appendChild(body);
   logEl.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
-  return {{ div, body }};
+  return {{ div, body, proofTray: null }};
+}}
+
+function appendToolProofPill(msgObj, proof) {{
+  if (!msgObj || !msgObj.div || !proof) return null;
+  if (!msgObj.proofTray) {{
+    const tray = document.createElement("div");
+    tray.className = "proof-tray";
+    msgObj.div.insertBefore(tray, msgObj.body);
+    msgObj.proofTray = tray;
+  }}
+  const ok = Boolean(proof.verified);
+  const rail = String(proof.rail || "circuit");
+  const ms = Number(proof.elapsed_ms || 0);
+  const msText = Number.isFinite(ms) ? `${{ms.toFixed(ms < 10 ? 1 : 0)}}ms` : "";
+  const fullHash = String(proof.proof_hash || "");
+  const shortHash = fullHash ? fullHash.slice(0, 10) : "";
+
+  const item = document.createElement("div");
+  item.className = "proof-item";
+
+  const pill = document.createElement("button");
+  pill.type = "button";
+  pill.className = "proof-pill " + (ok ? "is-verified" : "is-failed");
+  pill.setAttribute("aria-expanded", "false");
+
+  const mark = document.createElement("span");
+  mark.textContent = ok ? "\\u2713" : "\\u2717";
+  const railSpan = document.createElement("span");
+  railSpan.textContent = rail;
+  pill.appendChild(mark);
+  pill.appendChild(railSpan);
+  if (msText) {{
+    const msSpan = document.createElement("span");
+    msSpan.className = "proof-ms";
+    msSpan.textContent = msText;
+    pill.appendChild(msSpan);
+  }}
+  if (shortHash) {{
+    const hashSpan = document.createElement("span");
+    hashSpan.className = "proof-hash";
+    hashSpan.textContent = shortHash;
+    pill.appendChild(hashSpan);
+  }}
+
+  const detail = document.createElement("div");
+  detail.className = "proof-detail";
+  const head = document.createElement("div");
+  head.className = "proof-detail-head";
+  const headLbl = document.createElement("span");
+  headLbl.textContent = (ok ? "verified proof" : "unverified proof") + (fullHash ? ` \\u00b7 ${{fullHash.slice(0, 16)}}...` : "");
+  const cpBtn = document.createElement("button");
+  cpBtn.type = "button";
+  cpBtn.className = "proof-copy";
+  cpBtn.textContent = "Copy hash";
+  cpBtn.onclick = (e) => {{
+    e.stopPropagation();
+    if (navigator.clipboard && fullHash) navigator.clipboard.writeText(fullHash).catch(() => {{}});
+    flashCopied(cpBtn, "Copy hash");
+  }};
+  head.appendChild(headLbl);
+  head.appendChild(cpBtn);
+  const pre = document.createElement("pre");
+  const detailObj = {{
+    rail,
+    verified: ok,
+    elapsed_ms: ms,
+    proof_hash: fullHash,
+    input: proof.input,
+    output: proof.output,
+  }};
+  if (proof.error) detailObj.error = proof.error;
+  pre.textContent = JSON.stringify(detailObj, null, 2);
+  detail.appendChild(head);
+  detail.appendChild(pre);
+
+  pill.onclick = () => {{
+    const next = !detail.classList.contains("open");
+    detail.classList.toggle("open", next);
+    pill.setAttribute("aria-expanded", String(next));
+  }};
+
+  item.appendChild(pill);
+  item.appendChild(detail);
+  msgObj.proofTray.appendChild(item);
+  chat.scrollTop = chat.scrollHeight;
+  return item;
 }}
 
 function setActiveVisual(state) {{
@@ -978,9 +1694,325 @@ function setActiveVisual(state) {{
   fx.setMode(state);
 }}
 
+function appendRecoveryBar(aMsg, info) {{
+  const old = aMsg.div.querySelector(".recovery-bar");
+  if (old) old.remove();
+  const bar = document.createElement("div");
+  bar.className = "recovery-bar";
+
+  const msgSpan = document.createElement("span");
+  msgSpan.textContent = info.label || "Worker dropped mid-stream";
+  bar.appendChild(msgSpan);
+
+  const localCmd = info.localCmd || getModelSpec(info.model).local_cmd || "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run";
+  const localBtn = document.createElement("button");
+  localBtn.type = "button";
+  localBtn.className = "run-local-cta";
+  localBtn.textContent = "Run Local ($0)";
+  localBtn.title = localCmd;
+  localBtn.onclick = () => {{
+    if (navigator.clipboard) navigator.clipboard.writeText(localCmd).catch(() => {{}});
+    flashCopied(localBtn, "Run Local ($0)");
+  }};
+  bar.appendChild(localBtn);
+
+  if (typeof info.onRetry === "function") {{
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "retry-btn";
+    retryBtn.textContent = "Retry";
+    retryBtn.onclick = () => {{
+      bar.remove();
+      info.onRetry();
+    }};
+    bar.appendChild(retryBtn);
+  }}
+
+  const hfLink = document.createElement("a");
+  hfLink.href = info.hfUrl || getModelSpec(info.model).huggingface_url || "https://huggingface.co/staccs";
+  hfLink.target = "_blank";
+  hfLink.rel = "noopener";
+  hfLink.textContent = "HF Weights";
+  bar.appendChild(hfLink);
+
+  aMsg.div.appendChild(bar);
+  chat.scrollTop = chat.scrollHeight;
+}}
+
+function appendProofFooter(aMsg, d, clientStats) {{
+  const old = aMsg.div.querySelector(".recovery-bar");
+  if (old) old.remove();
+  const f = document.createElement("div");
+  f.className = "footer-cta";
+  const rcpt = d.receipt || {{}};
+  const workerId = String(d.worker_id || rcpt.worker_id || "");
+  const sats = Number(rcpt.cost_sats || 0);
+  const ttftMs = Number(rcpt.ttft_ms != null ? rcpt.ttft_ms : (d.ttft_ms != null ? d.ttft_ms : clientStats.ttftMs));
+  const tokS = Number(rcpt.tok_s != null ? rcpt.tok_s : (d.tok_s != null ? d.tok_s : clientStats.tokS));
+
+  if (workerId) {{
+    const s0 = document.createElement("span");
+    s0.className = "stat-pill";
+    s0.textContent = workerId;
+    f.appendChild(s0);
+  }}
+  if (Number.isFinite(ttftMs)) {{
+    const s1 = document.createElement("span");
+    s1.className = "stat-pill";
+    s1.textContent = `${{Math.max(0, Math.round(ttftMs))}}ms TTFT`;
+    f.appendChild(s1);
+  }}
+  if (Number.isFinite(tokS) && tokS > 0) {{
+    const s2 = document.createElement("span");
+    s2.className = "stat-pill";
+    s2.textContent = `${{tokS.toFixed(1)}} tok/s`;
+    f.appendChild(s2);
+  }}
+  const s3 = document.createElement("span");
+  s3.className = "stat-pill sats";
+  s3.textContent = `${{sats}} sats`;
+  f.appendChild(s3);
+
+  const token = String(d.receipt_token || rcpt.token || "");
+  const proofUrl = token ? `${{location.origin}}/v/${{token}}` : String(d.proof_url || rcpt.proof_url || "");
+  const shareUrl = String(d.receipt_url || rcpt.receipt_url || (rcpt.receipt_id ? `${{location.origin}}/r/${{rcpt.receipt_id}}` : "") || proofUrl);
+  if (shareUrl) {{
+    const shareBtn = document.createElement("button");
+    shareBtn.type = "button";
+    shareBtn.className = "proof-btn";
+    shareBtn.textContent = "Share Proof";
+    shareBtn.title = "Copy signed receipt card link";
+    shareBtn.onclick = () => {{
+      if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {{}});
+      flashCopied(shareBtn, "Share Proof");
+    }};
+    f.appendChild(shareBtn);
+  }}
+  if (proofUrl) {{
+    const proofBtn = document.createElement("button");
+    proofBtn.type = "button";
+    proofBtn.className = shareUrl ? "" : "proof-btn";
+    proofBtn.textContent = "Copy Proof URL";
+    proofBtn.title = "Copy stateless BIP-340 signed proof link";
+    proofBtn.onclick = () => {{
+      if (navigator.clipboard) navigator.clipboard.writeText(proofUrl).catch(() => {{}});
+      flashCopied(proofBtn, "Copy Proof URL");
+    }};
+    f.appendChild(proofBtn);
+
+    const vLink = document.createElement("a");
+    vLink.href = token ? `/v/${{token}}` : proofUrl;
+    vLink.target = "_blank";
+    vLink.rel = "noopener";
+    vLink.textContent = "Verify";
+    f.appendChild(vLink);
+  }}
+
+  const cpBtn = document.createElement("button");
+  cpBtn.type = "button";
+  cpBtn.textContent = "Copy uvx";
+  cpBtn.onclick = () => {{
+    if (navigator.clipboard) navigator.clipboard.writeText(d.local_cmd || "").catch(() => {{}});
+    flashCopied(cpBtn, "Copy uvx");
+  }};
+  const hfLink = document.createElement("a");
+  hfLink.href = d.huggingface_url || "https://huggingface.co/staccs";
+  hfLink.target = "_blank";
+  hfLink.rel = "noopener";
+  hfLink.textContent = "Hugging Face";
+  f.appendChild(cpBtn);
+  f.appendChild(hfLink);
+  aMsg.div.appendChild(f);
+}}
+
+async function runStreamTurn(model, aMsg) {{
+  activeBusy = true;
+  sendBtn.disabled = true;
+  const spec = getModelSpec(model);
+  const startWall = performance.now();
+  let firstTokAt = 0;
+  let chunkCount = 0;
+  let acc = "";
+  let streamId = "";
+  let resumeToken = "";
+  let lastSeq = 0;
+  let localCmd = spec.local_cmd || "";
+  let hfUrl = spec.huggingface_url || "https://huggingface.co/staccs";
+  let finished = false;
+  let resumeAttempts = 0;
+  const MAX_RESUMES = 2;
+
+  function finishTurn() {{
+    activeBusy = false;
+    aMsg.div.classList.remove("is-streaming");
+    setActiveVisual("idle");
+    sendBtn.disabled = false;
+    if (hasFreshPreSolvedPow()) setPowHud("armed", "Armed \\u00b7 0ms ready", "Pre-solved PoW ready");
+    else armPowInBackground();
+  }}
+
+  try {{
+    const preReady = hasFreshPreSolvedPow();
+    if (!preReady) {{
+      setActiveVisual("pow");
+      setPowHud("arming", "Solving PoW...", "Solving micro-PoW");
+      statusEl.textContent = "Solving PoW...";
+    }}
+    const {{ pow, prewarmed }} = await consumeReadyPow();
+    setActiveVisual("stream");
+    setPowHud("stream", prewarmed ? "0ms launch" : "Streaming", "Live WebSocket stream");
+    statusEl.textContent = prewarmed ? "0ms launch" : "Streaming...";
+    aMsg.div.classList.add("is-streaming");
+
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${{proto}}//${{location.host}}/v1/stream`;
+
+    function openSocket(isResume) {{
+      const ws = new WebSocket(wsUrl);
+      let settledThisSocket = false;
+
+      ws.onopen = () => {{
+        if (isResume && streamId) {{
+          ws.send(JSON.stringify({{
+            type: "resume",
+            stream_id: streamId,
+            last_seq: lastSeq,
+            resume_token: resumeToken,
+          }}));
+        }} else {{
+          ws.send(JSON.stringify({{ type: "chat", model, messages: historyMsgs, stream: true, verify_rails: true, pow }}));
+        }}
+      }};
+
+      ws.onmessage = (ev) => {{
+        let d;
+        try {{ d = JSON.parse(ev.data); }} catch (_e) {{ return; }}
+        if (d.type === "meta" || d.type === "resumed") {{
+          if (d.stream_id) streamId = String(d.stream_id);
+          if (d.resume_token) resumeToken = String(d.resume_token);
+          if (d.local_cmd) localCmd = String(d.local_cmd);
+          if (d.huggingface_url) hfUrl = String(d.huggingface_url);
+          if (d.type === "resumed") {{
+            setPowHud("stream", `Resumed @ #${{lastSeq}}`, "Resumed dropped stream cleanly");
+            statusEl.textContent = `Resumed from #${{lastSeq}}`;
+          }}
+        }} else if (d.type === "delta") {{
+          if (typeof d.seq === "number") {{
+            if (d.seq <= lastSeq) return;
+            lastSeq = d.seq;
+          }}
+          const piece = String(d.content || "");
+          if (piece && !firstTokAt) firstTokAt = performance.now();
+          chunkCount += 1;
+          acc += piece;
+          renderMarkdownInto(aMsg.body, acc);
+          fx.tokenPulse();
+          const ttft = firstTokAt ? Math.round(firstTokAt - startWall) : 0;
+          const elapsedS = Math.max(0.05, (performance.now() - (firstTokAt || startWall)) / 1000);
+          const estTps = (chunkCount / elapsedS).toFixed(1);
+          setPowHud("stream", `${{ttft}}ms \\u00b7 ${{estTps}} tok/s`, "Live stream telemetry");
+          chat.scrollTop = chat.scrollHeight;
+        }} else if (d.type === "tool_proof") {{
+          appendToolProofPill(aMsg, d);
+          statusEl.textContent = (d.verified ? "Verified " : "Checked ") + String(d.rail || "rail");
+          fx.sparkle(window.innerWidth * 0.5, window.innerHeight * 0.42, d.verified ? "#34d399" : "#f59e0b");
+        }} else if (d.type === "done") {{
+          finished = true;
+          settledThisSocket = true;
+          renderMarkdownInto(aMsg.body, acc);
+          aMsg.div.classList.add("just-done");
+          fx.sparkle(window.innerWidth * 0.5, window.innerHeight * 0.45, "#34d399");
+          historyMsgs.push({{ role: "assistant", content: acc }});
+          const ttftMs = firstTokAt ? Math.round(firstTokAt - startWall) : 0;
+          const totalS = Math.max(0.05, (performance.now() - startWall) / 1000);
+          appendProofFooter(aMsg, d, {{ ttftMs, tokS: chunkCount / totalS }});
+          statusEl.textContent = "Verified";
+          finishTurn();
+          ws.close();
+        }} else if (d.type === "payment_required") {{
+          finished = true;
+          settledThisSocket = true;
+          const amt = d.amount_sats || (d.invoice && d.invoice.amount_sats) || 25;
+          const bolt11 = d.bolt11 || (d.invoice && d.invoice.bolt11) || "";
+          aMsg.body.textContent = `${{amt}} sats (${{bolt11}}) or run locally: ${{d.local_cmd || localCmd}}`;
+          appendRecoveryBar(aMsg, {{
+            label: `${{amt}} sats required or run free locally`,
+            model,
+            localCmd: d.local_cmd || localCmd,
+            hfUrl: d.huggingface_url || hfUrl,
+          }});
+          statusEl.textContent = "Payment required";
+          finishTurn();
+          ws.close();
+        }} else if (d.type === "resume_unavailable" || d.type === "error") {{
+          finished = true;
+          settledThisSocket = true;
+          const errMsg = d.error || d.message || d.reason || "worker_disconnected";
+          if (!acc) aMsg.body.textContent = "Stream interrupted: " + errMsg;
+          else renderMarkdownInto(aMsg.body, acc);
+          appendRecoveryBar(aMsg, {{
+            label: lastSeq > 0 ? `Worker dropped at #${{lastSeq}} (${{errMsg}})` : `Worker unavailable (${{errMsg}})`,
+            model,
+            localCmd: d.local_cmd || localCmd,
+            hfUrl: d.huggingface_url || hfUrl,
+            onRetry: () => {{
+              if (!acc) aMsg.body.textContent = "";
+              runStreamTurn(model, aMsg);
+            }},
+          }});
+          statusEl.textContent = "Worker dropped";
+          finishTurn();
+          ws.close();
+        }}
+      }};
+
+      const handleDrop = () => {{
+        if (finished || settledThisSocket) return;
+        settledThisSocket = true;
+        if (streamId && resumeAttempts < MAX_RESUMES) {{
+          resumeAttempts += 1;
+          const delayMs = resumeAttempts === 1 ? 350 : 900;
+          setPowHud("retry", `Resuming ${{resumeAttempts}}/${{MAX_RESUMES}}...`, "Socket dropped; resuming from last seq");
+          statusEl.textContent = `Reconnecting @ #${{lastSeq}}...`;
+          setTimeout(() => {{
+            if (!finished) openSocket(true);
+          }}, delayMs);
+          return;
+        }}
+        finished = true;
+        if (!acc) aMsg.body.textContent = "Connection dropped before completion.";
+        appendRecoveryBar(aMsg, {{
+          label: lastSeq > 0 ? `Socket dropped at #${{lastSeq}}` : "Connection dropped",
+          model,
+          localCmd,
+          hfUrl,
+          onRetry: () => runStreamTurn(model, aMsg),
+        }});
+        statusEl.textContent = "Disconnected";
+        finishTurn();
+      }};
+
+      ws.onerror = handleDrop;
+      ws.onclose = handleDrop;
+    }}
+
+    openSocket(false);
+  }} catch (err) {{
+    appendRecoveryBar(aMsg, {{
+      label: "Stream error: " + String(err && err.message || err || "failed"),
+      model,
+      localCmd,
+      hfUrl,
+      onRetry: () => runStreamTurn(model, aMsg),
+    }});
+    statusEl.textContent = "Error";
+    finishTurn();
+  }}
+}}
+
 sendBtn.onclick = async () => {{
   const text = promptEl.value.trim();
-  if (!text) return;
+  if (!text || activeBusy) return;
   const br = sendBtn.getBoundingClientRect();
   fx.shock(br.left + br.width / 2, br.top + br.height / 2, "#22d3ee");
 
@@ -989,87 +2021,8 @@ sendBtn.onclick = async () => {{
   addMsg("user", text);
   historyMsgs.push({{ role: "user", content: text }});
   const model = sel.value || preferredModel;
-  sendBtn.disabled = true;
-  setActiveVisual("pow");
-  statusEl.textContent = "Working...";
-  try {{
-    const chResp = await (await fetch("/v1/pow-challenge")).json();
-    const pow = await solvePow(chResp.challenge, chResp.bits);
-    setActiveVisual("stream");
-    statusEl.textContent = "Streaming...";
-    const proto = location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${{proto}}//${{location.host}}/v1/stream`);
-    const aMsg = addMsg("assistant", "");
-    aMsg.div.classList.add("is-streaming");
-    let acc = "";
-    ws.onopen = () => ws.send(JSON.stringify({{ type: "chat", model, messages: historyMsgs, stream: true, pow }}));
-    ws.onmessage = (ev) => {{
-      const d = JSON.parse(ev.data);
-      if (d.type === "delta") {{
-        acc += d.content || "";
-        renderMarkdownInto(aMsg.body, acc);
-        fx.tokenPulse();
-        chat.scrollTop = chat.scrollHeight;
-      }} else if (d.type === "done") {{
-        renderMarkdownInto(aMsg.body, acc);
-        aMsg.div.classList.remove("is-streaming");
-        aMsg.div.classList.add("just-done");
-        setActiveVisual("idle");
-        fx.sparkle(window.innerWidth * 0.5, window.innerHeight * 0.45, "#34d399");
-        historyMsgs.push({{ role: "assistant", content: acc }});
-        const f = document.createElement("div");
-        f.className = "footer-cta";
-        const sats = Number((d.receipt && d.receipt.cost_sats) || 0);
-        const span = document.createElement("span");
-        span.textContent = `${{sats}} sats`;
-        const cpBtn = document.createElement("button");
-        cpBtn.type = "button";
-        cpBtn.textContent = "Copy uvx";
-        cpBtn.onclick = () => {{
-          if (navigator.clipboard) navigator.clipboard.writeText(d.local_cmd || "").catch(() => {{}});
-          flashCopied(cpBtn, "Copy uvx");
-        }};
-        const hfLink = document.createElement("a");
-        hfLink.href = d.huggingface_url || "https://huggingface.co/staccs";
-        hfLink.target = "_blank";
-        hfLink.rel = "noopener";
-        hfLink.textContent = "Hugging Face";
-        f.appendChild(span);
-        f.appendChild(cpBtn);
-        f.appendChild(hfLink);
-        aMsg.div.appendChild(f);
-        statusEl.textContent = "Ready";
-        sendBtn.disabled = false;
-        ws.close();
-      }} else if (d.type === "payment_required") {{
-        aMsg.div.classList.remove("is-streaming");
-        setActiveVisual("idle");
-        const amt = d.amount_sats || (d.invoice && d.invoice.amount_sats) || 25;
-        const bolt11 = d.bolt11 || (d.invoice && d.invoice.bolt11) || "";
-        aMsg.body.textContent = `${{amt}} sats (${{bolt11}}) or run locally: ${{d.local_cmd || "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run"}}`;
-        statusEl.textContent = "Payment required";
-        sendBtn.disabled = false;
-        ws.close();
-      }} else if (d.type === "error") {{
-        aMsg.div.classList.remove("is-streaming");
-        setActiveVisual("idle");
-        aMsg.body.textContent = "Error: " + (d.error || d.message || "stream error");
-        statusEl.textContent = "Error";
-        sendBtn.disabled = false;
-        ws.close();
-      }}
-    }};
-    ws.onerror = () => {{
-      aMsg.div.classList.remove("is-streaming");
-      setActiveVisual("idle");
-      statusEl.textContent = "Error";
-      sendBtn.disabled = false;
-    }};
-  }} catch (err) {{
-    setActiveVisual("idle");
-    statusEl.textContent = "Error";
-    sendBtn.disabled = false;
-  }}
+  const aMsg = addMsg("assistant", "");
+  await runStreamTurn(model, aMsg);
 }};
 </script>
 </body>
@@ -1602,4 +2555,645 @@ EOF
     exec_qwencoin run "$@"
     ;;
 esac
+"""
+
+
+def render_verify_html(
+    verification: dict[str, Any],
+    *,
+    token: str = "",
+    public_base_url: str = "https://aichat.fyi",
+    local_cmd: str = "",
+    huggingface_url: str = "",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> str:
+    """Stateless BIP-340 Schnorr proof verification card for `GET /v/<signed_token>`."""
+    base = _html.escape(public_base_url.rstrip("/"))
+    hype_nav = _hype_nav_html(hype_url, hype_label)
+    valid = bool(verification.get("valid"))
+    gw_match = bool(verification.get("gateway_match"))
+    reason = str(verification.get("reason") or ("ok" if valid else "invalid"))
+    claims = verification.get("claims") if isinstance(verification.get("claims"), dict) else {}
+
+    model = str(claims.get("model") or "unknown")
+    worker_id = str(claims.get("worker_id") or "unknown")
+    rail = str(claims.get("rail") or "unknown")
+    receipt_id = str(claims.get("receipt_id") or "none")
+    prompt_sha = str(claims.get("prompt_sha256") or "")
+    output_sha = str(claims.get("output_sha256") or "")
+    gateway_pk = str(claims.get("gateway_pubkey") or "")
+    sig_hex = str(verification.get("signature") or "")
+    ttft_ms = int(claims.get("ttft_ms") or 0)
+    tok_s = float(claims.get("tok_s") or 0.0)
+    cost_sats = int(claims.get("cost_sats") or 0)
+    prompt_toks = int(claims.get("prompt_tokens") or 0)
+    comp_toks = int(claims.get("completion_tokens") or 0)
+    ts_val = int(claims.get("ts") or 0)
+
+    eff_local = local_cmd or (
+        f"uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run {model}"
+        if model != "unknown"
+        else "uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin run"
+    )
+    eff_hf = huggingface_url or (
+        f"https://huggingface.co/{model}" if "/" in model else "https://huggingface.co/staccs"
+    )
+    safe_tok = _urlparse.quote(str(token or ""), safe="._-")
+    proof_url = f"{public_base_url.rstrip('/')}/v/{safe_tok}" if safe_tok else public_base_url.rstrip("/")
+    curl_cmd = (
+        f"curl -s -X POST {public_base_url.rstrip('/')}/v1/receipts/verify "
+        f"-H 'Content-Type: application/json' "
+        f"-d '{{\"token\":\"{safe_tok}\"}}'"
+    )
+
+    badge_cls = "verdict ok" if valid else "verdict bad"
+    badge_txt = "VERIFIED · BIP-340 SCHNORR" if valid else f"INVALID PROOF · {reason}"
+    gw_note = "Gateway pubkey matched (stateless, zero DB)" if (valid and gw_match) else f"Check failed: {reason}"
+
+    def _js_safe(v: Any) -> str:
+        return (
+            json.dumps(v, ensure_ascii=False)
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
+        )
+
+    safe_output_sha_js = _js_safe(output_sha.lower())
+    safe_proof_url_js = _js_safe(proof_url)
+    safe_local_cmd_js = _js_safe(eff_local)
+    safe_curl_cmd_js = _js_safe(curl_cmd)
+    safe_ts_js = _js_safe(ts_val)
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>aichat.fyi · Proof Verification</title>
+<style>
+  :root {{
+    --bg:#07080d; --surface:rgba(15,17,26,0.92); --line:rgba(255,255,255,0.1);
+    --line-hi:rgba(255,255,255,0.22); --fg:#ffffff; --subtle:#d1d5db; --muted:#8b93a7;
+    --cyan:#22d3ee; --emerald:#34d399; --rose:#fb7185; --amber:#f59e0b;
+    --spring:cubic-bezier(0.34, 1.56, 0.64, 1);
+  }}
+  * {{ box-sizing:border-box; }}
+  body {{
+    margin:0; min-height:100vh; display:flex; flex-direction:column;
+    font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;
+    background:
+      radial-gradient(54% 46% at 18% 18%, rgba(52,211,153,0.1), transparent 70%),
+      radial-gradient(54% 46% at 84% 20%, rgba(34,211,238,0.1), transparent 70%),
+      var(--bg);
+    color:var(--fg); -webkit-font-smoothing:antialiased;
+  }}
+  header {{
+    height:52px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 22px; border-bottom:1px solid var(--line);
+    background:rgba(7,8,13,0.62); backdrop-filter:blur(14px);
+  }}
+  .brand {{ display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:14.5px; color:var(--fg); text-decoration:none; }}
+  .orb {{ width:8px; height:8px; border-radius:999px; background:#34d399; box-shadow:0 0 10px rgba(52,211,153,0.85); }}
+  nav {{ display:flex; gap:20px; }}
+  nav a {{ color:var(--muted); text-decoration:none; font-size:13.5px; }}
+  nav a:hover {{ color:var(--fg); }}
+  main {{ flex:1; width:100%; max-width:740px; margin:24px auto; padding:0 16px 36px; display:flex; flex-direction:column; gap:14px; }}
+  .card {{
+    background:var(--surface); backdrop-filter:blur(18px);
+    border:1px solid var(--line); border-radius:18px; padding:22px;
+    box-shadow:0 16px 48px rgba(0,0,0,0.42); display:flex; flex-direction:column; gap:16px;
+  }}
+  .top {{ display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }}
+  .verdict {{
+    display:inline-flex; align-items:center; gap:8px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; font-weight:700;
+    padding:6px 13px; border-radius:999px; letter-spacing:0.03em;
+  }}
+  .verdict.ok {{ color:#6ee7b7; background:rgba(52,211,153,0.14); border:1px solid rgba(52,211,153,0.5); box-shadow:0 0 22px rgba(52,211,153,0.22); }}
+  .verdict.bad {{ color:#fda4af; background:rgba(251,113,133,0.14); border:1px solid rgba(251,113,133,0.5); }}
+  .vdot {{ width:8px; height:8px; border-radius:999px; background:currentColor; box-shadow:0 0 10px currentColor; }}
+  .sub-note {{ font-size:12px; color:var(--muted); }}
+  .kpis {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(135px, 1fr)); gap:10px; }}
+  .kpi {{
+    background:rgba(7,8,13,0.75); border:1px solid var(--line); border-radius:12px; padding:11px 13px;
+    display:flex; flex-direction:column; gap:3px;
+  }}
+  .kpi .lbl {{ font-size:11px; text-transform:uppercase; letter-spacing:0.05em; color:var(--muted); }}
+  .kpi .val {{ font-size:20px; font-weight:700; letter-spacing:-0.02em; color:#ffffff; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }}
+  .kpi .val.em {{ color:#6ee7b7; }}
+  .kpi .val.cy {{ color:#67e8f9; }}
+  .meta-pills {{ display:flex; flex-wrap:wrap; gap:7px; }}
+  .pill {{
+    font-size:12px; color:var(--subtle); background:rgba(255,255,255,0.04);
+    border:1px solid var(--line); border-radius:999px; padding:4px 10px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }}
+  .hashes {{ display:flex; flex-direction:column; gap:7px; }}
+  .hrow {{
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    background:rgba(7,8,13,0.78); border:1px solid var(--line); border-radius:10px; padding:8px 11px;
+  }}
+  .hrow .hk {{ font-size:11.5px; color:var(--muted); flex-shrink:0; min-width:118px; }}
+  .hrow code {{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; color:#a5f3fc;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1;
+  }}
+  .checker {{
+    background:rgba(7,8,13,0.65); border:1px solid var(--line); border-radius:12px; padding:12px;
+    display:flex; flex-direction:column; gap:8px;
+  }}
+  .checker-head {{ display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--subtle); }}
+  textarea#checkOut {{
+    width:100%; min-height:58px; resize:vertical; background:rgba(15,17,26,0.9);
+    border:1px solid var(--line); border-radius:9px; padding:8px 10px;
+    color:var(--fg); font:inherit; font-size:13px; outline:none;
+  }}
+  textarea#checkOut:focus {{ border-color:rgba(34,211,238,0.5); }}
+  .chk-badge {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; font-weight:700; color:var(--muted); }}
+  .chk-badge.match {{ color:#6ee7b7; }}
+  .chk-badge.miss {{ color:#fda4af; }}
+  .cta-row {{ display:flex; align-items:center; gap:9px; flex-wrap:wrap; }}
+  .cta-primary {{
+    display:inline-flex; align-items:center; justify-content:center;
+    background:linear-gradient(135deg, #ffffff 0%, #e0f2fe 100%); color:#05060a;
+    font-weight:700; font-size:13.5px; text-decoration:none; padding:9px 16px; border-radius:999px;
+    box-shadow:0 0 20px rgba(34,211,238,0.28);
+    transition:transform 180ms var(--spring);
+  }}
+  .cta-primary:hover {{ transform:translateY(-1px) scale(1.02); }}
+  .cta-btn, .cta-link {{
+    font:inherit; font-size:12.5px; color:var(--subtle); background:rgba(255,255,255,0.04);
+    border:1px solid var(--line); border-radius:999px; padding:8px 13px;
+    cursor:pointer; text-decoration:none;
+    transition:border-color 140ms ease, color 140ms ease, transform 180ms var(--spring);
+  }}
+  .cta-btn:hover, .cta-link:hover {{ color:#ffffff; border-color:rgba(34,211,238,0.5); transform:translateY(-1px); }}
+  .cta-btn.copied {{ color:#6ee7b7; border-color:rgba(52,211,153,0.65); background:rgba(52,211,153,0.14); }}
+  .disclosure {{ font-size:11.5px; color:var(--muted); line-height:1.45; }}
+{CREDITS_CSS}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><span class="orb" aria-hidden="true"></span><span>aichat.fyi</span></a>
+  <nav>
+    <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
+    <a href="/buzz">Buzz</a>
+    <a href="/rails">Rails</a>
+    <a href="/lab">Lab</a>{hype_nav}
+  </nav>
+</header>
+<main>
+  <section class="card">
+    <div class="top">
+      <span class="{badge_cls}"><span class="vdot"></span><span>{_html.escape(badge_txt)}</span></span>
+      <span class="sub-note">{_html.escape(gw_note)}</span>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><span class="lbl">TTFT</span><span class="val cy">{ttft_ms} ms</span></div>
+      <div class="kpi"><span class="lbl">Speed</span><span class="val em">{tok_s:.1f} tok/s</span></div>
+      <div class="kpi"><span class="lbl">Cost</span><span class="val">{cost_sats} sats</span></div>
+      <div class="kpi"><span class="lbl">Tokens</span><span class="val">{comp_toks} / {prompt_toks}</span></div>
+    </div>
+    <div class="meta-pills">
+      <span class="pill">model: {_html.escape(model)}</span>
+      <span class="pill">worker: {_html.escape(worker_id)}</span>
+      <span class="pill">rail: {_html.escape(rail)}</span>
+      <span class="pill">id: {_html.escape(receipt_id)}</span>
+      <span class="pill" id="tsPill">ts: {ts_val}</span>
+    </div>
+    <div class="hashes">
+      <div class="hrow"><span class="hk">Prompt SHA-256</span><code>{_html.escape(prompt_sha or "n/a")}</code></div>
+      <div class="hrow"><span class="hk">Output SHA-256</span><code>{_html.escape(output_sha or "n/a")}</code></div>
+      <div class="hrow"><span class="hk">Gateway Pubkey</span><code>{_html.escape(gateway_pk or "n/a")}</code></div>
+      <div class="hrow"><span class="hk">BIP-340 Sig</span><code>{_html.escape(sig_hex or "n/a")}</code></div>
+    </div>
+    <div class="checker">
+      <div class="checker-head">
+        <span>Offline Output Hash Check (WebCrypto SHA-256 in browser)</span>
+        <span class="chk-badge" id="chkStatus">Paste output text to verify</span>
+      </div>
+      <textarea id="checkOut" placeholder="Paste reply text to verify SHA-256 matches Output SHA-256 locally..."></textarea>
+    </div>
+    <div class="cta-row">
+      <a class="cta-primary" href="/">Chat on aichat.fyi</a>
+      <button type="button" class="cta-btn" id="cpProof">Copy Proof URL</button>
+      <button type="button" class="cta-btn" id="cpLocal">Run Local ($0)</button>
+      <button type="button" class="cta-btn" id="cpCurl">Copy Offline Verify curl</button>
+      <a class="cta-link" href="{_html.escape(eff_hf, quote=True)}" target="_blank" rel="noopener">HF Weights</a>
+      <a class="cta-link" href="{base}/v1/receipts/pubkey" target="_blank" rel="noopener">Pubkey JSON</a>
+    </div>
+    <div class="disclosure">Stateless proof token: signed with gateway BIP-340 secp256k1 key, stored nowhere on server, verifiable offline and across restarts. Proves gateway telemetry &amp; content hashes, not remote hardware attestation.</div>
+  </section>
+</main>
+{CREDITS_HTML}
+<script>
+const EXPECTED_OUTPUT_SHA = {safe_output_sha_js};
+const PROOF_URL = {safe_proof_url_js};
+const LOCAL_CMD = {safe_local_cmd_js};
+const CURL_CMD = {safe_curl_cmd_js};
+const TS_VAL = {safe_ts_js};
+
+const tsEl = document.getElementById("tsPill");
+if (tsEl && TS_VAL > 0) {{
+  try {{ tsEl.textContent = "utc: " + new Date(TS_VAL * 1000).toISOString().replace(".000Z", "Z"); }} catch (_e) {{}}
+}}
+
+function bindCopy(id, val, label) {{
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  btn.onclick = () => {{
+    if (navigator.clipboard) navigator.clipboard.writeText(val).catch(() => {{}});
+    btn.classList.add("copied");
+    btn.textContent = "\\u2713 Copied";
+    setTimeout(() => {{ btn.classList.remove("copied"); btn.textContent = label; }}, 1400);
+  }};
+}}
+bindCopy("cpProof", PROOF_URL, "Copy Proof URL");
+bindCopy("cpLocal", LOCAL_CMD, "Run Local ($0)");
+bindCopy("cpCurl", CURL_CMD, "Copy Offline Verify curl");
+
+const chkInput = document.getElementById("checkOut");
+const chkStatus = document.getElementById("chkStatus");
+if (chkInput && chkStatus && EXPECTED_OUTPUT_SHA) {{
+  chkInput.addEventListener("input", async () => {{
+    const txt = chkInput.value;
+    if (!txt) {{
+      chkStatus.className = "chk-badge";
+      chkStatus.textContent = "Paste output text to verify";
+      return;
+    }}
+    try {{
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+      const hex = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+      if (hex === EXPECTED_OUTPUT_SHA) {{
+        chkStatus.className = "chk-badge match";
+        chkStatus.textContent = "SHA-256 MATCH \\u2713";
+      }} else {{
+        chkStatus.className = "chk-badge miss";
+        chkStatus.textContent = "MISMATCH (" + hex.slice(0, 12) + "...)";
+      }}
+    }} catch (_e) {{
+      chkStatus.className = "chk-badge";
+      chkStatus.textContent = "WebCrypto unavailable";
+    }}
+  }});
+}}
+</script>
+</body>
+</html>
+"""
+
+
+def _safe_json_for_script(obj: Any) -> str:
+    return (
+        json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+def render_receipt_html(
+    receipt: dict[str, Any] | None,
+    verification: dict[str, Any] | None,
+    *,
+    public_base_url: str = "https://aichat.fyi",
+    missing_id: str = "",
+    hype_url: str | None = None,
+    hype_label: str | None = None,
+) -> str:
+    """Clean, OG-tagged cryptographic completion receipt verification card for GET /r/<receipt_id>."""
+    base = public_base_url.rstrip("/")
+    base_esc = _html.escape(base, quote=True)
+    hype_nav = _hype_nav_html(hype_url, hype_label)
+
+    if receipt is None:
+        miss_esc = _html.escape(str(missing_id or "unknown"), quote=True)
+        return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Receipt Not Found · aichat.fyi</title>
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="aichat.fyi" />
+<meta property="og:title" content="Receipt Not Found · aichat.fyi" />
+<meta property="og:description" content="No completion receipt found for {miss_esc}." />
+<style>
+  :root {{ --bg:#07080d; --surface:rgba(15,17,26,0.9); --line:rgba(255,255,255,0.1); --fg:#ffffff; --muted:#8b93a7; }}
+  * {{ box-sizing:border-box; }}
+  body {{ margin:0; min-height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--fg); font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif; }}
+  header {{ height:52px; display:flex; align-items:center; justify-content:space-between; padding:0 22px; border-bottom:1px solid var(--line); background:rgba(7,8,13,0.65); }}
+  .brand {{ display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:14.5px; color:var(--fg); text-decoration:none; }}
+  .orb {{ width:8px; height:8px; border-radius:999px; background:#34d399; box-shadow:0 0 10px rgba(52,211,153,0.85); }}
+  nav {{ display:flex; gap:20px; }}
+  nav a {{ color:var(--muted); text-decoration:none; font-size:13.5px; }}
+  nav a:hover {{ color:var(--fg); }}
+  main {{ flex:1; display:flex; align-items:center; justify-content:center; padding:24px 16px; }}
+  .card {{ max-width:460px; width:100%; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:26px; text-align:center; display:flex; flex-direction:column; gap:14px; }}
+  h1 {{ margin:0; font-size:20px; }}
+  code {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:#fda4af; background:rgba(251,113,133,0.1); border:1px solid rgba(251,113,133,0.3); padding:3px 8px; border-radius:8px; }}
+  a.cta {{ display:inline-flex; align-items:center; justify-content:center; padding:11px 16px; border-radius:11px; background:#ffffff; color:#05060a; font-weight:700; text-decoration:none; font-size:14px; }}
+{CREDITS_CSS}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><span class="orb" aria-hidden="true"></span><span>aichat.fyi</span></a>
+  <nav>
+    <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
+    <a href="/buzz">Buzz</a>
+    <a href="/rails">Rails</a>
+    <a href="/lab">Lab</a>{hype_nav}
+  </nav>
+</header>
+<main>
+  <section class="card">
+    <h1>Receipt Not Found</h1>
+    <div><code>{miss_esc}</code></div>
+    <a class="cta" href="/">Chat on aichat.fyi</a>
+  </section>
+</main>
+{CREDITS_HTML}
+</body>
+</html>
+"""
+
+    rid = str(receipt.get("receipt_id") or "")
+    rid_esc = _html.escape(rid, quote=True)
+    model = str(receipt.get("model") or "")
+    short_model = model.split("/")[-1].replace("-GGUF", "").replace("-Qwencoin", "")
+    short_model_esc = _html.escape(short_model or model, quote=True)
+    hf_repo = str(receipt.get("hf_repo") or model)
+    hf_url = f"https://huggingface.co/{_urlparse.quote(hf_repo, safe='/')}"
+    worker_id = str(receipt.get("worker_id") or "")
+    worker_esc = _html.escape(worker_id, quote=True)
+    rail = str(receipt.get("rail") or "")
+    rail_esc = _html.escape(rail, quote=True)
+    cost_sats = int(receipt.get("cost_sats") or 0)
+    ttft_ms = int(receipt.get("ttft_ms") or 0)
+    tps = round(float(receipt.get("tps") or 0.0), 1)
+    comp_tokens = int(receipt.get("completion_tokens") or 0)
+    ts_int = int(receipt.get("timestamp") or receipt.get("created_at") or 0)
+    try:
+        iso_ts = _datetime.datetime.fromtimestamp(ts_int, tz=_datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (OverflowError, OSError, ValueError):
+        iso_ts = str(ts_int)
+
+    resp_text = str(receipt.get("response_text") or "")
+    # Sanitize preview for OG description (strip em/en dashes and newlines)
+    og_preview_raw = " ".join(resp_text.replace("\u2014", "-").replace("\u2013", "-").split())[:160]
+    if not og_preview_raw:
+        og_preview_raw = f"Signed inference proof on {short_model} ({ttft_ms}ms TTFT, {tps} tok/s)."
+    og_title = f"Verified Proof · {short_model} · {tps} tok/s · {ttft_ms}ms TTFT"
+    og_title_esc = _html.escape(og_title.replace("\u2014", "-").replace("\u2013", "-"), quote=True)
+    og_desc_esc = _html.escape(og_preview_raw, quote=True)
+    permalink = f"{base}/r/{rid}"
+    permalink_esc = _html.escape(permalink, quote=True)
+
+    verified = bool((verification or {}).get("verified"))
+    ver_cls = "ok" if verified else "fail"
+    ver_label = "Verified BIP-340 + HMAC" if verified else "Verification Failed"
+
+    prompt_hash_esc = _html.escape(str(receipt.get("prompt_hash") or ""), quote=True)
+    resp_hash_esc = _html.escape(str(receipt.get("response_hash") or ""), quote=True)
+    payload_hash_esc = _html.escape(str(receipt.get("payload_hash") or ""), quote=True)
+    pubkey_esc = _html.escape(str(receipt.get("signer_pubkey") or ""), quote=True)
+    bip340_sig_esc = _html.escape(str(receipt.get("bip340_sig") or receipt.get("signature") or ""), quote=True)
+    hmac_sig_esc = _html.escape(str(receipt.get("hmac_sig") or ""), quote=True)
+    resp_text_esc = _html.escape(resp_text)
+
+    receipt_script_json = _safe_json_for_script(receipt)
+    verify_script_json = _safe_json_for_script(verification or {})
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{og_title_esc} · aichat.fyi</title>
+<meta property="og:type" content="article" />
+<meta property="og:site_name" content="aichat.fyi" />
+<meta property="og:title" content="{og_title_esc}" />
+<meta property="og:description" content="{og_desc_esc}" />
+<meta property="og:url" content="{permalink_esc}" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="{og_title_esc}" />
+<meta name="twitter:description" content="{og_desc_esc}" />
+<style>
+  :root {{
+    --bg:#07080d; --surface:rgba(15,17,26,0.92); --line:rgba(255,255,255,0.1);
+    --line-hi:rgba(255,255,255,0.22); --fg:#ffffff; --subtle:#d1d5db; --muted:#8b93a7;
+    --cyan:#22d3ee; --violet:#a78bfa; --emerald:#34d399; --amber:#f59e0b; --rose:#fb7185;
+    --spring:cubic-bezier(0.34, 1.56, 0.64, 1);
+  }}
+  * {{ box-sizing:border-box; }}
+  body {{
+    margin:0; min-height:100vh; display:flex; flex-direction:column;
+    font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;
+    background:
+      radial-gradient(56% 42% at 18% 12%, rgba(34,211,238,0.1), transparent 70%),
+      radial-gradient(50% 42% at 84% 18%, rgba(52,211,153,0.09), transparent 70%),
+      var(--bg);
+    color:var(--fg); -webkit-font-smoothing:antialiased;
+  }}
+  header {{
+    height:52px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 22px; border-bottom:1px solid var(--line);
+    background:rgba(7,8,13,0.62); backdrop-filter:blur(14px); position:sticky; top:0; z-index:10;
+  }}
+  .brand {{ display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:14.5px; color:var(--fg); text-decoration:none; }}
+  .orb {{ width:8px; height:8px; border-radius:999px; background:var(--emerald); box-shadow:0 0 10px rgba(52,211,153,0.85); }}
+  nav {{ display:flex; gap:20px; }}
+  nav a {{ color:var(--muted); text-decoration:none; font-size:13.5px; transition:color 140ms ease; }}
+  nav a:hover {{ color:var(--fg); }}
+  main {{ flex:1; width:100%; max-width:780px; margin:28px auto; padding:0 16px 40px; display:flex; flex-direction:column; gap:14px; }}
+  .card {{
+    background:var(--surface); backdrop-filter:blur(18px);
+    border:1px solid var(--line); border-radius:16px; padding:20px;
+    box-shadow:0 16px 44px rgba(0,0,0,0.42);
+  }}
+  .top-head {{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px; }}
+  .badge {{
+    display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700;
+    padding:5px 11px; border-radius:999px; letter-spacing:0.01em;
+  }}
+  .badge.ok {{ color:#6ee7b7; background:rgba(52,211,153,0.14); border:1px solid rgba(52,211,153,0.48); box-shadow:0 0 16px rgba(52,211,153,0.2); }}
+  .badge.fail {{ color:#fda4af; background:rgba(251,113,133,0.14); border:1px solid rgba(251,113,133,0.48); }}
+  .rid-meta {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:var(--muted); }}
+  .pills {{ display:flex; flex-wrap:wrap; gap:7px; margin-bottom:16px; }}
+  .pill {{
+    display:inline-flex; align-items:center; gap:5px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px;
+    padding:4px 10px; border-radius:999px; background:rgba(255,255,255,0.04); border:1px solid var(--line); color:var(--subtle);
+    text-decoration:none;
+  }}
+  .pill.model {{ color:#ffffff; border-color:rgba(255,255,255,0.2); }}
+  .pill.worker {{ color:#a5f3fc; border-color:rgba(34,211,238,0.32); background:rgba(34,211,238,0.08); }}
+  .pill.ttft {{ color:#ddd6fe; border-color:rgba(167,139,250,0.32); background:rgba(167,139,250,0.08); }}
+  .pill.speed {{ color:#6ee7b7; border-color:rgba(52,211,153,0.34); background:rgba(52,211,153,0.09); }}
+  .pill.cost {{ color:#fde68a; border-color:rgba(245,158,11,0.32); background:rgba(245,158,11,0.08); }}
+  .actions {{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }}
+  button.primary-cta {{
+    font:inherit; font-size:13.5px; font-weight:700; color:#05060a;
+    background:linear-gradient(135deg, #ffffff 0%, #a7f3d0 100%);
+    border:none; border-radius:10px; padding:9px 16px; cursor:pointer;
+    box-shadow:0 0 22px rgba(52,211,153,0.32);
+    transition:transform 180ms var(--spring), box-shadow 160ms ease;
+  }}
+  button.primary-cta:hover {{ transform:translateY(-1px) scale(1.02); box-shadow:0 0 30px rgba(52,211,153,0.52); }}
+  button.sec-btn, a.sec-btn {{
+    font:inherit; font-size:12.5px; color:var(--subtle); background:rgba(255,255,255,0.04);
+    border:1px solid var(--line); border-radius:10px; padding:8px 12px; cursor:pointer; text-decoration:none;
+    transition:border-color 140ms ease, color 140ms ease, transform 180ms var(--spring);
+  }}
+  button.sec-btn:hover, a.sec-btn:hover {{ color:var(--fg); border-color:rgba(34,211,238,0.5); transform:translateY(-1px); }}
+  button.sec-btn.copied {{ color:#6ee7b7; border-color:rgba(52,211,153,0.65); background:rgba(52,211,153,0.14); }}
+  .checks {{ display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }}
+  .chk {{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px;
+    padding:3px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted);
+  }}
+  .chk.pass {{ color:#6ee7b7; border-color:rgba(52,211,153,0.42); background:rgba(52,211,153,0.1); }}
+  .chk.fail {{ color:#fda4af; border-color:rgba(251,113,133,0.45); background:rgba(251,113,133,0.12); }}
+  .resp-body {{
+    font-size:15px; line-height:1.65; color:#f3f4f6; white-space:pre-wrap;
+    word-break:break-word; overflow-wrap:anywhere; margin:0;
+  }}
+  .proof-grid {{ display:grid; grid-template-columns:130px 1fr; gap:8px 12px; align-items:center; font-size:12px; }}
+  .proof-k {{ color:var(--muted); font-weight:600; }}
+  .proof-v {{
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11.5px; color:var(--subtle);
+    background:rgba(7,8,13,0.85); border:1px solid var(--line); border-radius:8px; padding:5px 8px;
+    overflow-x:auto; white-space:nowrap;
+  }}
+  @media (max-width: 600px) {{
+    .proof-grid {{ grid-template-columns:1fr; gap:4px; }}
+  }}
+{CREDITS_CSS}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><span class="orb" aria-hidden="true"></span><span>aichat.fyi</span></a>
+  <nav>
+    <a href="https://huggingface.co/staccs" target="_blank" rel="noopener">Models</a>
+    <a href="/buzz">Buzz</a>
+    <a href="/rails">Rails</a>
+    <a href="/lab">Lab</a>{hype_nav}
+  </nav>
+</header>
+<main>
+  <section class="card">
+    <div class="top-head">
+      <span class="badge {ver_cls}" id="verBadge">{ver_label}</span>
+      <span class="rid-meta">{rid_esc} · {_html.escape(iso_ts)}</span>
+    </div>
+    <div class="pills">
+      <a class="pill model" href="{_html.escape(hf_url, quote=True)}" target="_blank" rel="noopener">{short_model_esc}</a>
+      <span class="pill worker">{worker_esc}</span>
+      <span class="pill ttft">{ttft_ms}ms TTFT</span>
+      <span class="pill speed">{tps} tok/s</span>
+      <span class="pill cost">{cost_sats} sats · {rail_esc}</span>
+      <span class="pill">{comp_tokens} tok</span>
+    </div>
+    <div class="actions">
+      <button type="button" class="primary-cta" id="verifyBtn">Verify Proof</button>
+      <button type="button" class="sec-btn" id="copyLinkBtn">Copy Link</button>
+      <a class="sec-btn" href="/r/{rid_esc}.json">JSON</a>
+      <a class="sec-btn" href="{base_esc}/">Chat Free</a>
+    </div>
+    <div class="checks" id="checkList"></div>
+  </section>
+
+  <section class="card">
+    <div class="resp-body" id="respBody">{resp_text_esc}</div>
+  </section>
+
+  <section class="card">
+    <div class="proof-grid">
+      <div class="proof-k">Prompt SHA-256</div><div class="proof-v">{prompt_hash_esc}</div>
+      <div class="proof-k">Response SHA-256</div><div class="proof-v">{resp_hash_esc}</div>
+      <div class="proof-k">Canonical Digest</div><div class="proof-v">{payload_hash_esc}</div>
+      <div class="proof-k">BIP-340 Pubkey</div><div class="proof-v">{pubkey_esc}</div>
+      <div class="proof-k">BIP-340 Sig</div><div class="proof-v">{bip340_sig_esc}</div>
+      <div class="proof-k">Gateway HMAC</div><div class="proof-v">{hmac_sig_esc}</div>
+    </div>
+  </section>
+</main>
+{CREDITS_HTML}
+<script>
+const RECEIPT = {receipt_script_json};
+const INITIAL_VERIFY = {verify_script_json};
+const verifyBtn = document.getElementById("verifyBtn");
+const copyLinkBtn = document.getElementById("copyLinkBtn");
+const verBadge = document.getElementById("verBadge");
+const checkList = document.getElementById("checkList");
+
+function addCheckPill(ok, label) {{
+  const s = document.createElement("span");
+  s.className = "chk " + (ok ? "pass" : "fail");
+  s.textContent = (ok ? "\\u2713 " : "\\u2717 ") + label;
+  checkList.appendChild(s);
+}}
+
+function renderChecks(ver, localRespOk) {{
+  while (checkList.firstChild) checkList.removeChild(checkList.firstChild);
+  const c = (ver && ver.checks) || {{}};
+  if (localRespOk !== null) addCheckPill(localRespOk, "Browser SHA-256");
+  addCheckPill(Boolean(c.response_hash_ok), "Response Hash");
+  addCheckPill(Boolean(c.payload_hash_ok), "Canonical Digest");
+  addCheckPill(Boolean(c.bip340_sig_ok), "BIP-340 Schnorr");
+  if (c.hmac_sig_ok !== undefined) addCheckPill(Boolean(c.hmac_sig_ok), "Gateway HMAC");
+}}
+
+async function sha256HexBrowser(str) {{
+  if (window.crypto && crypto.subtle) {{
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(str || "")));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }}
+  return null;
+}}
+
+renderChecks(INITIAL_VERIFY, null);
+
+copyLinkBtn.onclick = () => {{
+  const url = `${{location.origin}}/r/${{RECEIPT.receipt_id}}`;
+  if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {{}});
+  copyLinkBtn.classList.add("copied");
+  copyLinkBtn.textContent = "\\u2713 Copied";
+  setTimeout(() => {{
+    copyLinkBtn.classList.remove("copied");
+    copyLinkBtn.textContent = "Copy Link";
+  }}, 1500);
+}};
+
+verifyBtn.onclick = async () => {{
+  verifyBtn.disabled = true;
+  verifyBtn.textContent = "Verifying...";
+  try {{
+    const localHash = await sha256HexBrowser(RECEIPT.response_text || "");
+    const localRespOk = localHash === null ? null : (localHash === String(RECEIPT.response_hash || "").toLowerCase());
+    const resp = await fetch(`/r/${{encodeURIComponent(RECEIPT.receipt_id)}}/verify`, {{ cache: "no-store" }});
+    const data = await resp.json();
+    const allOk = Boolean(data.verified) && (localRespOk === null || localRespOk);
+    verBadge.className = "badge " + (allOk ? "ok" : "fail");
+    verBadge.textContent = allOk ? "\\u2713 Verified Live (BIP-340 + HMAC)" : "\\u2717 Verification Failed";
+    renderChecks(data, localRespOk);
+    verifyBtn.textContent = allOk ? "\\u2713 Verified" : "Check Failed";
+  }} catch (_err) {{
+    verifyBtn.textContent = "Retry Verify";
+  }} finally {{
+    verifyBtn.disabled = false;
+  }}
+}};
+</script>
+</body>
+</html>
 """

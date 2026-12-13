@@ -171,6 +171,8 @@ class ConnectedWorker:
     hello_verified: bool = False
     ewma_ttft_ms: float | None = None
     ewma_tps: float | None = None
+    avg_ttft_ms: float | None = None
+    avg_tps: float | None = None
     last_ttft_ms: float | None = None
     last_tps: float | None = None
     completed_jobs: int = 0
@@ -205,6 +207,7 @@ class WorkerPool:
         self._job_queues: dict[str, queue.Queue[dict[str, Any]]] = {}
         self._job_worker: dict[str, ConnectedWorker] = {}
         self._http_upstreams: dict[str, str] = dict(http_upstreams or {})
+        self._model_metrics: dict[str, dict[str, Any]] = {}
         self.canary_config: CanaryConfig = canary_config or CanaryConfig.from_env()
         self.default_model_id: str = str(default_model_id or DEFAULT_CANARY_MODEL_ID)
         self._pubkey_records: dict[str, PubkeyQuarantineRecord] = {}
@@ -397,8 +400,14 @@ class WorkerPool:
             "consecutive_errors": int(w.consecutive_errors),
             "ttft_ewma_ms": round(ttft_val, 1) if ttft_val is not None else None,
             "ewma_ttft_ms": round(ttft_val, 2) if ttft_val is not None else None,
+            "avg_ttft_ms": int(round(w.avg_ttft_ms if w.avg_ttft_ms is not None else ttft_val))
+            if (w.avg_ttft_ms is not None or ttft_val is not None)
+            else None,
             "tps_ewma": round(tps_val, 2) if tps_val is not None else None,
             "ewma_tps": round(tps_val, 2) if tps_val is not None else None,
+            "avg_tps": round(w.avg_tps if w.avg_tps is not None else tps_val, 1)
+            if (w.avg_tps is not None or tps_val is not None)
+            else None,
             "completed_jobs": int(w.completed_jobs),
             "failed_jobs": int(w.failed_jobs),
             "hedged_wins": int(w.hedged_wins),
@@ -515,6 +524,105 @@ class WorkerPool:
             if model_id in self._http_upstreams or "*" in self._http_upstreams:
                 cnt += 1
             return cnt
+
+    def record_job_metrics(
+        self,
+        worker_id: str,
+        model_id: str,
+        *,
+        ttft_ms: float,
+        tps: float,
+    ) -> None:
+        """Update rolling EMA speed metrics for a worker and model after a completed turn."""
+        eff_ttft = max(1.0, float(ttft_ms))
+        eff_tps = max(0.0, float(tps))
+        alpha = 0.35
+        low_m = model_id.lower()
+        with self._lock:
+            w = self._workers.get(worker_id)
+            if w is not None:
+                w.avg_ttft_ms = eff_ttft if w.avg_ttft_ms is None else (alpha * eff_ttft + (1.0 - alpha) * w.avg_ttft_ms)
+                if eff_tps > 0:
+                    w.avg_tps = eff_tps if w.avg_tps is None else (alpha * eff_tps + (1.0 - alpha) * w.avg_tps)
+            cur = self._model_metrics.get(low_m)
+            if cur is None:
+                self._model_metrics[low_m] = {
+                    "avg_ttft_ms": eff_ttft,
+                    "avg_tps": eff_tps,
+                    "samples": 1,
+                    "fastest_worker_id": worker_id,
+                    "updated_at": time.time(),
+                }
+            else:
+                cur["samples"] = int(cur.get("samples") or 0) + 1
+                cur["avg_ttft_ms"] = alpha * eff_ttft + (1.0 - alpha) * float(cur["avg_ttft_ms"])
+                if eff_tps > 0:
+                    prev_tps = float(cur.get("avg_tps") or 0.0)
+                    cur["avg_tps"] = eff_tps if prev_tps <= 0 else (alpha * eff_tps + (1.0 - alpha) * prev_tps)
+                cur["fastest_worker_id"] = worker_id
+                cur["updated_at"] = time.time()
+
+    def model_telemetry(self, model_id: str) -> dict[str, Any]:
+        """Return live routable worker count, idle count, and best observed speed telemetry for a model."""
+        low = model_id.lower()
+        with self._lock:
+            matching = [
+                w
+                for w in self._workers.values()
+                if w.is_routable() and ("*" in w.models or any(m.lower() == low for m in w.models))
+            ]
+            has_http = model_id in self._http_upstreams or "*" in self._http_upstreams
+            live = len(matching) + (1 if has_http else 0)
+            idle = sum(1 for w in matching if w.active_jobs < w.max_concurrent) + (1 if has_http else 0)
+            mm = self._model_metrics.get(low)
+
+            best_w: ConnectedWorker | None = None
+            if matching:
+                def _w_rank(w: ConnectedWorker) -> tuple[int, float, float]:
+                    tps_v = w.avg_tps if w.avg_tps is not None else w.ewma_tps
+                    ttft_v = w.avg_ttft_ms if w.avg_ttft_ms is not None else w.ewma_ttft_ms
+                    tps_hint = tps_v if tps_v is not None else float(w.metadata.get("tps") or 0.0)
+                    ttft_hint = ttft_v if ttft_v is not None else float(w.metadata.get("ttft_ms") or 1e9)
+                    return (0 if w.active_jobs < w.max_concurrent else 1, -tps_hint, ttft_hint)
+                matching.sort(key=_w_rank)
+                best_w = matching[0]
+
+            avg_ttft: float | None = None
+            avg_tps: float | None = None
+            fastest_wid: str | None = None
+
+            if best_w is not None:
+                fastest_wid = best_w.worker_id
+                if best_w.avg_ttft_ms is not None:
+                    avg_ttft = best_w.avg_ttft_ms
+                elif best_w.ewma_ttft_ms is not None:
+                    avg_ttft = best_w.ewma_ttft_ms
+                elif isinstance(best_w.metadata.get("ttft_ms"), (int, float)):
+                    avg_ttft = float(best_w.metadata["ttft_ms"])
+                if best_w.avg_tps is not None:
+                    avg_tps = best_w.avg_tps
+                elif best_w.ewma_tps is not None:
+                    avg_tps = best_w.ewma_tps
+                elif isinstance(best_w.metadata.get("tps"), (int, float)):
+                    avg_tps = float(best_w.metadata["tps"])
+            elif has_http:
+                fastest_wid = f"http:{self._http_upstreams.get(model_id) or self._http_upstreams.get('*')}"
+
+            if mm is not None:
+                if avg_ttft is None and mm.get("avg_ttft_ms") is not None:
+                    avg_ttft = float(mm["avg_ttft_ms"])
+                if avg_tps is None and float(mm.get("avg_tps") or 0.0) > 0:
+                    avg_tps = float(mm["avg_tps"])
+                if fastest_wid is None and mm.get("fastest_worker_id"):
+                    fastest_wid = str(mm["fastest_worker_id"])
+
+            return {
+                "live_workers": live,
+                "idle_workers": idle,
+                "avg_ttft_ms": int(round(avg_ttft)) if avg_ttft is not None else None,
+                "avg_tps": round(avg_tps, 1) if avg_tps is not None else None,
+                "fastest_worker_id": fastest_wid,
+            }
 
     def idle_worker_count_for(self, model_id: str) -> int:
         low = model_id.lower()

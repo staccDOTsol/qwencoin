@@ -11,12 +11,16 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import select
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
+from collections import OrderedDict
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -31,11 +35,13 @@ from .billing import (
     NOFLOWERS_FEE_SPLITTER,
     NOFLOWERS_POOL_ID,
     NOFLOWERS_TOKEN_ADDRESS,
+    RECEIPT_ID_RE,
     AdaptivePoWGate,
     ElysiumPaidDoor,
     LightningInvoiceBackend,
     PaymentLedger,
     build_402_payload,
+    compute_prompt_hash,
     estimate_completion_tokens_from_text,
     estimate_prompt_tokens,
     extract_bearer_qwc_key,
@@ -48,6 +54,13 @@ from .peer_gossip import (
     DEFAULT_PROBE_INTERVAL_S,
     PeerGossipRegistry,
 )
+from .receipts import (
+    RECEIPT_SCHEME,
+    RECEIPT_TOKEN_PREFIX,
+    StatelessReceiptAuthority,
+    hash_output_text,
+    hash_prompt_messages,
+)
 from .web_pages import (
     DEFAULT_HYPE_CA,
     DEFAULT_HYPE_MARKET_URL,
@@ -55,7 +68,9 @@ from .web_pages import (
     render_home_html,
     render_lab_html,
     render_rails_html,
+    render_receipt_html,
     render_run_sh,
+    render_verify_html,
     resolve_hype_link,
 )
 from .worker_auth import QWENCOIN_GENESIS_HASH, WorkerBip340Verifier, extract_worker_pubkey, load_worker_pubkeys
@@ -70,14 +85,85 @@ CORS_ALLOW_HEADERS = (
 CORS_EXPOSE_HEADERS = (
     "WWW-Authenticate, X-Payment-Required, X-Qwencoin-HF-Repo, X-Qwencoin-Run-Local, "
     "X-Aichat-Rail, X-Aichat-Cost-Sats, X-Aichat-Balance-Sats, X-Aichat-Reserved-Sats, "
-    "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Tx-Hash, X-Aichat-Hedged, "
-    "X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id"
+    "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Receipt-Url, X-Aichat-Proof-Url, "
+    "X-Aichat-Receipt-Token, X-Aichat-Worker-Id, X-Aichat-TTFT-Ms, X-Aichat-TPS, "
+    "X-Aichat-Tx-Hash, X-Aichat-Hedged, X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id"
 )
 GATEWAY_HTML_CSP = (
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; connect-src 'self' ws: wss: https://huggingface.co http://127.0.0.1:*; "
+    "worker-src 'self' blob:; img-src 'self' data:; "
+    "connect-src 'self' ws: wss: https://huggingface.co http://127.0.0.1:*; "
     "base-uri 'none'; form-action 'self'"
 )
+
+
+@dataclass
+class StreamSession:
+    """Short-lived bounded in-memory replay buffer for resumable WS `/v1/stream` turns."""
+
+    stream_id: str
+    resume_token: str
+    model: str
+    hf_repo: str
+    huggingface_url: str
+    local_cmd: str
+    llama_cmd: str
+    tier: str
+    rail: str
+    cost_sats: int
+    worker_id: str
+    created_at: float = field(default_factory=time.time)
+    deltas: list[tuple[int, str]] = field(default_factory=list)
+    tool_proofs: list[dict[str, Any]] = field(default_factory=list)
+    done_payload: dict[str, Any] | None = None
+    error_payload: dict[str, Any] | None = None
+    cancelled: bool = False
+    finished: bool = False
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _cond: threading.Condition = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        self._cond = threading.Condition(self._lock)
+
+
+class StreamReplayStore:
+    """Bounded in-memory LRU+TTL map of active/recent stream sessions for zero-DB socket-drop resume."""
+
+    def __init__(self, *, max_sessions: int = 64, ttl_s: float = 180.0) -> None:
+        self.max_sessions = max(4, int(max_sessions))
+        self.ttl_s = max(10.0, float(ttl_s))
+        self._lock = threading.Lock()
+        self._sessions: OrderedDict[str, StreamSession] = OrderedDict()
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [
+            sid
+            for sid, sess in self._sessions.items()
+            if sess.finished and (now - sess.created_at) >= self.ttl_s
+        ]
+        for sid in expired:
+            self._sessions.pop(sid, None)
+        while len(self._sessions) > self.max_sessions:
+            self._sessions.popitem(last=False)
+
+    def put(self, session: StreamSession) -> None:
+        with self._lock:
+            self._prune_locked(time.time())
+            self._sessions[session.stream_id] = session
+            self._sessions.move_to_end(session.stream_id)
+            while len(self._sessions) > self.max_sessions:
+                self._sessions.popitem(last=False)
+
+    def get(self, stream_id: str) -> StreamSession | None:
+        sid = str(stream_id or "").strip()
+        if not sid:
+            return None
+        with self._lock:
+            self._prune_locked(time.time())
+            sess = self._sessions.get(sid)
+            if sess is not None:
+                self._sessions.move_to_end(sid)
+            return sess
 
 
 def _default_catalog() -> dict[str, ModelTierSpec]:
@@ -117,21 +203,33 @@ class HostedGatewayApp:
         admin_token: str | None = None,
         delegation_seckey_hex: str | None = None,
         delegation_pubkeys: set[str] | list[str] | None = None,
+        receipt_seckey_hex: str | None = None,
+        receipt_key_path: Path | None = None,
+        persist_receipts: bool = True,
     ) -> None:
         self.public_base_url = public_base_url.rstrip("/")
         self.spot_sats = int(spot_sats)
+        self.persist_receipts = bool(persist_receipts)
         self.catalog = _default_catalog()
         self.default_model_id = HERO_TIERS[1].repo_id  # staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF
         self.pow_gate = AdaptivePoWGate(base_bits=base_pow_bits)
         eff_db = db_path or (Path(tempfile.gettempdir()) / "qwencoin_hosted_gateway.db")
         self.ledger = PaymentLedger(
             eff_db,
+            receipt_bip340_seckey_hex=receipt_seckey_hex,
             ln_backend=ln_backend,
             elysium_door=elysium_door,
             delegation_seckey_hex=delegation_seckey_hex,
             delegation_pubkeys=delegation_pubkeys,
             worker_share_bps=worker_share_bps,
         )
+        eff_key_path = receipt_key_path or (eff_db.parent / "receipt_signing_key.hex")
+        self.receipts = StatelessReceiptAuthority(
+            seckey_hex=receipt_seckey_hex,
+            key_path=eff_key_path,
+            public_base_url=self.public_base_url,
+        )
+        self.stream_store = StreamReplayStore(max_sessions=64, ttl_s=180.0)
         raw_admin = os.environ.get("AICHAT_ADMIN_TOKEN", "") if admin_token is None else admin_token
         self.admin_token = str(raw_admin or "").strip()
         self.pool = WorkerPool(
@@ -228,6 +326,23 @@ class HostedGatewayApp:
             return list(messages)
         return [{"role": "system", "content": self.default_system_prompt(spec)}, *messages]
 
+    def _model_speed_sort_key(self, spec: ModelTierSpec, tel: dict[str, Any]) -> tuple[Any, ...]:
+        live = int(tel.get("live_workers") or 0)
+        idle = int(tel.get("idle_workers") or 0)
+        avg_tps = tel.get("avg_tps")
+        avg_ttft = tel.get("avg_ttft_ms")
+        has_tps = avg_tps is not None and float(avg_tps) > 0
+        has_ttft = avg_ttft is not None and float(avg_ttft) > 0
+        return (
+            0 if live > 0 else 1,
+            0 if idle > 0 else 1,
+            0 if has_tps else 1,
+            -(float(avg_tps) if has_tps else 0.0),
+            float(avg_ttft) if has_ttft else 1e9,
+            int(spec.min_ram_gb),
+            -live,
+        )
+
     def resolve_model(self, requested: str | None) -> ModelTierSpec:
         req = (requested or "").strip()
         if req in self.catalog:
@@ -236,37 +351,53 @@ class HostedGatewayApp:
         for k, spec in self.catalog.items():
             if k.lower() == low:
                 return spec
-        # Auto / alias fallback: prefer the strongest tier with an idle live worker, then any live worker
-        for spec in reversed(HERO_TIERS):
-            if self.pool.idle_worker_count_for(spec.repo_id) > 0:
-                return spec
-        for spec in reversed(HERO_TIERS):
-            if self.pool.live_worker_count_for(spec.repo_id) > 0:
-                return spec
+        # Auto / alias fallback: pick the fastest live-worker model automatically
+        ranked: list[tuple[tuple[Any, ...], ModelTierSpec, int]] = []
+        for spec in HERO_TIERS:
+            tel = self.pool.model_telemetry(spec.repo_id)
+            ranked.append((self._model_speed_sort_key(spec, tel), spec, int(tel.get("live_workers") or 0)))
+        live_ranked = [item for item in ranked if item[2] > 0]
+        if live_ranked:
+            live_ranked.sort(key=lambda x: x[0])
+            return live_ranked[0][1]
         return self.catalog[self.default_model_id]
 
     def list_models_payload(self) -> list[dict[str, Any]]:
         now = int(time.time())
-        out = []
+        entries: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         for spec in HERO_TIERS:
-            out.append(
-                {
-                    "id": spec.repo_id,
-                    "object": "model",
-                    "created": now,
-                    "owned_by": "staccs",
-                    "huggingface_url": spec.huggingface_url,
-                    "local_cmd": spec.local_cmd,
-                    "llama_cmd": spec.llama_cmd,
-                    "ram_gb": spec.min_ram_gb,
-                    "gguf_size_gib": spec.gguf_size_gib,
-                    "quant": spec.quant,
-                    "spot_sats": self.spot_sats,
-                    "free_max_tokens": FREE_TIER_MAX_TOKENS,
-                    "live_workers": self.pool.live_worker_count_for(spec.repo_id),
-                }
-            )
-        out.sort(key=lambda m: (0 if m["live_workers"] > 0 else 1, -int(m["live_workers"]), -int(m["ram_gb"])))
+            tel = self.pool.model_telemetry(spec.repo_id)
+            item = {
+                "id": spec.repo_id,
+                "object": "model",
+                "created": now,
+                "owned_by": "staccs",
+                "huggingface_url": spec.huggingface_url,
+                "local_cmd": spec.local_cmd,
+                "llama_cmd": spec.llama_cmd,
+                "ram_gb": spec.min_ram_gb,
+                "gguf_size_gib": spec.gguf_size_gib,
+                "quant": spec.quant,
+                "spot_sats": self.spot_sats,
+                "free_max_tokens": FREE_TIER_MAX_TOKENS,
+                "live_workers": int(tel["live_workers"]),
+                "idle_workers": int(tel["idle_workers"]),
+                "avg_ttft_ms": tel["avg_ttft_ms"],
+                "avg_tps": tel["avg_tps"],
+                "fastest_worker_id": tel["fastest_worker_id"],
+                "recommended": False,
+            }
+            entries.append((self._model_speed_sort_key(spec, tel), item))
+        entries.sort(key=lambda x: x[0])
+        out = [item for _, item in entries]
+        if out:
+            if out[0]["live_workers"] > 0:
+                out[0]["recommended"] = True
+            else:
+                for m in out:
+                    if m["id"] == self.default_model_id:
+                        m["recommended"] = True
+                        break
         return out
 
     def l402_status_payload(self) -> dict[str, Any]:
@@ -612,6 +743,16 @@ class HostedGatewayApp:
             "models_count": len(HERO_TIERS),
             "free_max_tokens": FREE_TIER_MAX_TOKENS,
             "spot_sats": self.spot_sats,
+            "receipt_pubkey": self.ledger.receipt_pubkey_hex,
+            "receipts": {
+                "stateless": True,
+                "scheme": RECEIPT_SCHEME,
+                "format": RECEIPT_TOKEN_PREFIX,
+                "gateway_pubkey": self.receipts.pubkey_hex,
+                "ledger_receipt_pubkey": self.ledger.receipt_pubkey_hex,
+                "pubkey_url": f"{self.public_base_url}/v1/receipts/pubkey",
+                "verify_url": f"{self.public_base_url}/v1/receipts/verify",
+            },
             "l402": {
                 "ln_provider": self.ledger.ln_backend.provider,
                 "ln_live": self.ledger.ln_backend.is_live,
@@ -1407,6 +1548,136 @@ class HostedGatewayApp:
             self._send_json(handler, 200, {"ok": True, "status": reason_i, "delegation": info_i})
             return True
 
+        if p == "/v1/receipts/pubkey":
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "stateless": True,
+                    "scheme": RECEIPT_SCHEME,
+                    "format": RECEIPT_TOKEN_PREFIX,
+                    "gateway_pubkey": self.receipts.pubkey_hex,
+                    "ledger_receipt_pubkey": self.ledger.receipt_pubkey_hex,
+                    "verify_url": f"{self.public_base_url}/v1/receipts/verify",
+                },
+            )
+            return True
+
+        if p.startswith("/v/"):
+            tok = urllib.parse.unquote(p[len("/v/"):].strip().strip("/"))
+            ver = self.receipts.verify(tok)
+            parsed_q = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query)
+            accept = str(handler.headers.get("Accept") or "").lower()
+            want_json = (
+                parsed_q.get("format", [""])[0].lower() == "json"
+                or ("application/json" in accept and "text/html" not in accept)
+            )
+            code = 200 if ver["valid"] else 400
+            if want_json:
+                self._send_json(handler, code, ver)
+                return True
+            claims = ver.get("claims") if isinstance(ver.get("claims"), dict) else {}
+            model_id = str(claims.get("model") or "")
+            spec = self.catalog.get(model_id)
+            self._send_text(
+                handler,
+                code,
+                render_verify_html(
+                    ver,
+                    token=tok,
+                    public_base_url=self.public_base_url,
+                    local_cmd=spec.local_cmd if spec is not None else "",
+                    huggingface_url=spec.huggingface_url if spec is not None else "",
+                ),
+                "text/html; charset=utf-8",
+            )
+            return True
+
+        if p.startswith("/r/"):
+            tail = p[len("/r/"):].strip("/")
+            if tail.endswith("/verify"):
+                rid = tail[: -len("/verify")]
+                if not rid.startswith("rcpt_"):
+                    return False
+                ver = self.ledger.verify_receipt(rid)
+                if ver is None:
+                    self._send_json(handler, 404, {"ok": False, "error": "receipt_not_found", "receipt_id": rid})
+                    return True
+                self._send_json(handler, 200, {"ok": True, **ver})
+                return True
+            if tail.endswith(".json"):
+                rid = tail[:-5]
+                if not rid.startswith("rcpt_"):
+                    return False
+                rec = self.ledger.get_receipt(rid)
+                if rec is None:
+                    self._send_json(handler, 404, {"ok": False, "error": "receipt_not_found", "receipt_id": rid})
+                    return True
+                ver = self.ledger.verify_receipt(rid)
+                self._send_json(
+                    handler,
+                    200,
+                    {
+                        "ok": True,
+                        "receipt": rec,
+                        "verification": ver,
+                        "permalink": f"{self.public_base_url}/r/{rid}",
+                    },
+                )
+                return True
+            if tail.startswith("rcpt_"):
+                rid = tail
+                rec = self.ledger.get_receipt(rid)
+                if rec is None:
+                    accept = str(handler.headers.get("Accept") or "").lower()
+                    if "application/json" in accept and "text/html" not in accept:
+                        self._send_json(handler, 404, {"ok": False, "error": "receipt_not_found", "receipt_id": rid})
+                    else:
+                        self._send_text(
+                            handler,
+                            404,
+                            render_receipt_html(None, None, public_base_url=self.public_base_url, missing_id=rid),
+                            "text/html; charset=utf-8",
+                        )
+                    return True
+                ver = self.ledger.verify_receipt(rid)
+                self._send_text(
+                    handler,
+                    200,
+                    render_receipt_html(rec, ver, public_base_url=self.public_base_url),
+                    "text/html; charset=utf-8",
+                )
+                return True
+
+        if p.startswith("/v1/receipts/"):
+            tail = p[len("/v1/receipts/"):].strip("/")
+            if tail.endswith("/verify"):
+                rid = tail[: -len("/verify")]
+                ver = self.ledger.verify_receipt(rid)
+                if ver is None:
+                    self._send_json(handler, 404, {"ok": False, "error": "receipt_not_found", "receipt_id": rid})
+                    return True
+                self._send_json(handler, 200, {"ok": True, **ver})
+                return True
+            rid = tail[:-5] if tail.endswith(".json") else tail
+            rec = self.ledger.get_receipt(rid)
+            if rec is None:
+                self._send_json(handler, 404, {"ok": False, "error": "receipt_not_found", "receipt_id": rid})
+                return True
+            ver = self.ledger.verify_receipt(rid)
+            self._send_json(
+                handler,
+                200,
+                {
+                    "ok": True,
+                    "receipt": rec,
+                    "verification": ver,
+                    "permalink": f"{self.public_base_url}/r/{rid}",
+                },
+            )
+            return True
+
         if p in ("/", "/index.html"):
             self._send_text(
                 handler,
@@ -1461,6 +1732,7 @@ class HostedGatewayApp:
             "/v1/delegations",
             "/v1/delegations/revoke",
             "/v1/peers/announce",
+            "/v1/receipts/verify",
         ):
             return False
 
@@ -1494,6 +1766,26 @@ class HostedGatewayApp:
 
         if p == "/v1/credits/fund":
             self._handle_credits_fund(handler, body)
+            return True
+
+        if p == "/v1/receipts/verify":
+            tok = str(body.get("token") or "").strip()
+            if not tok:
+                self._send_json(handler, 400, {"ok": False, "error": "token_required"})
+                return True
+            exp_pub_arg = body.get("pubkey")
+            exp_pub = None if exp_pub_arg is None else str(exp_pub_arg).strip().lower()
+            out_txt = body.get("output") if isinstance(body.get("output"), str) else None
+            out_sha = body.get("output_sha256") if isinstance(body.get("output_sha256"), str) else None
+            prm_sha = body.get("prompt_sha256") if isinstance(body.get("prompt_sha256"), str) else None
+            ver = self.receipts.verify(
+                tok,
+                expected_pubkey_hex=exp_pub,
+                output_text=out_txt,
+                output_sha256=out_sha,
+                prompt_sha256=prm_sha,
+            )
+            self._send_json(handler, 200, ver)
             return True
 
         if p == "/v1/peers/announce":
@@ -1639,6 +1931,98 @@ class HostedGatewayApp:
         }
         return pt, ct, norm
 
+    @staticmethod
+    def _compute_stream_metrics(
+        t_start: float,
+        t_first_token: float | None,
+        t_end: float,
+        *,
+        full_text: str,
+        chunk_count: int,
+        usage: dict[str, Any],
+    ) -> tuple[int, float, int, int]:
+        total_ms = max(1, int(round((t_end - t_start) * 1000.0)))
+        ttft_ms = max(1, int(round(((t_first_token if t_first_token is not None else t_end) - t_start) * 1000.0)))
+        comp_toks = int(usage.get("completion_tokens") or 0)
+        if comp_toks <= 0 and full_text.strip():
+            comp_toks = max(chunk_count, len(full_text.split()))
+        if t_first_token is not None and chunk_count > 1 and (t_end - t_first_token) >= 0.005:
+            gen_s = t_end - t_first_token
+        else:
+            gen_s = max(0.005, t_end - t_start)
+        tps = round(comp_toks / gen_s, 1) if comp_toks > 0 else 0.0
+        return ttft_ms, tps, total_ms, comp_toks
+
+    def _build_dual_receipt(
+        self,
+        *,
+        receipt_id: str | None = None,
+        spec: ModelTierSpec,
+        rail: str,
+        cost_sats: int,
+        worker_id: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        prompt_hash: str,
+        prompt_sha256: str,
+        output_text: str,
+        ttft_ms: int,
+        tps: float,
+        total_ms: int,
+    ) -> dict[str, Any]:
+        if self.persist_receipts:
+            db_rec = self.ledger.record_receipt(
+                receipt_id=receipt_id,
+                model=spec.repo_id,
+                hf_repo=spec.repo_id,
+                rail=rail,
+                cost_sats=cost_sats,
+                worker_id=worker_id,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                prompt_hash=prompt_hash,
+                response_text=output_text,
+                ttft_ms=ttft_ms,
+                tps=tps,
+                total_ms=total_ms,
+            )
+            rid = str(db_rec["receipt_id"])
+        else:
+            db_rec = {}
+            rid = receipt_id or f"rcpt_{secrets.token_hex(8)}"
+        stateless = self.receipts.sign_receipt(
+            model=spec.repo_id,
+            worker_id=worker_id,
+            prompt_sha256=prompt_sha256,
+            output_sha256=hash_output_text(output_text),
+            ttft_ms=ttft_ms,
+            tok_s=tps,
+            cost_sats=cost_sats,
+            rail=rail,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            receipt_id=rid,
+        )
+        receipt_url = f"{self.public_base_url}/r/{rid}" if self.persist_receipts else stateless["proof_url"]
+        merged = dict(stateless)
+        if db_rec:
+            merged.update(db_rec)
+            merged["permalink"] = f"/r/{rid}"
+        merged["receipt_id"] = rid
+        merged["receipt_url"] = receipt_url
+        merged["token"] = stateless["token"]
+        merged["proof_url"] = stateless["proof_url"]
+        merged["stateless"] = True
+        merged["tok_s"] = stateless["tok_s"]
+        merged["tps"] = tps
+        merged["total_ms"] = total_ms
+        merged["prompt_sha256"] = stateless["prompt_sha256"]
+        merged["output_sha256"] = stateless["output_sha256"]
+        merged["gateway_pubkey"] = stateless["gateway_pubkey"]
+        merged["signature"] = stateless["signature"]
+        merged["stateless_scheme"] = stateless["scheme"]
+        return merged
+
     def _handle_http_chat(self, handler: BaseHTTPRequestHandler, req: dict[str, Any]) -> None:
         client_ip = self._client_ip(handler)
         spec = self.resolve_model(str(req.get("model") or ""))
@@ -1667,6 +2051,8 @@ class HostedGatewayApp:
             return
 
         eff_messages = self._prepare_messages(messages, spec=spec)
+        prompt_hash = compute_prompt_hash(messages)
+        prompt_sha = hash_prompt_messages(messages)
         raw_mt = req.get("max_tokens")
         req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
         ok_auth, auth_res = self.authorize_request(
@@ -1728,6 +2114,7 @@ class HostedGatewayApp:
                     return
                 ip_slot_acquired = True
 
+            t_start = time.perf_counter()
             try:
                 worker_id, ev_iter = self.pool.stream_chat(
                     model_id=spec.repo_id,
@@ -1760,17 +2147,13 @@ class HostedGatewayApp:
 
             stream = bool(req.get("stream", False))
             cid = f"chatcmpl-hgw-{int(time.time() * 1000)}"
+            stream_id = f"stm_{secrets.token_hex(6)}"
             cost_sats = int(auth_res["cost_sats"])
 
             if stream:
-                receipt_stub = self.ledger.record_receipt(
-                    model=spec.repo_id,
-                    hf_repo=spec.repo_id,
-                    rail=rail,
-                    cost_sats=cost_sats,
-                    worker_id=worker_id,
-                )
-                receipt_stub_id = receipt_stub["receipt_id"]
+                rid = f"rcpt_{secrets.token_hex(8)}"
+                receipt_stub_id = rid
+                receipt_url = f"{self.public_base_url}/r/{rid}"
                 handler.close_connection = True
                 handler.send_response(200)
                 self._send_cors(handler)
@@ -1781,7 +2164,9 @@ class HostedGatewayApp:
                 handler.send_header("X-Qwencoin-Run-Local", spec.local_cmd)
                 handler.send_header("X-Aichat-Rail", rail)
                 handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
-                handler.send_header("X-Aichat-Receipt-Id", receipt_stub_id)
+                handler.send_header("X-Aichat-Receipt-Id", rid)
+                handler.send_header("X-Aichat-Receipt-Url", receipt_url)
+                handler.send_header("X-Aichat-Worker-Id", worker_id)
                 if reservation_id:
                     handler.send_header("X-Aichat-Balance-Sats", str(auth_res["balance_sats"]))
                     handler.send_header("X-Aichat-Reserved-Sats", str(auth_res["reserved_sats"]))
@@ -1791,25 +2176,42 @@ class HostedGatewayApp:
                     handler.send_header("X-Aichat-Budget-Remaining-Sats", str(auth_res["delegation"]["remaining_sats"]))
                     handler.send_header("X-Aichat-Delegation-Id", str(auth_res["delegation"]["token_id"]))
                 handler.end_headers()
+                t_first_tok: float | None = None
+                chunk_cnt = 0
+                seq = 0
                 try:
                     for ev in ev_iter:
                         et = str(ev.get("type") or "")
                         if et == "delta":
                             piece = str(ev.get("content") or "")
                             if piece:
+                                if t_first_tok is None:
+                                    t_first_tok = time.perf_counter()
+                                chunk_cnt += 1
                                 streamed_parts.append(piece)
+                            seq += 1
                             chunk = {
                                 "id": cid,
                                 "object": "chat.completion.chunk",
                                 "created": int(time.time()),
                                 "model": spec.repo_id,
+                                "stream_id": stream_id,
+                                "seq": seq,
                                 "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
                             }
-                            handler.wfile.write(("data: " + json.dumps(chunk, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
+                            frame = f"id: {seq}\ndata: {json.dumps(chunk, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                            handler.wfile.write(frame.encode("utf-8"))
                             handler.wfile.flush()
                         elif et == "done":
+                            t_end = time.perf_counter()
+                            eff_w = str(ev.get("worker_id") or worker_id)
                             usage_raw = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
-                            pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, "".join(streamed_parts))
+                            full_resp = "".join(streamed_parts)
+                            pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, full_resp)
+                            ttft_ms, tps, total_ms, eff_comp = self._compute_stream_metrics(
+                                t_start, t_first_tok, t_end, full_text=full_resp, chunk_count=chunk_cnt, usage=usage_raw
+                            )
+                            self.pool.record_job_metrics(eff_w, spec.repo_id, ttft_ms=ttft_ms, tps=tps)
                             settlement: dict[str, Any] | None = None
                             eff_sse_cost = cost_sats
                             if reservation_id and not finalized:
@@ -1818,44 +2220,68 @@ class HostedGatewayApp:
                                     model_id=spec.repo_id,
                                     prompt_tokens=pt,
                                     completion_tokens=ct,
-                                    receipt_id=receipt_stub_id,
+                                    receipt_id=rid,
                                 )
                                 finalized = True
                                 if settlement is not None:
                                     eff_sse_cost = int(settlement["cost_sats"])
-                                    self.ledger.update_receipt(
-                                        receipt_stub_id,
-                                        cost_sats=eff_sse_cost,
-                                        prompt_tokens=pt,
-                                        completion_tokens=ct,
-                                    )
+                            receipt = self._build_dual_receipt(
+                                receipt_id=rid,
+                                spec=spec,
+                                rail=rail,
+                                cost_sats=eff_sse_cost,
+                                worker_id=eff_w,
+                                prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
+                                completion_tokens=eff_comp if not reservation_id else ct,
+                                prompt_hash=prompt_hash,
+                                prompt_sha256=prompt_sha,
+                                output_text=full_resp,
+                                ttft_ms=ttft_ms,
+                                tps=tps,
+                                total_ms=total_ms,
+                            )
                             self._record_worker_credit_from_done(
-                                receipt_id=receipt_stub_id,
+                                receipt_id=rid,
                                 spec=spec,
                                 rail=rail,
                                 cost_sats=eff_sse_cost,
                                 done_ev=ev,
-                                prompt_tokens=pt,
-                                completion_tokens=ct,
+                                prompt_tokens=int(usage_raw.get("prompt_tokens") or pt),
+                                completion_tokens=eff_comp if not reservation_id else ct,
                             )
+                            seq += 1
+                            q_meta: dict[str, Any] = {
+                                "hf_repo": spec.repo_id,
+                                "huggingface_url": spec.huggingface_url,
+                                "local_cmd": spec.local_cmd,
+                                "worker_id": eff_w,
+                                "ttft_ms": ttft_ms,
+                                "tps": tps,
+                                "total_ms": total_ms,
+                                "receipt_id": rid,
+                                "receipt_url": receipt["receipt_url"],
+                                "proof_url": receipt["proof_url"],
+                                "receipt_token": receipt["token"],
+                                "receipt": receipt,
+                            }
+                            if settlement is not None:
+                                q_meta["cost_sats"] = settlement["cost_sats"]
+                                q_meta["reserved_sats"] = settlement["reserved_sats"]
+                                q_meta["refunded_sats"] = settlement["refunded_sats"]
+                                q_meta["balance_sats"] = settlement["balance_sats"]
                             fin: dict[str, Any] = {
                                 "id": cid,
                                 "object": "chat.completion.chunk",
                                 "created": int(time.time()),
                                 "model": spec.repo_id,
+                                "stream_id": stream_id,
+                                "seq": seq,
                                 "choices": [{"index": 0, "delta": {}, "finish_reason": str(ev.get("finish_reason") or "stop")}],
+                                "usage": norm_usage if reservation_id else usage_raw,
+                                "qwencoin": q_meta,
                             }
-                            if settlement is not None:
-                                fin["usage"] = norm_usage
-                                fin["qwencoin"] = {
-                                    "receipt_id": receipt_stub_id,
-                                    "cost_sats": settlement["cost_sats"],
-                                    "reserved_sats": settlement["reserved_sats"],
-                                    "refunded_sats": settlement["refunded_sats"],
-                                    "balance_sats": settlement["balance_sats"],
-                                }
-                            handler.wfile.write(("data: " + json.dumps(fin, ensure_ascii=False, separators=(",", ":")) + "\n\n").encode("utf-8"))
-                            handler.wfile.write(b"data: [DONE]\n\n")
+                            fin_frame = f"id: {seq}\ndata: {json.dumps(fin, ensure_ascii=False, separators=(',', ':'))}\n\ndata: [DONE]\n\n"
+                            handler.wfile.write(fin_frame.encode("utf-8"))
                             handler.wfile.flush()
                             break
                         elif et == "error":
@@ -1866,8 +2292,14 @@ class HostedGatewayApp:
                                     reservation_id, reason=str(ev.get("error") or "worker_error")
                                 )
                                 finalized = True
-                                self.ledger.update_receipt(receipt_stub_id, cost_sats=0, prompt_tokens=0, completion_tokens=0)
-                            err_chunk: dict[str, Any] = {"error": {"message": str(ev.get("error") or "worker_error")}}
+                            err_chunk: dict[str, Any] = {
+                                "stream_id": stream_id,
+                                "last_seq": seq,
+                                "error": {
+                                    "message": str(ev.get("error") or "worker_error"),
+                                    "local_cmd": spec.local_cmd,
+                                },
+                            }
                             if ref_info is not None:
                                 err_chunk["qwencoin"] = {
                                     "cost_sats": 0,
@@ -1887,10 +2319,17 @@ class HostedGatewayApp:
             done_received = False
             done_ev: dict[str, Any] = {}
             eff_worker_id = worker_id
+            t_first_tok_ns: float | None = None
+            chunk_cnt_ns = 0
             for ev in ev_iter:
                 et = str(ev.get("type") or "")
                 if et == "delta":
-                    streamed_parts.append(str(ev.get("content") or ""))
+                    piece = str(ev.get("content") or "")
+                    if piece:
+                        if t_first_tok_ns is None:
+                            t_first_tok_ns = time.perf_counter()
+                        chunk_cnt_ns += 1
+                        streamed_parts.append(piece)
                 elif et == "done":
                     done_received = True
                     done_ev = ev
@@ -1914,7 +2353,7 @@ class HostedGatewayApp:
                     self._send_json(
                         handler,
                         502,
-                        {"error": str(ev.get("error") or "worker_error")},
+                        {"error": str(ev.get("error") or "worker_error"), "hf_repo": spec.repo_id, "local_cmd": spec.local_cmd},
                         extra_headers=err_hdrs,
                     )
                     return
@@ -1931,7 +2370,12 @@ class HostedGatewayApp:
                 self._send_json(handler, 502, {"error": "worker_closed_empty"}, extra_headers=err_hdrs)
                 return
 
+            t_end_ns = time.perf_counter()
             output_text = "".join(streamed_parts)
+            ttft_ms_ns, tps_ns, total_ms_ns, eff_comp_ns = self._compute_stream_metrics(
+                t_start, t_first_tok_ns, t_end_ns, full_text=output_text, chunk_count=chunk_cnt_ns, usage=usage
+            )
+            self.pool.record_job_metrics(eff_worker_id, spec.repo_id, ttft_ms=ttft_ms_ns, tps=tps_ns)
             eff_cost_sats = cost_sats
             settlement_ns: dict[str, Any] | None = None
             if reservation_id:
@@ -1947,19 +2391,24 @@ class HostedGatewayApp:
                 if settlement_ns is not None:
                     eff_cost_sats = int(settlement_ns["cost_sats"])
 
-            receipt = self.ledger.record_receipt(
-                model=spec.repo_id,
-                hf_repo=spec.repo_id,
+            p_tok_c = int(usage.get("prompt_tokens") or 0)
+            c_tok_c = int(usage.get("completion_tokens") or eff_comp_ns)
+            if c_tok_c <= 0 and output_text:
+                c_tok_c = max(len(streamed_parts), len(output_text) // 4, 1)
+            receipt = self._build_dual_receipt(
+                spec=spec,
                 rail=rail,
                 cost_sats=eff_cost_sats,
                 worker_id=eff_worker_id,
-                prompt_tokens=int(usage.get("prompt_tokens") or 0),
-                completion_tokens=int(usage.get("completion_tokens") or 0),
+                prompt_tokens=p_tok_c,
+                completion_tokens=c_tok_c,
+                prompt_hash=prompt_hash,
+                prompt_sha256=prompt_sha,
+                output_text=output_text,
+                ttft_ms=ttft_ms_ns,
+                tps=tps_ns,
+                total_ms=total_ms_ns,
             )
-            p_tok_c = int(usage.get("prompt_tokens") or 0)
-            c_tok_c = int(usage.get("completion_tokens") or 0)
-            if c_tok_c <= 0 and output_text:
-                c_tok_c = max(len(streamed_parts), len(output_text) // 4, 1)
             credit = self._record_worker_credit_from_done(
                 receipt_id=receipt["receipt_id"],
                 spec=spec,
@@ -1986,6 +2435,13 @@ class HostedGatewayApp:
                     "hf_repo": spec.repo_id,
                     "huggingface_url": spec.huggingface_url,
                     "local_cmd": spec.local_cmd,
+                    "worker_id": eff_worker_id,
+                    "ttft_ms": ttft_ms_ns,
+                    "tps": tps_ns,
+                    "total_ms": total_ms_ns,
+                    "receipt_url": receipt["receipt_url"],
+                    "proof_url": receipt["proof_url"],
+                    "receipt_token": receipt["token"],
                     "receipt": receipt,
                     "hedged": bool(done_ev.get("hedged")),
                 },
@@ -1998,6 +2454,12 @@ class HostedGatewayApp:
                 "X-Aichat-Rail": rail,
                 "X-Aichat-Cost-Sats": str(eff_cost_sats),
                 "X-Aichat-Receipt-Id": receipt["receipt_id"],
+                "X-Aichat-Receipt-Url": receipt["receipt_url"],
+                "X-Aichat-Proof-Url": receipt["proof_url"],
+                "X-Aichat-Receipt-Token": receipt["token"],
+                "X-Aichat-Worker-Id": eff_worker_id,
+                "X-Aichat-TTFT-Ms": str(ttft_ms_ns),
+                "X-Aichat-TPS": str(tps_ns),
                 "X-Aichat-Hedged": "1" if done_ev.get("hedged") else "0",
             }
             if settlement_ns is not None:
@@ -2078,8 +2540,79 @@ class HostedGatewayApp:
             hedged=bool(done_ev.get("hedged")),
         )
 
+    def _pump_session_to_ws(
+        self,
+        ws: WSConnection,
+        session: StreamSession,
+        *,
+        after_seq: int = 0,
+        release_slot_cb: Callable[[], None] | None = None,
+        on_cancel_cb: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
+        """Forward sequenced deltas, tool_proof frames, and final done/error from a StreamSession to a client WS."""
+        sent_seq = max(0, int(after_seq))
+        sent_proofs = 0
+        while True:
+            try:
+                rdy, _, _ = select.select([ws.sock], [], [], 0.0)
+            except (OSError, ValueError):
+                rdy = []
+            if rdy:
+                ctrl = ws.recv_json()
+                if isinstance(ctrl, dict) and str(ctrl.get("type") or "") == "cancel":
+                    with session._cond:
+                        session.cancelled = True
+                        session._cond.notify_all()
+                    if release_slot_cb is not None:
+                        release_slot_cb()
+                    cancel_payload: dict[str, Any] = {"type": "cancelled", "ok": True}
+                    if on_cancel_cb is not None:
+                        cancel_payload.update(on_cancel_cb())
+                    ws.send_json(cancel_payload)
+                    return
+
+            with session._cond:
+                pending = [item for item in session.deltas if item[0] > sent_seq]
+                pending_proofs = session.tool_proofs[sent_proofs:]
+                if not pending and not pending_proofs and not session.finished and not session.cancelled:
+                    session._cond.wait(timeout=0.05)
+                    pending = [item for item in session.deltas if item[0] > sent_seq]
+                    pending_proofs = session.tool_proofs[sent_proofs:]
+                done_p = session.done_payload
+                err_p = session.error_payload
+                is_cancelled = session.cancelled
+                is_finished = session.finished
+
+            if pending_proofs:
+                for pf in pending_proofs:
+                    ws.send_json(pf)
+                    sent_proofs += 1
+            if pending:
+                for seq_no, piece in pending:
+                    ws.send_json(
+                        {
+                            "type": "delta",
+                            "stream_id": session.stream_id,
+                            "seq": seq_no,
+                            "content": piece,
+                        }
+                    )
+                    sent_seq = seq_no
+                continue
+            if pending_proofs:
+                continue
+
+            if is_cancelled:
+                return
+            if is_finished:
+                if err_p is not None:
+                    ws.send_json(err_p)
+                elif done_p is not None:
+                    ws.send_json(done_p)
+                return
+
     def _handle_ws_client_stream(self, handler: BaseHTTPRequestHandler, ws: WSConnection) -> None:
-        """Buzz v1.0.11 `wss:` native WebSocket streaming protocol."""
+        """Buzz v1.0.11 `wss:` native WebSocket streaming protocol + sequenced resumable streams."""
         client_ip = self._client_ip(handler)
 
         def _ws_err(err_msg: str, **extra: Any) -> None:
@@ -2100,6 +2633,43 @@ class HostedGatewayApp:
                 if mtype == "pow_challenge":
                     ws.send_json({"type": "pow_challenge", **self.pow_gate.issue_challenge(client_ip)})
                     continue
+                if mtype == "resume":
+                    sid = str(msg.get("stream_id") or "").strip()
+                    rtok = str(msg.get("resume_token") or "").strip()
+                    raw_last = msg.get("last_seq", 0)
+                    last_seq = int(raw_last) if isinstance(raw_last, int) and not isinstance(raw_last, bool) and raw_last >= 0 else 0
+                    sess = self.stream_store.get(sid)
+                    if sess is None or not rtok or not hmac.compare_digest(sess.resume_token, rtok):
+                        def_spec = self.resolve_model("")
+                        ws.send_json(
+                            {
+                                "type": "resume_unavailable",
+                                "stream_id": sid,
+                                "reason": "stream_not_found_or_invalid_token",
+                                "local_cmd": def_spec.local_cmd,
+                                "huggingface_url": def_spec.huggingface_url,
+                            }
+                        )
+                        continue
+                    ws.send_json(
+                        {
+                            "type": "resumed",
+                            "stream_id": sess.stream_id,
+                            "resume_token": sess.resume_token,
+                            "from_seq": last_seq,
+                            "model": sess.model,
+                            "hf_repo": sess.hf_repo,
+                            "huggingface_url": sess.huggingface_url,
+                            "local_cmd": sess.local_cmd,
+                            "llama_cmd": sess.llama_cmd,
+                            "tier": sess.tier,
+                            "rail": sess.rail,
+                            "cost_sats": sess.cost_sats,
+                            "worker_id": sess.worker_id,
+                        }
+                    )
+                    self._pump_session_to_ws(ws, sess, after_seq=last_seq)
+                    continue
                 if mtype != "chat":
                     _ws_err(f"unsupported_message_type:{mtype}")
                     continue
@@ -2116,11 +2686,14 @@ class HostedGatewayApp:
                         f"no_live_worker_for_model:{spec.repo_id}",
                         hf_repo=spec.repo_id,
                         local_cmd=spec.local_cmd,
+                        huggingface_url=spec.huggingface_url,
                         available_live_models=live_models,
                     )
                     continue
 
                 eff_messages = self._prepare_messages(messages, spec=spec)
+                prompt_hash_ws = compute_prompt_hash(messages)
+                prompt_sha_ws = hash_prompt_messages(messages)
                 raw_mt = msg.get("max_tokens")
                 req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
                 ok_auth, auth_res = self.authorize_request(
@@ -2180,20 +2753,26 @@ class HostedGatewayApp:
 
                 rail = str(auth_res["rail"])
                 reservation_id = str(auth_res.get("reservation_id") or "")
-                finalized = False
                 ip_slot_acquired = False
-                ev_iter: Any = None
-                streamed_parts: list[str] = []
-                had_err = False
-                cancelled = False
+                if rail != "prepaid_vault":
+                    if not self.pow_gate.try_acquire_ip_slot(client_ip):
+                        _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
+                        continue
+                    ip_slot_acquired = True
 
+                slot_lock = threading.Lock()
+                slot_released = [not ip_slot_acquired]
+                res_lock = threading.Lock()
+                res_finalized = [False]
+
+                def _release_once() -> None:
+                    with slot_lock:
+                        if not slot_released[0]:
+                            slot_released[0] = True
+                            self.pow_gate.release_ip_slot(client_ip)
+
+                t_start_ws = time.perf_counter()
                 try:
-                    if rail != "prepaid_vault":
-                        if not self.pow_gate.try_acquire_ip_slot(client_ip):
-                            _ws_err("too_many_concurrent_requests", local_cmd=spec.local_cmd)
-                            continue
-                        ip_slot_acquired = True
-
                     worker_id, ev_iter = self.pool.stream_chat(
                         model_id=spec.repo_id,
                         messages=eff_messages,
@@ -2201,173 +2780,293 @@ class HostedGatewayApp:
                         temperature=msg.get("temperature") if isinstance(msg.get("temperature"), (int, float)) else None,
                         tools=msg.get("tools") if isinstance(msg.get("tools"), list) else None,
                     )
-                    meta_msg: dict[str, Any] = {
-                        "type": "meta",
-                        "route": "hosted_wss",
-                        "model": spec.repo_id,
-                        "hf_repo": spec.repo_id,
-                        "huggingface_url": spec.huggingface_url,
-                        "local_cmd": spec.local_cmd,
-                        "llama_cmd": spec.llama_cmd,
-                        "tier": spec.tier_id,
-                        "rail": rail,
-                        "cost_sats": int(auth_res["cost_sats"]),
-                        "worker_id": worker_id,
-                    }
+                except RuntimeError as exc:
+                    _release_once()
+                    err_extra: dict[str, Any] = {}
                     if reservation_id:
-                        meta_msg["reserved_sats"] = int(auth_res["reserved_sats"])
-                        meta_msg["balance_sats"] = int(auth_res["balance_sats"])
-                    if isinstance(auth_res.get("delegation"), dict):
-                        meta_msg["delegation"] = auth_res["delegation"]
-                    ws.send_json(meta_msg)
+                        with res_lock:
+                            if not res_finalized[0]:
+                                ref_r = self.ledger.refund_reservation(reservation_id, reason=str(exc))
+                                res_finalized[0] = True
+                                if ref_r is not None:
+                                    err_extra["cost_sats"] = 0
+                                    err_extra["refunded_sats"] = ref_r["refunded_sats"]
+                                    err_extra["balance_sats"] = ref_r["balance_sats"]
+                    _ws_err(
+                        str(exc),
+                        hf_repo=spec.repo_id,
+                        local_cmd=spec.local_cmd,
+                        huggingface_url=spec.huggingface_url,
+                        **err_extra,
+                    )
+                    continue
 
+                stream_id = f"stm_{secrets.token_hex(6)}"
+                resume_token = secrets.token_hex(12)
+                session = StreamSession(
+                    stream_id=stream_id,
+                    resume_token=resume_token,
+                    model=spec.repo_id,
+                    hf_repo=spec.repo_id,
+                    huggingface_url=spec.huggingface_url,
+                    local_cmd=spec.local_cmd,
+                    llama_cmd=spec.llama_cmd,
+                    tier=spec.tier_id,
+                    rail=rail,
+                    cost_sats=int(auth_res["cost_sats"]),
+                    worker_id=worker_id,
+                )
+                self.stream_store.put(session)
+
+                def _on_cancel(
+                    sess: StreamSession = session,
+                    res_id: str = reservation_id,
+                    r_lock: threading.Lock = res_lock,
+                    r_fin: list[bool] = res_finalized,
+                    sp: ModelTierSpec = spec,
+                    em: list[dict[str, Any]] = eff_messages,
+                ) -> dict[str, Any]:
+                    out_c: dict[str, Any] = {}
+                    if not res_id:
+                        return out_c
+                    with r_lock:
+                        if r_fin[0]:
+                            return out_c
+                        with sess._cond:
+                            cur_parts = [piece for _, piece in sess.deltas]
+                        if cur_parts:
+                            pt = estimate_prompt_tokens(em)
+                            ct = estimate_completion_tokens_from_text("".join(cur_parts))
+                            set_c = self.ledger.settle_reservation(
+                                res_id,
+                                model_id=sp.repo_id,
+                                prompt_tokens=pt,
+                                completion_tokens=ct,
+                            )
+                        else:
+                            set_c = self.ledger.refund_reservation(res_id, reason="ws_cancelled")
+                        r_fin[0] = True
+                        if set_c is not None:
+                            out_c["cost_sats"] = set_c["cost_sats"]
+                            out_c["refunded_sats"] = set_c["refunded_sats"]
+                            out_c["balance_sats"] = set_c["balance_sats"]
+                    return out_c
+
+                def _produce(
+                    sess: StreamSession = session,
+                    it: Any = ev_iter,
+                    sp: ModelTierSpec = spec,
+                    em: list[dict[str, Any]] = eff_messages,
+                    p_hash: str = prompt_hash_ws,
+                    p_sha: str = prompt_sha_ws,
+                    t0: float = t_start_ws,
+                    rel_fn: Callable[[], None] = _release_once,
+                    res_id: str = reservation_id,
+                    r_lock: threading.Lock = res_lock,
+                    r_fin: list[bool] = res_finalized,
+                ) -> None:
+                    parts: list[str] = []
                     usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
-                    done_ev_ws: dict[str, Any] = {}
-                    eff_worker_id_ws = worker_id
-                    for ev in ev_iter:
-                        try:
-                            rdy, _, _ = select.select([ws.sock], [], [], 0.0)
-                        except (OSError, ValueError):
-                            rdy = []
-                        if rdy:
-                            ctrl = ws.recv_json()
-                            if isinstance(ctrl, dict) and str(ctrl.get("type") or "") == "cancel":
-                                cancelled = True
-                                cancel_payload: dict[str, Any] = {"type": "cancelled", "ok": True}
-                                if reservation_id and not finalized:
-                                    if streamed_parts:
-                                        pt = estimate_prompt_tokens(eff_messages)
-                                        ct = estimate_completion_tokens_from_text("".join(streamed_parts))
-                                        set_c = self.ledger.settle_reservation(
-                                            reservation_id,
-                                            model_id=spec.repo_id,
+                    done_ev_p: dict[str, Any] = {}
+                    eff_wid_p = sess.worker_id
+                    t_first: float | None = None
+                    chunk_cnt = 0
+                    seq = 0
+                    had_err = False
+                    err_str = ""
+                    try:
+                        for ev in it:
+                            if sess.cancelled:
+                                return
+                            et = str(ev.get("type") or "")
+                            if et == "delta":
+                                piece = str(ev.get("content") or "")
+                                if piece:
+                                    if t_first is None:
+                                        t_first = time.perf_counter()
+                                    chunk_cnt += 1
+                                    parts.append(piece)
+                                seq += 1
+                                with sess._cond:
+                                    sess.deltas.append((seq, piece))
+                                    sess._cond.notify_all()
+                            elif et == "done":
+                                done_ev_p = ev
+                                eff_wid_p = str(ev.get("worker_id") or sess.worker_id)
+                                if isinstance(ev.get("usage"), dict):
+                                    usage = ev["usage"]
+                                break
+                            elif et == "error":
+                                had_err = True
+                                err_str = str(ev.get("error") or "worker_error")
+                                break
+                    except Exception as exc:  # noqa: BLE001
+                        had_err = True
+                        err_str = f"{type(exc).__name__}: {exc}"
+                    finally:
+                        if hasattr(it, "close"):
+                            try:
+                                it.close()
+                            except Exception:  # noqa: BLE001
+                                pass
+                        rel_fn()
+                        if sess.cancelled:
+                            if res_id:
+                                with r_lock:
+                                    if not r_fin[0]:
+                                        if parts:
+                                            pt = estimate_prompt_tokens(em)
+                                            ct = estimate_completion_tokens_from_text("".join(parts))
+                                            self.ledger.settle_reservation(
+                                                res_id, model_id=sp.repo_id, prompt_tokens=pt, completion_tokens=ct
+                                            )
+                                        else:
+                                            self.ledger.refund_reservation(res_id, reason="ws_cancelled")
+                                        r_fin[0] = True
+                            with sess._cond:
+                                sess.finished = True
+                                sess._cond.notify_all()
+                            return
+                        if had_err:
+                            err_extra_p: dict[str, Any] = {}
+                            if res_id:
+                                with r_lock:
+                                    if not r_fin[0]:
+                                        ref_w = self.ledger.refund_reservation(res_id, reason=err_str)
+                                        r_fin[0] = True
+                                        if ref_w is not None:
+                                            err_extra_p["cost_sats"] = 0
+                                            err_extra_p["refunded_sats"] = ref_w["refunded_sats"]
+                                            err_extra_p["balance_sats"] = ref_w["balance_sats"]
+                            err_obj = {
+                                "type": "error",
+                                "error": err_str,
+                                "message": err_str,
+                                "stream_id": sess.stream_id,
+                                "last_seq": seq,
+                                "recoverable": True,
+                                "hf_repo": sess.hf_repo,
+                                "huggingface_url": sess.huggingface_url,
+                                "local_cmd": sess.local_cmd,
+                                **err_extra_p,
+                            }
+                            with sess._cond:
+                                sess.error_payload = err_obj
+                                sess.finished = True
+                                sess._cond.notify_all()
+                        else:
+                            t_end = time.perf_counter()
+                            out_text = "".join(parts)
+                            ttft_ms, tps, total_ms, eff_comp = self._compute_stream_metrics(
+                                t0, t_first, t_end, full_text=out_text, chunk_count=chunk_cnt, usage=usage
+                            )
+                            self.pool.record_job_metrics(eff_wid_p, sp.repo_id, ttft_ms=ttft_ms, tps=tps)
+                            eff_cost_sats = int(sess.cost_sats)
+                            settlement_ws: dict[str, Any] | None = None
+                            if res_id:
+                                with r_lock:
+                                    if not r_fin[0]:
+                                        pt, ct, norm_usage = self._resolve_usage_counts(usage, em, out_text)
+                                        usage = norm_usage
+                                        settlement_ws = self.ledger.settle_reservation(
+                                            res_id,
+                                            model_id=sp.repo_id,
                                             prompt_tokens=pt,
                                             completion_tokens=ct,
                                         )
-                                    else:
-                                        set_c = self.ledger.refund_reservation(reservation_id, reason="ws_cancelled")
-                                    finalized = True
-                                    if set_c is not None:
-                                        cancel_payload["cost_sats"] = set_c["cost_sats"]
-                                        cancel_payload["refunded_sats"] = set_c["refunded_sats"]
-                                        cancel_payload["balance_sats"] = set_c["balance_sats"]
-                                ws.send_json(cancel_payload)
-                                break
-                        et = str(ev.get("type") or "")
-                        if et == "delta":
-                            piece = str(ev.get("content") or "")
-                            if piece:
-                                streamed_parts.append(piece)
-                            ws.send_json({"type": "delta", "content": piece})
-                        elif et == "done":
-                            done_ev_ws = ev
-                            eff_worker_id_ws = str(ev.get("worker_id") or worker_id)
-                            if isinstance(ev.get("usage"), dict):
-                                usage = ev["usage"]
-                            break
-                        elif et == "error":
-                            had_err = True
-                            err_extra: dict[str, Any] = {}
-                            if reservation_id and not finalized:
-                                ref_w = self.ledger.refund_reservation(
-                                    reservation_id, reason=str(ev.get("error") or "worker_error")
-                                )
-                                finalized = True
-                                if ref_w is not None:
-                                    err_extra["cost_sats"] = 0
-                                    err_extra["refunded_sats"] = ref_w["refunded_sats"]
-                                    err_extra["balance_sats"] = ref_w["balance_sats"]
-                            _ws_err(str(ev.get("error") or "worker_error"), **err_extra)
-                            break
-
-                    if not had_err and not cancelled:
-                        eff_cost_sats = int(auth_res["cost_sats"])
-                        settlement_ws: dict[str, Any] | None = None
-                        if reservation_id and not finalized:
-                            pt, ct, norm_usage = self._resolve_usage_counts(usage, eff_messages, "".join(streamed_parts))
-                            usage = norm_usage
-                            settlement_ws = self.ledger.settle_reservation(
-                                reservation_id,
-                                model_id=spec.repo_id,
-                                prompt_tokens=pt,
-                                completion_tokens=ct,
+                                        r_fin[0] = True
+                                        if settlement_ws is not None:
+                                            eff_cost_sats = int(settlement_ws["cost_sats"])
+                            p_tok_ws = int(usage.get("prompt_tokens") or 0)
+                            c_tok_ws = int(usage.get("completion_tokens") or eff_comp)
+                            if c_tok_ws <= 0 and out_text:
+                                c_tok_ws = max(len(parts), len(out_text) // 4, 1)
+                            receipt = self._build_dual_receipt(
+                                spec=sp,
+                                rail=sess.rail,
+                                cost_sats=eff_cost_sats,
+                                worker_id=eff_wid_p,
+                                prompt_tokens=p_tok_ws,
+                                completion_tokens=c_tok_ws,
+                                prompt_hash=p_hash,
+                                prompt_sha256=p_sha,
+                                output_text=out_text,
+                                ttft_ms=ttft_ms,
+                                tps=tps,
+                                total_ms=total_ms,
                             )
-                            finalized = True
+                            credit_ws = self._record_worker_credit_from_done(
+                                receipt_id=receipt["receipt_id"],
+                                spec=sp,
+                                rail=sess.rail,
+                                cost_sats=eff_cost_sats,
+                                done_ev=done_ev_p,
+                                prompt_tokens=p_tok_ws,
+                                completion_tokens=c_tok_ws,
+                            )
+                            done_obj: dict[str, Any] = {
+                                "type": "done",
+                                "stream_id": sess.stream_id,
+                                "last_seq": seq,
+                                "worker_id": eff_wid_p,
+                                "ttft_ms": ttft_ms,
+                                "tps": tps,
+                                "tok_s": receipt["tok_s"],
+                                "total_ms": total_ms,
+                                "receipt": receipt,
+                                "receipt_url": receipt["receipt_url"],
+                                "proof_url": receipt["proof_url"],
+                                "receipt_token": receipt["token"],
+                                "hf_repo": sess.hf_repo,
+                                "huggingface_url": sess.huggingface_url,
+                                "local_cmd": sess.local_cmd,
+                                "llama_cmd": sess.llama_cmd,
+                                "hedged": bool(done_ev_p.get("hedged")),
+                            }
+                            if credit_ws is not None:
+                                done_obj["worker_credit"] = credit_ws
                             if settlement_ws is not None:
-                                eff_cost_sats = int(settlement_ws["cost_sats"])
+                                done_obj["usage"] = usage
+                                done_obj["cost_sats"] = settlement_ws["cost_sats"]
+                                done_obj["reserved_sats"] = settlement_ws["reserved_sats"]
+                                done_obj["refunded_sats"] = settlement_ws["refunded_sats"]
+                                done_obj["balance_sats"] = settlement_ws["balance_sats"]
+                            with sess._cond:
+                                sess.done_payload = done_obj
+                                sess.finished = True
+                                sess._cond.notify_all()
 
-                        p_tok_ws = int(usage.get("prompt_tokens") or 0)
-                        c_tok_ws = int(usage.get("completion_tokens") or 0)
-                        ws_text_out = "".join(streamed_parts)
-                        if c_tok_ws <= 0 and ws_text_out:
-                            c_tok_ws = max(len(streamed_parts), len(ws_text_out) // 4, 1)
-                        receipt = self.ledger.record_receipt(
-                            model=spec.repo_id,
-                            hf_repo=spec.repo_id,
-                            rail=rail,
-                            cost_sats=eff_cost_sats,
-                            worker_id=eff_worker_id_ws,
-                            prompt_tokens=p_tok_ws,
-                            completion_tokens=c_tok_ws,
-                        )
-                        credit_ws = self._record_worker_credit_from_done(
-                            receipt_id=receipt["receipt_id"],
-                            spec=spec,
-                            rail=rail,
-                            cost_sats=eff_cost_sats,
-                            done_ev=done_ev_ws,
-                            prompt_tokens=p_tok_ws,
-                            completion_tokens=c_tok_ws,
-                        )
-                        done_msg: dict[str, Any] = {
-                            "type": "done",
-                            "receipt": receipt,
-                            "hf_repo": spec.repo_id,
-                            "huggingface_url": spec.huggingface_url,
-                            "local_cmd": spec.local_cmd,
-                            "llama_cmd": spec.llama_cmd,
-                            "hedged": bool(done_ev_ws.get("hedged")),
-                        }
-                        if credit_ws is not None:
-                            done_msg["worker_credit"] = credit_ws
-                        if settlement_ws is not None:
-                            done_msg["usage"] = usage
-                            done_msg["cost_sats"] = settlement_ws["cost_sats"]
-                            done_msg["reserved_sats"] = settlement_ws["reserved_sats"]
-                            done_msg["refunded_sats"] = settlement_ws["refunded_sats"]
-                            done_msg["balance_sats"] = settlement_ws["balance_sats"]
-                        ws.send_json(done_msg)
-                except RuntimeError as exc:
-                    had_err = True
-                    err_extra = {}
-                    if reservation_id and not finalized:
-                        ref_r = self.ledger.refund_reservation(reservation_id, reason=str(exc))
-                        finalized = True
-                        if ref_r is not None:
-                            err_extra["cost_sats"] = 0
-                            err_extra["refunded_sats"] = ref_r["refunded_sats"]
-                            err_extra["balance_sats"] = ref_r["balance_sats"]
-                    _ws_err(str(exc), hf_repo=spec.repo_id, local_cmd=spec.local_cmd, **err_extra)
-                finally:
-                    if ev_iter is not None and hasattr(ev_iter, "close"):
-                        try:
-                            ev_iter.close()
-                        except Exception:  # noqa: BLE001
-                            pass
-                    if reservation_id and not finalized:
-                        if had_err or not streamed_parts:
-                            self.ledger.refund_reservation(reservation_id, reason="ws_aborted_or_disconnected")
-                        else:
-                            pt = estimate_prompt_tokens(eff_messages)
-                            ct = estimate_completion_tokens_from_text("".join(streamed_parts))
-                            self.ledger.settle_reservation(
-                                reservation_id,
-                                model_id=spec.repo_id,
-                                prompt_tokens=pt,
-                                completion_tokens=ct,
-                            )
-                    if ip_slot_acquired:
-                        self.pow_gate.release_ip_slot(client_ip)
+                threading.Thread(target=_produce, daemon=True).start()
+
+                meta_msg: dict[str, Any] = {
+                    "type": "meta",
+                    "route": "hosted_wss",
+                    "stream_id": stream_id,
+                    "resume_token": resume_token,
+                    "seq": 0,
+                    "model": spec.repo_id,
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "llama_cmd": spec.llama_cmd,
+                    "tier": spec.tier_id,
+                    "rail": rail,
+                    "cost_sats": int(auth_res["cost_sats"]),
+                    "worker_id": worker_id,
+                }
+                if reservation_id:
+                    meta_msg["reserved_sats"] = int(auth_res["reserved_sats"])
+                    meta_msg["balance_sats"] = int(auth_res["balance_sats"])
+                if isinstance(auth_res.get("delegation"), dict):
+                    meta_msg["delegation"] = auth_res["delegation"]
+                ws.send_json(meta_msg)
+                self._pump_session_to_ws(
+                    ws,
+                    session,
+                    after_seq=0,
+                    release_slot_cb=_release_once,
+                    on_cancel_cb=_on_cancel,
+                )
         except (WebSocketClosed, OSError, json.JSONDecodeError):
             pass
         finally:
@@ -3076,6 +3775,9 @@ def create_hosted_gateway(
     admin_token: str | None = None,
     delegation_seckey_hex: str | None = None,
     delegation_pubkeys: set[str] | list[str] | None = None,
+    receipt_seckey_hex: str | None = None,
+    receipt_key_path: Path | None = None,
+    persist_receipts: bool = True,
 ) -> tuple[ThreadingHTTPServer, HostedGatewayApp]:
     app = HostedGatewayApp(
         db_path=db_path,
@@ -3106,6 +3808,9 @@ def create_hosted_gateway(
         admin_token=admin_token,
         delegation_seckey_hex=delegation_seckey_hex,
         delegation_pubkeys=delegation_pubkeys,
+        receipt_seckey_hex=receipt_seckey_hex,
+        receipt_key_path=receipt_key_path,
+        persist_receipts=persist_receipts,
     )
 
     class GatewayHandler(BaseHTTPRequestHandler):

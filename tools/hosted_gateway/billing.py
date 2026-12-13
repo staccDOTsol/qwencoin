@@ -28,6 +28,9 @@ DEFAULT_SPOT_SATS = 25
 DEFAULT_WORKER_SHARE_BPS = 8000
 DEFAULT_BASE_POW_BITS = 12
 DEFAULT_MAX_POW_BITS = 20
+RECEIPT_SCHEMA = "aichat-receipt/v1"
+MAX_RECEIPT_RESPONSE_CHARS = 65536
+RECEIPT_ID_RE = re.compile(r"^rcpt_[0-9a-f]{16}$")
 DEFAULT_TAPROOT_DEPOSIT_ADDR = os.environ.get(
     "AICHAT_TAPROOT_DEPOSIT_ADDRESS",
     "bc1p0qwencoinhostedgateway0000000000000000000000000000000s3q8v",
@@ -391,6 +394,123 @@ def verify_pow_stamp(challenge: str, nonce: str, difficulty_bits: int) -> tuple[
     dig = hashlib.sha256(f"{challenge}:{nonce}".encode("utf-8")).digest()
     ok = leading_zero_bits(dig) >= difficulty_bits
     return ok, dig.hex()
+
+
+def compute_prompt_hash(messages: list[dict[str, Any]] | str) -> str:
+    """Compute canonical SHA-256 hex digest of a prompt string or OpenAI messages list."""
+    if isinstance(messages, str):
+        raw = messages.encode("utf-8")
+    else:
+        raw = json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def canonical_receipt_payload(receipt: dict[str, Any]) -> dict[str, Any]:
+    """Return the exact canonical field map covered by receipt signatures."""
+    ts_raw = receipt.get("timestamp")
+    if ts_raw is None:
+        ts_raw = receipt.get("created_at") or 0
+    return {
+        "schema": RECEIPT_SCHEMA,
+        "receipt_id": str(receipt.get("receipt_id") or ""),
+        "model": str(receipt.get("model") or ""),
+        "hf_repo": str(receipt.get("hf_repo") or ""),
+        "rail": str(receipt.get("rail") or ""),
+        "cost_sats": int(receipt.get("cost_sats") or 0),
+        "worker_id": str(receipt.get("worker_id") or ""),
+        "prompt_hash": str(receipt.get("prompt_hash") or ""),
+        "response_hash": str(receipt.get("response_hash") or ""),
+        "prompt_tokens": int(receipt.get("prompt_tokens") or 0),
+        "completion_tokens": int(receipt.get("completion_tokens") or 0),
+        "ttft_ms": int(receipt.get("ttft_ms") or 0),
+        "tps": round(float(receipt.get("tps") or 0.0), 2),
+        "timestamp": int(ts_raw),
+    }
+
+
+def canonical_receipt_digest(receipt: dict[str, Any]) -> tuple[bytes, str]:
+    """Compute the 32-byte domain-separated SHA-256 digest of a completion receipt."""
+    body = json.dumps(
+        canonical_receipt_payload(receipt),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    dig = hashlib.sha256(b"aichat-receipt-v1:" + body).digest()
+    return dig, dig.hex()
+
+
+def verify_receipt_payload(
+    receipt: dict[str, Any],
+    *,
+    hmac_secret: bytes | None = None,
+) -> dict[str, Any]:
+    """Verify response hash, canonical digest, BIP-340 Schnorr signature, and optional gateway HMAC."""
+    response_text = str(receipt.get("response_text") or "")
+    expected_response_hash = hashlib.sha256(response_text.encode("utf-8")).hexdigest()
+    recorded_response_hash = str(receipt.get("response_hash") or "").strip().lower()
+    response_hash_ok = bool(recorded_response_hash) and hmac.compare_digest(
+        expected_response_hash, recorded_response_hash
+    )
+
+    dig_bytes, expected_payload_hash = canonical_receipt_digest(receipt)
+    recorded_payload_hash = str(receipt.get("payload_hash") or "").strip().lower()
+    payload_hash_ok = bool(recorded_payload_hash) and hmac.compare_digest(
+        expected_payload_hash, recorded_payload_hash
+    )
+
+    pubkey_hex = str(receipt.get("signer_pubkey") or "").strip().lower()
+    bip340_sig_hex = str(receipt.get("bip340_sig") or receipt.get("signature") or "").strip().lower()
+    bip340_sig_ok = False
+    if len(pubkey_hex) == 64 and len(bip340_sig_hex) == 128:
+        try:
+            bip340_sig_ok = schnorr_verify(
+                bytes.fromhex(pubkey_hex),
+                bytes.fromhex(bip340_sig_hex),
+                dig_bytes,
+            )
+        except ValueError:
+            bip340_sig_ok = False
+
+    hmac_sig_ok: bool | None = None
+    if hmac_secret is not None:
+        recorded_hmac = str(receipt.get("hmac_sig") or "").strip().lower()
+        expected_hmac = hmac.new(hmac_secret, dig_bytes, hashlib.sha256).hexdigest()
+        hmac_sig_ok = bool(recorded_hmac) and hmac.compare_digest(expected_hmac, recorded_hmac)
+
+    checks: dict[str, Any] = {
+        "response_hash_ok": response_hash_ok,
+        "payload_hash_ok": payload_hash_ok,
+        "bip340_sig_ok": bip340_sig_ok,
+    }
+    if hmac_sig_ok is not None:
+        checks["hmac_sig_ok"] = hmac_sig_ok
+
+    verified = response_hash_ok and payload_hash_ok and bip340_sig_ok and (
+        True if hmac_sig_ok is None else hmac_sig_ok
+    )
+    if verified:
+        reason = "ok"
+    elif not response_hash_ok:
+        reason = "response_hash_mismatch"
+    elif not payload_hash_ok:
+        reason = "payload_hash_mismatch"
+    elif not bip340_sig_ok:
+        reason = "bip340_sig_invalid"
+    else:
+        reason = "hmac_sig_invalid"
+
+    return {
+        "verified": verified,
+        "reason": reason,
+        "checks": checks,
+        "receipt_id": str(receipt.get("receipt_id") or ""),
+        "signer_pubkey": pubkey_hex,
+        "payload_hash": recorded_payload_hash,
+        "expected_payload_hash": expected_payload_hash,
+        "response_hash": recorded_response_hash,
+        "expected_response_hash": expected_response_hash,
+    }
 
 
 class AdaptivePoWGate:
@@ -938,6 +1058,7 @@ class PaymentLedger:
         db_path: Path,
         *,
         hmac_secret: bytes | None = None,
+        receipt_bip340_seckey_hex: str | None = None,
         ln_backend: LightningInvoiceBackend | None = None,
         elysium_door: ElysiumPaidDoor | None = None,
         delegation_seckey_hex: str | None = None,
@@ -946,7 +1067,6 @@ class PaymentLedger:
     ) -> None:
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._secret = hmac_secret or secrets.token_bytes(32)
         self.ln_backend = ln_backend or LightningInvoiceBackend()
         self.elysium_door = elysium_door or ElysiumPaidDoor()
         if worker_share_bps is None:
@@ -978,6 +1098,52 @@ class PaymentLedger:
         self.delegation_pubkeys = extra_pks
         self._lock = threading.Lock()
         self._init_db()
+        self._secret = self._resolve_hmac_secret(hmac_secret)
+        self._receipt_seckey_hex = self._resolve_receipt_bip340_seckey(receipt_bip340_seckey_hex)
+        self.receipt_pubkey_hex = derive_pubkey_hex(self._receipt_seckey_hex)
+
+    def _resolve_hmac_secret(self, explicit: bytes | None) -> bytes:
+        if explicit is not None:
+            return explicit
+        env_raw = (os.environ.get("AICHAT_RECEIPT_HMAC_SECRET") or "").strip()
+        if env_raw:
+            return hashlib.sha256(env_raw.encode("utf-8")).digest()
+        with self._write_tx() as c:
+            row = c.execute("SELECT value FROM gateway_meta WHERE key = 'hmac_secret_hex'").fetchone()
+            if row is not None and row["value"]:
+                try:
+                    return bytes.fromhex(str(row["value"]))
+                except ValueError:
+                    pass
+            fresh = secrets.token_bytes(32)
+            c.execute(
+                "INSERT OR REPLACE INTO gateway_meta(key, value) VALUES ('hmac_secret_hex', ?)",
+                (fresh.hex(),),
+            )
+            return fresh
+
+    def _resolve_receipt_bip340_seckey(self, explicit: str | None) -> str:
+        raw = (explicit if explicit is not None else os.environ.get("AICHAT_RECEIPT_BIP340_SECKEY", "")).strip().lower()
+        if len(raw) == 64:
+            try:
+                derive_pubkey_hex(raw)
+                return raw
+            except Exception:  # noqa: BLE001
+                pass
+        with self._write_tx() as c:
+            row = c.execute("SELECT value FROM gateway_meta WHERE key = 'receipt_bip340_seckey_hex'").fetchone()
+            if row is not None and len(str(row["value"])) == 64:
+                try:
+                    derive_pubkey_hex(str(row["value"]))
+                    return str(row["value"])
+                except Exception:  # noqa: BLE001
+                    pass
+            fresh = generate_seckey_hex()
+            c.execute(
+                "INSERT OR REPLACE INTO gateway_meta(key, value) VALUES ('receipt_bip340_seckey_hex', ?)",
+                (fresh,),
+            )
+            return fresh
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
@@ -1060,6 +1226,14 @@ class PaymentLedger:
                 )
                 c.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS gateway_meta (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    )
+                    """
+                )
+                c.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS receipts (
                         receipt_id TEXT PRIMARY KEY,
                         model TEXT NOT NULL,
@@ -1069,10 +1243,38 @@ class PaymentLedger:
                         worker_id TEXT NOT NULL,
                         prompt_tokens INTEGER NOT NULL,
                         completion_tokens INTEGER NOT NULL,
-                        created_at REAL NOT NULL
+                        created_at REAL NOT NULL,
+                        prompt_hash TEXT NOT NULL DEFAULT '',
+                        response_text TEXT NOT NULL DEFAULT '',
+                        response_hash TEXT NOT NULL DEFAULT '',
+                        ttft_ms INTEGER NOT NULL DEFAULT 0,
+                        tps REAL NOT NULL DEFAULT 0.0,
+                        total_ms INTEGER NOT NULL DEFAULT 0,
+                        sig_scheme TEXT NOT NULL DEFAULT 'bip340+hmac-sha256',
+                        signer_pubkey TEXT NOT NULL DEFAULT '',
+                        bip340_sig TEXT NOT NULL DEFAULT '',
+                        hmac_sig TEXT NOT NULL DEFAULT '',
+                        payload_hash TEXT NOT NULL DEFAULT ''
                     )
                     """
                 )
+                r_cols = {row["name"] for row in c.execute("PRAGMA table_info(receipts)").fetchall()}
+                r_migrations = (
+                    ("prompt_hash", "TEXT NOT NULL DEFAULT ''"),
+                    ("response_text", "TEXT NOT NULL DEFAULT ''"),
+                    ("response_hash", "TEXT NOT NULL DEFAULT ''"),
+                    ("ttft_ms", "INTEGER NOT NULL DEFAULT 0"),
+                    ("tps", "REAL NOT NULL DEFAULT 0.0"),
+                    ("total_ms", "INTEGER NOT NULL DEFAULT 0"),
+                    ("sig_scheme", "TEXT NOT NULL DEFAULT 'bip340+hmac-sha256'"),
+                    ("signer_pubkey", "TEXT NOT NULL DEFAULT ''"),
+                    ("bip340_sig", "TEXT NOT NULL DEFAULT ''"),
+                    ("hmac_sig", "TEXT NOT NULL DEFAULT ''"),
+                    ("payload_hash", "TEXT NOT NULL DEFAULT ''"),
+                )
+                for col_name, col_def in r_migrations:
+                    if col_name not in r_cols:
+                        c.execute(f"ALTER TABLE receipts ADD COLUMN {col_name} {col_def}")
                 c.execute(
                     """
                     CREATE TABLE IF NOT EXISTS prepaid_accounts (
@@ -2045,16 +2247,29 @@ class PaymentLedger:
         worker_id: str,
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
+        prompt_hash: str = "",
+        response_text: str = "",
+        ttft_ms: int = 0,
+        tps: float = 0.0,
+        total_ms: int = 0,
+        receipt_id: str | None = None,
+        created_at: float | None = None,
     ) -> dict[str, Any]:
-        rid = f"rcpt_{secrets.token_hex(8)}"
-        now = time.time()
-        with self._write_tx() as c:
-            c.execute(
-                "INSERT INTO receipts(receipt_id, model, hf_repo, rail, cost_sats, worker_id, prompt_tokens, completion_tokens, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (rid, model, hf_repo, rail, int(cost_sats), worker_id, int(prompt_tokens), int(completion_tokens), now),
-            )
-        return {
+        rid = (
+            receipt_id
+            if (receipt_id and RECEIPT_ID_RE.fullmatch(receipt_id))
+            else f"rcpt_{secrets.token_hex(8)}"
+        )
+        now = float(created_at) if created_at is not None else time.time()
+        ts_int = int(now)
+        eff_resp = str(response_text or "")[:MAX_RECEIPT_RESPONSE_CHARS]
+        resp_hash = hashlib.sha256(eff_resp.encode("utf-8")).hexdigest()
+        eff_ttft = max(0, int(ttft_ms))
+        eff_tps = round(max(0.0, float(tps)), 2)
+        eff_total = max(0, int(total_ms))
+
+        rec_body: dict[str, Any] = {
+            "schema": RECEIPT_SCHEMA,
             "receipt_id": rid,
             "model": model,
             "hf_repo": hf_repo,
@@ -2063,8 +2278,103 @@ class PaymentLedger:
             "worker_id": worker_id,
             "prompt_tokens": int(prompt_tokens),
             "completion_tokens": int(completion_tokens),
-            "created_at": int(now),
+            "prompt_hash": str(prompt_hash or ""),
+            "response_text": eff_resp,
+            "response_hash": resp_hash,
+            "ttft_ms": eff_ttft,
+            "tps": eff_tps,
+            "total_ms": eff_total,
+            "timestamp": ts_int,
+            "created_at": ts_int,
         }
+        dig_bytes, payload_hash = canonical_receipt_digest(rec_body)
+        bip340_sig = schnorr_sign(bytes.fromhex(self._receipt_seckey_hex), dig_bytes).hex()
+        hmac_sig = hmac.new(self._secret, dig_bytes, hashlib.sha256).hexdigest()
+        sig_scheme = "bip340+hmac-sha256"
+
+        with self._write_tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO receipts("
+                "receipt_id, model, hf_repo, rail, cost_sats, worker_id, prompt_tokens, completion_tokens, created_at, "
+                "prompt_hash, response_text, response_hash, ttft_ms, tps, total_ms, "
+                "sig_scheme, signer_pubkey, bip340_sig, hmac_sig, payload_hash"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    rid,
+                    model,
+                    hf_repo,
+                    rail,
+                    int(cost_sats),
+                    worker_id,
+                    int(prompt_tokens),
+                    int(completion_tokens),
+                    now,
+                    str(prompt_hash or ""),
+                    eff_resp,
+                    resp_hash,
+                    eff_ttft,
+                    eff_tps,
+                    eff_total,
+                    sig_scheme,
+                    self.receipt_pubkey_hex,
+                    bip340_sig,
+                    hmac_sig,
+                    payload_hash,
+                ),
+            )
+        rec_body.update(
+            {
+                "sig_scheme": sig_scheme,
+                "signer_pubkey": self.receipt_pubkey_hex,
+                "signature": bip340_sig,
+                "bip340_sig": bip340_sig,
+                "hmac_sig": hmac_sig,
+                "payload_hash": payload_hash,
+            }
+        )
+        return rec_body
+
+    def get_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+        rid = str(receipt_id or "").strip()
+        if not RECEIPT_ID_RE.fullmatch(rid):
+            return None
+        with self._read_conn() as c:
+            row = c.execute("SELECT * FROM receipts WHERE receipt_id = ?", (rid,)).fetchone()
+            if row is None:
+                return None
+            r = dict(row)
+        ts_int = int(float(r.get("created_at") or 0))
+        return {
+            "schema": RECEIPT_SCHEMA,
+            "receipt_id": str(r["receipt_id"]),
+            "model": str(r["model"]),
+            "hf_repo": str(r["hf_repo"]),
+            "rail": str(r["rail"]),
+            "cost_sats": int(r["cost_sats"]),
+            "worker_id": str(r["worker_id"]),
+            "prompt_tokens": int(r["prompt_tokens"]),
+            "completion_tokens": int(r["completion_tokens"]),
+            "prompt_hash": str(r.get("prompt_hash") or ""),
+            "response_text": str(r.get("response_text") or ""),
+            "response_hash": str(r.get("response_hash") or ""),
+            "ttft_ms": int(r.get("ttft_ms") or 0),
+            "tps": round(float(r.get("tps") or 0.0), 2),
+            "total_ms": int(r.get("total_ms") or 0),
+            "timestamp": ts_int,
+            "created_at": ts_int,
+            "sig_scheme": str(r.get("sig_scheme") or "bip340+hmac-sha256"),
+            "signer_pubkey": str(r.get("signer_pubkey") or ""),
+            "signature": str(r.get("bip340_sig") or ""),
+            "bip340_sig": str(r.get("bip340_sig") or ""),
+            "hmac_sig": str(r.get("hmac_sig") or ""),
+            "payload_hash": str(r.get("payload_hash") or ""),
+        }
+
+    def verify_receipt(self, receipt_id: str) -> dict[str, Any] | None:
+        rec = self.get_receipt(receipt_id)
+        if rec is None:
+            return None
+        return verify_receipt_payload(rec, hmac_secret=self._secret)
 
     def update_receipt(
         self,

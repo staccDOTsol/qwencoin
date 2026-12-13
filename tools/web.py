@@ -8303,8 +8303,9 @@ class Handler(BaseHTTPRequestHandler):
             "/v1/models", "/v1/peers", "/v1/rails", "/v1/pow-challenge", "/v1/health",
             "/v1/workers/telemetry", "/v1/workers/leaderboard",
             "/v1/l402", "/v1/l402/status", "/v1/credits/balance", "/v1/mcp",
-            "/v1/delegations/inspect", "/.well-known/elysium.json", "/.well-known/agent-card.json",
-        ) or u.path.startswith("/v1/l402/invoice/"):
+            "/v1/delegations/inspect", "/v1/receipts/pubkey",
+            "/.well-known/elysium.json", "/.well-known/agent-card.json",
+        ) or u.path.startswith(("/v1/l402/invoice/", "/v1/receipts/", "/r/rcpt_", "/v/")):
             gw = _init_hosted_gateway()
             if gw is not None and gw.handle_http_get(self, u.path):
                 return

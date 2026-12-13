@@ -1,0 +1,269 @@
+ci-join: head on Linux 7.0.0-1020-azure x86_64, 4 cpus
+== qwencoin: uv (it installs Python and packages), into /home/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.13.15 x86_64-unknown-linux-gnu
+installing to /home/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /home/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (4.2MiB)
+ Downloaded hf-xet
+Installed 15 packages in 7ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 552 files:   0%|          | 0/552 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 552 files:   1%|          | 4/552 [00:00<00:14, 37.25it/s]Fetching 552 files:   3%|▎         | 17/552 [00:00<00:06, 82.64it/s]Fetching 552 files:   6%|▌         | 32/552 [00:00<00:05, 101.05it/s]Fetching 552 files:   8%|▊         | 46/552 [00:00<00:04, 113.74it/s]Fetching 552 files:  11%|█         | 58/552 [00:00<00:04, 109.61it/s]Fetching 552 files:  13%|█▎        | 70/552 [00:00<00:04, 110.88it/s]Fetching 552 files:  15%|█▍        | 82/552 [00:00<00:04, 109.29it/s]Fetching 552 files:  17%|█▋        | 94/552 [00:00<00:04, 111.26it/s]Fetching 552 files:  19%|█▉        | 106/552 [00:01<00:04, 107.14it/s]Fetching 552 files:  22%|██▏       | 122/552 [00:01<00:03, 111.63it/s]Fetching 552 files:  25%|██▍       | 137/552 [00:01<00:03, 119.54it/s]Fetching 552 files:  27%|██▋       | 151/552 [00:01<00:03, 120.54it/s]Fetching 552 files:  30%|██▉       | 164/552 [00:01<00:03, 122.10it/s]Fetching 552 files:  32%|███▏      | 177/552 [00:01<00:03, 119.83it/s]Fetching 552 files:  34%|███▍      | 190/552 [00:01<00:03, 118.93it/s]Fetching 552 files:  37%|███▋      | 204/552 [00:01<00:02, 122.95it/s]Fetching 552 files:  39%|███▉      | 218/552 [00:01<00:02, 125.58it/s]Fetching 552 files:  42%|████▏     | 231/552 [00:02<00:02, 124.30it/s]Fetching 552 files:  44%|████▍     | 244/552 [00:02<00:02, 122.28it/s]Fetching 552 files:  47%|████▋     | 258/552 [00:02<00:02, 122.38it/s]Fetching 552 files:  49%|████▉     | 273/552 [00:02<00:02, 129.00it/s]Fetching 552 files:  52%|█████▏    | 286/552 [00:03<00:06, 42.81it/s] Fetching 552 files:  54%|█████▎    | 296/552 [00:03<00:05, 43.86it/s]Fetching 552 files:  55%|█████▌    | 305/552 [00:03<00:05, 46.19it/s]Fetching 552 files:  57%|█████▋    | 313/552 [00:03<00:05, 45.95it/s]Fetching 552 files:  58%|█████▊    | 320/552 [00:03<00:04, 48.48it/s]Fetching 552 files:  59%|█████▉    | 327/552 [00:03<00:04, 51.99it/s]Fetching 552 files:  61%|██████    | 336/552 [00:04<00:03, 57.42it/s]Fetching 552 files:  63%|██████▎   | 346/552 [00:04<00:03, 66.32it/s]Fetching 552 files:  64%|██████▍   | 355/552 [00:04<00:02, 70.74it/s]Fetching 552 files:  66%|██████▌   | 364/552 [00:04<00:02, 72.49it/s]Fetching 552 files:  68%|██████▊   | 376/552 [00:04<00:02, 79.21it/s]Fetching 552 files:  70%|███████   | 388/552 [00:04<00:01, 82.08it/s]Fetching 552 files:  72%|███████▏  | 397/552 [00:04<00:01, 83.37it/s]Fetching 552 files:  74%|███████▎  | 406/552 [00:04<00:02, 70.43it/s]Fetching 552 files:  75%|███████▌  | 414/552 [00:05<00:01, 70.22it/s]Fetching 552 files:  77%|███████▋  | 424/552 [00:05<00:01, 74.28it/s]Fetching 552 files:  79%|███████▊  | 434/552 [00:05<00:01, 80.46it/s]Fetching 552 files:  80%|████████  | 443/552 [00:05<00:01, 80.99it/s]Fetching 552 files:  82%|████████▏ | 455/552 [00:05<00:01, 87.00it/s]Fetching 552 files:  84%|████████▍ | 464/552 [00:05<00:01, 75.41it/s]Fetching 552 files:  86%|████████▌ | 476/552 [00:05<00:00, 81.93it/s]Fetching 552 files:  88%|████████▊ | 488/552 [00:05<00:00, 91.29it/s]Fetching 552 files:  90%|█████████ | 499/552 [00:05<00:00, 93.79it/s]Fetching 552 files:  93%|█████████▎| 511/552 [00:06<00:00, 97.05it/s]Fetching 552 files:  95%|█████████▍| 524/552 [00:06<00:00, 102.63it/s]Fetching 552 files:  97%|█████████▋| 536/552 [00:06<00:00, 105.26it/s]Fetching 552 files:  99%|█████████▉| 548/552 [00:06<00:00, 104.49it/s]Fetching 552 files: 100%|██████████| 552/552 [00:08<00:00, 65.06it/s] 
+qwencoin: the files of /home/runner/work/qwencoin/qwencoin are laid over the download
+
+=== qwencoin pipeline 2026-12-12 23:34:55 in /home/runner/work/_temp/qwencoin-join/qwencoin
+cpu: AMD EPYC 9V45 96-Core Processor, 4 threads
+cpu flags: avx2 avx512_bf16 avx512f 
+memory: 15 GB
+disk free here: 84G
+os: Ubuntu 24.04.5 LTS, glibc 2.39, kernel 7.0.0-1020-azure
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.3 interpreter at: /usr/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: .venv/bin/activate
+   torch build: cpu
+Resolved 10 packages in 332ms
+Downloading sympy (6.0MiB)
+Downloading networkx (2.0MiB)
+Downloading setuptools (1.2MiB)
+Downloading torch (187.2MiB)
+ Downloaded setuptools
+ Downloaded networkx
+ Downloaded sympy
+ Downloaded torch
+Prepared 10 packages in 1.46s
+Installed 10 packages in 198ms
+ + filelock==4.2.4
+ + fsspec==2026.9.0
+ + jinja2==3.1.6
+ + markupsafe==3.0.3
+ + mpmath==1.3.0
+ + networkx==3.7
+ + setuptools==78.1.0
+ + sympy==1.14.0
+ + torch==2.14.1+cpu
+ + typing-extensions==4.16.0
+Resolved 31 packages in 367ms
+Downloading pydantic-core (2.2MiB)
+Downloading tokenizers (3.2MiB)
+Downloading numpy (15.0MiB)
+Downloading pygments (1.2MiB)
+Downloading transformers (12.4MiB)
+ Downloaded pygments
+ Downloaded pydantic-core
+ Downloaded tokenizers
+ Downloaded transformers
+ Downloaded numpy
+Prepared 16 packages in 350ms
+Installed 28 packages in 64ms
+ + annotated-doc==0.0.7
+ + annotated-types==0.8.0
+ + anyio==4.16.0
+ + click==8.5.1
+ + h11==0.16.0
+ + hf-xet==1.8.2
+ + httpcore2==2.18.1
+ + httpx2==2.18.1
+ + huggingface-hub==2.7.0
+ + idna==3.22
+ + markdown-it-py==4.3.0
+ + mdurl==0.1.2
+ + numpy==2.5.5
+ + packaging==26.4
+ + pydantic==2.14.4
+ + pydantic-core==2.50.5
+ + pygments==2.21.0
+ + pyyaml==6.0.4
+ + regex==2026.12.10
+ + rich==15.0.0
+ + safetensors==0.8.0
+ + shellingham==1.5.4
+ + tokenizers==0.23.3
+ + tqdm==4.70.1
+ + transformers==5.22.2
+ + truststore==0.10.5
+ + typer==0.29.3
+ + typing-inspection==0.4.5
+python 3.12.3 | torch 2.14.1+cpu | transformers 5.22.2 | cuda False
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 13 ms; one SHA-256 in the circuit's executor 4.0 ms; one fsync 3.4 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+23:35:05 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+23:35:07 nodes answer; heights [0]
+23:35:07 ord 1 has indexed its node's chain
+23:35:08 n1's wallet is ready; it mines to bc1pzq4xyee0kwapd4ax07vpzw4s5zlzsar7r72swfzmy0cw94n3hk5qk9s8t9
+23:35:08 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+23:35:08 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+23:35:09 fun: hashfun v0.2.0 is in /home/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+23:35:09 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+23:35:09 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-9a561ef6  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the stand-alone hasher: compiled here, compared with the published build
+dist/qwensha: {'layers': 5, 'dims': 803, 'key_heads': 15, 'value_heads': 20, 'units': 1473, 'units_per_mlp': {1: 431, 2: 515, 3: 98, 4: 168, 5: 261}, 'heads_per_attn': {1: 4, 2: 10, 3: 1}}, hidden 832, 328M parameters, 34314 nonzero layer weights
+   model.safetensors sha256 ec5f7cb21e9c95bfc82576cb52a8a0f01cf3b09b7ccaa22cf6f8e6aa86b2320c: bit for bit the build the node's executor was generated from
+== probe: which kernels on this machine run the chip exactly
+{"platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39", "machine": "x86_64", "python": "3.12.3", "torch": "2.14.1+cpu", "threads": 2, "mps": false}
+stand-alone checkpoint built in 7s (hidden 832)
+{"backend": "cpu/bfloat16", "matmul": {"one_token": {"ms": 2.12, "gflops": 33.4}, "512_tokens": {"ms": 39.78, "gflops": 910.9}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 2.2}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 32.5}, "bf16_matmul_equals_fp32_rounded": 0.9996}
+{"backend": "cpu/float32", "matmul": {"one_token": {"ms": 6.18, "gflops": 11.5}, "512_tokens": {"ms": 187.16, "gflops": 193.6}}, "reduced": false, "teacher_forced": {"positions": 1355, "wrong": 0, "seconds": 6.9}, "free_running": {"tokens": 458, "digest_ok": true, "trace_ok": true, "ms_per_token": 82.0}}
+done
+== the published checkpoint https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin (nothing is merged here)
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+downloaded staccs/Qwen3.5-0.8B-qwencoin -> /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwen08-sha (anonymous)
+== that checkpoint on this machine (cpu as bfloat16): a hash asked for in plain words, computed by its weights, against hashlib
+== tests/check_published.py (2026-12-12 23:37:16)
+qwen08-sha: 2.18B parameters, hidden 2240, on cpu as bfloat16, loaded in 3s; its template declares ['sha256', 'chain_status', 'chain_block', 'chain_tx', 'wallet_balance', 'wallet_address', 'wallet_send', 'wallet_history', 'ord_inscribe', 'ord_read', 'ord_list', 'ord_send', 'ord_latest', 'graph_me', 'graph_bond', 'graph_vouch', 'graph_post', 'graph_feed', 'graph_who', 'graph_audit', 'graph_leave', 'bitcoin_cli', 'ord_cli', 'host_file', 'fetch_file', 'onion_rotate', 'onion_send', 'transport_status', 'oracle_price', 'market_ticker', 'order_book', 'place_order', 'cancel_order', 'my_positions'] functions
+  'What is the SHA-256 of the bytes 616263?'
+     its weights printed ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad == hashlib  (457 tokens of the hash machine among 642 new tokens, 193s, 300 ms per token)
+     answer: 'The SHA-256 of the bytes 616263 is:\n\n`ba7816bf8f01cfe414140d5dade2223b00361a396177a9cbb410f61f20015ad`'
+  'What is the SHA-256 of the bytes 000102030405060708090a0b0c0d0e0f?'
+     its weights printed be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991 == hashlib  (457 tokens of the hash machine among 690 new tokens, 166s, 241 ms per token)
+     answer: 'The SHA-256 of the bytes `000102030405060708090a0b0c0d0e0f` is:\n\n`be45cbbb2605bfebded684841a28f0f43c69850a3dce5fdeb69928e3a8991`'
+OK
+== the node's model: dist/qwen08-sha (cpu as bfloat16), talking with the other nodes' models on the graph
+23:43:20 starting 1 qwencoind (datadirs in /home/runner/work/_temp/qwencoin-join/qwencoin/run)
+23:43:20 nodes answer; heights [0]
+23:43:20 ord 1 has indexed its node's chain
+23:43:20 n1's wallet is ready; it mines to bc1pzq4xyee0kwapd4ax07vpzw4s5zlzsar7r72swfzmy0cw94n3hk5qk9s8t9
+23:43:20 each node's model (qwen08-sha) is loading or running
+23:43:20 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+23:43:20 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-9a561ef6  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model on
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-12 23:43:20. Talk to the model:  bash tools/pipeline.sh ask "How many coins does this node have?"
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+23:43:21 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.0s)
+  n1 qwen-9a561ef6  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model on
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+ci-join: the installer has joined after 521s
+ci-join: height 0, the best a peer has -1, peers 0 (0s)
+ci-join: height 0, the best a peer has -1, peers 0 (20s)
+ci-join: height 0, the best a peer has -1, peers 0 (40s)
+ci-join: height 0, the best a peer has -1, peers 0 (60s)
+ci-join: height 0, the best a peer has -1, peers 0 (80s)
+ci-join: height 0, the best a peer has -1, peers 0 (100s)
+ci-join: height 0, the best a peer has -1, peers 0 (120s)
+ci-join: height 0, the best a peer has -1, peers 0 (140s)
+ci-join: height 0, the best a peer has -1, peers 0 (160s)
+ci-join: height 0, the best a peer has -1, peers 0 (180s)
+ci-join: height 0, the best a peer has -1, peers 0 (200s)
+ci-join: height 0, the best a peer has -1, peers 0 (220s)
+ci-join: height 0, the best a peer has -1, peers 0 (240s)
+ci-join: height 0, the best a peer has -1, peers 0 (260s)
+ci-join: height 0, the best a peer has -1, peers 0 (280s)
+ci-join: height 0, the best a peer has -1, peers 0 (300s)
+ci-join: height 0, the best a peer has -1, peers 0 (320s)
+ci-join: height 0, the best a peer has -1, peers 0 (340s)
+ci-join: height 0, the best a peer has -1, peers 0 (360s)
+ci-join: height 0, the best a peer has -1, peers 0 (380s)
+ci-join: height 0, the best a peer has -1, peers 0 (400s)
+ci-join: height 0, the best a peer has -1, peers 0 (420s)
+ci-join: height 0, the best a peer has -1, peers 0 (440s)
+ci-join: height 0, the best a peer has -1, peers 0 (460s)
+ci-join: height 0, the best a peer has -1, peers 0 (480s)
+ci-join: height 0, the best a peer has -1, peers 0 (501s)
+ci-join: height 0, the best a peer has -1, peers 0 (521s)
+ci-join: height 0, the best a peer has -1, peers 0 (541s)
+ci-join: height 0, the best a peer has -1, peers 0 (561s)
+ci-join: height 0, the best a peer has -1, peers 0 (581s)
+ci-join: height 0, the best a peer has -1, peers 0 (601s)
+ci-join: height 0, the best a peer has -1, peers 0 (621s)
+ci-join: height 0, the best a peer has -1, peers 0 (641s)
+ci-join: height 0, the best a peer has -1, peers 0 (661s)
+ci-join: height 0, the best a peer has -1, peers 0 (681s)
+ci-join: height 0, the best a peer has -1, peers 0 (701s)
+ci-join: height 0, the best a peer has -1, peers 0 (721s)
+ci-join: height 0, the best a peer has -1, peers 0 (741s)
+ci-join: height 0, the best a peer has -1, peers 0 (761s)
+ci-join: height 0, the best a peer has -1, peers 0 (781s)
+ci-join: height 0, the best a peer has -1, peers 0 (801s)
+ci-join: height 0, the best a peer has -1, peers 0 (821s)
+ci-join: height 0, the best a peer has -1, peers 0 (841s)
+ci-join: height 0, the best a peer has -1, peers 0 (861s)
+ci-join: height 0, the best a peer has -1, peers 0 (881s)
+ci-join: height 0, the best a peer has -1, peers 0 (901s)
+ci-join: height 0, the best a peer has -1, peers 0 (921s)
+ci-join: height 0, the best a peer has -1, peers 0 (941s)
+ci-join: height 0, the best a peer has -1, peers 0 (961s)
+ci-join: height 0, the best a peer has -1, peers 0 (981s)
+ci-join: height 0, the best a peer has -1, peers 0 (1001s)
+ci-join: height 0, the best a peer has -1, peers 0 (1021s)
+ci-join: height 0, the best a peer has -1, peers 0 (1042s)
+ci-join: height 0, the best a peer has -1, peers 0 (1062s)
+ci-join: height 0, the best a peer has -1, peers 0 (1082s)
+ci-join: height 0, the best a peer has -1, peers 0 (1102s)
+ci-join: height 0, the best a peer has -1, peers 0 (1122s)
+ci-join: height 0, the best a peer has -1, peers 0 (1142s)
+ci-join: height 0, the best a peer has -1, peers 0 (1162s)
+ci-join: height 0, the best a peer has -1, peers 0 (1182s)
+ci-join: height 0, the best a peer has -1, peers 0 (1202s)
+ci-join: height 0, the best a peer has -1, peers 0 (1222s)
+ci-join: height 0, the best a peer has -1, peers 0 (1242s)
+ci-join: height 0, the best a peer has -1, peers 0 (1262s)
+ci-join: height 0, the best a peer has -1, peers 0 (1282s)
+ci-join: height 0, the best a peer has -1, peers 0 (1302s)
+ci-join: height 0, the best a peer has -1, peers 0 (1322s)
+ci-join: height 0, the best a peer has -1, peers 0 (1342s)
+ci-join: height 0, the best a peer has -1, peers 0 (1362s)
+ci-join: height 0, the best a peer has -1, peers 0 (1382s)
+ci-join: height 0, the best a peer has -1, peers 0 (1402s)
+ci-join: height 0, the best a peer has -1, peers 0 (1422s)
+ci-join: height 0, the best a peer has -1, peers 0 (1442s)
+ci-join: height 0, the best a peer has -1, peers 0 (1462s)
+ci-join: height 0, the best a peer has -1, peers 0 (1482s)
+ci-join: height 0, the best a peer has -1, peers 0 (1502s)
+ci-join: height 0, the best a peer has -1, peers 0 (1522s)
+ci-join: height 0, the best a peer has -1, peers 0 (1542s)
+ci-join: height 0, the best a peer has -1, peers 0 (1562s)
+ci-join: height 0, the best a peer has -1, peers 0 (1582s)
+ci-join: height 0, the best a peer has -1, peers 0 (1602s)
+ci-join: height 0, the best a peer has -1, peers 0 (1622s)
+ci-join: height 0, the best a peer has -1, peers 0 (1643s)
+ci-join: height 0, the best a peer has -1, peers 0 (1663s)
+ci-join: height 0, the best a peer has -1, peers 0 (1683s)
+ci-join: height 0, the best a peer has -1, peers 0 (1703s)
+ci-join: height 0, the best a peer has -1, peers 0 (1723s)
+ci-join: height 0, the best a peer has -1, peers 0 (1743s)
+ci-join: height 0, the best a peer has -1, peers 0 (1763s)
+ci-join: height 0, the best a peer has -1, peers 0 (1783s)
+ci-join: height 0, the best a peer has -1, peers 0 (1803s)
+ci-join: height 0, the best a peer has -1, peers 0 (1823s)
+ci-join: height 0, the best a peer has -1, peers 0 (1843s)
+ci-join: height 0, the best a peer has -1, peers 0 (1863s)
+ci-join: height 0, the best a peer has -1, peers 0 (1883s)
+ci-join: height 0, the best a peer has -1, peers 0 (1903s)
+ci-join: height 0, the best a peer has -1, peers 0 (1923s)
+ci-join: height 0, the best a peer has -1, peers 0 (1943s)
+ci-join: height 0, the best a peer has -1, peers 0 (1963s)
+ci-join: height 0, the best a peer has -1, peers 0 (1983s)
+ci-join: height 0, the best a peer has -1, peers 0 (2003s)
+ci-join: height 0, the best a peer has -1, peers 0 (2023s)
+ci-join: height 0, the best a peer has -1, peers 0 (2043s)
+ci-join: height 0, the best a peer has -1, peers 0 (2063s)
+ci-join: height 0, the best a peer has -1, peers 0 (2083s)
+ci-join: height 0, the best a peer has -1, peers 0 (2103s)
+ci-join: height 0, the best a peer has -1, peers 0 (2123s)
+ci-join: height 0, the best a peer has -1, peers 0 (2143s)
+ci-join: height 0, the best a peer has -1, peers 0 (2163s)
+ci-join: height 0, the best a peer has -1, peers 0 (2183s)
+ci-join: height 0, the best a peer has -1, peers 0 (2203s)
+ci-join: height 0, the best a peer has -1, peers 0 (2224s)
+ci-join: height 0, the best a peer has -1, peers 0 (2244s)
+ci-join: height 0, the best a peer has -1, peers 0 (2264s)
+ci-join: height 0, the best a peer has -1, peers 0 (2284s)
+ci-join: height 0, the best a peer has -1, peers 0 (2304s)
+ci-join: height 0, the best a peer has -1, peers 0 (2324s)
+ci-join: height 0, the best a peer has -1, peers 0 (2344s)
+ci-join: height 0, the best a peer has -1, peers 0 (2364s)
+ci-join: height 0, the best a peer has -1, peers 0 (2384s)
+ci-join: FAILED: the node did not reach the public node's chain within 2400s
+Terminated
+stopped (0 remaining); the chain and the wallets are in /home/runner/work/_temp/qwencoin-join/qwencoin/run

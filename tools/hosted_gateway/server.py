@@ -113,6 +113,31 @@ CORS_EXPOSE_HEADERS = (
     "X-Aichat-Tx-Hash, X-Aichat-Hedged, X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id, "
     "X-Aichat-Tool-Proofs, X-Aichat-Verified-Rails"
 )
+
+# Pod status files. Never served, including under the directory URL the fallback
+# `python3 -m http.server` used (`/status/address`, `/status/log`).
+_STATUS_LEAK_PATHS = frozenset({
+    "/address",
+    "/log",
+    "/node",
+    "/model.log",
+    "/status",
+    "/status/address",
+    "/status/log",
+    "/status/node",
+    "/status/model.log",
+})
+
+
+def is_status_leak_path(path: str) -> bool:
+    """True for origin-status URLs. These are not public gateway routes."""
+    raw = (path or "").split("?", 1)[0]
+    if len(raw) > 1:
+        raw = raw.rstrip("/")
+    norm = raw or "/"
+    if norm in _STATUS_LEAK_PATHS or norm.startswith("/status/"):
+        return True
+    return False
 GATEWAY_HTML_CSP = (
     "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
     "worker-src 'self' blob:; img-src 'self' data:; "
@@ -1208,8 +1233,13 @@ class HostedGatewayApp:
         messages: list[dict[str, Any]] | None = None,
         spec: ModelTierSpec,
         resource: str = "/v1/chat/completions",
+        consume: bool = True,
     ) -> tuple[bool, dict[str, Any]]:
-        """Authorize via prepaid Bearer `qwc_...`, scoped delegation Bearer `qwd1.*`, live Elysium HYPE L402, LN L402, or adaptive PoW free tier; else return 401/402."""
+        """Authorize via prepaid Bearer `qwc_...`, scoped delegation Bearer `qwd1.*`, live Elysium HYPE L402, LN L402, or adaptive PoW free tier; else return 401/402.
+
+        `consume=False` checks single-use credentials without spending them. Chat uses that
+        when no worker is live, so a paid turn or PoW stamp is not burned on the way to HTTP 503.
+        """
         eff_auth = (auth_header or "").strip()
         eff_pre = (preimage_hex or "").strip()
         eff_ely_tx = (elysium_tx_hash or "").strip()
@@ -1306,6 +1336,7 @@ class HostedGatewayApp:
             ok_e, reason_e, tx_info = self.ledger.verify_and_consume_elysium_tx(
                 auth_header=eff_auth,
                 tx_hash=eff_ely_tx,
+                consume=consume,
             )
             if ok_e:
                 eff_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else 2048
@@ -1334,6 +1365,7 @@ class HostedGatewayApp:
                 auth_header=eff_auth,
                 preimage_hex=eff_pre,
                 min_sats=self.spot_sats,
+                consume=consume,
             )
             if ok_p:
                 eff_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else 2048
@@ -1352,7 +1384,7 @@ class HostedGatewayApp:
 
         # 2. Adaptive PoW free tier (capped at FREE_TIER_MAX_TOKENS=512)
         if pow_raw:
-            ok_w, reason_w = self.pow_gate.verify_and_consume(client_ip, pow_raw)
+            ok_w, reason_w = self.pow_gate.verify_and_consume(client_ip, pow_raw, consume=consume)
             if ok_w:
                 req_mt = int(requested_max_tokens) if (isinstance(requested_max_tokens, int) and requested_max_tokens > 0) else FREE_TIER_MAX_TOKENS
                 return True, {"rail": "x402_qwork_pow", "cost_sats": 0, "max_tokens": min(req_mt, FREE_TIER_MAX_TOKENS)}
@@ -1615,6 +1647,9 @@ class HostedGatewayApp:
     def handle_http_get(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
         """Handle GET/HEAD routes owned by hosted_gateway. Returns True if handled."""
         p = path if path is not None else urllib.parse.urlparse(handler.path).path
+        if is_status_leak_path(p):
+            self._send_json(handler, 404, {"error": "not_found"})
+            return True
 
         if p in ("/v1/stream", "/v1/workers/connect"):
             return self.handle_ws_upgrade(handler, p)
@@ -2267,25 +2302,7 @@ class HostedGatewayApp:
             self._send_json(handler, 400, {"error": "messages list is required"})
             return
 
-        if self.pool.live_worker_count_for(spec.repo_id) == 0:
-            live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
-            self._send_json(
-                handler,
-                503,
-                {
-                    "error": f"no_live_worker_for_model:{spec.repo_id}",
-                    "hf_repo": spec.repo_id,
-                    "huggingface_url": spec.huggingface_url,
-                    "local_cmd": spec.local_cmd,
-                    "available_live_models": live_models,
-                },
-                extra_headers={
-                    "X-Qwencoin-HF-Repo": spec.repo_id,
-                    "X-Qwencoin-Run-Local": spec.local_cmd,
-                },
-            )
-            return
-
+        live_n = self.pool.live_worker_count_for(spec.repo_id)
         eff_messages = self._prepare_messages(messages, spec=spec)
         prompt_hash = compute_prompt_hash(messages)
         prompt_sha = hash_prompt_messages(messages)
@@ -2307,6 +2324,7 @@ class HostedGatewayApp:
             api_key=str(handler.headers.get("X-API-KEY") or ""),
             messages=eff_messages,
             spec=spec,
+            consume=live_n > 0,
         )
         if not ok_auth:
             if auth_res.get("http_status") == 401:
@@ -2328,6 +2346,27 @@ class HostedGatewayApp:
             self._send_json(handler, 402, auth_res, extra_headers=hdrs)
             return
 
+        if live_n == 0:
+            res_id = str(auth_res.get("reservation_id") or "")
+            if res_id:
+                self.ledger.refund_reservation(res_id, reason=f"no_live_worker_for_model:{spec.repo_id}")
+            live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+            self._send_json(
+                handler,
+                503,
+                {
+                    "error": f"no_live_worker_for_model:{spec.repo_id}",
+                    "hf_repo": spec.repo_id,
+                    "huggingface_url": spec.huggingface_url,
+                    "local_cmd": spec.local_cmd,
+                    "available_live_models": live_models,
+                },
+                extra_headers={
+                    "X-Qwencoin-HF-Repo": spec.repo_id,
+                    "X-Qwencoin-Run-Local": spec.local_cmd,
+                },
+            )
+            return
         rail = str(auth_res["rail"])
         reservation_id = str(auth_res.get("reservation_id") or "")
         finalized = False
@@ -3364,17 +3403,7 @@ class HostedGatewayApp:
                     _ws_err("messages list is required")
                     continue
 
-                if self.pool.live_worker_count_for(spec.repo_id) == 0:
-                    live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
-                    _ws_err(
-                        f"no_live_worker_for_model:{spec.repo_id}",
-                        hf_repo=spec.repo_id,
-                        local_cmd=spec.local_cmd,
-                        huggingface_url=spec.huggingface_url,
-                        available_live_models=live_models,
-                    )
-                    continue
-
+                live_n = self.pool.live_worker_count_for(spec.repo_id)
                 raw_tools_ws = msg.get("tools") if isinstance(msg.get("tools"), list) else None
                 tool_choice_ws = msg.get("tool_choice")
                 verify_rails_ws = msg.get("verify_rails") if "verify_rails" in msg else handler.headers.get("X-Aichat-Verify-Rails")
@@ -3410,6 +3439,7 @@ class HostedGatewayApp:
                     api_key=str(msg.get("api_key") or handler.headers.get("X-API-KEY") or ""),
                     messages=eff_messages,
                     spec=spec,
+                    consume=live_n > 0,
                 )
                 if not ok_auth:
                     if auth_res.get("http_status") == 401:
@@ -3443,6 +3473,20 @@ class HostedGatewayApp:
                         pr_msg["prepaid_vault"] = auth_res["prepaid_vault"]
                         pr_msg["balance_sats"] = auth_res["balance_sats"]
                     ws.send_json(pr_msg)
+                    continue
+
+                if live_n == 0:
+                    res_id = str(auth_res.get("reservation_id") or "")
+                    if res_id:
+                        self.ledger.refund_reservation(res_id, reason=f"no_live_worker_for_model:{spec.repo_id}")
+                    live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+                    _ws_err(
+                        f"no_live_worker_for_model:{spec.repo_id}",
+                        hf_repo=spec.repo_id,
+                        local_cmd=spec.local_cmd,
+                        huggingface_url=spec.huggingface_url,
+                        available_live_models=live_models,
+                    )
                     continue
 
                 rail = str(auth_res["rail"])

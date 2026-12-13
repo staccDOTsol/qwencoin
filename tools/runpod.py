@@ -78,40 +78,49 @@ exec > >(tee -a /status/log) 2>&1
 stay() { echo "SEED FAILED: $*"; sleep infinity; }
 TUNNEL_TOKEN='@TUNNEL@'; WEB_DOMAIN='@DOMAIN@'
 echo "seed: $(date -u +%FT%TZ), $(nproc) cpus, $(awk '/MemTotal/ {printf "%.1f", $2 / 1048576}' /proc/meminfo) GB, $(python3 -V)"
-# /status/address: the public address RunPod gave this pod for the node's port, from the pod's environment or,
-# failing that, from RunPod's API with the pod's own key (which stays in here). Served with the log on port @STATUS@.
+# Mapped address for QWEN_EXTERNAL only. It is written to /tmp/qwen-external (mode 600), never
+# into /status, and it is not printed (the seed log is /status/log). /status/address is a stub.
 python3 - <<'PY' &
 import json, os, time, urllib.request
 port = "@PORT@"
 def from_api():
     k, pid = os.environ.get("RUNPOD_API_KEY"), os.environ.get("RUNPOD_POD_ID")
     if not (k and pid):
-        return None
+        return ""
     q = {"query": 'query { pod(input: {podId: "%s"}) { runtime { ports { ip isIpPublic privatePort publicPort type } } } }' % pid}
     req = urllib.request.Request("https://api.runpod.io/graphql", data=json.dumps(q).encode(), headers={
         "Authorization": "Bearer " + k, "Content-Type": "application/json", "User-Agent": "qwencoin-seed/1"})
     r = json.load(urllib.request.urlopen(req, timeout=20))
     for p in (((r.get("data") or {}).get("pod") or {}).get("runtime") or {}).get("ports") or []:
-        if str(p.get("privatePort")) == port and p.get("isIpPublic") and p.get("publicPort"):
+        if str(p.get("privatePort")) == port and p.get("isIpPublic") and p.get("publicPort") and p.get("ip"):
             return "%s:%s" % (p["ip"], p["publicPort"])
-    return None
-while True:
-    ip, p = os.environ.get("RUNPOD_PUBLIC_IP", ""), os.environ.get("RUNPOD_TCP_PORT_" + port, "")
-    a, how = ("%s:%s" % (ip, p), "environment") if ip and p else (None, "environment")
-    if not a:
-        try:
-            a, how = from_api(), "api"
-        except Exception as e:
-            how = "api: " + type(e).__name__
-    names = sorted(k for k in os.environ if k.startswith("RUNPOD_"))  # names only
-    open("/status/address.tmp", "w").write(json.dumps({"address": a, "from": how, "at": int(time.time()), "public_ip": ip or None, "runpod_variables": names}))
+    return ""
+def write_private(addr):
+    path, tmp = "/tmp/qwen-external", "/tmp/qwen-external.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, (addr or "").encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+def write_public():
+    open("/status/address.tmp", "w").write(json.dumps({"ok": True, "at": int(time.time())}))
     os.replace("/status/address.tmp", "/status/address")
+while True:
+    ip, mapped = os.environ.get("RUNPOD_PUBLIC_IP", ""), os.environ.get("RUNPOD_TCP_PORT_" + port, "")
+    addr = ("%s:%s" % (ip, mapped)) if ip and mapped else ""
+    if not addr:
+        try:
+            addr = from_api() or ""
+        except Exception:
+            addr = ""
+    write_private(addr)
+    write_public()
     time.sleep(15)
 PY
-(cd /status && exec python3 -m http.server @STATUS@ >/dev/null 2>&1) &
-for k in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -s /status/address ] && break; sleep 1; done
-ADDR=$(python3 -c "import json; print(json.load(open('/status/address')).get('address') or '')" 2>/dev/null || true)
-echo "seed: public address ${ADDR:-not given to this pod}"
+for k in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -f /tmp/qwen-external ] && break; sleep 1; done
+ADDR=$(python3 -c "print(open('/tmp/qwen-external').read().strip())" 2>/dev/null || true)
 (apt-get -qq update && apt-get -qq install -y --no-install-recommends procps tor) >/dev/null 2>&1 || echo "seed: procps/tor not installed (only stopping by hand or onion seed needs them)"
 if command -v tor >/dev/null 2>&1; then
   mkdir -p /qwencoin/run/tor/data && chmod 700 /qwencoin/run/tor/data

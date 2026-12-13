@@ -42,7 +42,7 @@ curve with FUN_CPU of one core and pays what its blocks owe out of a wallet of i
 fills within FUN_LIMIT (MIND_LIMIT unless set). The node's model is then also offered, in its turn, to
 mine a block of such a coin or to make a coin of its own.
 """
-import json, os, signal, subprocess, sys, threading, time
+import json, os, re, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -394,6 +394,72 @@ def spawn(name, *args):
     p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *map(str, args)], stdout=log, stderr=log,
                          start_new_session=True, cwd=ROOT)
     (PIDS / f"{name}.pid").write_text(str(p.pid))
+
+
+def _pid_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode("utf-8", "replace")
+
+
+def web_process_alive() -> bool:
+    """True when run/pids/web.pid is a live `chain.py web` process, not a recycled pid."""
+    f = PIDS / "web.pid"
+    try:
+        pid = int(f.read_text().strip())
+    except (OSError, ValueError):
+        return False
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    if Path("/proc").is_dir():
+        cmd = _pid_cmdline(pid)
+        return "chain.py" in cmd and re.search(r"(?:^|\s)web(?:\s|$)", cmd) is not None
+    return True
+
+
+def ensure_web() -> str:
+    """Restart the pages if they have died.
+
+    `up` starts web once. A later crash (a hashfun RPC timeout escaping a request, the
+    process exiting) used to leave :8080 empty: cloudflared keeps dialing 127.0.0.1 and
+    `stale-helpers` does not notice a dead pid when the code stamp is unchanged.
+    Returns 'skipped', 'alive', or 'spawned'.
+    """
+    if os.environ.get("QWEN_WEB_PORT", "0") in ("", "0"):
+        return "skipped"
+    if STOP.exists():
+        return "skipped"
+    if web_process_alive():
+        return "alive"
+    pidf = PIDS / "web.pid"
+    try:
+        pidf.unlink(missing_ok=True)
+    except OSError:
+        pass
+    PIDS.mkdir(parents=True, exist_ok=True)
+    spawn("web", "web")
+    print(f"{time.strftime('%H:%M:%S')} web: respawned on :{os.environ.get('QWEN_WEB_PORT')} "
+          f"(the pages were not running)", flush=True)
+    return "spawned"
+
+
+def _watch_housekeeping() -> None:
+    """Redact /status and bring the pages back. Failures here must not end `watch`."""
+    try:
+        import redact_status
+        redact_status.redact_status_dir(os.environ.get("QWEN_WEB_STATUS") or "")
+    except Exception as exc:  # noqa: BLE001
+        print("  status redact:", type(exc).__name__, str(exc)[:80], flush=True)
+    try:
+        ensure_web()
+    except Exception as exc:  # noqa: BLE001
+        print("  web respawn:", type(exc).__name__, str(exc)[:80], flush=True)
 
 
 GENESIS = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"  # this chain (kernel/chainparams.cpp)
@@ -1026,8 +1092,13 @@ def watch():
                     t_ord = time.time()
                     net.ord_heal(1)
             except Exception as e:
+                # Includes "the node of CNY does not answer (TimeoutError)". That is one
+                # hashfun coin, not a reason to stop following or to leave the pages down.
                 print("  ", str(e)[:120], flush=True)
-            time.sleep(poll_sec)
+            finally:
+                _watch_housekeeping()
+            if _sleep_stop(poll_sec):
+                break
     except KeyboardInterrupt:
         print("\nstill running. `python3 tools/chain.py down` stops it; `up` resumes from the same chain.")
 

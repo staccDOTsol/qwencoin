@@ -25,6 +25,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
 
 from .hardware import HERO_TIERS
+from .holosol import (
+    DEFAULT_SOLANA_RPC_URL,
+    HOLOSOL_EVM_RPC_TEMPLATE,
+    HOLOSOL_TRIAL_KEY_URL,
+    get_holosol_api_key,
+)
 
 PROXY_VERSION = "1.0.0"
 PROXY_SERVICE = "aichat-desktop-proxy"
@@ -1321,9 +1327,24 @@ class UniversalDesktopProxyServer:
         caller_pow = hdrs_low.get("x-qwencoin-work", "").strip()
         caller_pre = hdrs_low.get("x-aichat-preimage", "").strip()
         caller_ptok = (hdrs_low.get("x-payment-token") or hdrs_low.get("x-aichat-payment-token") or "").strip()
+        caller_hs = (hdrs_low.get("x-holosol-session") or "").strip()
+        if not caller_hs:
+            bearer_tok = _extract_bearer(caller_auth)
+            xkey_tok = (hdrs_low.get("x-api-key") or "").strip()
+            if bearer_tok and bearer_tok.lower().startswith("hs_"):
+                caller_hs = bearer_tok
+            elif xkey_tok.lower().startswith("hs_"):
+                caller_hs = xkey_tok
+            else:
+                env_hs = get_holosol_api_key()
+                if env_hs and env_hs.lower().startswith("hs_"):
+                    caller_hs = env_hs
 
         if caller_auth.lower().startswith(("l402 ", "lsat ")):
             base_hdrs["Authorization"] = caller_auth
+        elif caller_hs:
+            base_hdrs["Authorization"] = f"Bearer {caller_hs}"
+            base_hdrs["X-Holosol-Session"] = caller_hs
         if caller_pre:
             base_hdrs["X-Aichat-Preimage"] = caller_pre
         if caller_ptok:
@@ -1403,7 +1424,14 @@ class UniversalDesktopProxyServer:
                     "openrouter": bool(_clean_key(os.environ.get("OPENROUTER_API_KEY"))),
                     "anthropic": _is_real_anthropic_key(os.environ.get("ANTHROPIC_API_KEY")),
                     "openai": _is_real_openai_key(os.environ.get("OPENAI_API_KEY")),
+                    "holosol": bool(get_holosol_api_key()),
                 },
+            },
+            "holosol": {
+                "solana_rpc": DEFAULT_SOLANA_RPC_URL,
+                "evm_rpc_template": HOLOSOL_EVM_RPC_TEMPLATE,
+                "trial_key_url": HOLOSOL_TRIAL_KEY_URL,
+                "api_key_configured": bool(get_holosol_api_key()),
             },
             "protocols": {
                 "openai": f"{base_url}/v1",
@@ -1430,7 +1458,7 @@ class UniversalDesktopProxyServer:
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.send_header(
                     "Access-Control-Allow-Headers",
-                    "Content-Type, Accept, Authorization, x-api-key, anthropic-version, anthropic-beta, HTTP-Referer, X-Title, X-OpenRouter-Key, X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token",
+                    "Content-Type, Accept, Authorization, x-api-key, anthropic-version, anthropic-beta, HTTP-Referer, X-Title, X-OpenRouter-Key, X-Holosol-Session, X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token",
                 )
                 self.send_header(
                     "Access-Control-Expose-Headers",

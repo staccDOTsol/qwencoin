@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-14)
+
+- Added process-level sticky public-RPC fallback latch (`15m` TTL) and direct cached trial-key reuse in `qwencoin_runner.holosol.solana_rpc_call`: Calls 2..50 go directly to `https://holosol.xyz/s/hs_trial_*`, and after trial unavailability or HTTP `402` exhaustion, subsequent calls go directly to `https://api.mainnet-beta.solana.com` with `0` extra `402` round trips to `https://rpc.holosol.xyz` (automatically bypassed whenever `HOLOSOL_API_KEY` or `SOLANA_RPC_URL` is configured).
+
 ## 0.5.0 (2026-12-14)
 
 - Default Solana RPC (`DEFAULT_SOLANA_RPC_URL`) is now `https://rpc.holosol.xyz`, overridable via `SOLANA_RPC_URL` or `HOLOSOL_API_KEY` (`https://holosol.xyz/s/<key>`).

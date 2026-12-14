@@ -29,7 +29,7 @@ HOLOSOL_SESSION_URL_TEMPLATE = "https://holosol.xyz/s/{key}"
 HOLOSOL_TRIAL_KEY_URL = "https://holosol.xyz/api/trial-key"
 DEFAULT_AI_API_BASE = "https://aichat.fyi/v1"
 
-USER_AGENT = "qwencoin/0.4.1"
+USER_AGENT = "qwencoin/0.5.0"
 
 _TRIAL_LOCK = threading.Lock()
 _CACHED_TRIAL: dict[str, Any] | None = None

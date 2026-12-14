@@ -36,7 +36,7 @@ def test_holosol_defaults_and_env_precedence(monkeypatch) -> None:
     monkeypatch.delenv("SOLANA_RPC_URL", raising=False)
     monkeypatch.delenv("HOLOSOL_API_KEY", raising=False)
 
-    assert __version__ == "0.4.1"
+    assert __version__ == "0.5.0"
     assert DEFAULT_SOLANA_RPC_URL == "https://rpc.holosol.xyz"
     assert FALLBACK_SOLANA_RPC_URL == "https://api.mainnet-beta.solana.com"
     assert HOLOSOL_EVM_RPC_TEMPLATE == "https://holosol.xyz/evm/{chain}"
@@ -152,3 +152,12 @@ def test_proxy_health_exposes_holosol_defaults_without_leaking_key(monkeypatch) 
     assert health["holosol"]["trial_key_url"] == "https://holosol.xyz/api/trial-key"
     assert health["holosol"]["api_key_configured"] is True
     assert "hs_secret_never_leak_999" not in json.dumps(health)
+
+
+def test_import_and_resolve_make_zero_network_calls() -> None:
+    import importlib
+    import urllib.request
+
+    with mock.patch.object(urllib.request, "urlopen", side_effect=AssertionError("network call on import")):
+        importlib.reload(holosol_mod)
+        assert holosol_mod.resolve_solana_rpc_url() == "https://rpc.holosol.xyz"

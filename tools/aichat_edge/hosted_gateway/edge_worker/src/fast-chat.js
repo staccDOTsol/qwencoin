@@ -6,7 +6,7 @@ const enc = new TextEncoder();
 const headers = {"cache-control":"no-store","access-control-allow-origin":"*"};
 const reject = (status,code) => Response.json({error:{code}}, {status,headers});
 
-export async function quickChat(request, env, req) {
+export async function quickChat(request, env, req, onVisible) {
   const proof = request.headers.get("X-Qwencoin-Work");
   if (!proof || !env?.EDGE_QUOTA || !env?.AI) return reject(403,"free_proof_required");
   if (req.stream !== true || req.community !== undefined ||
@@ -31,19 +31,22 @@ export async function quickChat(request, env, req) {
       max_tokens, stream:true,
     });
     if (!(stream instanceof ReadableStream)) return reject(503,"fast_unavailable");
-    return new Response(openAIStream(stream), {headers:{...headers, "content-type":"text/event-stream",
+    return new Response(openAIStream(stream,onVisible), {headers:{...headers, "content-type":"text/event-stream",
       "X-Aichat-Resolved-Model":FAST, "X-Aichat-Token-Cap":"512","X-Aichat-Rail":"free_pow",
       "access-control-expose-headers":"X-Aichat-Resolved-Model,X-Aichat-Token-Cap"}});
   } catch { return reject(503,"fast_unavailable"); }
 }
 
-export function openAIStream(stream) {
+export function openAIStream(stream,onVisible) {
   let buf = "", done = false, pending = "", hidden = false, count = 0;
   const dec = new TextDecoder();
   const id = "chatcmpl-" + crypto.randomUUID();
-  const chunk = (ctr,delta,finish_reason=null) => ctr.enqueue(enc.encode("data: "+JSON.stringify({
+  const chunk = (ctr,delta,finish_reason=null) => {
+    if (onVisible && delta.content?.trim()) { onVisible(); onVisible = null; }
+    ctr.enqueue(enc.encode("data: "+JSON.stringify({
     id,object:"chat.completion.chunk",model:FAST,choices:[{index:0,delta,finish_reason}],
   })+"\n\n"));
+  };
   function visible(ctr, text, end = false) {
     pending += text;
     while (pending) {

@@ -1,3 +1,4 @@
+import { gpuPage } from "./gpu-page.js";
 import { quickChat, FAST } from "./fast-chat.js";
 export { CommunityOrigin } from "./community-origin.js";
 export { EdgeQuota } from "./edge-quota.js";
@@ -90,6 +91,8 @@ const FUNNEL_KEYS = [
   "pricing.pricingViews",
   "pricing.checkoutClicks",
   "trial.powFreeServed",
+  "trial.fastVisible",
+  "trial.fastCapacityErrors",
   "staccInternal.totalCalls",
   "staccInternal.x402",
   "staccInternal.prepaidKey",
@@ -143,6 +146,8 @@ function buildFunnelPayload(counts, meta = {}) {
   };
   const trial = {
     powFreeServed: n("trial.powFreeServed"),
+    fastVisible: n("trial.fastVisible"),
+    fastCapacityErrors: n("trial.fastCapacityErrors"),
     keyServed: n("trial.keyServed"),
   };
   const staccInternal = {
@@ -2302,7 +2307,13 @@ async function handleChatProxy(request, path, openrouterMode, ctx, pathSessionTo
     const extraAuth = pathSessionToken || [...request.headers.keys()].some(k =>
       /^(?:authorization|x-.*(?:session|preimage|payment|elysium|key)|payment-signature)$/i.test(k));
     if (extraAuth) return jsonResponse({error:{code:"free_auto_only"}},400);
-    return quickChat(request, env, req);
+    const count = deltas => {
+      const job = recordFunnel(env,request,deltas);
+      try { ctx?.waitUntil?.(job); } catch { /* statistics never interrupt delivery */ }
+    };
+    const result = await quickChat(request, env, req, () => count({"trial.powFreeServed":1,"trial.fastVisible":1}));
+    if (result.status === 429 || result.status === 503) count({"trial.fastCapacityErrors":1});
+    return result;
   }
   const byok = detectByok(openrouterMode ? "openrouter" : "openai", requestedModel, request.headers);
   if (byok) {
@@ -3461,6 +3472,7 @@ async function handleOllamaInference(request, isGenerate, ctx, pathSessionToken,
 export default {
   async fetch(request, env, ctx) {
     const incoming = new URL(request.url);
+    if (incoming.pathname === "/gpu" && ["GET","HEAD"].includes(request.method)) return gpuPage(request,env);
     if (env?.COMMUNITY_ORIGIN && incoming.pathname === "/v1/workers/connect" &&
         request.headers.get("Upgrade")?.toLowerCase() === "websocket" &&
         !request.headers.has("Authorization") && !request.headers.has("X-Worker-Token")) {

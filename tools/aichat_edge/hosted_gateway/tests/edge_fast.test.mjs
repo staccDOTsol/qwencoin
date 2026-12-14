@@ -35,3 +35,26 @@ test('quota stops dispatch and truncated SSE is not marked done',async()=>{
  assert.equal(calls.length,1);
  await assert.rejects(new Response(openAIStream(stream('data: {"response":"short"}\n\n'))).text(),/Incomplete/);
 });
+
+test("only the first visible response increments free Auto use",async()=>{
+ let seen=0;
+ const count=()=>seen++;
+ const read=raw=>new Response(openAIStream(stream(raw),count)).text();
+ await read('data: {"response":"  "}\n\ndata: [DONE]\n\n');
+ await read('data: {"response":"<think>Wait</think>"}\n\ndata: [DONE]\n\n');
+ assert.equal(seen,0);
+ await read('data: {"response":"yes"}\n\ndata: {"response":"!"}\n\ndata: [DONE]\n\n');
+ assert.equal(seen,1);
+});
+test("GPU setup shows one copy action only when admission is open",async()=>{
+ const lane={enabled:true,auth:"bip340_signed_self_enroll",routing:"explicit_opt_in",signed_hello_required:true,max_workers:1,verified_workers:0};
+ const workers=[];
+ const env={COMMUNITY_ORIGIN:{getByName:()=>({fetch:async()=>Response.json({ok:true,service:"qwencoin-hosted-gateway",worker_auth:{fail_closed:true,community_lane:lane},pool:{workers}})})}};
+ const get=async(e)=>worker.fetch(new Request("https://aichat.fyi/gpu"),e,{});
+ const text=await (await get(env)).text();
+ assert.equal(text.split("<button").length-1,1);
+ assert.match(text,/No automatic payouts/);
+ workers.push({});
+ assert.doesNotMatch(await (await get(env)).text(),/uvx/);
+ assert.equal((await get({})).status,503);
+});

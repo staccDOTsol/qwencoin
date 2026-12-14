@@ -806,7 +806,7 @@ def _build_llms_txt(models: list[dict[str, Any]]) -> str:
         "One Holosol balance covers standard RPC and hosted chat. Free and trial output is capped at 512. Paid text uses max_tokens up to 4096 via 512-token continuations at one charge per reply. Default 512. Tools stop continuation. Provider balances and billing are separate.\\n\\n"
         "Auto picks a live hosted model by availability and speed. The local proxy checks your own server first. OpenRouter-compatible clients can use http://127.0.0.1:4141/openrouter/v1 with key aichat. Use --fallback none to disable external labs. Embeddings, image generation, and audio require local support or explicit provider credentials in the proxy.\\n\\n"
         "## API Endpoints\\n\\n"
-        "- Live models: /v1/models. Full catalog: /v1/catalog. Worker status and signed enrollment instructions: GET /v1/workers/enroll. Local sharing: uvx qwencoin share, subject to admission.\\n"
+        "- Live models: /v1/models. Full catalog: /v1/catalog. Worker status and signed enrollment instructions: GET /v1/workers/enroll. GPU setup: /gpu. For verified community models, GET /v1/models?community=1 and set community to true in each text request. Independent providers can read the messages.\\n"
         "- OpenRouter discovery: GET /api/v1/key and /api/v1/endpoints, also under /openrouter/v1/.\\n"
         "- OpenAI Chat: `POST https://aichat.fyi/v1/chat/completions`\n"
         "- OpenAI Responses: `POST https://aichat.fyi/v1/responses`\n"
@@ -969,6 +969,7 @@ def main() -> int:
         "/v1/catalog": "Registered models including offline weights",
         "/v1/workers": "Hosted worker availability",
         "/v1/workers/enroll": "Signed worker admission instructions and live status",
+        "/v1/workers/telemetry": "Community verification and aggregate job counts",
         "/api/v1/key": "Read key status and Holosol credits without billing",
         "/api/v1/endpoints": "Model endpoints with availability and free and paid limits",
         "/openrouter/v1/key": "Read key status and Holosol credits without billing",

@@ -28,6 +28,8 @@ def _render_nav_html() -> str:
 def _render_proto_links_html(base: str) -> str:
     return (
         f'<div class="proto-links" aria-label="Discovery and specs">'
+        f'<a href="{base}/gpu" target="_blank" rel="noopener">Share your GPU</a>'
+        f'<span aria-hidden="true">&#183;</span>'
         f'<a href="{base}/openapi.json" target="_blank" rel="noopener">OpenAPI</a>'
         f'<span aria-hidden="true">&#183;</span>'
         f'<a href="{base}/.well-known/x402.json" target="_blank" rel="noopener">x402.json</a>'
@@ -1001,6 +1003,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
               <label class="community-pick"><input type="checkbox" id="community" autocomplete="off" aria-describedby="communityNote" /> Allow community GPUs</label>
               <small class="community-note" id="communityNote">Independent operators can read messages and files. Separate history for this tab.</small>
               <small class="community-note" id="communityState" role="status"></small>
+              <a class="community-note" href="/gpu" target="_blank" rel="noopener">Share your GPU ↗</a>
             </div>
             <span id="status"></span>
           </div>

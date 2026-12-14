@@ -2619,7 +2619,7 @@ sendBtn.onclick = async () => {{
             {{model, messages, stream:true, ...(community ? {{community:true}} : {{}}), max_tokens:token ? maxTokens : 512}}),
         }});
         clearTimeout(timeout);
-        if (fast && !resp.ok && [403,413,429,503].includes(resp.status) && model) {{
+        if (fast && !resp.ok && [403,413,429,500,502,503,504].includes(resp.status) && model) {{
           fast = false;
           await resp.body?.cancel().catch(()=>{{}});
           progress = "Connecting to " + shortName(model);

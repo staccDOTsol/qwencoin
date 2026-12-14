@@ -1,7 +1,7 @@
 // Browser and API free Auto only. Do not substitute a named model, touch
 // billing, send attachments or transfer community prompts to this provider.
 import { quota, supportedText } from "./pools.js";
-export const FAST = "@cf/qwen/qwen3-30b-a3b-fp8";
+export const FAST = "@cf/qwen/qwen2.5-coder-32b-instruct";
 const enc = new TextEncoder();
 const headers = {"cache-control":"no-store","access-control-allow-origin":"*"};
 const reject = (status,code) => Response.json({error:{code}}, {status,headers});
@@ -22,13 +22,13 @@ export async function quickChat(request, env, req) {
   if (bytes > 4096) return reject(413,"use_standard_chat");
   // Upper bound using UTF-8 bytes plus a template allowance. No refunds on
   // disconnect. One shared SQL counter for the whole site, across all PoPs.
-  const neurons = Math.ceil((bytes + 512) * .004625 + max_tokens * .030475);
-  const reserve = await quota(env, "consume", {proof, neurons});
+  const neurons = Math.ceil((bytes + 256) * .060 + max_tokens * .090909);
+  const reserve = await quota(env, "consume", {proof, neurons}).catch(()=>reject(503,"fast_unavailable"));
   if (!reserve.ok) return reserve;
   try {
     const stream = await env.AI.run(FAST, {
-      messages:[{role:"system",content:"Answer directly and concisely. /no_think"}, ...messages],
-      max_tokens, stream:true, chat_template_kwargs:{enable_thinking:false},
+      messages:[{role:"system",content:"Answer directly and concisely."}, ...messages],
+      max_tokens, stream:true,
     });
     if (!(stream instanceof ReadableStream)) return reject(503,"fast_unavailable");
     return new Response(openAIStream(stream), {headers:{...headers, "content-type":"text/event-stream",

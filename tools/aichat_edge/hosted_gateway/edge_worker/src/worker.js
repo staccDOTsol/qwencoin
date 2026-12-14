@@ -1,5 +1,9 @@
+import { quickChat, FAST } from "./fast-chat.js";
+export { CommunityOrigin } from "./community-origin.js";
+export { EdgeQuota } from "./edge-quota.js";
+import { quota, challenge, connect, combinedHealth, scopedSnapshot, supportedText, inferCommunity } from "./pools.js";
 import { FREE_LIMIT as HOSTED_FREE_MAX_TOKENS, PAID_LIMIT as HOSTED_PREPAID_MAX_TOKENS, paidLimit, invalidLimit, hostedOutput } from "./paid-output.js";
-import { workerDirectory } from "./worker-directory.js";
+import { supportsCommunityRouting, workerDirectory } from "./worker-directory.js";
 // Cloudflare Worker edge compatibility & Discoverability++ layer for https://aichat.fyi.
 // Fronts the live RunPod tunnel origin with zero DNS edits and zero downtime.
 // Never logs, stores, or echoes caller BYOK keys, tokens, or raw IPs.
@@ -484,6 +488,12 @@ function detectByok(routeKind, requestedModel, headers) {
 }
 
 async function forwardByok(byok, bodyObj, request, extraHeaders = {}) {
+  // Community consent applies only to the hosted worker pool.
+  if (bodyObj.community !== undefined && bodyObj.community !== false) {
+    return jsonResponse({ error: { type: "invalid_request_error", param: "community",
+      message: "Community routing requires a hosted model. Omit community to use your provider key." } }, 400);
+  }
+  const { community, ...providerBody } = bodyObj;
   const { provider, apiKey } = byok;
   let targetUrl = "";
   const hdrs = { "Content-Type": "application/json" };
@@ -508,7 +518,7 @@ async function forwardByok(byok, bodyObj, request, extraHeaders = {}) {
   const upstream = await fetch(targetUrl, {
     method: "POST",
     headers: hdrs,
-    body: JSON.stringify(bodyObj),
+    body: JSON.stringify(providerBody),
   });
   const outHeaders = corsHeaders({
     "Content-Type": upstream.headers.get("Content-Type") || (bodyObj.stream ? "text/event-stream; charset=utf-8" : "application/json; charset=utf-8"),
@@ -2034,24 +2044,55 @@ async function callerBudget(request, env, pathToken) {
   return HOSTED_FREE_MAX_TOKENS;
 }
 
-async function fetchModelCatalog(request, callerLimit = HOSTED_FREE_MAX_TOKENS) {
-  const snapshot = await fetchJsonWithTimeout(new URL("/v1/models", request.url), {
+function wantsCommunityCatalog(request) {
+  if (!["GET", "HEAD"].includes(request.method)) return false;
+  const values = new URL(request.url).searchParams.getAll("community");
+  return values.length === 1 && ["1", "true"].includes(values[0]);
+}
+
+const workerCount = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+
+async function fetchModelCatalog(request, callerLimit = HOSTED_FREE_MAX_TOKENS, optIn = wantsCommunityCatalog(request), env) {
+  // Never copy the client's query, session or credentials to the pool.
+  const read = path => fetchJsonWithTimeout(new URL(path, request.url), {
     "X-Aichat-Edge-Origin": "1", Accept: "application/json", "Cache-Control": "no-cache",
   }, 2500);
-  const verified = Array.isArray(snapshot?.data);
-  const entries = new Map(DEFAULT_MODELS.map((m) => [m.id, { ...m, live_workers: 0, recommended: false }]));
+  const [snapshot, health] = optIn && env?.COMMUNITY_ORIGIN
+    ? await scopedSnapshot(env, await read("/v1/models"))
+    : await Promise.all([
+    read(optIn ? "/v1/models?community=1" : "/v1/models"),
+    optIn ? read("/health") : null,
+  ]);
+  const verified = Array.isArray(snapshot?.data) && (optIn || snapshot.community !== true);
+  const community = verified && optIn && snapshot.community === true &&
+    supportsCommunityRouting(health) && health.worker_auth.community_lane.enabled === true;
+  const entries = new Map(DEFAULT_MODELS.map((m) => [m.id, {
+    ...m, live_workers: 0, idle_workers: 0, recommended: false, trusted_workers: 0,
+    community_workers: 0, live_workers_with_consent: 0, requires_community_consent: false,
+  }]));
   if (verified) {
     for (const origin of snapshot.data) {
       if (!origin || typeof origin.id !== "string" || !origin.id.trim()) continue;
-      const count = Number(origin.live_workers);
+      // Legacy snapshots expose only private live_workers. A scoped
+      // snapshot must break down trusted vs verified community capacity.
+      const live = workerCount(origin.live_workers);
+      const legacy = snapshot.community === undefined && origin.trusted_workers === undefined &&
+        origin.community_workers === undefined && !origin.requires_community_consent;
+      const trusted = legacy ? live : workerCount(origin.trusted_workers);
+      const independent = workerCount(origin.community_workers);
+      const count = origin.available === false ? 0 : Math.min(live, trusted + (community ? independent : 0));
       entries.set(origin.id, {
         ...entries.get(origin.id), ...origin,
-        live_workers: Number.isSafeInteger(count) && count > 0 ? count : 0,
+        trusted_workers: trusted, community_workers: independent,
+        live_workers_with_consent: trusted + independent,
+        requires_community_consent: trusted === 0 && independent > 0,
+        live_workers: count,
+        idle_workers: Math.min(count, workerCount(origin.idle_workers)),
       });
     }
   }
   const catalog = Array.from(entries.values(), (entry) => {
-    const { routed_fallback_model, spot_sats, ...m } = entry;
+    const { routed_fallback_model, spot_sats, fastest_worker_id, ...m } = entry;
     const available = m.live_workers > 0;
     const meta = OPENROUTER_MODELS.find((row) => row.id === m.id);
     return {
@@ -2074,15 +2115,16 @@ async function fetchModelCatalog(request, callerLimit = HOSTED_FREE_MAX_TOKENS) 
   catalog.sort((a, b) =>
     Number(b.available) - Number(a.available) ||
     Number(b.idle_workers || 0) - Number(a.idle_workers || 0) ||
+    (community ? Number(!!b.community_idle) - Number(!!a.community_idle) : 0) ||
     Number(!!b.recommended) - Number(!!a.recommended) ||
     Number(b.avg_tps || 0) - Number(a.avg_tps || 0) ||
     b.live_workers - a.live_workers
   );
-  return catalog.map((m, i) => ({ ...m, recommended: m.available && i === 0 }));
+  return { community, catalog: catalog.map((m, i) => ({ ...m, recommended: m.available && i === 0 })) };
 }
 
 async function fetchLiveModels(request) {
-  return (await fetchModelCatalog(request)).filter((m) => m.available);
+  return (await fetchModelCatalog(request)).catalog.filter((m) => m.available);
 }
 
 function lookupModel(catalog, requested) {
@@ -2122,10 +2164,25 @@ function modelErrorResponse(request, failure, extra = {}) {
   return catalogResponse(request, { type: "error", error: failure.error }, failure.status, headers);
 }
 
-async function resolveLiveModel(request, requested) {
-  const catalog = await fetchModelCatalog(request);
+async function resolveLiveModel(request, requested, consent, env) {
+  if (consent !== undefined && typeof consent !== "boolean") {
+    return { failure: { status: 400, error: {
+      type: "invalid_request_error", code: "invalid_community_consent", param: "community",
+      message: "Use a JSON boolean for community. Only true permits independent providers to read messages and tools.",
+    } } };
+  }
+  const { catalog, community } = await fetchModelCatalog(request, HOSTED_FREE_MAX_TOKENS, consent === true, env);
+  if (consent === true && !community) {
+    return { failure: { status: 503, error: {
+      type: "service_unavailable_error", code: "community_unavailable", param: "community",
+      message: "Community routing is unavailable. Check /v1/workers or retry without community for trusted workers only.",
+    } } };
+  }
   const found = lookupModel(catalog, requested);
-  return found?.available ? { model: found.id } : { failure: modelFailure(catalog, requested) };
+  const useCommunity = !!(community && consent === true && env?.COMMUNITY_ORIGIN && found?.community_origin === "edge" &&
+      (found?.community_idle > 0 || !found?.trusted_workers));
+  if (useCommunity && !found.community_idle) return {failure:{status:503,error:{code:"community_busy",message:"Community model is busy. Retry shortly."}}};
+  return found?.available ? { model: found.id, useCommunity } : { failure: modelFailure(catalog, requested) };
 }
 
 function openrouterModel(m) {
@@ -2140,8 +2197,8 @@ function openrouterModel(m) {
   };
 }
 
-async function buildLiveOpenrouterModels(request, includeOffline = false, limit = HOSTED_FREE_MAX_TOKENS) {
-  const catalog = await fetchModelCatalog(request, limit);
+async function buildLiveOpenrouterModels(request, includeOffline = false, limit = HOSTED_FREE_MAX_TOKENS, env) {
+  const { catalog, community } = await fetchModelCatalog(request, limit, undefined, env);
   const models = catalog.filter((m) => includeOffline || m.available).map(openrouterModel);
   const selected = models.find((m) => m.available);
   if (selected) {
@@ -2153,7 +2210,7 @@ async function buildLiveOpenrouterModels(request, includeOffline = false, limit 
       });
     }
   }
-  return models;
+  return { models, community };
 }
 
 function providerModels(catalog) {
@@ -2174,6 +2231,7 @@ function providerModels(catalog) {
     }
     return [{
       ...row, is_ready: model.available, live_workers: model.live_workers, availability: model.availability,
+      requires_community_consent: model.requires_community_consent,
       description: openrouterModel(model).description,
       pricing: [{ type: "request", unit: "request", cost_usd: HOSTED_REQUEST_USD }],
       free_tier: model.free_tier, quant: model.quant,
@@ -2185,11 +2243,18 @@ function invalidBudget() {
   return jsonResponse({error:{type:"invalid_request_error",message:"Output limit must be a positive integer."}},400);
 }
 
-async function runInference(request, body, session, x402) {
+async function runInference(request, body, session, x402, communityEnv) {
   const cap = paidLimit(session, x402);
   const paidOrTrial = session.ok || x402.ok;
+  if (communityEnv && !paidOrTrial) {
+    const proof = request.headers.get("X-Qwencoin-Work");
+    if (!proof) return jsonResponse({error:{code:"free_proof_required"}},402);
+    const allowed = await quota(communityEnv,"consume",{proof});
+    if (!allowed.ok) return allowed;
+  }
   let first = true;
   const generate = async (input, signal) => {
+    if (communityEnv) return inferCommunity(communityEnv, input, signal || request.signal);
     const proof = first ? (session.powHeader || x402.powHeader) : await solveOriginPowHeader(request);
     first = false;
     if (paidOrTrial && !proof) return unavailable();
@@ -2233,6 +2298,12 @@ async function handleChatProxy(request, path, openrouterMode, ctx, pathSessionTo
     return jsonResponse({ error: { message: "json_object_required", type: "invalid_request_error" } }, 400);
   }
   const requestedModel = String(req.model || "");
+  if (req.fast === true) {
+    const extraAuth = pathSessionToken || [...request.headers.keys()].some(k =>
+      /^(?:authorization|x-.*(?:session|preimage|payment|elysium|key)|payment-signature)$/i.test(k));
+    if (extraAuth) return jsonResponse({error:{code:"free_auto_only"}},400);
+    return quickChat(request, env, req);
+  }
   const byok = detectByok(openrouterMode ? "openrouter" : "openai", requestedModel, request.headers);
   if (byok) {
     return await forwardByok(byok, req, request);
@@ -2244,8 +2315,9 @@ async function handleChatProxy(request, path, openrouterMode, ctx, pathSessionTo
     return jsonResponse({ error: { message: "messages list is required", type: "invalid_request_error" } }, 400);
   }
 
-  const { model: resolvedModel, failure } = await resolveLiveModel(request, requestedModel);
+  const { model: resolvedModel, failure, useCommunity } = await resolveLiveModel(request, requestedModel, req.community, env);
   if (failure) return modelErrorResponse(request, failure);
+  if (useCommunity && !supportedText(req.messages,req)) return jsonResponse({error:{code:"community_text_only",message:"Use up to 32 plain text messages and 24 KiB, without tools."}},400);
   const norm = await normalizeMessagesForOrigin(req.messages);
   const promptEst = estimateTokens(JSON.stringify(norm.messages));
 
@@ -2295,7 +2367,7 @@ async function handleChatProxy(request, path, openrouterMode, ctx, pathSessionTo
     return new Response(JSON.stringify(body), { status: 402, headers: h });
   }
 
-  const upstream = await runInference(request, upstreamBody, holosolSess, x402);
+  const upstream = await runInference(request, upstreamBody, holosolSess, x402, useCommunity ? env : null);
   const billingError = await finishHolosolSession(request, pathSessionToken, env, holosolSess, upstream, {
     stream: req.stream, tools: upstreamBody.tools?.length,
   });
@@ -2381,8 +2453,9 @@ async function handleResponses(request, ctx, pathSessionToken = null, env = null
     return jsonResponse({ error: { message: "input is required", type: "invalid_request_error" } }, 400);
   }
   const requestedModel = String(req.model || "");
-  const { model: resolvedModel, failure } = await resolveLiveModel(request, requestedModel);
+  const { model: resolvedModel, failure, useCommunity } = await resolveLiveModel(request, requestedModel, req.community, env);
   if (failure) return modelErrorResponse(request, failure);
+  if (useCommunity && !supportedText(messages,req)) return jsonResponse({error:{code:"community_text_only",message:"Use up to 32 plain text messages and 24 KiB, without tools."}},400);
   const norm = await normalizeMessagesForOrigin(messages);
   const promptEst = estimateTokens(JSON.stringify(norm.messages));
   const stream = Boolean(req.stream);
@@ -2407,6 +2480,7 @@ async function handleResponses(request, ctx, pathSessionToken = null, env = null
   }
 
   const upstreamBody = {
+    ...(req.community === true ? { community: true } : {}),
     model: resolvedModel,
     messages: norm.messages,
     max_tokens: req.max_output_tokens ?? req.max_tokens ?? 512,
@@ -2433,7 +2507,7 @@ async function handleResponses(request, ctx, pathSessionToken = null, env = null
     return new Response(JSON.stringify(body), { status: 402, headers: h });
   }
 
-  const upstream = await runInference(request, upstreamBody, holosolSess, x402);
+  const upstream = await runInference(request, upstreamBody, holosolSess, x402, useCommunity ? env : null);
   const billingError = await finishHolosolSession(request, pathSessionToken, env, holosolSess, upstream, {
     stream, tools: !stream && tools?.length, reasoning: false,
   });
@@ -2598,8 +2672,9 @@ async function handleAnthropicMessages(request, ctx, x402Path = "/v1/messages", 
       "request-id": reqId,
     });
   }
-  const { model: resolvedModel, failure } = await resolveLiveModel(request, requestedModel);
+  const { model: resolvedModel, failure, useCommunity } = await resolveLiveModel(request, requestedModel, req.community, env);
   if (failure) return modelErrorResponse(request, failure);
+  if (useCommunity && !supportedText(messages,req)) return jsonResponse({error:{code:"community_text_only",message:"Use up to 32 plain text messages and 24 KiB, without tools."}},400);
   const norm = await normalizeMessagesForOrigin(messages);
   const promptEst = estimateTokens(JSON.stringify(norm.messages)) + norm.imageCount * 256;
   const stream = Boolean(req.stream);
@@ -2623,6 +2698,7 @@ async function handleAnthropicMessages(request, ctx, x402Path = "/v1/messages", 
   }
 
   const upstreamBody = {
+    ...(req.community === true ? { community: true } : {}),
     model: resolvedModel,
     messages: norm.messages,
     max_tokens: req.max_tokens ?? 512,
@@ -2649,7 +2725,7 @@ async function handleAnthropicMessages(request, ctx, x402Path = "/v1/messages", 
     return jsonResponse(body, 402, h);
   }
 
-  const upstream = await runInference(request, upstreamBody, holosolSess, x402);
+  const upstream = await runInference(request, upstreamBody, holosolSess, x402, useCommunity ? env : null);
   const billingError = await finishHolosolSession(request, pathSessionToken, env, holosolSess, upstream, {
     stream, tools: tools?.length,
   });
@@ -2861,7 +2937,7 @@ async function handleMcp(request, ctx, pathSessionToken = null, env = null) {
     }
     if (name === "aichat_openrouter_models") {
       await recordFunnel(env, request, { "mcp.toolsCallFree": 1 });
-      const models = await buildLiveOpenrouterModels(request);
+      const { models } = await buildLiveOpenrouterModels(request);
       const data = { ok: true, count: models.length, endpoints: [`${BASE_URL}/openrouter/v1/models`, `${BASE_URL}/api/v1/models`], data: models };
       return jsonResponse(
         { jsonrpc: "2.0", id: reqId ?? null, result: { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data, isError: false } },
@@ -3284,6 +3360,7 @@ function ollamaModelEntry(m, tagName) {
     digest: m.digest,
     modified_at: m.modified_at,
     live_workers: m.live_workers,
+    requires_community_consent: m.requires_community_consent,
     available: m.available,
     availability: m.availability,
     context_length: m.context_length,
@@ -3335,6 +3412,7 @@ async function handleOllamaInference(request, isGenerate, ctx, pathSessionToken,
     headers: request.headers,
     body: JSON.stringify({
       model: reqModel,
+      community: req?.community,
       messages,
       max_tokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 256,
       temperature: typeof req?.options?.temperature === "number" ? req.options.temperature : undefined,
@@ -3382,9 +3460,14 @@ async function handleOllamaInference(request, isGenerate, ctx, pathSessionToken,
 
 export default {
   async fetch(request, env, ctx) {
-    // Pass through subrequests marked for origin and WebSocket upgrades untouched
-    if (request.headers.get("X-Aichat-Edge-Origin") === "1") {
-      return fetch(request);
+    const incoming = new URL(request.url);
+    if (env?.COMMUNITY_ORIGIN && incoming.pathname === "/v1/workers/connect" &&
+        request.headers.get("Upgrade")?.toLowerCase() === "websocket" &&
+        !request.headers.has("Authorization") && !request.headers.has("X-Worker-Token")) {
+      return connect(request, env);
+    }
+    if (env?.EDGE_QUOTA && request.method === "GET" && incoming.pathname === "/v1/pow-challenge") {
+      return challenge(request, env);
     }
     if ((request.headers.get("Upgrade") || "").toLowerCase() === "websocket") {
       return fetch(request);
@@ -3395,7 +3478,7 @@ export default {
     const method = request.method.toUpperCase();
     let pathSessionToken = null;
     if (method === "GET" && ["/health","/v1/workers/leaderboard"].includes(path)) {
-      const upstream = await fetch(request);
+      const upstream = path === "/health" && env?.COMMUNITY_ORIGIN ? await combinedHealth(request,env) : await fetch(request);
       const settlement = {
         payout:"accrued_offchain", pay4inference:"chain_only", web_payments:"treasury",
         automatic_worker_payout:false, x402_manifest:BASE_URL+"/.well-known/x402.json",
@@ -3414,7 +3497,7 @@ export default {
       }, 200, {"Cache-Control":"no-store"});
     }
     if (["/v1/workers", "/v1/workers/list", "/v1/workers/enroll", "/api/community"].includes(path)) {
-      return workerDirectory(request);
+      return workerDirectory(request, env?.COMMUNITY_ORIGIN ? () => combinedHealth(request,env) : fetch);
     }
 
     // Support drop-in Holosol prepaid key base URL: /s/hs_<token>/v1/... (or /s/hs_<token>/openrouter/..., /s/hs_<token>/mcp)
@@ -3567,17 +3650,17 @@ export default {
         : jsonResponse({ version: "0.6.8-aichat" }, 200, { "Cache-Control": "public, max-age=60", Link: DISCOVERY_LINK_HEADER });
     }
     if ((path === "/api/tags" || path === "/api/ps") && (method === "GET" || method === "HEAD")) {
-      const catalog = await fetchModelCatalog(request);
+      const { catalog, community } = await fetchModelCatalog(request, undefined, undefined, env);
       const models = catalog
         .filter((m) => m.available || (path === "/api/tags" && includeOffline))
         .map((m) => ollamaModelEntry(m));
-      return catalogResponse(request, { models, catalog_url: HOSTED_CATALOG_URL });
+      return catalogResponse(request, { models, community, catalog_url: HOSTED_CATALOG_URL });
     }
     if (path === "/api/show" && method === "POST") {
       const body = await request.json().catch(() => null);
       const name = body?.model || body?.name;
       if (!name) return jsonResponse({ error: "model is required" }, 400);
-      const catalog = await fetchModelCatalog(request);
+      const { catalog } = await fetchModelCatalog(request, HOSTED_FREE_MAX_TOKENS, body.community === true, env);
       const found = lookupModel(catalog, name);
       if (!found) return modelErrorResponse(request, modelFailure(catalog, name));
       const entry = ollamaModelEntry(found);
@@ -3590,6 +3673,7 @@ export default {
           "general.parameter_count": entry.details.parameter_size,
           "aichat.huggingface_repo": found.id,
           "aichat.live_workers": found.live_workers,
+          "aichat.requires_community_consent": found.requires_community_consent,
           "aichat.availability": found.availability,
           "aichat.free_max_tokens": found.free_max_tokens,
           "aichat.prepaid_max_tokens": found.prepaid_max_tokens,
@@ -3847,18 +3931,21 @@ export default {
     // registered but offline weights. A list with zero workers stays empty.
     if (method === "GET" || method === "HEAD") {
       if (path === "/v1/models" || path === "/v1/catalog") {
-        const catalog = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken));
+        const { catalog, community } = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken), undefined, env);
         const data = catalog.filter((m) => includeOffline || m.available);
-        return catalogResponse(request, { object: "list", data, catalog_url: HOSTED_CATALOG_URL });
+        return catalogResponse(request, { object: "list", data, community, catalog_url: HOSTED_CATALOG_URL,
+          ...(env?.AI && env?.EDGE_QUOTA && !community ? {
+            free_auto:{model:FAST,provider:"Cloudflare Workers AI",text_only:true,limited:true,requires_fast_flag:true},
+          } : {}) });
       }
       if (path === "/openrouter/v1/models") {
-        const data = await buildLiveOpenrouterModels(request, includeOffline, await callerBudget(request,env,pathSessionToken));
-        return catalogResponse(request, { data, catalog_url: HOSTED_CATALOG_URL });
+        const { models: data, community } = await buildLiveOpenrouterModels(request, includeOffline, await callerBudget(request,env,pathSessionToken), env);
+        return catalogResponse(request, { data, community, catalog_url: HOSTED_CATALOG_URL });
       }
       if (path === "/openrouter/v1/provider-models") {
-        const catalog = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken));
+        const { catalog, community } = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken), undefined, env);
         const data = providerModels(catalog.filter((m) => includeOffline || m.available));
-        return catalogResponse(request, { data, catalog_url: HOSTED_CATALOG_URL });
+        return catalogResponse(request, { data, community, catalog_url: HOSTED_CATALOG_URL });
       }
       if (path === "/openrouter/v1/key") {
         const byok = detectByok("openrouter", "", request.headers);
@@ -3892,12 +3979,12 @@ export default {
         } catch {
           return catalogResponse(request, { error: { code: "invalid_model_id", message: "Invalid model ID encoding." } }, 400);
         }
-        const catalog = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken));
+        const { catalog, community } = await fetchModelCatalog(request, await callerBudget(request,env,pathSessionToken), undefined, env);
         const found = name ? lookupModel(catalog, name) : null;
         if (name && !found) return modelErrorResponse(request, modelFailure(catalog, name));
         if (detail && !detail[2]) {
           if (!found) return catalogResponse(request, { error: { code: "invalid_model_id" } }, 400);
-          return catalogResponse(request, path.startsWith("/openrouter/") ? { data: openrouterModel(found) } : found);
+          return catalogResponse(request, path.startsWith("/openrouter/") ? { data: openrouterModel(found), community } : { ...found, community });
         }
         const endpoints = (found ? [found] : catalog).map((m) => {
           const template = OPENROUTER_ENDPOINTS.data.endpoints.find((ep) => ep.model_id === m.id) || {};
@@ -3905,6 +3992,7 @@ export default {
           return {
             ...meta, model_id: m.id, provider_name: "aichat.fyi",
             live_workers: m.live_workers, available: m.available, availability: m.availability,
+            requires_community_consent: m.requires_community_consent,
             status: m.available ? 0 : -1, quantization: m.quant || null,
             context_length: m.context_length, max_prompt_tokens: m.context_length,
             pricing: m.pricing, free_tier: m.free_tier, prepaid_credits_per_call: m.prepaid_credits_per_call,
@@ -3913,7 +4001,7 @@ export default {
           };
         });
         return catalogResponse(request, {
-          data: { id: found?.id || "aichat/auto", name: "aichat.fyi hosted models", endpoints },
+          community, data: { id: found?.id || "aichat/auto", name: "aichat.fyi hosted models", endpoints },
         });
       }
     }

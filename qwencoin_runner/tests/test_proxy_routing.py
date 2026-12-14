@@ -118,3 +118,56 @@ def test_local_binary_media_and_missing_backend(server, monkeypatch):
         assert conn.request.call_args.kwargs["body"] == payload
         assert conn.request.call_args.kwargs["headers"]["Content-Type"] == headers["Content-Type"]
         assert KEY not in str(conn.request.call_args)
+
+
+def test_consent_discovery_and_post_are_request_local(server, monkeypatch):
+    monkeypatch.setattr(server, "refresh_upstream_state", p.UniversalDesktopProxyServer.refresh_upstream_state.__get__(server))
+    server._upstream_state["checked_at"] = 0.0
+    supported = True
+
+    def discovery(url, timeout):
+        if url.endswith("/health"):
+            return True, 200, {"pool": {"ws_workers": 3, "routable_workers": 0, "routable_workers_with_consent": 1}}
+        assert "/v1/models" in url
+        scope = url.endswith("?community=1") and supported
+        return True, 200, {"community": scope, "data": [
+            {"id": MODEL, "requires_community_consent": True, "live_workers": 1, "recommended": True}
+        ]}
+
+    monkeypatch.setattr(p, "_get_json_quick", discovery)
+    with patch.object(server, "_post_chat_once", return_value=(False, 402, None, None, "fixture")) as post:
+        for suffix, allowed in [("?community=1", True), ("", False), ("?community=true", True),
+                                ("?community=1&community=", False), ("", False)]:
+            status, body = call(server, "/v1/models" + suffix)
+            listing = json.loads(body)
+            assert status == 200 and listing["community"] is allowed
+            assert bool(listing["data"]) is allowed
+            assert server._upstream_state["live_workers"] == 0 or suffix == "?community=1"
+        for value in [True, "true", 1, False, None]:
+            payload = {**CHAT, "community": value}
+            status, _ = call(server, "/v1/chat/completions", json.dumps(payload), {"x-api-key": KEY})
+            if value is True:
+                assert status == 402 and post.call_args.args[1]["community"] is True
+                assert post.call_args.args[1]["chat_template_kwargs"] == {"enable_thinking": False}
+                post.reset_mock()
+            else:
+                assert status == 503
+                post.assert_not_called()
+        supported = False
+        status, _ = call(server, "/v1/chat/completions", json.dumps({**CHAT, "community": True}), {"x-api-key": KEY})
+        assert status == 503
+        post.assert_not_called()
+
+
+def test_explicit_thinking_does_not_change_consent_model_or_temperature(server):
+    with patch.object(server, "_post_chat_once", return_value=(False, 402, None, None, "fixture")) as post:
+        for extra, expected in [
+            ({"chat_template_kwargs": {"enable_thinking": True, "ignored": 1}}, True),
+            ({"reasoning_effort": "high"}, True), ({"enable_thinking": False}, False), ({}, False),
+        ]:
+            status, _ = call(server, "/v1/chat/completions", json.dumps({**CHAT, "temperature": 0.3, **extra}), {"x-api-key": KEY})
+            assert status == 402
+            _, payload, _ = post.call_args.args
+            assert payload["chat_template_kwargs"] == {"enable_thinking": expected}
+            assert payload["temperature"] == 0.3 and payload["model"] == MODEL
+            assert "community" not in payload

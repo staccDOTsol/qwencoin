@@ -745,13 +745,15 @@ code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;c
   </header>
 
   <h1>Privacy and Non-Custodial Data Policy</h1>
-  <p class="sub">Effective December 2026. <strong>aichat.fyi</strong> operates as a stateless, zero-account AI gateway and MCP server. We do not require accounts, do not retain prompts or completions, and never custody user funds or private keys.</p>
+  <p class="sub">Effective December 2026. <strong>aichat.fyi</strong> operates an AI gateway and MCP server. Chat needs no account. The gateway does not store prompts or completions. Never send secrets or private keys.</p>
 
   <section class="card">
-    <h2>1. Zero Prompt and Image Retention</h2>
+    <h2>1. Where chat goes</h2>
     <ul>
-      <li><strong>No prompt logging:</strong> Text prompts, uploaded images, tool arguments, and model responses are relayed in memory solely to fulfill the active request and discarded immediately on completion.</li>
-      <li><strong>No model training:</strong> Requests sent through <code>aichat.fyi</code> web chat, REST APIs, or the <code>/mcp</code> connector are never stored for model training or analytics profiling.</li>
+      <li>Free Auto can send the first plain-text message to Qwen on Cloudflare Workers AI. Pick a specific hosted model to skip this route. The reply shows the provider.</li>
+      <li>Community processing is off by default. If enabled, independent operators may read and retain messages. Community mode keeps a separate chat history in the tab. Do not share sensitive information.</li>
+      <li><strong>No prompt logging at the gateway.</strong> Text prompts, uploaded images, tool arguments, and model responses are relayed in memory solely to fulfill the active request and discarded immediately on completion.</li>
+      <li><strong>No model training:</strong> The gateway does not train on your requests. Other providers have their own data policies.</li>
       <li><strong>Zero accounts or tracking cookies:</strong> No user registration, email collection, third-party ad pixels, or cross-site tracking cookies are used.</li>
     </ul>
   </section>
@@ -762,7 +764,7 @@ code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;c
       <li><strong>Prepaid API keys (<code>hs_&lt;token&gt;</code>):</strong> Card and Link purchases on <a href="/pricing">/pricing</a> are processed directly by Stripe via <code>holosol.xyz</code>. <code>aichat.fyi</code> never sees or stores payment card numbers, billing addresses, or private keys; it validates prepaid keys only to debit <code>2</code> credits (<code>$0.0001</code>) per authorized call.</li>
       <li><strong>x402 v2 on-chain settlement:</strong> Pay-per-call USDC and USDt0 transfers are verified non-custodially through PayAI (Solana and Base) or OKX (X Layer). Only public on-chain settlement receipts are verified.</li>
       <li><strong>Bring-your-own keys (BYOK):</strong> Caller-supplied keys (<code>X-OpenRouter-Key</code>, <code>sk-or-v1-*</code>) are forwarded strictly for that single upstream call and are never written to logs, KV, or disk.</li>
-      <li><strong>Free browser micro-PoW:</strong> <code>X-Qwencoin-Work</code> challenges verify transient SHA-256 nonces in memory with no personal identifiers.</li>
+      <li><strong>Free browser micro-PoW:</strong> <code>X-Qwencoin-Work</code> challenges use SHA-256. The gateway keeps short-lived hashes to block reuse and aggregate counters for quota enforcement.</li>
     </ul>
   </section>
 

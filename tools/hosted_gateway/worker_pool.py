@@ -28,7 +28,7 @@ from .canary import (
     sanitize_meta,
     scrub_text,
 )
-from .catalog import HERO_TIERS
+from .catalog import HERO_TIERS, thinking_for_model
 from .worker_auth import (
     build_bip340_worker_headers,
     sign_worker_hello,
@@ -249,6 +249,13 @@ class WorkerPool:
         self._auditor_thread = threading.Thread(target=self._auditor_loop, name="canary-auditor", daemon=True)
         self._auditor_thread.start()
 
+    def canary_status(self) -> str:
+        if self.canary_config.join_canary_count <= 0:
+            return "disabled"
+        if self._auditor_thread is None:
+            return "standby"
+        return "active" if self._auditor_thread.is_alive() else "stopped"
+
     def set_http_upstream(self, model_id: str, base_url: str) -> None:
         with self._lock:
             self._http_upstreams[model_id] = base_url.rstrip("/")
@@ -439,9 +446,10 @@ class WorkerPool:
             return {
                 "ws_workers": len(workers),
                 "routable_workers": sum(1 for w in self._workers.values() if w.is_routable()),
-                "trusted_workers": sum(1 for w in self._workers.values() if w.state == "trusted"),
+                "routable_workers_with_consent": sum(1 for w in self._workers.values() if w.is_routable(allow_community=True)),
+                "trusted_workers": sum(1 for w in self._workers.values() if w.is_routable()),
                 "verified_community_workers": sum(
-                    1 for w in self._workers.values() if w.lane == "community" and w.state == "verified"
+                    1 for w in self._workers.values() if w.lane == "community" and w.is_routable(allow_community=True)
                 ),
                 "probation_workers": sum(1 for w in self._workers.values() if w.state == "probation"),
                 "degraded_workers": sum(1 for w in self._workers.values() if w.state == "degraded"),
@@ -485,9 +493,10 @@ class WorkerPool:
                 "fleet": {
                     "ws_workers": len(workers),
                     "routable_workers": sum(1 for w in self._workers.values() if w.is_routable()),
-                    "trusted_workers": sum(1 for w in self._workers.values() if w.state == "trusted"),
+                    "routable_workers_with_consent": sum(1 for w in self._workers.values() if w.is_routable(allow_community=True)),
+                    "trusted_workers": sum(1 for w in self._workers.values() if w.is_routable()),
                     "verified_community_workers": sum(
-                        1 for w in self._workers.values() if w.lane == "community" and w.state == "verified"
+                        1 for w in self._workers.values() if w.lane == "community" and w.is_routable(allow_community=True)
                     ),
                     "probation_workers": sum(1 for w in self._workers.values() if w.state == "probation"),
                     "degraded_workers": sum(1 for w in self._workers.values() if w.state == "degraded"),
@@ -569,13 +578,15 @@ class WorkerPool:
         """Return live routable worker count, idle count, and best observed speed telemetry for a model."""
         low = model_id.lower()
         with self._lock:
-            matching = [
+            eligible = [
                 w
                 for w in self._workers.values()
-                if w.is_routable(allow_community=allow_community) and ("*" in w.models or any(m.lower() == low for m in w.models))
+                if w.is_routable(allow_community=True) and ("*" in w.models or any(m.lower() == low for m in w.models))
             ]
+            trusted = [w for w in eligible if w.is_routable()]
+            matching = eligible if allow_community else trusted
             has_http = model_id in self._http_upstreams or "*" in self._http_upstreams
-            live = len(matching) + (1 if has_http else 0)
+            live = len(matching) + int(has_http)
             idle = sum(1 for w in matching if w.active_jobs < w.max_concurrent) + (1 if has_http else 0)
             mm = self._model_metrics.get(low)
 
@@ -611,16 +622,18 @@ class WorkerPool:
             elif has_http:
                 fastest_wid = f"http:{self._http_upstreams.get(model_id) or self._http_upstreams.get('*')}"
 
-            if mm is not None:
+            # Never borrow a prior community or disconnected worker's telemetry
+            # to advertise availability or speed on the trusted route.
+            if mm is not None and fastest_wid and mm.get("fastest_worker_id") == fastest_wid:
                 if avg_ttft is None and mm.get("avg_ttft_ms") is not None:
                     avg_ttft = float(mm["avg_ttft_ms"])
                 if avg_tps is None and float(mm.get("avg_tps") or 0.0) > 0:
                     avg_tps = float(mm["avg_tps"])
-                if fastest_wid is None and mm.get("fastest_worker_id"):
-                    fastest_wid = str(mm["fastest_worker_id"])
 
             return {
                 "live_workers": live,
+                "trusted_workers": len(trusted) + int(has_http),
+                "community_workers": len(eligible) - len(trusted),
                 "idle_workers": idle,
                 "avg_ttft_ms": int(round(avg_ttft)) if avg_ttft is not None else None,
                 "avg_tps": round(avg_tps, 1) if avg_tps is not None else None,
@@ -818,6 +831,7 @@ class WorkerPool:
                     "messages": probe.messages,
                     "max_tokens": probe.max_tokens,
                     "temperature": 0.0,
+                    **({"enable_thinking": False} if thinking_for_model(probe.model_id, None) is False else {}),
                     "tools": None,
                     "stream": True,
                 }
@@ -1349,6 +1363,10 @@ class WorkerPool:
                     chosen = cands[0]
                     chosen.active_jobs += 1
                     return chosen
+                # A configured dedicated endpoint serves the same model. Do
+                # not spend the 25s queue window waiting for a busy WS slot.
+                if model_id in self._http_upstreams or "*" in self._http_upstreams:
+                    return None
                 rem = deadline - time.monotonic()
                 if rem <= 0:
                     if excl:
@@ -1435,6 +1453,7 @@ class WorkerPool:
         timeout: float = 120.0,
         hedge_ttft_ms: float | None = None,
         allow_community: bool = False,
+        enable_thinking: bool | None = None,
     ) -> tuple[str, Iterator[dict[str, Any]]]:
         """Dispatch a chat job to the best EWMA-scored WS worker with optional hedged failover, or HTTP fallback.
 
@@ -1445,6 +1464,7 @@ class WorkerPool:
           - `{"type": "done", "finish_reason": "stop", "usage": {...}, "worker_id": ..., "worker_pubkey": ..., "hedged": bool, "ttft_ms": float, "tps": float}`
           - `{"type": "error", "error": "..."}`
         """
+        enable_thinking = thinking_for_model(model_id, enable_thinking)
         primary = self._pick_ws_worker(model_id, allow_community=allow_community)
         if primary is not None:
             eff_hedge_ms = self.hedge_ttft_ms if hedge_ttft_ms is None else max(0.0, float(hedge_ttft_ms))
@@ -1488,6 +1508,8 @@ class WorkerPool:
                         "tools": tools,
                         "stream": True,
                     }
+                    if enable_thinking is not None:
+                        infer_msg["enable_thinking"] = enable_thinking
                     if tool_choice is not None:
                         infer_msg["tool_choice"] = tool_choice
                     w.ws.send_json(infer_msg)
@@ -1659,6 +1681,10 @@ class WorkerPool:
                                     return
                                 continue
 
+                            # Hidden reasoning, role-only events and empty deltas
+                            # are not the first visible answer. Keep the hedge alive.
+                            if et == "delta" and not ev.get("content"):
+                                continue
                             if et in ("delta", "tool_calls_delta", "tool_calls", "done"):
                                 now = time.monotonic()
                                 winner_jid = ev_jid
@@ -1718,6 +1744,8 @@ class WorkerPool:
                             continue
                         et = str(ev.get("type") or "")
                         if et == "delta":
+                            if not ev.get("content"):
+                                continue
                             delta_count += 1
                             delta_chars += len(str(ev.get("content") or ""))
                             yield ev
@@ -1766,6 +1794,7 @@ class WorkerPool:
                 temperature=temperature,
                 tools=tools,
                 tool_choice=tool_choice,
+                enable_thinking=enable_thinking,
                 timeout=timeout,
             )
 
@@ -1781,6 +1810,7 @@ class WorkerPool:
         temperature: float | None,
         tools: list[dict[str, Any]] | None,
         tool_choice: Any = None,
+        enable_thinking: bool | None = None,
         timeout: float = 120.0,
     ) -> Iterator[dict[str, Any]]:
         parsed = urllib.parse.urlparse(base_url)
@@ -1793,6 +1823,9 @@ class WorkerPool:
             "max_tokens": max_tokens,
             "stream": True,
         }
+        thinking = thinking_for_model(model_id, enable_thinking)
+        if thinking is not None:
+            payload["chat_template_kwargs"] = {"enable_thinking": thinking}
         if temperature is not None:
             payload["temperature"] = temperature
         if tools:
@@ -1802,7 +1835,7 @@ class WorkerPool:
         try:
             conn.request(
                 "POST",
-                (parsed.path.rstrip("/") + "/v1/chat/completions"),
+                parsed.path.rstrip("/") + ("/chat/completions" if parsed.path.rstrip("/").endswith("/v1") else "/v1/chat/completions"),
                 body=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                 headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
             )

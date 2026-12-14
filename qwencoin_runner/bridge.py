@@ -1080,6 +1080,7 @@ def iter_openai_chat_events(
     max_tokens: int = 512,
     temperature: float | None = None,
     tools: list[dict[str, Any]] | None = None,
+    enable_thinking: bool | None = None,
     timeout: float = 120.0,
 ) -> Iterator[dict[str, Any]]:
     """Forward an inference job to a local Ollama / LM Studio / llama-server /v1 endpoint."""
@@ -1096,6 +1097,9 @@ def iter_openai_chat_events(
         "max_tokens": max_tokens,
         "stream": True,
     }
+    # This bridge also runs as a standalone file without the gateway package.
+    if model_id.lower() == "staccs/qwen3.5-9b-ablit-qwencoin-gguf":
+        payload["chat_template_kwargs"] = {"enable_thinking": enable_thinking is True}
     if temperature is not None:
         payload["temperature"] = temperature
     if tools:
@@ -1218,6 +1222,7 @@ class BridgeWorkerClient:
             messages=list(job.get("messages") or []),
             max_tokens=int(job.get("max_tokens") or 512),
             temperature=job.get("temperature"),
+            enable_thinking=job.get("enable_thinking"),
             tools=job.get("tools"),
             timeout=self.timeout,
         )

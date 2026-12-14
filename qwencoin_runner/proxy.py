@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
 
+from tools.hosted_gateway.catalog import thinking_for_model, thinking_preference
+
 from .holosol import (
     DEFAULT_SOLANA_RPC_URL,
     HOLOSOL_EVM_RPC_TEMPLATE,
@@ -1011,20 +1013,24 @@ class UniversalDesktopProxyServer:
             self._local_state = state
         return dict(state)
 
-    def refresh_upstream_state(self, force: bool = False) -> dict[str, Any]:
+    def refresh_upstream_state(self, force: bool = False, *, community: bool = False) -> dict[str, Any]:
         now = time.monotonic()
         with self._lock:
-            if not force and self._upstream_state["checked_at"] > 0 and (now - self._upstream_state["checked_at"]) < 5.0:
+            if not community and not force and self._upstream_state["checked_at"] > 0 and (now - self._upstream_state["checked_at"]) < 5.0:
                 return dict(self._upstream_state)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
             f_h = ex.submit(_get_json_quick, f"{self.upstream_url}/health", 2.5)
-            f_m = ex.submit(_get_json_quick, f"{self.upstream_url}/v1/models", 2.5)
+            query = "?community=1" if community else ""
+            f_m = ex.submit(_get_json_quick, f"{self.upstream_url}/v1/models{query}", 2.5)
             ok_h, _, hj = f_h.result()
             ok_m, _, mj = f_m.result()
 
+        confirmed = community and ok_m and isinstance(mj, dict) and mj.get("community") is True
         models = mj["data"] if (ok_m and isinstance(mj, dict) and isinstance(mj.get("data"), list)) else []
         models = [m for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]]
+        if not confirmed:
+            models = [dict(m, live_workers=0, recommended=False) if m.get("requires_community_consent") else m for m in models]
         live_models = [m for m in models if int(m.get("live_workers") or 0) > 0 and not m.get("is_alias")]
         selected = next((m for m in live_models if m.get("recommended")), live_models[0] if live_models else None)
         default_model = selected["id"] if selected else ""
@@ -1032,25 +1038,37 @@ class UniversalDesktopProxyServer:
             override = SHORT_MODEL_ALIASES.get(_model_key(self.default_model_override), self.default_model_override)
             default_model = next((m["id"] for m in live_models if _model_key(m["id"]) == _model_key(override)), "")
         pool = hj.get("pool") if (ok_h and isinstance(hj, dict) and isinstance(hj.get("pool"), dict)) else {}
-        live_workers = int(pool.get("ws_workers") or 0) + int(pool.get("http_upstreams") or 0)
-        if not live_workers:
-            live_workers = sum(int(x.get("live_workers") or 0) for x in live_models)
+        # Connected sockets include probationary and unconsented providers.
+        # Trust the live model list on legacy gateways lacking routable counts.
+        live_workers = sum(int(x.get("live_workers") or 0) for x in live_models)
+        count = "routable_workers_with_consent" if confirmed else "routable_workers"
+        if live_workers and count in pool:
+            live_workers = min(live_workers, int(pool[count] or 0) + int(pool.get("http_upstreams") or 0))
 
         state = {
             "checked_at": now,
+            "community": confirmed,
             "reachable": bool(ok_h or ok_m),
             "service": hj.get("service") if (ok_h and isinstance(hj, dict)) else None,
             "live_workers": live_workers,
             "models": models,
             "default_model": default_model,
         }
-        with self._lock:
-            self._upstream_state = state
+        # Discovery with consent is request-local; it can never populate the
+        # default cache used by another request or a concurrent client.
+        if not community:
+            with self._lock:
+                self._upstream_state = state
         return dict(state)
 
-    def build_catalog(self, include_offline: bool = False) -> list[dict[str, Any]]:
+    def _request_catalog(self, community: bool) -> dict[str, Any]:
+        if community is True:
+            return self.refresh_upstream_state(community=True)
+        return self.refresh_upstream_state(force=False)
+
+    def build_catalog(self, include_offline: bool = False, *, upstream: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         now = int(time.time())
-        local, up = self._local_state, self._upstream_state
+        local, up = self._local_state, upstream if upstream is not None else self._upstream_state
         by_id: dict[str, dict[str, Any]] = {}
         if local.get("found"):
             for name in local.get("models") or []:
@@ -1191,7 +1209,7 @@ class UniversalDesktopProxyServer:
             return {"kind": "byok_openrouter", "url": "https://openrouter.ai/api/v1/chat/completions", "api_key": env_or, "model": requested_model}
         return None
 
-    def _resolve_target_model(self, requested_model: str, backend_kind: str) -> str:
+    def _resolve_target_model(self, requested_model: str, backend_kind: str, *, upstream: dict[str, Any] | None = None) -> str:
         key = _model_key(requested_model)
         canonical = _model_key(SHORT_MODEL_ALIASES.get(key, key))
         if backend_kind in ("local_llama", "local_ollama"):
@@ -1201,11 +1219,11 @@ class UniversalDesktopProxyServer:
             return next((m for m in local_models if _model_key(m) in (key, canonical)), "")
 
         if key in AUTO_ALIASES:
-            target = self._upstream_state.get("default_model")
+            target = (upstream if upstream is not None else self._upstream_state).get("default_model")
             if target:
                 return target
             raise ProxyRequestError(503, "model_unavailable", "No live model is available. Check /v1/models.")
-        for model in self.build_catalog(include_offline=True):
+        for model in self.build_catalog(include_offline=True, upstream=upstream):
             if _model_key(model["id"]) not in (key, canonical):
                 continue
             if model["available"] and model["backend"] == "aichat":
@@ -1260,7 +1278,8 @@ class UniversalDesktopProxyServer:
         return False, status, None, None, err_text, False
 
     def dispatch_openai_chat(
-        self, openai_req: dict[str, Any], req_headers: dict[str, str]
+        self, openai_req: dict[str, Any], req_headers: dict[str, str], *,
+        thinking: bool | None = None, community: bool = False,
     ) -> tuple[Iterator[dict[str, Any]], str, str, bool]:
         self.detect_local_backend(force=False)
 
@@ -1285,11 +1304,17 @@ class UniversalDesktopProxyServer:
                 raise RuntimeError(f"{byok['kind']}_http_{st}: {err[:400]}")
             return _iter_openai_events(conn, resp), byok["kind"], byok["model"], False
 
+        if thinking is None:
+            thinking = thinking_preference(openai_req)
+
         # 2. Local llama-server / Ollama ($0 local weights)
         lkind = str(self._local_state.get("kind") or "local_llama")
         lmodel = self._resolve_target_model(str(openai_req.get("model") or ""), lkind)
         if lmodel and self._local_state.get("found") and self._local_state.get("url"):
             lpayload = dict(openai_req, model=lmodel)
+            local_thinking = thinking_for_model(lmodel, thinking)
+            if local_thinking is not None:
+                lpayload["chat_template_kwargs"] = {"enable_thinking": local_thinking}
             try:
                 ok, _st, conn, resp, _err, vfb = self._post_with_vision_fallback(
                     f"{self._local_state['url']}/v1/chat/completions",
@@ -1304,9 +1329,15 @@ class UniversalDesktopProxyServer:
                     self._local_state["found"] = False
 
         # 3. Hosted https://aichat.fyi with transparent SHA-256 PoW
-        self.refresh_upstream_state(force=False)
-        tmodel = self._resolve_target_model(str(openai_req.get("model") or ""), "aichat_pow")
+        upstream = self._request_catalog(community)
+        tmodel = self._resolve_target_model(str(openai_req.get("model") or ""), "aichat_pow", upstream=upstream)
         hpayload = dict(openai_req, model=tmodel)
+        hpayload.pop("community", None)
+        if community is True and upstream.get("community") is True:
+            hpayload["community"] = True
+        hosted_thinking = thinking_for_model(tmodel, thinking)
+        if hosted_thinking is not None:
+            hpayload["chat_template_kwargs"] = {"enable_thinking": hosted_thinking}
         base_hdrs: dict[str, str] = {
             "Content-Type": "application/json",
             "Accept": accept_hdr,
@@ -1513,7 +1544,7 @@ class UniversalDesktopProxyServer:
             def do_GET(self) -> None:
                 parsed = urllib.parse.urlparse(self.path)
                 path = parsed.path.rstrip("/") or "/"
-                qs = urllib.parse.parse_qs(parsed.query)
+                qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
 
                 if path == "/":
                     ua = str(self.headers.get("User-Agent") or "").lower()
@@ -1558,10 +1589,11 @@ class UniversalDesktopProxyServer:
                 match = re.fullmatch(r"/(?:api|openrouter)/v1/(models|endpoints|provider-models)(?:/(.+?)(/endpoints)?)?", path)
                 if match or path in ("/v1/models", "/v1/catalog", "/models", "/api/tags", "/api/ps") or path.startswith("/v1/models/"):
                     engine.detect_local_backend(False)
-                    engine.refresh_upstream_state(False)
+                    upstream = engine._request_catalog(qs.get("community") in (["1"], ["true"]))
+                    community = upstream.get("community") is True
                     include_offline = qs.get("include_offline") == ["1"] or path == "/v1/catalog"
                     endpoints = match and (match[1] == "endpoints" or match[3])
-                    catalog = engine.build_catalog(include_offline=bool(include_offline or endpoints))
+                    catalog = engine.build_catalog(include_offline=bool(include_offline or endpoints), upstream=upstream)
                     weights = [m for m in catalog if not m.get("is_alias")]
                     if path in ("/api/tags", "/api/ps"):
                         self._send_json(200, {"models": [
@@ -1572,7 +1604,7 @@ class UniversalDesktopProxyServer:
                     if target:
                         name = _model_key(urllib.parse.unquote(target))
                         canonical = _model_key(SHORT_MODEL_ALIASES.get(name, name))
-                        found = next((m for m in engine.build_catalog(True) if _model_key(m["id"]) in (name, canonical)), None)
+                        found = next((m for m in engine.build_catalog(True, upstream=upstream) if _model_key(m["id"]) in (name, canonical)), None)
                         if not found:
                             self._send_json(404, {"error": {"code": "model_not_found", "message": "Check /v1/models."}})
                             return
@@ -1596,9 +1628,9 @@ class UniversalDesktopProxyServer:
                         return
                     if match:
                         data = [engine._to_openrouter_model(m) for m in (weights if match[1] == "provider-models" else catalog)]
-                        self._send_json(200, {"data": data, "catalog_url": "/v1/models?include_offline=1"})
+                        self._send_json(200, {"community": community, "data": data, "catalog_url": "/v1/models?include_offline=1"})
                     else:
-                        self._send_json(200, {"object": "list", "data": catalog, "catalog_url": "/v1/models?include_offline=1"})
+                        self._send_json(200, {"object": "list", "community": community, "data": catalog, "catalog_url": "/v1/models?include_offline=1"})
                     return
 
                 self._send_json(404, {"error": {"message": f"Unknown route: GET {path}", "type": "not_found"}})
@@ -1760,7 +1792,7 @@ class UniversalDesktopProxyServer:
                 if stream and isinstance(body.get("stream_options"), dict):
                     req["stream_options"] = body["stream_options"]
 
-                ev_iter, backend, rmodel, vfb = engine.dispatch_openai_chat(req, hdrs)
+                ev_iter, backend, rmodel, vfb = engine.dispatch_openai_chat(req, hdrs, thinking=thinking_preference(body), community=body.get("community") is True)
                 cid = f"chatcmpl-aichat-{secrets.token_hex(8)}"
                 created = int(time.time())
                 extra = {
@@ -1854,7 +1886,7 @@ class UniversalDesktopProxyServer:
                 if not req["messages"]:
                     self._send_json(400, {"error": {"message": "input is required", "type": "invalid_request_error"}})
                     return
-                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs)
+                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs, thinking=thinking_preference(body), community=body.get("community") is True)
                 resp_id = f"resp_{secrets.token_hex(8)}"
                 msg_id = f"msg_{secrets.token_hex(8)}"
                 created_at = int(time.time())
@@ -1975,7 +2007,7 @@ class UniversalDesktopProxyServer:
                 stream = bool(body.get("stream", False))
                 req_model = str(body.get("model") or "aichat/auto")
                 prompt_est = estimate_prompt_tokens(oai["messages"], oai.get("tools"))
-                ev_iter, backend, rmodel, vfb = engine.dispatch_openai_chat(oai, hdrs)
+                ev_iter, backend, rmodel, vfb = engine.dispatch_openai_chat(oai, hdrs, thinking=thinking_preference(body), community=body.get("community") is True)
                 msg_id = f"msg_{secrets.token_hex(10)}"
                 out_hdrs = {
                     **ant_hdrs,
@@ -2177,7 +2209,7 @@ class UniversalDesktopProxyServer:
                     req["tools"] = body["tools"]
 
                 started_ns = time.monotonic_ns()
-                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs)
+                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs, thinking=thinking_preference(body), community=body.get("community") is True)
                 model_out = rmodel
                 prompt_est = estimate_prompt_tokens(msgs, req.get("tools"))
                 extra = {"X-Aichat-Backend": backend, "X-Aichat-Model": rmodel}
@@ -2281,7 +2313,7 @@ class UniversalDesktopProxyServer:
                     req["stop"] = opts["stop"]
 
                 started_ns = time.monotonic_ns()
-                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs)
+                ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs, thinking=thinking_preference(body), community=body.get("community") is True)
                 model_out = rmodel
                 prompt_est = estimate_prompt_tokens(norm)
                 extra = {"X-Aichat-Backend": backend, "X-Aichat-Model": rmodel}

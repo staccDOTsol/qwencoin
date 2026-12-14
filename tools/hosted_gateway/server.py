@@ -48,7 +48,7 @@ from .billing import (
     pricing_table_dict,
 )
 from .canary import CanaryConfig
-from .catalog import HERO_TIERS, ModelTierSpec, list_nontraditional_rails
+from .catalog import AUTO_MODELS, HERO_TIERS, MODEL_ALIASES, QWEN_9B, ModelTierSpec, list_nontraditional_rails, thinking_preference
 from .circuits import (
     BUILTIN_VERIFIABLE_TOOLS,
     CIRCUIT_SPECS,
@@ -564,22 +564,22 @@ class HostedGatewayApp:
         return (
             0 if live > 0 else 1,
             0 if idle > 0 else 1,
-            0 if has_tps else 1,
-            -(float(avg_tps) if has_tps else 0.0),
-            float(avg_ttft) if has_ttft else 1e9,
+            # Rank time to a short visible answer, not throughput alone.
+            0 if has_tps or has_ttft else 1,
+            (float(avg_ttft) if has_ttft else self.pool.default_ttft_ms)
+            + 16000 / (float(avg_tps) if has_tps else self.pool.default_tps),
             int(spec.min_ram_gb),
             -live,
         )
 
     def resolve_model(self, requested: str | None, *, allow_community: bool = False) -> ModelTierSpec:
         req = (requested or "").strip()
-        if req in self.catalog:
-            return self.catalog[req]
         low = req.lower()
-        for k, spec in self.catalog.items():
-            if k.lower() == low:
-                return spec
-        # Auto / alias fallback: pick the fastest live-worker model automatically
+        if low in MODEL_ALIASES:
+            return self.catalog[MODEL_ALIASES[low]]
+        if low not in AUTO_MODELS:
+            raise ValueError("model_not_found")
+        # Only auto may choose a different model. Never substitute a requested weight.
         ranked: list[tuple[tuple[Any, ...], ModelTierSpec, int]] = []
         for spec in HERO_TIERS:
             tel = self.pool.model_telemetry(spec.repo_id, allow_community=allow_community)
@@ -590,11 +590,14 @@ class HostedGatewayApp:
             return live_ranked[0][1]
         return self.catalog[self.default_model_id]
 
-    def list_models_payload(self) -> list[dict[str, Any]]:
+    def list_models_payload(self, *, allow_community: bool = False) -> list[dict[str, Any]]:
+        allow_community = self.community_workers_enabled and allow_community is True
         now = int(time.time())
         entries: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         for spec in HERO_TIERS:
-            tel = self.pool.model_telemetry(spec.repo_id)
+            tel = self.pool.model_telemetry(spec.repo_id, allow_community=allow_community)
+            trusted = tel["trusted_workers"]
+            community = tel["community_workers"] if self.community_workers_enabled else 0
             item = {
                 "id": spec.repo_id,
                 "object": "model",
@@ -610,6 +613,12 @@ class HostedGatewayApp:
                 "free_max_tokens": FREE_TIER_MAX_TOKENS,
                 "paid_max_tokens": 4096,
                 "live_workers": int(tel["live_workers"]),
+                "trusted_workers": trusted,
+                "community_workers": community,
+                "live_workers_with_consent": trusted + community,
+                "available": tel["live_workers"] > 0,
+                "requires_community_consent": not trusted and community > 0,
+                **({"enable_thinking_default": False} if spec.repo_id == QWEN_9B else {}),
                 "idle_workers": int(tel["idle_workers"]),
                 "avg_ttft_ms": tel["avg_ttft_ms"],
                 "avg_tps": tel["avg_tps"],
@@ -619,14 +628,8 @@ class HostedGatewayApp:
             entries.append((self._model_speed_sort_key(spec, tel), item))
         entries.sort(key=lambda x: x[0])
         out = [item for _, item in entries]
-        if out:
-            if out[0]["live_workers"] > 0:
-                out[0]["recommended"] = True
-            else:
-                for m in out:
-                    if m["id"] == self.default_model_id:
-                        m["recommended"] = True
-                        break
+        if out and out[0]["live_workers"] > 0:
+            out[0]["recommended"] = True
         return out
 
     def l402_status_payload(self) -> dict[str, Any]:
@@ -1030,9 +1033,11 @@ class HostedGatewayApp:
                     "auth": "bip340_signed_self_enroll",
                     "routing": "explicit_opt_in",
                     "signed_hello_required": True,
-                    "canary_auditor": "active",
+                    "canary_auditor": self.pool.canary_status() if self.community_workers_enabled else "disabled",
                     "telemetry_url": f"{self.public_base_url}/v1/workers/telemetry",
                     "verified_workers": int(pool_stats.get("verified_community_workers") or 0),
+                    "join_canary_count": int(self.pool.canary_config.join_canary_count),
+                    "canary_interval_s": float(self.pool.canary_config.canary_interval_s),
                     "probation_workers": int(pool_stats.get("probation_workers") or 0),
                     "quarantined_pubkeys": int(pool_stats.get("quarantined_pubkeys") or 0),
                 },
@@ -1057,6 +1062,8 @@ class HostedGatewayApp:
             {
                 "lane": w["lane"],
                 "state": w["state"],
+                "routable": w["routable"],
+                "routable_with_consent": w["routable_with_consent"],
                 "models": [m for m in w["models"] if m in self.catalog],
                 "active_jobs": w["active_jobs"],
                 "max_concurrent": w["max_concurrent"],
@@ -1103,7 +1110,7 @@ class HostedGatewayApp:
                 "auth": "bip340_signed_self_enroll",
                 "routing": "explicit_opt_in",
                 "signed_hello_required": True,
-                "canary_auditor": "active",
+                "canary_auditor": self.pool.canary_status() if self.community_workers_enabled else "disabled",
             },
             **tel,
         }
@@ -1730,7 +1737,12 @@ class HostedGatewayApp:
             return True
 
         if p == "/v1/models":
-            self._send_json(handler, 200, {"object": "list", "data": self.list_models_payload()})
+            params = urllib.parse.parse_qs(urllib.parse.urlparse(handler.path).query, keep_blank_values=True)
+            community = self.community_workers_enabled and params.get("community") in (["1"], ["true"])
+            self._send_json(handler, 200, {
+                "object": "list", "community": community,
+                "data": self.list_models_payload(allow_community=community),
+            }, extra_headers={"Cache-Control": "no-store"})
             return True
 
         if p == "/v1/circuits":
@@ -2366,7 +2378,12 @@ class HostedGatewayApp:
         # Each request must opt in explicitly, including when a trusted
         # primary stalls. Never infer consent from a model, host, or price.
         allow_community = self.community_workers_enabled and req.get("community") is True
-        spec = self.resolve_model(str(req.get("model") or ""), allow_community=allow_community)
+        try:
+            spec = self.resolve_model(str(req.get("model") or ""), allow_community=allow_community)
+        except ValueError:
+            self._send_json(handler, 404, {"error": "model_not_found", "models_url": "/v1/models"})
+            return
+        enable_thinking = thinking_preference(req)
         messages = req.get("messages")
         if not isinstance(messages, list) or not messages:
             self._send_json(handler, 400, {"error": "messages list is required"})
@@ -2422,7 +2439,7 @@ class HostedGatewayApp:
             res_id = str(auth_res.get("reservation_id") or "")
             if res_id:
                 self.ledger.refund_reservation(res_id, reason=f"no_live_worker_for_model:{spec.repo_id}")
-            live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+            live_models = [m["id"] for m in self.list_models_payload(allow_community=allow_community) if m["live_workers"] > 0]
             self._send_json(
                 handler,
                 503,
@@ -2509,6 +2526,7 @@ class HostedGatewayApp:
                             messages=hop_msgs,
                             max_tokens=eff_max_tokens,
                             temperature=eff_temp,
+                            enable_thinking=enable_thinking,
                             tools=hop_tools,
                             tool_choice=tool_choice,
                         )
@@ -2532,6 +2550,7 @@ class HostedGatewayApp:
                         messages=eff_messages,
                         max_tokens=eff_max_tokens,
                         temperature=eff_temp,
+                        enable_thinking=enable_thinking,
                         tools=eff_tools,
                         tool_choice=tool_choice,
                     )
@@ -2917,6 +2936,7 @@ class HostedGatewayApp:
                                         messages=eff_messages,
                                         max_tokens=eff_max_tokens,
                                         temperature=eff_temp,
+                                        enable_thinking=enable_thinking,
                                         tools=eff_tools,
                                         tool_choice=cur_tool_choice,
                                     )
@@ -3134,6 +3154,7 @@ class HostedGatewayApp:
                                     messages=eff_messages,
                                     max_tokens=eff_max_tokens,
                                     temperature=eff_temp,
+                                    enable_thinking=enable_thinking,
                                     tools=eff_tools,
                                     tool_choice=cur_tool_choice_ns,
                                 )
@@ -3490,13 +3511,20 @@ class HostedGatewayApp:
                     _ws_err(f"unsupported_message_type:{mtype}")
                     continue
 
-                spec = self.resolve_model(str(msg.get("model") or ""))
+                # A reused stream connection never carries consent into a later turn.
+                community_ws = self.community_workers_enabled and msg.get("community") is True
+                try:
+                    spec = self.resolve_model(str(msg.get("model") or ""), allow_community=community_ws)
+                except ValueError:
+                    _ws_err("model_not_found", code="model_not_found")
+                    continue
+                enable_thinking_ws = thinking_preference(msg)
                 messages = msg.get("messages")
                 if not isinstance(messages, list) or not messages:
                     _ws_err("messages list is required")
                     continue
 
-                live_n = self.pool.live_worker_count_for(spec.repo_id)
+                live_n = self.pool.live_worker_count_for(spec.repo_id, allow_community=community_ws)
                 raw_tools_ws = msg.get("tools") if isinstance(msg.get("tools"), list) else None
                 tool_choice_ws = msg.get("tool_choice")
                 verify_rails_ws = msg.get("verify_rails") if "verify_rails" in msg else handler.headers.get("X-Aichat-Verify-Rails")
@@ -3572,7 +3600,7 @@ class HostedGatewayApp:
                     res_id = str(auth_res.get("reservation_id") or "")
                     if res_id:
                         self.ledger.refund_reservation(res_id, reason=f"no_live_worker_for_model:{spec.repo_id}")
-                    live_models = [m["id"] for m in self.list_models_payload() if m["live_workers"] > 0]
+                    live_models = [m["id"] for m in self.list_models_payload(allow_community=community_ws) if m["live_workers"] > 0]
                     _ws_err(
                         f"no_live_worker_for_model:{spec.repo_id}",
                         hf_repo=spec.repo_id,
@@ -3621,12 +3649,16 @@ class HostedGatewayApp:
                             mt_h: int = eff_max_tok_ws,
                             tp_h: float | None = eff_temp_ws,
                             tc_h: Any = tool_choice_ws,
+                            thinking_h: bool | None = enable_thinking_ws,
+                            community_h: bool = community_ws,
                         ):
                             return self.pool.stream_chat(
                                 model_id=sp_h.repo_id,
                                 messages=hop_msgs,
                                 max_tokens=mt_h,
                                 temperature=tp_h,
+                                enable_thinking=thinking_h,
+                                allow_community=community_h,
                                 tools=hop_tools,
                                 tool_choice=tc_h,
                             )
@@ -3650,6 +3682,8 @@ class HostedGatewayApp:
                             messages=eff_messages,
                             max_tokens=eff_max_tok_ws,
                             temperature=eff_temp_ws,
+                            enable_thinking=enable_thinking_ws,
+                            allow_community=community_ws,
                             tools=eff_tools_ws,
                             tool_choice=tool_choice_ws,
                         )
@@ -4171,7 +4205,11 @@ class HostedGatewayApp:
             return
 
         # 5. Unfunded -> HTTP 402 structured quote for funding a prepaid delegation key
-        spec = self.resolve_model(allowed_models[0] if allowed_models else None)
+        try:
+            spec = self.resolve_model(allowed_models[0] if allowed_models else None)
+        except ValueError:
+            self._send_json(handler, 400, {"error": "model_not_found"})
+            return
         quote_sats = int(raw_max_sats) if raw_max_sats is not None else (self.spot_sats * 4)
         inv = self.ledger.create_invoice(quote_sats, memo="aichat.fyi prepaid delegation key")
         ch = self.pow_gate.issue_challenge(self._client_ip(handler))
@@ -4268,6 +4306,7 @@ class HostedGatewayApp:
                         "prompt": {"type": "string", "description": "Shorthand single user prompt (used if messages is omitted)."},
                         "max_tokens": {"type": "integer", "minimum": 1, "maximum": 4096},
                         "temperature": {"type": "number"},
+                        "enable_thinking": {"type": "boolean", "description": "Enable Qwen 9B thinking for this request."},
                         "pow": {"description": "Free-tier PoW stamp ('challenge:nonce' string or {challenge, nonce} object)."},
                         "authorization": {"type": "string", "description": "Optional Authorization header value (Bearer qwc_*, Bearer qwd1.*, L402 ..., or L402-Elysium ...)."},
                         "payment_token": {"type": "string", "description": "Optional payment/delegation token alias."},
@@ -4323,7 +4362,10 @@ class HostedGatewayApp:
             }, None
 
         if tool_name == "aichat_quote":
-            spec = self.resolve_model(str(arguments.get("model") or ""))
+            try:
+                spec = self.resolve_model(str(arguments.get("model") or ""))
+            except ValueError:
+                return None, {"code": -32602, "message": "Unknown model. See /v1/models."}
             raw_amt = arguments.get("amount_sats")
             if raw_amt is not None and (isinstance(raw_amt, bool) or not isinstance(raw_amt, int) or raw_amt <= 0):
                 return None, {"code": -32602, "message": "Invalid params: amount_sats must be a positive integer"}
@@ -4359,7 +4401,10 @@ class HostedGatewayApp:
             }, None
 
         if tool_name == "aichat_chat":
-            spec = self.resolve_model(str(arguments.get("model") or ""))
+            try:
+                spec = self.resolve_model(str(arguments.get("model") or ""))
+            except ValueError:
+                return None, {"code": -32602, "message": "Unknown model. See /v1/models."}
             messages = arguments.get("messages")
             if messages is None and isinstance(arguments.get("prompt"), str) and arguments["prompt"].strip():
                 messages = [{"role": "user", "content": arguments["prompt"]}]
@@ -4431,6 +4476,7 @@ class HostedGatewayApp:
                     model_id=spec.repo_id,
                     messages=eff_messages,
                     max_tokens=int(auth_res["max_tokens"]),
+                    enable_thinking=thinking_preference(arguments),
                     temperature=arguments.get("temperature") if isinstance(arguments.get("temperature"), (int, float)) else None,
                     tools=None,
                 )

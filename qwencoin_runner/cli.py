@@ -544,6 +544,7 @@ def _cmd_worker(args: argparse.Namespace) -> int:
             messages=list(job_msg.get("messages") or []),
             max_tokens=int(job_msg.get("max_tokens") or 512),
             temperature=job_msg.get("temperature"),
+            enable_thinking=job_msg.get("enable_thinking"),
             tools=job_msg.get("tools"),
             tool_choice=job_msg.get("tool_choice"),
             timeout=float(args.timeout),

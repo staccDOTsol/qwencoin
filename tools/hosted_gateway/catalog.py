@@ -151,3 +151,43 @@ def list_nontraditional_rails() -> list[dict[str, object]]:
 
 
 __all__ = ["HERO_TIERS", "ModelTierSpec", "FALLBACK_RAILS", "list_nontraditional_rails"]
+
+
+# Only the hybrid 9B template gets a direct-answer default. Other model
+# families retain their own defaults; no prompts or sampler settings change.
+QWEN_9B = HERO_TIERS[1].repo_id
+AUTO_MODELS = {"", "auto", "aichat/auto", "openrouter/auto", "qwencoin/auto", "default"}
+MODEL_ALIASES = {
+    alias: tier.repo_id
+    for tier, aliases in zip(HERO_TIERS, (
+        ("staccs/qwen3-4b", "qwen3:4b", "qwen3-4b", "qwen-4b"),
+        ("staccs/qwen3.5-9b", "qwen3.5:9b", "qwen3.5-9b", "qwen-9b", "qwen3.5-9b-ablit"),
+        ("staccs/qwen4-35b", "qwen4:35b", "qwen4-35b", "qwen-35b"),
+        ("staccs/deepseek-v4.1", "deepseek-v4.1", "deepseek-v4.1:latest", "deepseek-v4.1-flash"),
+    ))
+    for alias in (*aliases, tier.repo_id.lower())
+}
+
+
+def thinking_preference(req: dict[str, Any]) -> bool | None:
+    """Extract just the per-request switch, never arbitrary template arguments."""
+    template = req.get("chat_template_kwargs")
+    thinking = req.get("thinking")
+    for value in (req.get("enable_thinking"), template.get("enable_thinking") if isinstance(template, dict) else None, thinking, req.get("think")):
+        if isinstance(value, bool):
+            return value
+    if isinstance(thinking, dict) and thinking.get("type") in ("enabled", "disabled"):
+        return thinking["type"] == "enabled"
+    reasoning = req.get("reasoning")
+    if isinstance(reasoning, dict) and isinstance(reasoning.get("enabled"), bool):
+        return reasoning["enabled"]
+    effort = req.get("reasoning_effort") or (reasoning.get("effort") if isinstance(reasoning, dict) else None)
+    if effort in ("none", "minimal", "low", "medium", "high", "xhigh"):
+        return effort != "none"
+    return None
+
+
+def thinking_for_model(model: str, preference: bool | None) -> bool | None:
+    if MODEL_ALIASES.get(model.lower()) == QWEN_9B:
+        return preference is True
+    return None

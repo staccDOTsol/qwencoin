@@ -1,2 +1,3 @@
 /hosted_gateway/edge_worker/src/generated_assets.js
 /hosted_gateway/edge_worker/.wrangler/
+/hosted_gateway/edge_worker/node_modules/

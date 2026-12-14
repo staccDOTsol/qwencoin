@@ -518,6 +518,7 @@ class QwencoinJoinSupervisor:
                     messages=list(job_msg.get("messages") or []),
                     max_tokens=int(job_msg.get("max_tokens") or 512),
                     temperature=job_msg.get("temperature"),
+                    enable_thinking=job_msg.get("enable_thinking"),
                     tools=job_msg.get("tools"),
                     timeout=180.0,
                 )

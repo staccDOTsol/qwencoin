@@ -19,3 +19,18 @@ new_sqlite_classes = ["FunnelCounterDO"]
 binding = "HOLOSOL_BILLING"
 service = "holosol-xyz"
 entrypoint = "ChatBilling"
+
+[[durable_objects.bindings]]
+name = "COMMUNITY_ORIGIN"
+class_name = "CommunityOrigin"
+
+[[durable_objects.bindings]]
+name = "EDGE_QUOTA"
+class_name = "EdgeQuota"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CommunityOrigin", "EdgeQuota"]
+
+[ai]
+binding = "AI"

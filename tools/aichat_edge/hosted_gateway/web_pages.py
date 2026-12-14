@@ -587,6 +587,11 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
     max-width:calc(100vw - 44px);
   }}
   .model-pop.open {{ display:block; }}
+  .community-pick {{ display:flex; align-items:center; gap:6px; font-size:13px; margin-top:9px; }}
+  .community-pick input {{ accent-color:#34d399; margin:0; }}
+  .community-note {{ display:block; font-size:12px; line-height:1.35; color:var(--muted); margin-top:4px; white-space:normal; }}
+  #communityBanner {{ color:#fcd34d; margin:2px 0 4px; font-size:12px; line-height:1.3; }}
+  #modelToggle.community {{ color:#fcd34d; border-color:#fcd34d88; }}
   select#model {{
     font:inherit; font-size:12.5px; color:var(--fg); background:#090b12;
     border:1px solid var(--line); border-radius:8px; padding:6px 8px;
@@ -983,6 +988,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
     </section>
     <div class="composer-aura" id="composerAura">
       <div class="composer-box">
+        <div id="communityBanner" role="status" hidden>Community on · Other operators may see messages and files sent in this mode.</div>
         <div class="attach-tray" id="attachTray" aria-live="polite"></div>
         <textarea id="prompt" rows="1" placeholder="Message aichat.fyi or paste screenshot" autofocus></textarea>
         <div class="composer-foot">
@@ -992,6 +998,9 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
             <button type="button" class="auto-pill" id="modelToggle" aria-expanded="false">Auto &#9662;</button>
             <div class="model-pop" id="modelPop">
               <select id="model" aria-label="Model"><option value="auto">Auto</option></select>
+              <label class="community-pick"><input type="checkbox" id="community" autocomplete="off" aria-describedby="communityNote" /> Allow community GPUs</label>
+              <small class="community-note" id="communityNote">Independent operators can read messages and files. Separate history for this tab.</small>
+              <small class="community-note" id="communityState" role="status"></small>
             </div>
             <span id="status"></span>
           </div>
@@ -1100,7 +1109,11 @@ const syncPulseDotEl = document.getElementById("syncPulseDot");
 const syncPulseTextEl = document.getElementById("syncPulseText");
 const playTapeEl = document.getElementById("playTape");
 const shareFlexBtn = document.getElementById("shareFlexBtn");
-const historyMsgs = [];
+const communityEl = document.getElementById("community");
+const communityState = document.getElementById("communityState");
+const communityBanner = document.getElementById("communityBanner");
+communityEl.checked = false;
+const privateHistory = [], communityHistory = [];
 const pendingAttachments = [];
 let nextAttId = 1;
 
@@ -1277,7 +1290,9 @@ const fx = (() => {{
 }})();
 
 let liveModels = [];
+let fastModel = "";
 let catalogRequest = null;
+let catalogVersion = 0;
 let catalogKnown = false;
 let lastCheck = 0;
 function activeModel() {{
@@ -1289,23 +1304,33 @@ function refreshModels() {{
   if (catalogRequest) return catalogRequest;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
-  catalogRequest = fetch("/v1/models", {{ cache: "no-store", signal: controller.signal }})
+  const optedIn = communityEl.checked;
+  const version = ++catalogVersion;
+  catalogRequest = fetch(optedIn ? "/v1/models?community=1" : "/v1/models", {{ cache: "no-store", signal: controller.signal }})
     .then(async r => {{
       if (!r.ok) throw new Error("Model list unavailable");
-      const {{ data }} = await r.json();
+      const {{ data, community, free_auto }} = await r.json();
+      if (version !== catalogVersion) return;
+      fastModel = !optedIn && free_auto?.provider === "Cloudflare Workers AI" ? free_auto.model : "";
+      if (optedIn && community !== true) throw new Error("Community unavailable");
       if (!Array.isArray(data)) throw new Error("Invalid model list");
       liveModels = data.filter(m => m && typeof m.id === "string" && m.id.trim() &&
         !/^(?:(?:aichat|openrouter)\/)?auto$/i.test(m.id) && m.available !== false &&
         Number.isSafeInteger(Number(m.live_workers)) && Number(m.live_workers) > 0);
       catalogKnown = true;
     }})
-    .catch(() => {{ liveModels = []; catalogKnown = false; }})
+    .catch(() => {{ if (version === catalogVersion) {{ liveModels = []; fastModel = ""; catalogKnown = false; }} }})
     .finally(() => {{
       clearTimeout(timer);
+      if (version !== catalogVersion) return;
       catalogRequest = null;
+      const extra = liveModels.filter(m => Number(m.community_workers) > 0).length;
+      communityState.textContent = !optedIn ? "" : !catalogKnown ? "Community unavailable. Switch off to continue."
+        : extra ? extra + (extra === 1 ? " model" : " models") + " with community capacity"
+        : "No community workers ready";
       lastCheck = Date.now();
       const prior = sel.value;
-      sel.replaceChildren(new Option("Auto", "auto"), ...liveModels.map(m => new Option(m.id, m.id)));
+      sel.replaceChildren(new Option("Auto", "auto"), ...liveModels.map(m => new Option(m.id + (m.community_workers > 0 && optedIn ? " · community" : ""), m.id)));
       if (liveModels.some(m => m.id === prior)) sel.value = prior;
       updateLiveWorkerPill();
     }});
@@ -1610,6 +1635,9 @@ function updateLiveWorkerPill() {{
   const label = count === 1 ? "1 WORKER LIVE" : `${{count}} WORKERS LIVE`;
   liveWorkerText.textContent = active ? `${{label}} · ${{shortName(active.id)}}`
     : catalogKnown ? "0 WORKERS LIVE" : "Availability unknown";
+  if (fastModel && !chatKey && sel.value === "auto" && !communityEl.checked && !privateHistory.length) {{
+    liveWorkerText.textContent = "Auto · Cloudflare Qwen or hosted Qwen";
+  }}
   workerDot.classList.toggle("is-warm", !active);
   toggleBtn.textContent = (sel.value === "auto" ? "Auto" : shortName(sel.value)) + " ▾";
 }}
@@ -1750,6 +1778,17 @@ toggleBtn.onclick = (e) => {{
   const next = !pop.classList.contains("open");
   pop.classList.toggle("open", next);
   toggleBtn.setAttribute("aria-expanded", String(next));
+}};
+communityEl.onchange = () => {{
+  if (sendBtn.disabled) {{ communityEl.checked = !communityEl.checked; return; }}
+  communityBanner.hidden = !communityEl.checked;
+  toggleBtn.classList.toggle("community", communityEl.checked);
+  communityState.textContent = "Checking workers…";
+  catalogRequest = null;
+  liveModels = [];
+  lastCheck = 0;
+  sel.replaceChildren(new Option("Auto", "auto"));
+  refreshModels();
 }};
 sel.onchange = () => {{
   toggleBtn.textContent = `${{shortName(sel.value)}} \u25be`;
@@ -2096,6 +2135,7 @@ function toggleSettings(open) {{
   if (!open) keyInput.value = "";
 }}
 function updateBudget() {{
+  updateLiveWorkerPill();
   document.body.toggleAttribute("data-paid",!!chatKey);
   byId("keyEntry").hidden = !!chatKey;
   byId("keyControls").hidden = !chatKey;
@@ -2430,6 +2470,8 @@ sendBtn.onclick = async () => {{
   const maxTokens = Number(budget.value);
   if (token && remaining < 2) {{ statusEl.textContent = "Key empty"; toggleSettings(true); return; }}
   const requested = sel.value;
+  const community = communityEl.checked;
+  const historyMsgs = community ? communityHistory : privateHistory;
   if (!activeModel() || Date.now() - lastCheck >= 15000) {{
     sendBtn.disabled = true;
     statusEl.textContent = "Checking…";
@@ -2437,11 +2479,14 @@ sendBtn.onclick = async () => {{
     sendBtn.disabled = false;
   }}
   const model = activeModel()?.id;
-  if (!model || (requested !== "auto" && requested !== model)) {{
+  let servedBy = shortName(model);
+  let fast = !!fastModel && !token && !community && requested === "auto" && !pendingAttachments.length &&
+    !historyMsgs.length && new TextEncoder().encode(text).length <= 3000;
+  if (!fast && (!model || (requested !== "auto" && requested !== model))) {{
     statusEl.textContent = model ? "Model offline. Retry with Auto." : "Unavailable. Try again.";
     return;
   }}
-  if (token !== chatKey) return;
+  if (token !== chatKey || community !== communityEl.checked) return;
   toggleSettings(false);
   const br = sendBtn.getBoundingClientRect();
   fx.shock(br.left + br.width / 2, br.top + br.height / 2, "#22d3ee");
@@ -2476,12 +2521,8 @@ sendBtn.onclick = async () => {{
   addMsg("user", text || (imgAtts.length ? "" : `${{textAtts.length}} file(s) attached`), atts);
   historyMsgs.push({{ role: "user", content: outboundContent }});
   const workers = Number(activeModel()?.live_workers) || 0;
-  const context = "You are aichat.fyi. Answer directly. Requested model " + model +
-    ". The latest catalog shows " + workers + " worker(s) for this model. The requested output budget is " +
-    (token ? maxTokens : 512) + " tokens. Longer paid text can continue in steps. " +
-    "Describe runtime details only from these facts. Direct live checks to /health, /v1/workers, and /graph/status.json. " +
-    "You have no verified hardware identity, chain height or peer count. Product categories are not settlement networks. " +
-    "Web charges go to treasury. Off-chain worker accounting does not prove a payout or which GPU answered.";
+  const context = "aichat.fyi · " + model + " · " + workers + " live worker(s) · " +
+    (token ? maxTokens : 512) + " tokens. Answer directly. No verified GPU, peer or payout data. See /health.";
   const messages = [{{role:"system",content:context}}, ...historyMsgs];
   sendBtn.disabled = true;
   auraEl.classList.add("is-burst");
@@ -2514,7 +2555,7 @@ sendBtn.onclick = async () => {{
   changes.observe(aMsg.div, {{attributes:true,attributeFilter:["class"]}});
   try {{
 
-    if (token) {{ await fallbackHttpSse(); return; }}
+    if (token || community || fast) {{ await fallbackHttpSse(); return; }}
     const chResp = await (await fetch("/v1/pow-challenge", {{signal:AbortSignal.timeout(10000)}})).json();
     const pow = await solvePow(chResp.challenge, chResp.bits);
     setActiveVisual("stream");
@@ -2538,7 +2579,7 @@ sendBtn.onclick = async () => {{
       historyMsgs.push({{ role: "assistant", content: accText }});
       const f = document.createElement("div");
       f.className = "footer-cta";
-      f.textContent = shortName(model) + (token ? " · 2 credits · " + remaining + " left" : "");
+      f.textContent = servedBy + (community ? " · Community allowed" : "") + (token ? " · 2 credits · " + remaining + " left" : "");
       if (liveMode) {{
         const shareBtn = document.createElement("button");
         shareBtn.type = "button";
@@ -2567,15 +2608,28 @@ sendBtn.onclick = async () => {{
           headers["X-Qwencoin-Work"] = pow2.challenge + ":" + pow2.nonce;
         }}
         setActiveVisual("stream");
-        progress = "Waiting for " + shortName(model);
+        progress = fast ? "Connecting to Cloudflare Qwen" : "Waiting for " + shortName(model);
+        showWait();
         statusEl.textContent = token ? "2 credits" : "Free";
         const abort = new AbortController();
         const timeout = setTimeout(() => abort.abort(), 90000);
         const resp = await fetch("/v1/chat/completions", {{
           method:"POST", headers, signal:abort.signal, redirect:"error", cache:"no-store",
-          body:JSON.stringify({{model, messages, stream:true, max_tokens:token ? maxTokens : 512}}),
+          body:JSON.stringify(fast ? {{model:"aichat/auto", fast:true, messages:historyMsgs, stream:true, max_tokens:512}} :
+            {{model, messages, stream:true, ...(community ? {{community:true}} : {{}}), max_tokens:token ? maxTokens : 512}}),
         }});
         clearTimeout(timeout);
+        if (fast && !resp.ok && [403,413,429,503].includes(resp.status) && model) {{
+          fast = false;
+          await resp.body?.cancel().catch(()=>{{}});
+          progress = "Connecting to " + shortName(model);
+          showWait();
+          return fallbackHttpSse();
+        }}
+        if (fast && resp.ok) {{
+          const actual = resp.headers.get("X-Aichat-Resolved-Model");
+          servedBy = "Cloudflare · " + (actual || fastModel).split("/").pop();
+        }}
         if (token && resp.ok) {{
           remaining = Number(resp.headers.get("X-Holosol-Credits-Remaining") ?? Math.max(0,remaining-2));
           updateBudget();
@@ -2585,7 +2639,8 @@ sendBtn.onclick = async () => {{
           aMsg.div.classList.remove("is-streaming");
           setActiveVisual("idle");
           aMsg.body.textContent = token ? (resp.status === 402 ? "Check key balance or switch to free." : "Chat failed. Check balance before retrying.") : "Error: " + errTxt.slice(0, 240);
-          if (token) {{ historyMsgs.pop(); promptEl.value = text; pendingAttachments.push(...atts); renderAttachTray(); }}
+          historyMsgs.pop();
+          if (!promptEl.value && communityEl.checked === community) {{ promptEl.value = text; pendingAttachments.push(...atts); renderAttachTray(); }}
           statusEl.textContent = "Error";
           sendBtn.disabled = false;
           return;
@@ -2627,6 +2682,7 @@ sendBtn.onclick = async () => {{
           huggingface_url: "https://huggingface.co/" + (resp.headers.get("X-Qwencoin-HF-Repo") || "staccs"),
         }});
         if (truncated) statusEl.textContent = "Limit reached";
+        if (fast) updateLiveWorkerPill();
       }} catch (_e) {{
         aMsg.div.classList.remove("is-streaming");
         setActiveVisual("idle");

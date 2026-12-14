@@ -3,6 +3,16 @@
 const websocket = "wss://aichat.fyi/v1/workers/connect";
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : null;
 
+// The enrollment flag predates per-request prompt isolation. It is not
+// sufficient on its own to authorize routing to independent workers.
+export function supportsCommunityRouting(report) {
+  const auth = report?.worker_auth;
+  const lane = auth?.community_lane;
+  return report?.ok === true && report.service === "qwencoin-hosted-gateway" &&
+    auth?.fail_closed === true && lane?.auth === "bip340_signed_self_enroll" &&
+    lane.routing === "explicit_opt_in" && lane.signed_hello_required === true;
+}
+
 export async function workerDirectory(request, fetchOrigin = fetch) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
@@ -47,9 +57,7 @@ export async function workerDirectory(request, fetchOrigin = fetch) {
     }));
     const cap = count(lane.max_workers);
     const connected = workers.filter(w => w.lane === "community").length;
-    // Older gateways advertise a self-enrollment flag but lack prompt isolation.
-    const ready = auth.fail_closed === true && lane.auth === "bip340_signed_self_enroll" &&
-      lane.routing === "explicit_opt_in" && lane.signed_hello_required === true;
+    const ready = supportsCommunityRouting(report);
     const state = !lane.enabled ? "disabled" : !ready ? "unverified" :
       cap !== null && connected >= cap ? "full" : "open";
     return reply(200, {
@@ -69,7 +77,10 @@ export async function workerDirectory(request, fetchOrigin = fetch) {
           : state === "disabled" ? "Community enrollment is disabled on this gateway."
           : state === "full" ? "All community slots are occupied. Check again later."
           : "Community routing isolation is unconfirmed. Enrollment instructions are paused.",
-        ...(ready ? { consent: "Set community to true in a chat request to permit independent providers to read its messages and tools." } : {}),
+        ...(ready && lane.enabled ? {
+          models: "https://aichat.fyi/v1/models?community=1",
+          consent: "Independent providers can read messages and tools. Set community to true in each chat request to permit this. Listing models does not opt in.",
+        } : {}),
         disclosure: "A public worker can receive model requests and verification tasks. No guaranteed jobs or earnings. Keep signing keys private.",
       },
     });

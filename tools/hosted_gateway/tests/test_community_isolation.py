@@ -12,6 +12,7 @@ from tools.hosted_gateway.server import create_hosted_gateway
 from tools.hosted_gateway.tests.test_community_canary import MODEL_9B, http_req, make_honest_infer, wait_until
 from tools.hosted_gateway.worker_auth import generate_seckey_hex
 from tools.hosted_gateway.worker_pool import OutboundWorkerClient
+from tools.hosted_gateway.ws_proto import connect_websocket_client
 
 
 class CommunityIsolationTests(unittest.TestCase):
@@ -48,6 +49,8 @@ class CommunityIsolationTests(unittest.TestCase):
     def test_disabled_and_enrollment_protocol(self):
         self.gateway(enabled=False)
         listing = self.directory()
+        self.assertFalse(self.directory("/v1/models?community=true")["community"])
+        self.assertEqual(self.directory("/health")["worker_auth"]["community_lane"]["canary_auditor"], "disabled")
         self.assertEqual(listing["community_lane"]["state"], "disabled")
         self.assertIsNone(listing["enrollment"]["command"])
         self.assertEqual(listing["enrollment"]["connect"], "wss://aichat.fyi/v1/workers/connect")
@@ -121,6 +124,21 @@ class CommunityIsolationTests(unittest.TestCase):
         self.assertEqual(pool.live_worker_count_for(MODEL_9B), 0)
         self.assertEqual(pool.model_telemetry(MODEL_9B)["live_workers"], 0)
         self.assertEqual(pool.model_telemetry(MODEL_9B, allow_community=True)["live_workers"], 1)
+        for query, allowed in (("", False), ("?community=1", True), ("?community=true", True),
+                               ("?community=true&community=0", False), ("?community=yes", False), ("", False)):
+            catalog = self.directory("/v1/models" + query)
+            self.assertIs(catalog["community"], allowed)
+            row = next(m for m in catalog["data"] if m["id"] == MODEL_9B)
+            self.assertEqual(row["live_workers"], int(allowed))
+            self.assertEqual((row["trusted_workers"], row["community_workers"]), (0, 1))
+            self.assertTrue(row["requires_community_consent"])
+            self.assertIs(row["recommended"], allowed)
+        health = self.directory("/health")
+        self.assertTrue(health["worker_auth"]["fail_closed"])
+        lane = health["worker_auth"]["community_lane"]
+        self.assertEqual((lane["verified_workers"], lane["canary_auditor"]), (1, "active"))
+        self.assertEqual(health["pool"]["routable_workers"], 0)
+        self.assertEqual(health["pool"]["routable_workers_with_consent"], 1)
         listing = self.directory("/v1/workers")
         self.assertEqual(listing, self.directory("/v1/workers/list"))
         self.assertEqual(listing["community_lane"]["state"], "full")
@@ -132,6 +150,26 @@ class CommunityIsolationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(raw)["choices"][0]["message"]["content"], "consented")
         self.assertIn("public-fixture-message", json.dumps(seen))
+
+        # Consent on a WebSocket is per turn. Query strings, truthy integers
+        # and previous opted-in turns cannot authorize a new prompt.
+        ws = connect_websocket_client(f"ws://127.0.0.1:{self.port}/v1/stream?community=1", timeout=3.0)
+        self.addCleanup(ws.close)
+        for options in ({"community": True}, {}, {"community": 1}, {"community": "true"}):
+            ws.send_json({"type": "pow_challenge"})
+            challenge = ws.recv_json()
+            stamp = solve_pow_stamp(challenge["challenge"], challenge["bits"])
+            allowed = options.get("community") is True
+            content = "public-ws-turn" if allowed else "private-ws-turn"
+            ws.send_json({"type": "chat", "model": "auto", "pow": stamp,
+                          "messages": [{"role": "user", "content": content}], **options})
+            while True:
+                event = ws.recv_json()
+                if event["type"] in ("done", "error"):
+                    self.assertEqual(event["type"], "done" if allowed else "error", event)
+                    break
+        self.assertIn("public-ws-turn", json.dumps(seen))
+        self.assertNotIn("private-ws-turn", json.dumps(seen))
 
         # A slow trusted worker must never cause a private request to be
         # hedged over to an idle, verified community worker.

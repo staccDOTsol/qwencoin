@@ -329,6 +329,7 @@ def render_home_html(models: list[dict[str, Any]], *, public_base_url: str = "ht
   }}
   .msg.assistant.just-done {{ animation:doneFlash 720ms ease-out; }}
   .msg-body {{ white-space:normal; }}
+  .reply-progress {{font-size:13px;color:var(--subtle);font-variant-numeric:tabular-nums}}
   .msg.assistant.is-streaming .msg-body::after {{
     content:""; display:inline-block; width:7px; height:15px; margin-left:4px; vertical-align:-2px;
     border-radius:2px; background:linear-gradient(180deg, var(--cyan), var(--emerald));
@@ -2475,7 +2476,7 @@ sendBtn.onclick = async () => {{
   addMsg("user", text || (imgAtts.length ? "" : `${{textAtts.length}} file(s) attached`), atts);
   historyMsgs.push({{ role: "user", content: outboundContent }});
   const workers = Number(activeModel()?.live_workers) || 0;
-  const context = "You are the aichat.fyi web chat. The requested hosted model is " + model +
+  const context = "You are aichat.fyi. Answer directly. Requested model " + model +
     ". The latest catalog shows " + workers + " worker(s) for this model. The requested output budget is " +
     (token ? maxTokens : 512) + " tokens. Longer paid text can continue in steps. " +
     "Describe runtime details only from these facts. Direct live checks to /health, /v1/workers, and /graph/status.json. " +
@@ -2486,19 +2487,49 @@ sendBtn.onclick = async () => {{
   auraEl.classList.add("is-burst");
   setTimeout(() => auraEl.classList.remove("is-burst"), 420);
   setActiveVisual("pow");
-  statusEl.textContent = "POW...";
+  statusEl.textContent = token ? "Connecting…" : "Free check…";
   const aMsg = addMsg("assistant", "");
   aMsg.div.classList.add("is-streaming");
+  const started = performance.now();
+  const waiting = document.createElement("span");
+  waiting.className = "reply-progress";
+  aMsg.div.insertBefore(waiting, aMsg.body);
+  let progress = token ? "Connecting" : "Preparing free request";
+  const showWait = () => {{
+    if (!aMsg.div.classList.contains("is-streaming") || aMsg.body.textContent) {{
+      waiting.remove();
+      clearInterval(ticker);
+      return;
+    }}
+    waiting.textContent = progress + " · " + Math.floor((performance.now()-started)/1000) + "s";
+  }};
+  const ticker = setInterval(showWait, 1000);
+  showWait();
+  const changes = new MutationObserver(() => {{
+    if (aMsg.body.textContent || !aMsg.div.classList.contains("is-streaming")) {{
+      waiting.remove(); clearInterval(ticker); changes.disconnect();
+    }}
+  }});
+  changes.observe(aMsg.body, {{childList:true,subtree:true}});
+  changes.observe(aMsg.div, {{attributes:true,attributeFilter:["class"]}});
   try {{
+
     if (token) {{ await fallbackHttpSse(); return; }}
-    const chResp = await (await fetch("/v1/pow-challenge")).json();
+    const chResp = await (await fetch("/v1/pow-challenge", {{signal:AbortSignal.timeout(10000)}})).json();
     const pow = await solvePow(chResp.challenge, chResp.bits);
     setActiveVisual("stream");
-    statusEl.textContent = "STREAMING...";
+    statusEl.textContent = "Connecting…";
+    progress = "Connecting to " + shortName(model);
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${{proto}}//${{location.host}}/v1/stream`);
     let acc = "";
     function finalizeAssistant(accText, metaInfo) {{
+      if (!accText.trim()) {{
+        aMsg.div.classList.remove("is-streaming");
+        aMsg.body.textContent = "No text returned. Try a shorter question.";
+        setActiveVisual("idle"); statusEl.textContent = "No reply"; sendBtn.disabled = false;
+        return;
+      }}
       renderMarkdownInto(aMsg.body, accText);
       aMsg.div.classList.remove("is-streaming");
       aMsg.div.classList.add("just-done");
@@ -2531,16 +2562,20 @@ sendBtn.onclick = async () => {{
         const headers = {{"Content-Type":"application/json","Accept":"text/event-stream"}};
         if (token) headers["X-Holosol-Session"] = token;
         else {{
-          const ch2 = await (await fetch("/v1/pow-challenge")).json();
+          const ch2 = await (await fetch("/v1/pow-challenge", {{signal:AbortSignal.timeout(10000)}})).json();
           const pow2 = await solvePow(ch2.challenge, ch2.bits);
           headers["X-Qwencoin-Work"] = pow2.challenge + ":" + pow2.nonce;
         }}
         setActiveVisual("stream");
-        statusEl.textContent = "Streaming…";
+        progress = "Waiting for " + shortName(model);
+        statusEl.textContent = token ? "2 credits" : "Free";
+        const abort = new AbortController();
+        const timeout = setTimeout(() => abort.abort(), 90000);
         const resp = await fetch("/v1/chat/completions", {{
-          method:"POST", headers, redirect:"error", cache:"no-store",
+          method:"POST", headers, signal:abort.signal, redirect:"error", cache:"no-store",
           body:JSON.stringify({{model, messages, stream:true, max_tokens:token ? maxTokens : 512}}),
         }});
+        clearTimeout(timeout);
         if (token && resp.ok) {{
           remaining = Number(resp.headers.get("X-Holosol-Credits-Remaining") ?? Math.max(0,remaining-2));
           updateBudget();
@@ -2560,7 +2595,8 @@ sendBtn.onclick = async () => {{
         let buf = "";
         let httpAcc = "", finished = false, truncated = false;
         while (true) {{
-          const {{ value, done }} = await reader.read();
+          const idle = setTimeout(() => abort.abort(), 90000);
+          const {{ value, done }} = await reader.read().finally(() => clearTimeout(idle));
           if (done) break;
           buf += dec.decode(value, {{ stream: true }});
           const lines = buf.split("\n");
@@ -2600,11 +2636,40 @@ sendBtn.onclick = async () => {{
       }}
     }}
 
-    let triedHttpFallback = false;
+    let triedHttpFallback = false, accepted = false;
+    let idle;
+    function resetIdle() {{
+      clearTimeout(idle);
+      idle = setTimeout(() => {{
+        if (ws.readyState < 2) ws.close();
+        disconnected();
+      }},90000);
+    }}
+    function disconnected() {{
+      clearTimeout(idle);
+      if (triedHttpFallback || !aMsg.div.classList.contains("is-streaming")) return;
+      if (!accepted && !acc) {{
+        triedHttpFallback = true;
+        fallbackHttpSse();
+        return;
+      }}
+      aMsg.div.classList.remove("is-streaming");
+      if (!acc) aMsg.body.textContent = "Connection closed before the reply arrived.";
+      setActiveVisual("idle"); statusEl.textContent = "Interrupted"; sendBtn.disabled = false;
+    }}
+    resetIdle();
+    ws.onclose = disconnected;
     ws.onopen = () => ws.send(JSON.stringify({{ type: "chat", model, messages, stream: true, pow }}));
     ws.onmessage = (ev) => {{
+      if (triedHttpFallback || !aMsg.div.classList.contains("is-streaming")) return;
+      resetIdle();
       const d = JSON.parse(ev.data);
-      if (d.type === "delta") {{
+      if (d.type === "meta") {{
+        accepted = true;
+        progress = "Waiting for " + shortName(model);
+        statusEl.textContent = "Connected"; showWait();
+      }} else if (d.type === "delta") {{
+        statusEl.textContent = "Streaming…";
         acc += d.content || "";
         renderMarkdownInto(aMsg.body, acc);
         fx.tokenPulse();
@@ -2642,17 +2707,7 @@ sendBtn.onclick = async () => {{
         ws.close();
       }}
     }};
-    ws.onerror = () => {{
-      if (!triedHttpFallback && !acc) {{
-        triedHttpFallback = true;
-        fallbackHttpSse();
-        return;
-      }}
-      aMsg.div.classList.remove("is-streaming");
-      setActiveVisual("idle");
-      statusEl.textContent = "Error";
-      sendBtn.disabled = false;
-    }};
+    ws.onerror = disconnected;
   }} catch (err) {{
     aMsg.div.classList.remove("is-streaming");
     aMsg.body.textContent = "Error: " + (err && err.message ? err.message : "request failed");

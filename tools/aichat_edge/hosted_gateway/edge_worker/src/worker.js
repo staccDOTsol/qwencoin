@@ -1047,7 +1047,11 @@ function hasModelOutput(message, { stream, tools, reasoning = true }) {
 async function hasBillableCompletion(upstream, options) {
   const stream = upstream.headers.get("content-type")?.toLowerCase().startsWith("text/event-stream") || false;
   if (stream !== Boolean(options.stream)) return false;
-  const reader = upstream.clone().body.getReader();
+  // Some fetch implementations bind .body to the original stream. Clone
+  // before touching it so the adapter can still deliver the original bytes.
+  const inspection = upstream.clone();
+  if (!inspection.body) return false;
+  const reader = inspection.body.getReader();
   const decoder = new TextDecoder();
   let expired = false;
   const timer = setTimeout(() => {
@@ -1101,7 +1105,7 @@ async function finishHolosolSession(request, pathToken, env, session, upstream, 
     upstream.body?.cancel().catch(() => {});
     return response;
   };
-  if (upstream.status !== 200 || !upstream.body || !await hasBillableCompletion(upstream, options)) {
+  if (upstream.status !== 200 || !await hasBillableCompletion(upstream, options)) {
     return reject(jsonResponse({ error: { code: "model_failed", message: "Model returned no completion. No credits used." } }, 502));
   }
   try {

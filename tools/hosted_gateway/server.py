@@ -111,7 +111,7 @@ CORS_EXPOSE_HEADERS = (
     "X-Aichat-Refunded-Sats, X-Aichat-Receipt-Id, X-Aichat-Receipt-Url, X-Aichat-Proof-Url, "
     "X-Aichat-Receipt-Token, X-Aichat-Worker-Id, X-Aichat-TTFT-Ms, X-Aichat-TPS, "
     "X-Aichat-Tx-Hash, X-Aichat-Hedged, X-Aichat-Budget-Remaining-Sats, X-Aichat-Delegation-Id, "
-    "X-Aichat-Tool-Proofs, X-Aichat-Verified-Rails"
+    "X-Aichat-Tool-Proofs, X-Aichat-Verified-Rails, X-Aichat-Token-Cap"
 )
 
 # Pod status files. Never served, including under the directory URL the fallback
@@ -330,6 +330,10 @@ class HostedGatewayApp:
             self.community_workers_enabled = os.environ.get("QWEN_COMMUNITY_WORKERS", "0").strip().lower() in ("1", "true", "yes")
         else:
             self.community_workers_enabled = bool(community_workers_enabled)
+        # The anonymous development mode treats every socket as trusted. It
+        # cannot coexist with a public enrollment lane.
+        if self.community_workers_enabled:
+            self.allow_unauthenticated_workers = False
         if community_max_workers is None:
             self.community_max_workers = max(1, int(os.environ.get("QWEN_COMMUNITY_MAX_WORKERS", "16") or "16"))
         else:
@@ -567,7 +571,7 @@ class HostedGatewayApp:
             -live,
         )
 
-    def resolve_model(self, requested: str | None) -> ModelTierSpec:
+    def resolve_model(self, requested: str | None, *, allow_community: bool = False) -> ModelTierSpec:
         req = (requested or "").strip()
         if req in self.catalog:
             return self.catalog[req]
@@ -578,7 +582,7 @@ class HostedGatewayApp:
         # Auto / alias fallback: pick the fastest live-worker model automatically
         ranked: list[tuple[tuple[Any, ...], ModelTierSpec, int]] = []
         for spec in HERO_TIERS:
-            tel = self.pool.model_telemetry(spec.repo_id)
+            tel = self.pool.model_telemetry(spec.repo_id, allow_community=allow_community)
             ranked.append((self._model_speed_sort_key(spec, tel), spec, int(tel.get("live_workers") or 0)))
         live_ranked = [item for item in ranked if item[2] > 0]
         if live_ranked:
@@ -604,6 +608,7 @@ class HostedGatewayApp:
                 "quant": spec.quant,
                 "spot_sats": self.spot_sats,
                 "free_max_tokens": FREE_TIER_MAX_TOKENS,
+                "paid_max_tokens": 4096,
                 "live_workers": int(tel["live_workers"]),
                 "idle_workers": int(tel["idle_workers"]),
                 "avg_ttft_ms": tel["avg_ttft_ms"],
@@ -1023,6 +1028,8 @@ class HostedGatewayApp:
                     "max_workers": self.community_max_workers,
                     "env_flag": "QWEN_COMMUNITY_WORKERS=1",
                     "auth": "bip340_signed_self_enroll",
+                    "routing": "explicit_opt_in",
+                    "signed_hello_required": True,
                     "canary_auditor": "active",
                     "telemetry_url": f"{self.public_base_url}/v1/workers/telemetry",
                     "verified_workers": int(pool_stats.get("verified_community_workers") or 0),
@@ -1043,6 +1050,45 @@ class HostedGatewayApp:
             },
         }
 
+    def worker_directory_payload(self) -> dict[str, Any]:
+        """Public worker status without worker IDs, host metadata, or payment details."""
+        stats = self.pool.stats()
+        workers = [
+            {
+                "lane": w["lane"],
+                "state": w["state"],
+                "models": [m for m in w["models"] if m in self.catalog],
+                "active_jobs": w["active_jobs"],
+                "max_concurrent": w["max_concurrent"],
+            }
+            for w in stats["workers"]
+        ]
+        connected = sum(w["lane"] == "community" for w in workers)
+        enabled = self.community_workers_enabled and not self.allow_unauthenticated_workers
+        accepting = enabled and connected < self.community_max_workers
+        return {
+            "ok": True,
+            "workers": workers,
+            "count": len(workers),
+            "http_upstreams": stats["http_upstreams"],
+            "community_lane": {
+                "enabled": enabled,
+                "accepting": accepting,
+                "state": "open" if accepting else "full" if enabled else "disabled",
+                "connected": connected,
+                "max_workers": self.community_max_workers,
+                "auth": "bip340_signed_self_enroll",
+                "routing": "explicit_opt_in",
+            },
+            "enrollment": {
+                "transport": "websocket",
+                "connect": re.sub(r"^http", "ws", self.public_base_url) + "/v1/workers/connect",
+                "command": "uvx qwencoin share --community" if accepting else None,
+                "consent": "Set community to true in a chat request to permit independent providers to read its messages and tools.",
+                "disclosure": "Sign the upgrade and registration locally. Keep signing keys private. No guaranteed jobs or earnings.",
+            },
+        }
+
     def workers_telemetry_payload(self) -> dict[str, Any]:
         """Transparent, secret/IP-redacted fleet health, canary audit, and quarantine telemetry."""
         tel = self.pool.telemetry()
@@ -1055,6 +1101,8 @@ class HostedGatewayApp:
                 "max_workers": self.community_max_workers,
                 "env_flag": "QWEN_COMMUNITY_WORKERS=1",
                 "auth": "bip340_signed_self_enroll",
+                "routing": "explicit_opt_in",
+                "signed_hello_required": True,
                 "canary_auditor": "active",
             },
             **tel,
@@ -1596,10 +1644,14 @@ class HostedGatewayApp:
                         401,
                         {
                             "error": "worker_auth_required",
-                            "message": "Valid Bearer token or allowlisted BIP-340 worker signature required",
+                            "message": (
+                                "Send a fresh BIP-340 signed WebSocket upgrade followed by a signed registration."
+                                if self.community_workers_enabled
+                                else "Community enrollment is disabled. A trusted bearer or allowlisted BIP-340 worker signature is required."
+                            ),
                             "methods": ["bearer", "bip340"],
                             "community_lane_enabled": self.community_workers_enabled,
-                            "local_bridge_cmd": "curl -fsSL https://aichat.fyi/run.sh | sh -s -- --reuse-local-gguf",
+                            "local_bridge_cmd": "uvx qwencoin share --community" if self.community_workers_enabled else None,
                         },
                         extra_headers={"WWW-Authenticate": 'Bearer realm="qwencoin-worker"'},
                     )
@@ -1641,6 +1693,7 @@ class HostedGatewayApp:
                 pubkey=worker_pubkey,
                 auth_method=worker_auth_method,
                 authenticated=worker_authenticated,
+                community_max_workers=self.community_max_workers,
             )
         return True
 
@@ -1656,6 +1709,10 @@ class HostedGatewayApp:
 
         if p in ("/health", "/v1/health"):
             self._send_json(handler, 200, self.health_payload())
+            return True
+
+        if p in ("/v1/workers", "/v1/workers/list", "/v1/workers/enroll"):
+            self._send_json(handler, 200, self.worker_directory_payload())
             return True
 
         if p == "/v1/workers/telemetry":
@@ -1977,6 +2034,16 @@ class HostedGatewayApp:
     def handle_http_post(self, handler: BaseHTTPRequestHandler, path: str | None = None) -> bool:
         """Handle POST `/v1/*` routes owned by hosted_gateway. Returns True if handled."""
         p = path if path is not None else urllib.parse.urlparse(handler.path).path
+        if p in ("/v1/workers", "/v1/workers/list", "/v1/workers/enroll"):
+            self._send_json(
+                handler, 405,
+                {
+                    "error": "websocket_required",
+                    "message": "Check GET /v1/workers/enroll, then sign the WebSocket upgrade and registration on /v1/workers/connect. Never send a private key.",
+                },
+                extra_headers={"Allow": "GET, HEAD, OPTIONS"},
+            )
+            return True
         if p not in (
             "/v1/chat/completions",
             "/v1/invoices",
@@ -2296,17 +2363,22 @@ class HostedGatewayApp:
 
     def _handle_http_chat(self, handler: BaseHTTPRequestHandler, req: dict[str, Any]) -> None:
         client_ip = self._client_ip(handler)
-        spec = self.resolve_model(str(req.get("model") or ""))
+        # Each request must opt in explicitly, including when a trusted
+        # primary stalls. Never infer consent from a model, host, or price.
+        allow_community = self.community_workers_enabled and req.get("community") is True
+        spec = self.resolve_model(str(req.get("model") or ""), allow_community=allow_community)
         messages = req.get("messages")
         if not isinstance(messages, list) or not messages:
             self._send_json(handler, 400, {"error": "messages list is required"})
             return
 
-        live_n = self.pool.live_worker_count_for(spec.repo_id)
+        live_n = self.pool.live_worker_count_for(spec.repo_id, allow_community=allow_community)
         eff_messages = self._prepare_messages(messages, spec=spec)
         prompt_hash = compute_prompt_hash(messages)
         prompt_sha = hash_prompt_messages(messages)
         raw_mt = req.get("max_tokens")
+        if raw_mt is None:
+            raw_mt = req.get("max_completion_tokens")
         req_mt = int(raw_mt) if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) else None
         ok_auth, auth_res = self.authorize_request(
             client_ip=client_ip,
@@ -2414,6 +2486,17 @@ class HostedGatewayApp:
             else:
                 eff_tools = raw_tools
             eff_max_tokens = int(auth_res["max_tokens"])
+            clamped = req_mt is not None and req_mt > eff_max_tokens
+
+            def completion_reason(reason: str, last_event: dict[str, Any]) -> str:
+                # A reduced request budget does not imply truncated text.
+                # Check final-hop output, not cumulative tool-loop usage.
+                last_usage = last_event.get("usage")
+                generated = last_usage.get("completion_tokens") if isinstance(last_usage, dict) else None
+                if clamped and reason == "stop" and isinstance(generated, int) and generated >= eff_max_tokens:
+                    return "length"
+                return reason
+
             eff_temp = req.get("temperature") if isinstance(req.get("temperature"), (int, float)) else None
 
             t_start = time.perf_counter()
@@ -2421,6 +2504,7 @@ class HostedGatewayApp:
                 if use_sandbox_rails:
                     def _http_rails_hop(hop_msgs: list[dict[str, Any]], hop_tools: list[dict[str, Any]] | None):
                         return self.pool.stream_chat(
+                            allow_community=allow_community,
                             model_id=spec.repo_id,
                             messages=hop_msgs,
                             max_tokens=eff_max_tokens,
@@ -2443,6 +2527,7 @@ class HostedGatewayApp:
                     ev_iter = raw_rails_iter
                 else:
                     worker_id, ev_iter = self.pool.stream_chat(
+                        allow_community=allow_community,
                         model_id=spec.repo_id,
                         messages=eff_messages,
                         max_tokens=eff_max_tokens,
@@ -2494,6 +2579,8 @@ class HostedGatewayApp:
                 handler.send_header("X-Qwencoin-Run-Local", spec.local_cmd)
                 handler.send_header("X-Qwencoin-Attestation-Pubkey", self.circuits.attestation_pubkey)
                 handler.send_header("X-Aichat-Rail", rail)
+                if clamped:
+                    handler.send_header("X-Aichat-Token-Cap", str(eff_max_tokens))
                 handler.send_header("X-Aichat-Cost-Sats", str(cost_sats))
                 handler.send_header("X-Aichat-Receipt-Id", rid)
                 handler.send_header("X-Aichat-Receipt-Url", receipt_url)
@@ -2531,6 +2618,7 @@ class HostedGatewayApp:
                     tool_proofs_out: list[dict[str, Any]] | None = None,
                 ) -> None:
                     nonlocal finalized
+                    final_finish = completion_reason(final_finish, done_ev_meta)
                     t_end = time.perf_counter()
                     full_resp = "".join(streamed_parts)
                     pt, ct, norm_usage = self._resolve_usage_counts(usage_raw, eff_messages, full_resp)
@@ -2824,6 +2912,7 @@ class HostedGatewayApp:
                                 cur_tool_choice = self._next_hop_tool_choice(cur_tool_choice)
                                 try:
                                     eff_w_last, cur_ev_iter = self.pool.stream_chat(
+                                        allow_community=allow_community,
                                         model_id=spec.repo_id,
                                         messages=eff_messages,
                                         max_tokens=eff_max_tokens,
@@ -3040,6 +3129,7 @@ class HostedGatewayApp:
                             cur_tool_choice_ns = self._next_hop_tool_choice(cur_tool_choice_ns)
                             try:
                                 eff_worker_id, cur_ev_iter_ns = self.pool.stream_chat(
+                                    allow_community=allow_community,
                                     model_id=spec.repo_id,
                                     messages=eff_messages,
                                     max_tokens=eff_max_tokens,
@@ -3118,6 +3208,7 @@ class HostedGatewayApp:
                 completion_tokens=c_tok_c,
             )
             assistant_out: dict[str, Any] = {"role": "assistant", "content": output_text}
+            finish_reason = completion_reason(finish_reason, done_ev)
             if final_tool_calls:
                 assistant_out["tool_calls"] = final_tool_calls
             resp_obj: dict[str, Any] = {
@@ -3175,6 +3266,8 @@ class HostedGatewayApp:
                 "X-Aichat-Hedged": "1" if done_ev.get("hedged") else "0",
                 "X-Aichat-Tool-Proofs": str(len(tool_proofs_ns)),
             }
+            if clamped:
+                extra_hdrs["X-Aichat-Token-Cap"] = str(eff_max_tokens)
             verified_rails = list(dict.fromkeys(str(p.get("rail") or "") for p in tool_proofs_ns if p.get("verified")))
             if verified_rails:
                 extra_hdrs["X-Aichat-Verified-Rails"] = ",".join(verified_rails)

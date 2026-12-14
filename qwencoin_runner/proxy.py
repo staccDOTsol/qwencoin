@@ -14,17 +14,17 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 import ssl
 import sys
 import threading
 import time
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Iterator
 
-from .hardware import HERO_TIERS
 from .holosol import (
     DEFAULT_SOLANA_RPC_URL,
     HOLOSOL_EVM_RPC_TEMPLATE,
@@ -32,7 +32,7 @@ from .holosol import (
     get_holosol_api_key,
 )
 
-PROXY_VERSION = "1.0.0"
+PROXY_VERSION = "1.0.1"
 PROXY_SERVICE = "aichat-desktop-proxy"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 4141
@@ -79,10 +79,13 @@ AUTO_ALIASES = frozenset(
 
 SHORT_MODEL_ALIASES: dict[str, str] = {
     "staccs/qwen3.5-9b": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
+    "qwen3.5:9b": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
     "qwen3.5-9b": "staccs/Qwen3.5-9B-Ablit-Qwencoin-GGUF",
     "staccs/qwen3-4b": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+    "qwen3:4b": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
     "qwen3-4b": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
     "staccs/qwen4-35b": "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin",
+    "qwen4:35b": "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin",
     "qwen4-35b": "staccs/Qwen4-35B-A3B-abliterated-UD-GGUF-Qwencoin",
     "staccs/deepseek-v4.1": "staccs/DeepSeek-V4.1-Flash-1017-lecore-vq10sh12-GGUF",
     "deepseek-v4.1": "staccs/DeepSeek-V4.1-Flash-1017-lecore-vq10sh12-GGUF",
@@ -99,7 +102,7 @@ DEFAULT_CATALOG: tuple[dict[str, Any], ...] = (
         "quant": "IQ4_NL",
         "parameter_size": "9B",
         "family": "qwen",
-        "live_workers": 1,
+        "live_workers": 0,
         "description": "Daily-driver 9B Qwencoin model with weight-resident circuits and multimodal input.",
     },
     {
@@ -135,8 +138,8 @@ DEFAULT_CATALOG: tuple[dict[str, Any], ...] = (
         "context_length": 65536,
         "gguf_size_gib": 92.31,
         "ram_gb": 128,
-        "quant": "Q4_K",
-        "parameter_size": "671B-MoE",
+        "quant": "",
+        "parameter_size": "unknown",
         "family": "deepseek",
         "live_workers": 0,
         "description": "Workstation-class DeepSeek V4.1 Qwencoin model for 128+ GB hosts.",
@@ -785,7 +788,7 @@ def format_env_snippet(
     ollama_base = f"http://{host}:{ollama_port}" if ollama_port else base
     t = (target or "all").strip().lower()
     snippets = {
-        "claude-code": f"export ANTHROPIC_BASE_URL={base}\nexport ANTHROPIC_API_KEY=aichat\n# Launch: ANTHROPIC_BASE_URL={base} ANTHROPIC_API_KEY=aichat claude",
+        "claude-code": f"export ANTHROPIC_BASE_URL={base}\nexport ANTHROPIC_API_KEY=aichat\nexport ANTHROPIC_MODEL=aichat/auto\n# Launch: ANTHROPIC_BASE_URL={base} ANTHROPIC_API_KEY=aichat claude",
         "cursor": f"OpenAI Base URL: {base}/v1\nAPI Key: aichat\nModel: aichat/auto",
         "cline": f"API Provider: OpenAI Compatible\nBase URL: {base}/v1\nAPI Key: aichat\nModel ID: aichat/auto",
         "open-webui": f"export OPENAI_API_BASE_URL={base}/v1\nexport OPENAI_API_KEY=aichat\nexport OLLAMA_BASE_URL={ollama_base}",
@@ -801,6 +804,7 @@ def format_env_snippet(
             "# Claude Code",
             f"export ANTHROPIC_BASE_URL={base}",
             "export ANTHROPIC_API_KEY=aichat",
+            "export ANTHROPIC_MODEL=aichat/auto",
             "",
             "# OpenAI / Cursor / Cline / Continue / Zed / Open WebUI / Codex CLI",
             f"export OPENAI_BASE_URL={base}/v1",
@@ -848,6 +852,27 @@ def print_banner(health: dict[str, Any]) -> None:
     ]
     sys.stdout.write("\n".join(lines))
     sys.stdout.flush()
+
+
+class ProxyRequestError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _holosol_token(headers: dict[str, str], *, allow_env: bool = False) -> str:
+    lower = {k.lower(): v.strip() for k, v in headers.items()}
+    if lower.get("x-holosol-session"):
+        return lower["x-holosol-session"]
+    for token in (_extract_bearer(lower.get("authorization")), lower.get("x-api-key", ""), lower.get("x-openrouter-key", "")):
+        if token.startswith("hs_"):
+            return token
+    return (get_holosol_api_key() or "") if allow_env else ""
+
+
+def _model_key(name: str) -> str:
+    return name.strip().lower().removesuffix(":latest")
 
 
 class UniversalDesktopProxyServer:
@@ -904,7 +929,7 @@ class UniversalDesktopProxyServer:
             "service": None,
             "live_workers": 0,
             "models": [],
-            "default_model": HERO_TIERS[1].repo_id,
+            "default_model": "",
         }
 
     def _self_ports(self) -> set[int]:
@@ -989,7 +1014,7 @@ class UniversalDesktopProxyServer:
     def refresh_upstream_state(self, force: bool = False) -> dict[str, Any]:
         now = time.monotonic()
         with self._lock:
-            if not force and self._upstream_state["checked_at"] > 0 and (now - self._upstream_state["checked_at"]) < 60.0:
+            if not force and self._upstream_state["checked_at"] > 0 and (now - self._upstream_state["checked_at"]) < 5.0:
                 return dict(self._upstream_state)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
@@ -999,13 +1024,13 @@ class UniversalDesktopProxyServer:
             ok_m, _, mj = f_m.result()
 
         models = mj["data"] if (ok_m and isinstance(mj, dict) and isinstance(mj.get("data"), list)) else []
-        live_models = [x for x in models if isinstance(x, dict) and int(x.get("live_workers") or 0) > 0]
-        default_model = (
-            self.default_model_override
-            or (str(live_models[0]["id"]) if live_models else "")
-            or (str(models[0]["id"]) if models else "")
-            or DEFAULT_CATALOG[0]["id"]
-        )
+        models = [m for m in models if isinstance(m, dict) and isinstance(m.get("id"), str) and m["id"]]
+        live_models = [m for m in models if int(m.get("live_workers") or 0) > 0 and not m.get("is_alias")]
+        selected = next((m for m in live_models if m.get("recommended")), live_models[0] if live_models else None)
+        default_model = selected["id"] if selected else ""
+        if self.default_model_override:
+            override = SHORT_MODEL_ALIASES.get(_model_key(self.default_model_override), self.default_model_override)
+            default_model = next((m["id"] for m in live_models if _model_key(m["id"]) == _model_key(override)), "")
         pool = hj.get("pool") if (ok_h and isinstance(hj, dict) and isinstance(hj.get("pool"), dict)) else {}
         live_workers = int(pool.get("ws_workers") or 0) + int(pool.get("http_upstreams") or 0)
         if not live_workers:
@@ -1023,91 +1048,49 @@ class UniversalDesktopProxyServer:
             self._upstream_state = state
         return dict(state)
 
-    def build_catalog(self) -> list[dict[str, Any]]:
+    def build_catalog(self, include_offline: bool = False) -> list[dict[str, Any]]:
         now = int(time.time())
+        local, up = self._local_state, self._upstream_state
         by_id: dict[str, dict[str, Any]] = {}
-        local = self._local_state
-        up = self._upstream_state
-
-        for lm in local.get("models") or []:
-            by_id[lm] = {
-                "id": lm,
-                "canonical_slug": lm.lower(),
-                "name": f"{lm} (local $0)",
-                "created": now,
-                "owned_by": "local",
-                "context_length": 65536,
-                "gguf_size_gib": 0.0,
-                "quant": "local",
-                "parameter_size": "local",
-                "family": "deepseek" if "deepseek" in lm.lower() else "qwen",
-                "live_workers": 1,
-                "backend": local.get("kind") or "local_llama",
-                "description": "Local zero-cost weights running on localhost.",
-            }
-
-        up_map = {str(m["id"]): m for m in (up.get("models") or []) if isinstance(m, dict) and m.get("id")}
-        for base in DEFAULT_CATALOG:
-            um = up_map.get(base["id"])
-            if base["id"] not in by_id:
-                by_id[base["id"]] = {
-                    "id": base["id"],
-                    "canonical_slug": base["id"].lower(),
-                    "name": base["name"],
-                    "created": int(um.get("created") or now) if um else now,
-                    "owned_by": str(um.get("owned_by") or "staccs") if um else "staccs",
-                    "context_length": int(base["context_length"]),
-                    "gguf_size_gib": float(um.get("gguf_size_gib") or base["gguf_size_gib"]) if um else float(base["gguf_size_gib"]),
-                    "ram_gb": int(um.get("ram_gb") or base["ram_gb"]) if um else int(base["ram_gb"]),
-                    "quant": str(um.get("quant", base["quant"])) if um else str(base["quant"]),
-                    "parameter_size": base["parameter_size"],
-                    "family": base["family"],
-                    "live_workers": int(um.get("live_workers") or 0) if um is not None else int(base["live_workers"]),
-                    "backend": "aichat_pow",
-                    "description": base["description"],
+        if local.get("found"):
+            for name in local.get("models") or []:
+                by_id[_model_key(name)] = {
+                    "object": "model", "id": name, "name": name, "created": now, "owned_by": "local",
+                    "context_length": None, "live_workers": 1, "available": True, "availability": "live",
+                    "backend": local["kind"], "description": "Local inference without a hosted fee.",
+                    "pricing": {"prompt": "0", "completion": "0", "request": "0"},
                 }
-            sa = base.get("short_alias")
-            if sa and sa not in by_id:
-                alias_entry = dict(by_id[base["id"]])
-                alias_entry["id"] = sa
-                alias_entry["canonical_slug"] = sa
-                alias_entry["alias_for"] = base["id"]
-                by_id[sa] = alias_entry
+        registered = {m["id"]: dict(m, live_workers=0) for m in DEFAULT_CATALOG}
+        for remote in up.get("models") or []:
+            name = remote["id"]
+            registered[name] = {**registered.get(name, {}), **remote}
 
-        for uid, um in up_map.items():
-            if uid not in by_id:
-                by_id[uid] = {
-                    "id": uid,
-                    "canonical_slug": uid.lower(),
-                    "name": uid,
-                    "created": int(um.get("created") or now),
-                    "owned_by": str(um.get("owned_by") or "staccs"),
-                    "context_length": 65536,
-                    "gguf_size_gib": float(um.get("gguf_size_gib") or 0.0),
-                    "quant": str(um.get("quant") or ""),
-                    "parameter_size": "unknown",
-                    "family": "qwen",
-                    "live_workers": int(um.get("live_workers") or 0),
-                    "backend": "aichat_pow",
-                    "description": "Hosted aichat.fyi model.",
-                }
-
-        for vid in ("aichat/auto", "openrouter/auto"):
-            by_id[vid] = {
-                "id": vid,
-                "canonical_slug": vid,
-                "name": "aichat.fyi Auto Router ($0)" if vid == "aichat/auto" else "OpenRouter Auto via aichat.fyi",
-                "created": now,
-                "owned_by": "aichat",
-                "context_length": 65536,
-                "gguf_size_gib": 6.29,
-                "quant": "IQ4_NL",
-                "parameter_size": "9B",
-                "family": "qwen",
-                "live_workers": max(1, int(up.get("live_workers") or 1)),
-                "backend": local.get("kind") if local.get("found") else "aichat_pow",
-                "description": "Smart router: prefers local llama-server ($0) if running, else free SHA-256 PoW on aichat.fyi.",
+        for name, row in registered.items():
+            if _model_key(name) in by_id or _model_key(name) in AUTO_ALIASES:
+                continue
+            available = int(row.get("live_workers") or 0) > 0
+            if not available and not include_offline:
+                continue
+            by_id[_model_key(name)] = {
+                **row,
+                "object": "model", "id": name, "name": row.get("name") or name,
+                "created": row.get("created") or now, "owned_by": row.get("owned_by") or "staccs",
+                "context_length": row.get("context_length"), "backend": "aichat",
+                "available": available, "availability": "live" if available else "offline" if up["reachable"] else "unknown",
+                "free_max_tokens": row.get("free_max_tokens", 512),
+                "prepaid_max_tokens": row.get("prepaid_max_tokens", 512),
+                "pricing": row.get("pricing") or {"prompt": "0", "completion": "0", "request": "0.0001"},
+                "free_tier": row.get("free_tier") or {"method": "micro_pow", "price_usd": "0", "max_tokens": 512},
             }
+        default = (local.get("models") or [None])[0] if local.get("found") else None
+        selected = by_id.get(_model_key(default or up.get("default_model") or ""))
+        if selected and selected["available"]:
+            for alias in ("aichat/auto", "openrouter/auto"):
+                by_id[alias] = {
+                    **selected, "id": alias, "name": alias, "canonical_slug": alias,
+                    "alias_for": selected["id"], "is_alias": True,
+                    "description": "Use a local model first, then a live hosted worker.",
+                }
         return list(by_id.values())
 
     def _to_openrouter_model(self, m: dict[str, Any]) -> dict[str, Any]:
@@ -1117,7 +1100,7 @@ class UniversalDesktopProxyServer:
             "name": m.get("name") or m["id"],
             "created": int(m.get("created") or time.time()),
             "description": m.get("description") or "Zero-cost local or free PoW model via aichat.fyi desktop proxy.",
-            "context_length": int(m.get("context_length") or 65536),
+            "context_length": m.get("context_length"),
             "architecture": {
                 "modality": "text+image->text",
                 "input_modalities": ["text", "image"],
@@ -1125,10 +1108,12 @@ class UniversalDesktopProxyServer:
                 "tokenizer": "DeepSeek" if m.get("family") == "deepseek" else "Qwen",
                 "instruct_type": "chatml",
             },
-            "pricing": {"prompt": "0", "completion": "0", "image": "0", "request": "0"},
+            "pricing": m["pricing"],
+            **{key: m[key] for key in ("availability", "available", "live_workers", "free_max_tokens",
+                                       "prepaid_max_tokens", "free_tier", "is_alias", "alias_for", "quant") if key in m},
             "top_provider": {
-                "context_length": int(m.get("context_length") or 65536),
-                "max_completion_tokens": 4096,
+                "context_length": m.get("context_length"),
+                "max_completion_tokens": m.get("prepaid_max_tokens"),
                 "is_moderated": False,
             },
             "supported_parameters": [
@@ -1146,22 +1131,23 @@ class UniversalDesktopProxyServer:
     def _to_ollama_tag(self, m: dict[str, Any]) -> dict[str, Any]:
         mid = str(m["id"])
         name = mid if ":" in mid else f"{mid}:latest"
-        size_bytes = max(1, int(round((float(m.get("gguf_size_gib") or 6.29)) * (1024**3))))
-        dig = hashlib.sha256(mid.encode("utf-8")).hexdigest()
-        fam = str(m.get("family") or "qwen")
+        size_bytes = round(float(m.get("gguf_size_gib") or 0) * (1024**3))
+        fam = str(m.get("family") or "")
         return {
             "name": name,
             "model": mid,
-            "modified_at": _now_iso(),
+            "modified_at": m.get("modified_at"),
             "size": size_bytes,
-            "digest": f"sha256:{dig}",
+            "digest": m.get("digest", ""),
+            "availability": m["availability"],
+            "live_workers": m["live_workers"],
             "details": {
                 "parent_model": "",
                 "format": "gguf",
                 "family": fam,
                 "families": [fam],
-                "parameter_size": str(m.get("parameter_size") or "9B"),
-                "quantization_level": str(m.get("quant") or "IQ4_NL"),
+                "parameter_size": str(m.get("parameter_size") or ""),
+                "quantization_level": str(m.get("quant") or ""),
             },
         }
 
@@ -1184,6 +1170,10 @@ class UniversalDesktopProxyServer:
 
         low = (requested_model or "").strip().lower()
         frontier = is_frontier_model_name(requested_model, self._local_state.get("models"))
+        if not _is_real_openrouter_key(hdr_or):
+            hdr_or = ""
+        if not _is_real_openrouter_key(env_or):
+            env_or = ""
 
         if hdr_or and (frontier or low == "openrouter/auto"):
             return {"kind": "byok_openrouter", "url": "https://openrouter.ai/api/v1/chat/completions", "api_key": hdr_or, "model": requested_model}
@@ -1202,26 +1192,26 @@ class UniversalDesktopProxyServer:
         return None
 
     def _resolve_target_model(self, requested_model: str, backend_kind: str) -> str:
-        raw = (requested_model or "").strip()
-        cleaned = raw[:-7] if raw.lower().endswith(":latest") else raw
-        low = cleaned.lower()
+        key = _model_key(requested_model)
+        canonical = _model_key(SHORT_MODEL_ALIASES.get(key, key))
         if backend_kind in ("local_llama", "local_ollama"):
             local_models = self._local_state.get("models") or []
-            for lm in local_models:
-                lml = lm.lower()
-                if lml == low or (lml.endswith(":latest") and lml[:-7] == low):
-                    return lm
-            if local_models:
-                return local_models[0]
-            return SHORT_MODEL_ALIASES.get(low) or cleaned or self._upstream_state["default_model"]
+            if key in AUTO_ALIASES:
+                return local_models[0] if local_models else ""
+            return next((m for m in local_models if _model_key(m) in (key, canonical)), "")
 
-        if low in SHORT_MODEL_ALIASES:
-            return SHORT_MODEL_ALIASES[low]
-        for um in self._upstream_state.get("models") or []:
-            if isinstance(um, dict) and str(um.get("id") or "").lower() == low:
-                if int(um.get("live_workers") or 0) > 0 or low.startswith("staccs/"):
-                    return str(um["id"])
-        return self.default_model_override or str(self._upstream_state.get("default_model") or DEFAULT_CATALOG[0]["id"])
+        if key in AUTO_ALIASES:
+            target = self._upstream_state.get("default_model")
+            if target:
+                return target
+            raise ProxyRequestError(503, "model_unavailable", "No live model is available. Check /v1/models.")
+        for model in self.build_catalog(include_offline=True):
+            if _model_key(model["id"]) not in (key, canonical):
+                continue
+            if model["available"] and model["backend"] == "aichat":
+                return model["id"]
+            raise ProxyRequestError(503, "model_unavailable", "Requested model is offline. Choose a live ID from /v1/models.")
+        raise ProxyRequestError(404, "model_not_found", "Unknown model. Use a live ID from /v1/models or a supported provider key.")
 
     def _fetch_pow_challenge(self) -> dict[str, Any]:
         ok, status, data = _get_json_quick(f"{self.upstream_url}/v1/pow-challenge", timeout=5.0)
@@ -1255,7 +1245,7 @@ class UniversalDesktopProxyServer:
         ok, status, conn, resp, err_text = self._post_chat_once(url, payload, headers)
         if ok:
             return True, status, conn, resp, "", False
-        if _has_multimodal_images(payload.get("messages") or []) and status in (400, 422, 500, 502):
+        if "X-Holosol-Session" not in headers and _has_multimodal_images(payload.get("messages") or []) and status in (400, 422, 500, 502):
             flat = dict(payload)
             flat["messages"] = _flatten_messages_to_text(payload["messages"])
             retry_hdrs = dict(headers)
@@ -1273,8 +1263,6 @@ class UniversalDesktopProxyServer:
         self, openai_req: dict[str, Any], req_headers: dict[str, str]
     ) -> tuple[Iterator[dict[str, Any]], str, str, bool]:
         self.detect_local_backend(force=False)
-        if not self._upstream_state["checked_at"]:
-            self.refresh_upstream_state(force=False)
 
         hdrs_low = {k.lower(): v for k, v in req_headers.items()}
         accept_hdr = "text/event-stream" if openai_req.get("stream") else "application/json"
@@ -1298,9 +1286,9 @@ class UniversalDesktopProxyServer:
             return _iter_openai_events(conn, resp), byok["kind"], byok["model"], False
 
         # 2. Local llama-server / Ollama ($0 local weights)
-        if self._local_state.get("found") and self._local_state.get("url"):
-            lkind = str(self._local_state.get("kind") or "local_llama")
-            lmodel = self._resolve_target_model(str(openai_req.get("model") or ""), lkind)
+        lkind = str(self._local_state.get("kind") or "local_llama")
+        lmodel = self._resolve_target_model(str(openai_req.get("model") or ""), lkind)
+        if lmodel and self._local_state.get("found") and self._local_state.get("url"):
             lpayload = dict(openai_req, model=lmodel)
             try:
                 ok, _st, conn, resp, _err, vfb = self._post_with_vision_fallback(
@@ -1316,6 +1304,7 @@ class UniversalDesktopProxyServer:
                     self._local_state["found"] = False
 
         # 3. Hosted https://aichat.fyi with transparent SHA-256 PoW
+        self.refresh_upstream_state(force=False)
         tmodel = self._resolve_target_model(str(openai_req.get("model") or ""), "aichat_pow")
         hpayload = dict(openai_req, model=tmodel)
         base_hdrs: dict[str, str] = {
@@ -1327,30 +1316,22 @@ class UniversalDesktopProxyServer:
         caller_pow = hdrs_low.get("x-qwencoin-work", "").strip()
         caller_pre = hdrs_low.get("x-aichat-preimage", "").strip()
         caller_ptok = (hdrs_low.get("x-payment-token") or hdrs_low.get("x-aichat-payment-token") or "").strip()
-        caller_hs = (hdrs_low.get("x-holosol-session") or "").strip()
-        if not caller_hs:
-            bearer_tok = _extract_bearer(caller_auth)
-            xkey_tok = (hdrs_low.get("x-api-key") or "").strip()
-            if bearer_tok and bearer_tok.lower().startswith("hs_"):
-                caller_hs = bearer_tok
-            elif xkey_tok.lower().startswith("hs_"):
-                caller_hs = xkey_tok
-            else:
-                env_hs = get_holosol_api_key()
-                if env_hs and env_hs.lower().startswith("hs_"):
-                    caller_hs = env_hs
-
+        trusted_host = self.upstream_url == DEFAULT_UPSTREAM
+        caller_hs = _holosol_token(hdrs_low, allow_env=trusted_host and not (caller_pow or caller_ptok or caller_pre))
+        if caller_hs and not trusted_host:
+            raise ProxyRequestError(400, "untrusted_upstream", "Holosol keys require https://aichat.fyi as the upstream.")
+        if caller_hs and not re.fullmatch(r"hs_[A-Za-z0-9_-]{8,80}", caller_hs):
+            raise ProxyRequestError(400, "invalid_key", "Invalid Holosol session format.")
         if caller_auth.lower().startswith(("l402 ", "lsat ")):
             base_hdrs["Authorization"] = caller_auth
         elif caller_hs:
-            base_hdrs["Authorization"] = f"Bearer {caller_hs}"
             base_hdrs["X-Holosol-Session"] = caller_hs
         if caller_pre:
             base_hdrs["X-Aichat-Preimage"] = caller_pre
         if caller_ptok:
             base_hdrs["X-Payment-Token"] = caller_ptok
 
-        has_auth = bool(base_hdrs.get("Authorization") or caller_pow or caller_pre or caller_ptok)
+        has_auth = bool(caller_hs or base_hdrs.get("Authorization") or caller_pow or caller_pre or caller_ptok)
         if caller_pow:
             base_hdrs["X-Qwencoin-Work"] = caller_pow
         elif not has_auth:
@@ -1360,7 +1341,7 @@ class UniversalDesktopProxyServer:
         ok, st, conn, resp, err, vfb = self._post_with_vision_fallback(
             f"{self.upstream_url}/v1/chat/completions", hpayload, base_hdrs
         )
-        if not ok and st == 402:
+        if not ok and st == 402 and not has_auth:
             try:
                 p402 = json.loads(err)
                 ch402 = p402.get("pow_challenge") if isinstance(p402, dict) else None
@@ -1376,14 +1357,19 @@ class UniversalDesktopProxyServer:
                 pass
 
         if not ok or conn is None or resp is None:
+            if caller_hs:
+                raise ProxyRequestError(st if 400 <= st < 600 else 502, "hosted_request_failed",
+                                        "Hosted request failed. Check your Holosol key and remaining credits.")
             raise RuntimeError(f"upstream_http_{st}: {err[:400]}")
-        return _iter_openai_events(conn, resp), "aichat_pow", tmodel, vfb
+        backend = "aichat_holosol" if "X-Holosol-Session" in base_hdrs else "aichat_pow"
+        return _iter_openai_events(conn, resp), backend, tmodel, vfb
 
     def build_health_payload(self, force_refresh: bool = False) -> dict[str, Any]:
         local = self.detect_local_backend(force=force_refresh)
         up = self.refresh_upstream_state(force=force_refresh)
         base_url = f"http://{self.host}:{self.bound_port}"
-        active_mode = local["kind"] if local["found"] else "aichat_pow"
+        configured = self.upstream_url == DEFAULT_UPSTREAM and bool(get_holosol_api_key())
+        active_mode = local["kind"] if local["found"] else "aichat_holosol" if configured else "aichat_pow"
         active_url = local["url"] if local["found"] else self.upstream_url
         active_model = local["models"][0] if (local["found"] and local["models"]) else up["default_model"]
         return {
@@ -1399,7 +1385,8 @@ class UniversalDesktopProxyServer:
             "active_backend": {
                 "mode": active_mode,
                 "url": active_url,
-                "cost": "$0 local" if local["found"] else "$0 free SHA-256 PoW",
+                "cost": "$0 local" if local["found"] else "2 Holosol credits" if configured else "$0 free SHA-256 PoW",
+                "available": bool(active_model),
                 "model": active_model,
             },
             "local_detection": {
@@ -1415,7 +1402,7 @@ class UniversalDesktopProxyServer:
                 "reachable": up["reachable"],
                 "service": up["service"],
                 "live_workers": up["live_workers"],
-                "models_count": len(up["models"]) or len(DEFAULT_CATALOG),
+                "models_count": sum(1 for m in up["models"] if int(m.get("live_workers") or 0) > 0),
                 "default_model": up["default_model"],
             },
             "byok_fallback": {
@@ -1455,10 +1442,10 @@ class UniversalDesktopProxyServer:
 
             def _send_cors(self, extra: dict[str, str] | None = None) -> None:
                 self.send_header("Access-Control-Allow-Origin", "*")
-                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
                 self.send_header(
                     "Access-Control-Allow-Headers",
-                    "Content-Type, Accept, Authorization, x-api-key, anthropic-version, anthropic-beta, HTTP-Referer, X-Title, X-OpenRouter-Key, X-Holosol-Session, X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token",
+                    "Content-Type, Accept, Authorization, x-api-key, anthropic-version, anthropic-beta, HTTP-Referer, X-Title, X-OpenRouter-Key, X-OpenAI-Key, X-Holosol-Session, X-Qwencoin-Work, X-Aichat-Preimage, X-Payment-Token, X-Aichat-Payment-Token",
                 )
                 self.send_header(
                     "Access-Control-Expose-Headers",
@@ -1476,8 +1463,9 @@ class UniversalDesktopProxyServer:
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(body)
-                self.wfile.flush()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                    self.wfile.flush()
 
             def _send_text(
                 self, code: int, text: str, content_type: str = "text/plain; charset=utf-8", extra: dict[str, str] | None = None
@@ -1489,8 +1477,9 @@ class UniversalDesktopProxyServer:
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(body)
-                self.wfile.flush()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                    self.wfile.flush()
 
             def _read_json(self) -> tuple[dict[str, Any] | None, int, str]:
                 try:
@@ -1517,6 +1506,9 @@ class UniversalDesktopProxyServer:
                 self.send_header("Content-Length", "0")
                 self.send_header("Connection", "close")
                 self.end_headers()
+
+            def do_HEAD(self) -> None:
+                self.do_GET()
 
             def do_GET(self) -> None:
                 parsed = urllib.parse.urlparse(self.path)
@@ -1548,117 +1540,127 @@ class UniversalDesktopProxyServer:
                     self._send_json(200, engine.build_health_payload(force_refresh=force))
                     return
 
-                if path in ("/v1/models", "/models"):
-                    engine.detect_local_backend(False)
-                    engine.refresh_upstream_state(False)
-                    data = [
-                        {
-                            "id": m["id"],
-                            "object": "model",
-                            "created": m["created"],
-                            "owned_by": m["owned_by"],
-                            "context_length": m["context_length"],
-                            "live_workers": m["live_workers"],
-                            "backend": m["backend"],
-                        }
-                        for m in engine.build_catalog()
-                    ]
-                    self._send_json(200, {"object": "list", "data": data})
-                    return
-
-                if path.startswith("/v1/models/"):
-                    engine.detect_local_backend(False)
-                    engine.refresh_upstream_state(False)
-                    target = urllib.parse.unquote(path[len("/v1/models/") :]).lower()
-                    for m in engine.build_catalog():
-                        if m["id"].lower() == target:
-                            self._send_json(
-                                200,
-                                {
-                                    "id": m["id"],
-                                    "object": "model",
-                                    "created": m["created"],
-                                    "owned_by": m["owned_by"],
-                                    "context_length": m["context_length"],
-                                },
-                            )
-                            return
-                    self._send_json(404, {"error": {"message": f"Model not found: {target}", "type": "invalid_request_error"}})
-                    return
-
-                if path in ("/api/v1/models", "/openrouter/v1/models"):
-                    engine.detect_local_backend(False)
-                    engine.refresh_upstream_state(False)
-                    self._send_json(200, {"data": [engine._to_openrouter_model(m) for m in engine.build_catalog()]})
-                    return
-
                 if path in ("/api/v1/key", "/openrouter/v1/key"):
-                    self._send_json(
-                        200,
-                        {
-                            "data": {
-                                "label": "aichat-desktop-proxy",
-                                "usage": 0,
-                                "limit": None,
-                                "is_free_tier": True,
-                                "rate_limit": {"requests": 60, "interval": "1m"},
-                            }
-                        },
-                    )
+                    headers = {k.lower(): v for k, v in self.headers.items()}
+                    token = _holosol_token(headers, allow_env=engine.upstream_url == DEFAULT_UPSTREAM)
+                    byok = _is_real_openrouter_key(headers.get("x-openrouter-key") or _extract_bearer(headers.get("authorization")))
+                    self._send_json(200, {"data": {
+                        "label": "holosol-key-unverified" if token else "openrouter-byok" if byok else "aichat-desktop-proxy",
+                        "usage": None, "limit": None, "limit_remaining": None, "rate_limit": None,
+                        "is_free_tier": not token and not byok, "verified": False, "byok_detected": byok,
+                        "holosol_key_detected": bool(re.fullmatch(r"hs_[A-Za-z0-9_-]{8,80}", token)),
+                    }}, {"Cache-Control": "private, no-store"})
                     return
-
-                if path in ("/api/v1/endpoints", "/openrouter/v1/endpoints"):
-                    h = engine.build_health_payload(False)
-                    self._send_json(
-                        200,
-                        {
-                            "data": {
-                                "active_backend": h["active_backend"],
-                                "upstream": h["upstream"]["url"],
-                                "models": [m["id"] for m in engine.build_catalog()],
-                            }
-                        },
-                    )
-                    return
-
                 if path == "/api/version":
                     self._send_json(200, {"version": "0.6.8-aichat-proxy"})
                     return
 
-                if path == "/api/tags":
+                match = re.fullmatch(r"/(?:api|openrouter)/v1/(models|endpoints|provider-models)(?:/(.+?)(/endpoints)?)?", path)
+                if match or path in ("/v1/models", "/v1/catalog", "/models", "/api/tags", "/api/ps") or path.startswith("/v1/models/"):
                     engine.detect_local_backend(False)
                     engine.refresh_upstream_state(False)
-                    self._send_json(200, {"models": [engine._to_ollama_tag(m) for m in engine.build_catalog()]})
-                    return
-
-                if path == "/api/ps":
-                    engine.detect_local_backend(False)
-                    engine.refresh_upstream_state(False)
-                    cat = engine.build_catalog()
-                    tag = engine._to_ollama_tag(cat[0])
-                    exp = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
-                    self._send_json(
-                        200,
-                        {
-                            "models": [
-                                {
-                                    "name": tag["name"],
-                                    "model": tag["model"],
-                                    "size": tag["size"],
-                                    "digest": tag["digest"],
-                                    "details": tag["details"],
-                                    "expires_at": exp,
-                                    "size_vram": tag["size"],
-                                }
-                            ]
-                        },
-                    )
+                    include_offline = qs.get("include_offline") == ["1"] or path == "/v1/catalog"
+                    endpoints = match and (match[1] == "endpoints" or match[3])
+                    catalog = engine.build_catalog(include_offline=bool(include_offline or endpoints))
+                    weights = [m for m in catalog if not m.get("is_alias")]
+                    if path in ("/api/tags", "/api/ps"):
+                        self._send_json(200, {"models": [
+                            engine._to_ollama_tag(m) for m in weights if m["available"] or path == "/api/tags"
+                        ]})
+                        return
+                    target = (match[2] if match else path.removeprefix("/v1/models/") if path.startswith("/v1/models/") else "")
+                    if target:
+                        name = _model_key(urllib.parse.unquote(target))
+                        canonical = _model_key(SHORT_MODEL_ALIASES.get(name, name))
+                        found = next((m for m in engine.build_catalog(True) if _model_key(m["id"]) in (name, canonical)), None)
+                        if not found:
+                            self._send_json(404, {"error": {"code": "model_not_found", "message": "Check /v1/models."}})
+                            return
+                        if not endpoints:
+                            self._send_json(200, {"data": engine._to_openrouter_model(found)} if match else found)
+                            return
+                        weights = [found]
+                    if endpoints:
+                        health = engine.build_health_payload(False)
+                        self._send_json(200, {"data": {
+                            "active_backend": health["active_backend"],
+                            "upstream": health["upstream"]["url"],
+                            "models": [m["id"] for m in weights if m["available"]],
+                            "endpoints": [{
+                                "model_id": m["id"], "provider_name": m["backend"], "live_workers": m["live_workers"],
+                                "availability": m["availability"], "status": 0 if m["available"] else -1,
+                                "pricing": m["pricing"], "quantization": m.get("quant"),
+                                "max_completion_tokens": m.get("prepaid_max_tokens"), "free_max_tokens": m.get("free_max_tokens"),
+                            } for m in weights],
+                        }})
+                        return
+                    if match:
+                        data = [engine._to_openrouter_model(m) for m in (weights if match[1] == "provider-models" else catalog)]
+                        self._send_json(200, {"data": data, "catalog_url": "/v1/models?include_offline=1"})
+                    else:
+                        self._send_json(200, {"object": "list", "data": catalog, "catalog_url": "/v1/models?include_offline=1"})
                     return
 
                 self._send_json(404, {"error": {"message": f"Unknown route: GET {path}", "type": "not_found"}})
 
+            def _relay_media(self, operation: str) -> None:
+                # Stream audio and multipart requests intact. Never forward Holosol
+                # or ambient provider credentials, and never retry a paid request.
+                try:
+                    length = int(self.headers.get("Content-Length") or "0")
+                except ValueError:
+                    length = -1
+                if not 0 < length <= MAX_BODY_BYTES:
+                    self._send_json(413 if length > MAX_BODY_BYTES else 400, {"error": {"message": "Invalid body size."}})
+                    return
+                bearer = _extract_bearer(self.headers.get("Authorization"))
+                openai = self.headers.get("X-OpenAI-Key") or bearer
+                router = self.headers.get("X-OpenRouter-Key") or bearer
+                headers = {"Content-Type": self.headers.get("Content-Type") or "application/json",
+                           "Accept": self.headers.get("Accept") or "*/*", "User-Agent": USER_AGENT}
+                if engine.fallback_mode != "none" and _is_real_openai_key(openai):
+                    root, backend = "https://api.openai.com/v1", "byok_openai"
+                    headers["Authorization"] = "Bearer " + openai
+                elif engine.fallback_mode != "none" and operation == "embeddings" and _is_real_openrouter_key(router):
+                    root, backend = "https://openrouter.ai/api/v1", "byok_openrouter"
+                    headers["Authorization"] = "Bearer " + router
+                else:
+                    local = engine.detect_local_backend()
+                    url = local.get("url") or ""
+                    parsed = urllib.parse.urlsplit(url)
+                    if parsed.hostname not in ("127.0.0.1", "::1", "localhost") or parsed.scheme not in ("http", "https"):
+                        self._send_json(501, {"error": {"code": "unsupported_operation",
+                            "message": "Start a local OpenAI-compatible backend for this operation or supply a supported provider key."}})
+                        return
+                    root, backend = url + "/v1", str(local["kind"])
+                conn, target = _http_open(root + "/" + operation)
+                try:
+                    conn.request("POST", target, body=self.rfile.read(length), headers=headers)
+                    resp = conn.getresponse()
+                    if backend.startswith("local_") and resp.status in (404, 405, 501):
+                        self._send_json(501, {"error": {"code": "unsupported_operation",
+                            "message": "The selected local backend does not support this operation."}})
+                        return
+                    self.send_response(resp.status)
+                    self._send_cors({"X-Aichat-Backend": backend})
+                    self.send_header("Content-Type", resp.getheader("Content-Type") or "application/octet-stream")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.close_connection = True
+                    while chunk := resp.read(65536):
+                        self.wfile.write(chunk)
+                finally:
+                    conn.close()
+
             def do_POST(self) -> None:
                 path = urllib.parse.urlparse(self.path).path.rstrip("/") or "/"
+                media = re.fullmatch(r"/(?:api/|openrouter/)?v1/(embeddings|images/generations|audio/(?:speech|transcriptions|translations))", path)
+                if media:
+                    try:
+                        self._relay_media(media[1])
+                    except (OSError, http.client.HTTPException):
+                        self._send_json(502, {"error": {"message": "Media backend unavailable."}})
+                    return
                 body, status_code, err = self._read_json()
                 if body is None:
                     self._send_json(status_code, {"error": {"message": err, "type": "invalid_request_error"}})
@@ -1682,6 +1684,8 @@ class UniversalDesktopProxyServer:
                         self._handle_ollama_generate(body, hdrs)
                     else:
                         self._send_json(404, {"error": {"message": f"Unknown route: POST {path}", "type": "not_found"}})
+                except ProxyRequestError as exc:
+                    self._send_json(exc.status, {"type": "error", "error": {"code": exc.code, "message": str(exc)}})
                 except Exception as exc:  # noqa: BLE001
                     msg = str(exc)
                     if path in ("/v1/messages", "/messages"):
@@ -2130,7 +2134,10 @@ class UniversalDesktopProxyServer:
                 found = next((m for m in cat if m["id"].lower() == req_name.lower()), None)
                 if found is None:
                     alias = SHORT_MODEL_ALIASES.get(req_name.lower(), "")
-                    found = next((m for m in cat if m["id"] == alias), cat[0])
+                    found = next((m for m in cat if m["id"] == alias), None)
+                if found is None:
+                    self._send_json(404, {"error": "Model unavailable. Check /api/tags."})
+                    return
                 tag = engine._to_ollama_tag(found)
                 self._send_json(
                     200,
@@ -2171,7 +2178,7 @@ class UniversalDesktopProxyServer:
 
                 started_ns = time.monotonic_ns()
                 ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs)
-                model_out = str(body.get("model") or rmodel)
+                model_out = rmodel
                 prompt_est = estimate_prompt_tokens(msgs, req.get("tools"))
                 extra = {"X-Aichat-Backend": backend, "X-Aichat-Model": rmodel}
 
@@ -2275,7 +2282,7 @@ class UniversalDesktopProxyServer:
 
                 started_ns = time.monotonic_ns()
                 ev_iter, backend, rmodel, _vfb = engine.dispatch_openai_chat(req, hdrs)
-                model_out = str(body.get("model") or rmodel)
+                model_out = rmodel
                 prompt_est = estimate_prompt_tokens(norm)
                 extra = {"X-Aichat-Backend": backend, "X-Aichat-Model": rmodel}
 

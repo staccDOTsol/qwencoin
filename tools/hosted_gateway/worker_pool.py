@@ -183,8 +183,10 @@ class ConnectedWorker:
     authenticated: bool = False
     node_meta: dict[str, Any] | None = None
 
-    def is_routable(self) -> bool:
-        return self.state in ("trusted", "verified", "degraded")
+    def is_routable(self, *, allow_community: bool = False) -> bool:
+        if self.lane == "community":
+            return allow_community and self.authenticated and self.hello_verified and self.state == "verified"
+        return self.lane == "trusted" and self.state == "trusted"
 
 
 class WorkerPool:
@@ -394,6 +396,7 @@ class WorkerPool:
             "lane": w.lane,
             "state": w.state,
             "routable": w.is_routable(),
+            "routable_with_consent": w.is_routable(allow_community=True),
             "trust_score": round(float(w.trust_score), 3),
             "canary_passes": int(w.canary_passes),
             "canary_fails": int(w.canary_fails),
@@ -513,13 +516,13 @@ class WorkerPool:
                 "recent_audits": audits[-40:],
             }
 
-    def live_worker_count_for(self, model_id: str) -> int:
+    def live_worker_count_for(self, model_id: str, *, allow_community: bool = False) -> int:
         low = model_id.lower()
         with self._lock:
             cnt = sum(
                 1
                 for w in self._workers.values()
-                if w.is_routable() and ("*" in w.models or any(m.lower() == low for m in w.models))
+                if w.is_routable(allow_community=allow_community) and ("*" in w.models or any(m.lower() == low for m in w.models))
             )
             if model_id in self._http_upstreams or "*" in self._http_upstreams:
                 cnt += 1
@@ -562,14 +565,14 @@ class WorkerPool:
                 cur["fastest_worker_id"] = worker_id
                 cur["updated_at"] = time.time()
 
-    def model_telemetry(self, model_id: str) -> dict[str, Any]:
+    def model_telemetry(self, model_id: str, *, allow_community: bool = False) -> dict[str, Any]:
         """Return live routable worker count, idle count, and best observed speed telemetry for a model."""
         low = model_id.lower()
         with self._lock:
             matching = [
                 w
                 for w in self._workers.values()
-                if w.is_routable() and ("*" in w.models or any(m.lower() == low for m in w.models))
+                if w.is_routable(allow_community=allow_community) and ("*" in w.models or any(m.lower() == low for m in w.models))
             ]
             has_http = model_id in self._http_upstreams or "*" in self._http_upstreams
             live = len(matching) + (1 if has_http else 0)
@@ -1086,6 +1089,7 @@ class WorkerPool:
         auth_pubkey: str = "",
         auth_mode: str = "anon",
         authenticated: bool | None = None,
+        community_max_workers: int = 16,
         auth_info: dict[str, Any] | None = None,
     ) -> None:
         """Serve an outbound worker WebSocket session until disconnect or quarantine."""
@@ -1160,6 +1164,10 @@ class WorkerPool:
                 hello_verified = True
 
             if eff_lane == "community":
+                if not (is_authed and hello_verified and pubkey and eff_pubkey == pubkey):
+                    ws.send_json({"type": "error", "error": "signed_worker_hello_required"})
+                    ws.close(1008, "signed hello required")
+                    return
                 q_active, _retry_s, q_reason, _perm = self.check_pubkey_quarantine(eff_pubkey)
                 if q_active:
                     ws.send_json({"type": "error", "error": f"worker_pubkey_quarantined:{q_reason}"})
@@ -1178,6 +1186,12 @@ class WorkerPool:
                         ws.close(4009, "worker_id in use")
                         return
                 if eff_lane == "community" and eff_pubkey:
+                    # Enforce capacity atomically. Several connections may have
+                    # completed their signed upgrades before the first register.
+                    if existing is None and sum(w.lane == "community" for w in self._workers.values()) >= community_max_workers:
+                        ws.send_json({"type": "error", "error": "community_lane_full"})
+                        ws.close(1013, "community lane full")
+                        return
                     same_pub_other = sum(
                         1
                         for wid, w in self._workers.items()
@@ -1284,7 +1298,7 @@ class WorkerPool:
                 if not jid:
                     continue
                 with self._lock:
-                    q = self._job_queues.get(jid)
+                    q = self._job_queues.get(jid) if self._job_worker.get(jid) is cw else None
                 if q is not None:
                     q.put(msg)
         except (WebSocketClosed, OSError, json.JSONDecodeError):
@@ -1307,6 +1321,7 @@ class WorkerPool:
         model_id: str,
         *,
         queue_wait_s: float = 25.0,
+        allow_community: bool = False,
         exclude: set[str] | None = None,
     ) -> ConnectedWorker | None:
         low = model_id.lower()
@@ -1322,7 +1337,7 @@ class WorkerPool:
                 matching = [
                     w
                     for w in self._workers.values()
-                    if w.is_routable()
+                    if w.is_routable(allow_community=allow_community)
                     and w.worker_id not in excl
                     and ("*" in w.models or any(m.lower() == low for m in w.models))
                 ]
@@ -1419,6 +1434,7 @@ class WorkerPool:
         tool_choice: Any = None,
         timeout: float = 120.0,
         hedge_ttft_ms: float | None = None,
+        allow_community: bool = False,
     ) -> tuple[str, Iterator[dict[str, Any]]]:
         """Dispatch a chat job to the best EWMA-scored WS worker with optional hedged failover, or HTTP fallback.
 
@@ -1429,7 +1445,7 @@ class WorkerPool:
           - `{"type": "done", "finish_reason": "stop", "usage": {...}, "worker_id": ..., "worker_pubkey": ..., "hedged": bool, "ttft_ms": float, "tps": float}`
           - `{"type": "error", "error": "..."}`
         """
-        primary = self._pick_ws_worker(model_id)
+        primary = self._pick_ws_worker(model_id, allow_community=allow_community)
         if primary is not None:
             eff_hedge_ms = self.hedge_ttft_ms if hedge_ttft_ms is None else max(0.0, float(hedge_ttft_ms))
             race_q: queue.Queue[dict[str, Any]] = queue.Queue()
@@ -1535,7 +1551,7 @@ class WorkerPool:
                 try:
                     # If primary dispatch failed immediately, attempt immediate failover to an idle alternate
                     if primary_jid is None:
-                        alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded)
+                        alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded, allow_community=allow_community)
                         if alt is not None:
                             excluded.add(alt.worker_id)
                             backup_jid = _dispatch(alt)
@@ -1584,7 +1600,7 @@ class WorkerPool:
                                     )
                                     _release_job(sjid, send_cancel=True, reason="ttft_stall")
                                 if not inflight:
-                                    alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded)
+                                    alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded, allow_community=allow_community)
                                     if alt is not None:
                                         excluded.add(alt.worker_id)
                                         backup_jid = _dispatch(alt)
@@ -1599,7 +1615,7 @@ class WorkerPool:
                                 rem_hedge = (p_start + hedge_s) - now_m
                                 if rem_hedge <= 0:
                                     hedge_fired = True
-                                    backup = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded)
+                                    backup = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded, allow_community=allow_community)
                                     if backup is not None:
                                         excluded.add(backup.worker_id)
                                         with self._lock:
@@ -1633,7 +1649,7 @@ class WorkerPool:
                                 )
                                 _release_job(ev_jid, send_cancel=False)
                                 if not inflight:
-                                    alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded)
+                                    alt = self._pick_ws_worker(model_id, queue_wait_s=0.0, exclude=excluded, allow_community=allow_community)
                                     if alt is not None:
                                         excluded.add(alt.worker_id)
                                         backup_jid = _dispatch(alt)

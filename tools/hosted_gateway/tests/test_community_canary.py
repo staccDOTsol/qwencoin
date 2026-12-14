@@ -138,7 +138,7 @@ def pow_chat(port: int, model: str, content: str) -> tuple[int, dict[str, str], 
         port,
         "POST",
         "/v1/chat/completions",
-        {"model": model, "messages": [{"role": "user", "content": content}], "stream": False},
+        {"model": model, "messages": [{"role": "user", "content": content}], "stream": False, "community": True},
         headers={"X-Qwencoin-Work": f"{stamp['challenge']}:{stamp['nonce']}"},
     )
     return st, hdrs, json.loads(raw)
@@ -236,19 +236,15 @@ def main() -> None:
             by_id = {m["id"]: m for m in json.loads(raw_m)["data"]}
             assert by_id[MODEL_9B]["live_workers"] == 0, "Probation worker must NOT count as live"
 
-            st_503, _, _ = http_req(
-                port,
-                "POST",
-                "/v1/chat/completions",
-                {"model": MODEL_9B, "messages": [{"role": "user", "content": "hi"}]},
-            )
+            st_503, _, _ = pow_chat(port, MODEL_9B, "hi")
             assert st_503 == 503, f"Expected 503 while only probation worker connected, got {st_503}"
 
             # Release probation gate -> worker completes both deterministic canary probes and graduates!
             probation_gate.set()
             assert wait_until(lambda: app.pool.stats()["verified_community_workers"] == 1, timeout=4.0), app.pool.stats()
             assert app.pool.stats()["probation_workers"] == 0
-            assert app.pool.stats()["routable_workers"] == 1
+            assert app.pool.stats()["routable_workers"] == 0
+            assert app.pool.live_worker_count_for(MODEL_9B, allow_community=True) == 1
 
             # Verify canary frames are wire-indistinguishable from normal infer jobs
             assert len(honest_seen) >= 2
@@ -256,7 +252,7 @@ def main() -> None:
                 assert probe_job["type"] == "infer"
                 assert str(probe_job["job_id"]).startswith("job_")
 
-            # User chat now succeeds on the graduated community worker!
+            # Only an explicitly opted-in user chat can reach the verified worker.
             st_ok, _, chat_obj = pow_chat(port, MODEL_9B, "hello community")
             assert st_ok == 200, chat_obj
             assert chat_obj["choices"][0]["message"]["content"] == "Hello from verified community GPU!"
@@ -381,7 +377,7 @@ def main() -> None:
             workers_to_stop.append(bait_w)
             bait_th = threading.Thread(target=bait_w.run_once, daemon=True)
             bait_th.start()
-            assert wait_until(lambda: app.pool.live_worker_count_for(MODEL_35B) == 1, timeout=4.0)
+            assert wait_until(lambda: app.pool.live_worker_count_for(MODEL_35B, allow_community=True) == 1, timeout=4.0)
 
             # Flip to malicious after graduation -> periodic spot-check auditor must catch & evict!
             bait_evil["on"] = True
@@ -389,7 +385,7 @@ def main() -> None:
             assert not bait_th.is_alive(), "Periodic spot-check failed to catch bait-and-switch worker!"
             q_bait, _, r_bait, _ = app.pool.check_pubkey_quarantine(bait_pub)
             assert q_bait and "spot_check_failed:" in r_bait, (q_bait, r_bait)
-            assert app.pool.live_worker_count_for(MODEL_35B) == 0
+            assert app.pool.live_worker_count_for(MODEL_35B, allow_community=True) == 0
             print("PASS 4: Bait-and-switch community worker caught by periodic spot-check auditor and evicted")
 
             # ------------------------------------------------------------------
@@ -439,7 +435,7 @@ def main() -> None:
             workers_to_stop.append(stall_w)
             stall_th = threading.Thread(target=stall_w.run_once, daemon=True)
             stall_th.start()
-            assert wait_until(lambda: app.pool.live_worker_count_for(MODEL_35B) == 1, timeout=4.0)
+            assert wait_until(lambda: app.pool.live_worker_count_for(MODEL_35B, allow_community=True) == 1, timeout=4.0)
 
             stall_mode["stall_user"] = True
             for _ in range(2):
@@ -662,6 +658,11 @@ def main() -> None:
                 try:
                     st_wt, _, raw_wt = http_req(wport, "GET", "/v1/workers/telemetry")
                     assert st_wt == 200 and json.loads(raw_wt)["ok"] is True
+                    for path in ("/v1/workers", "/v1/workers/list", "/v1/workers/enroll"):
+                        st_dir, _, raw_dir = http_req(wport, "GET", path)
+                        assert st_dir == 200 and json.loads(raw_dir)["community_lane"]["accepting"]
+                    st_post, _, raw_post = http_req(wport, "POST", "/v1/workers/enroll", {})
+                    assert st_post == 405 and json.loads(raw_post)["error"] == "websocket_required"
                 finally:
                     web_srv.shutdown()
                     web_srv.server_close()

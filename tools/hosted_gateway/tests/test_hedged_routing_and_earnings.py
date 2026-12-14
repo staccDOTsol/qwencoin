@@ -113,6 +113,11 @@ def test_payout_validation_and_signed_hello() -> None:
 def test_hedged_failover_ewma_routing_and_leaderboard() -> None:
     with tempfile.TemporaryDirectory() as td:
         db_path = Path(td) / "hedged_gw.db"
+        # This suite also tests the private WS stream, which never opts in.
+        slow_sec = generate_seckey_hex()
+        slow_pub = derive_pubkey_hex(slow_sec)
+        fast_sec = generate_seckey_hex()
+        fast_pub = derive_pubkey_hex(fast_sec)
         srv, app = create_hosted_gateway(
             host="127.0.0.1",
             port=0,
@@ -121,6 +126,7 @@ def test_hedged_failover_ewma_routing_and_leaderboard() -> None:
             spot_sats=25,
             allow_test_settle=True,
             worker_token="",
+            worker_pubkeys={slow_pub, fast_pub},
             allow_unauthenticated_workers=False,
             community_workers_enabled=True,
             canary_config=CanaryConfig(join_canary_count=0, canary_interval_s=3600.0),
@@ -130,10 +136,6 @@ def test_hedged_failover_ewma_routing_and_leaderboard() -> None:
         port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-        slow_sec = generate_seckey_hex()
-        slow_pub = derive_pubkey_hex(slow_sec)
-        fast_sec = generate_seckey_hex()
-        fast_pub = derive_pubkey_hex(fast_sec)
         bad_sec = generate_seckey_hex()
 
         slow_payout = "0x8A193833B5a78dB53E70e3a4a4f9bbb5975F3FC1"
@@ -433,7 +435,7 @@ def test_error_failover_and_web_mount_leaderboard() -> None:
                 port,
                 "POST",
                 "/v1/chat/completions",
-                {"model": MODEL_9B, "messages": [{"role": "user", "content": "failover"}], "stream": False},
+                {"model": MODEL_9B, "messages": [{"role": "user", "content": "failover"}], "stream": False, "community": True},
                 headers=_solve_pow_header(port),
             )
             assert st == 200, f"Expected seamless failover 200, got {st}: {raw}"

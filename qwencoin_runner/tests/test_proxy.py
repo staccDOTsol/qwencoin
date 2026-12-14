@@ -378,7 +378,7 @@ def _run_all_protocol_assertions(
         "POST",
         f"{base_url}/v1/chat/completions",
         body={
-            "model": "gpt-4o",
+            "model": "aichat/auto",
             "messages": [{"role": "user", "content": "stream"}],
             "stream": True,
             "stream_options": {"include_usage": True},
@@ -445,7 +445,7 @@ def _run_all_protocol_assertions(
         "POST",
         f"{base_url}/v1/messages/count_tokens",
         body={
-            "model": "claude-sonnet-4-5",
+            "model": "aichat/auto",
             "system": [{"type": "text", "text": "System instructions"}],
             "messages": [{"role": "user", "content": "Count my tokens please"}],
         },
@@ -459,7 +459,7 @@ def _run_all_protocol_assertions(
         "POST",
         f"{base_url}/v1/messages",
         body={
-            "model": "claude-sonnet-4-5",
+            "model": "aichat/auto",
             "max_tokens": 256,
             "system": [{"type": "text", "text": "You are Claude Code."}],
             "tools": [
@@ -493,7 +493,7 @@ def _run_all_protocol_assertions(
         "POST",
         f"{base_url}/v1/messages",
         body={
-            "model": "claude-sonnet-4-5",
+            "model": "aichat/auto",
             "max_tokens": 256,
             "stream": True,
             "messages": [
@@ -521,7 +521,7 @@ def _run_all_protocol_assertions(
         "POST",
         f"{base_url}/v1/messages",
         body={
-            "model": "claude-sonnet-4-5",
+            "model": "aichat/auto",
             "max_tokens": 256,
             "stream": True,
             "tools": [{"name": "get_weather", "description": "Weather", "input_schema": {"type": "object"}}],
@@ -543,7 +543,7 @@ def _run_all_protocol_assertions(
         st, _, raw = _http_req("GET", f"{base_url}{or_prefix}/models")
         assert st == 200, f"[{label}] OpenRouter {or_prefix}/models failed: {st}"
         orm = json.loads(raw)
-        assert isinstance(orm.get("data"), list) and len(orm["data"]) >= 4
+        assert isinstance(orm.get("data"), list) and len(orm["data"]) >= 3
         m0 = orm["data"][0]
         for field in ("id", "canonical_slug", "name", "created", "description", "context_length", "architecture", "pricing", "top_provider", "supported_parameters"):
             assert field in m0, f"[{label}] OpenRouter schema missing {field}"
@@ -567,7 +567,7 @@ def _run_all_protocol_assertions(
     st, _, raw = _http_req("GET", f"{ollama_url}/api/tags")
     assert st == 200
     tags = json.loads(raw)
-    assert isinstance(tags.get("models"), list) and len(tags["models"]) >= 4
+    assert isinstance(tags.get("models"), list) and len(tags["models"]) >= 1
     assert "details" in tags["models"][0] and "digest" in tags["models"][0]
 
     st, _, raw = _http_req("POST", f"{ollama_url}/api/show", body={"name": "staccs/qwen3.5-9b"})

@@ -8366,6 +8366,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in (
             "/", "/index.html", "/buzz", "/run.sh", "/health", "/rails",
             "/v1/models", "/v1/peers", "/v1/rails", "/v1/circuits", "/v1/pow-challenge", "/v1/health",
+            "/v1/workers", "/v1/workers/list", "/v1/workers/enroll",
             "/v1/workers/telemetry", "/v1/workers/leaderboard",
             "/v1/l402", "/v1/l402/status", "/v1/credits/balance", "/v1/mcp",
             "/v1/delegations/inspect", "/v1/receipts/pubkey",

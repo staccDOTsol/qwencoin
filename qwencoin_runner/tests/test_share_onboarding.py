@@ -251,7 +251,7 @@ def test_llama_health_probe_backoff_and_e2e_community_share() -> None:
                 gw_port,
                 "POST",
                 "/v1/chat/completions",
-                {"model": MODEL_9B, "messages": [{"role": "user", "content": "hi community"}], "stream": False},
+                {"model": MODEL_9B, "messages": [{"role": "user", "content": "hi community"}], "stream": False, "community": True},
                 headers={"X-Qwencoin-Work": f"{pow_s['challenge']}:{pow_s['nonce']}"},
             )
             assert st_c == 200, f"Expected 200, got {st_c}: {raw_c}"

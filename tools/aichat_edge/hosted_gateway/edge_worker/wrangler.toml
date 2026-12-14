@@ -1,0 +1,21 @@
+name = "aichat-edge-compat"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+routes = [
+  { pattern = "aichat.fyi/*", zone_name = "aichat.fyi" }
+]
+
+[[durable_objects.bindings]]
+name = "FUNNEL_DO"
+class_name = "FunnelCounterDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FunnelCounterDO"]
+
+[[services]]
+binding = "HOLOSOL_BILLING"
+service = "holosol-xyz"
+entrypoint = "ChatBilling"

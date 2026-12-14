@@ -3496,6 +3496,12 @@ export default {
         settlement:{...settlement,...state.settlement},
       }, 200, {"Cache-Control":"no-store"});
     }
+    if (path === "/v1/workers/telemetry" && env?.COMMUNITY_ORIGIN && ["GET","HEAD"].includes(method)) {
+      const health = await (await combinedHealth(request,env)).json();
+      const stats = health.community_origin;
+      return catalogResponse(request,{ok:!!stats,community:stats || null,
+        accounting:"job_counts_only", automatic_worker_payout:false, per_reply_hardware_attestation:false},stats ? 200 : 503);
+    }
     if (["/v1/workers", "/v1/workers/list", "/v1/workers/enroll", "/api/community"].includes(path)) {
       return workerDirectory(request, env?.COMMUNITY_ORIGIN ? () => combinedHealth(request,env) : fetch);
     }

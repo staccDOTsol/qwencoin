@@ -28,7 +28,8 @@ export function connect(request, env) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  return communityPool(env).fetch("https://community.internal/v1/workers/connect",{headers});
+  const check = new URL(request.url).searchParams.get("check") === "1";
+  return communityPool(env).fetch("https://community.internal/v1/workers/connect" + (check ? "?check=1" : ""),{headers});
 }
 export async function poolState(env) {
   if (!env?.COMMUNITY_ORIGIN) return null;

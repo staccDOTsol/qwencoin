@@ -97,11 +97,11 @@ export class CommunityOrigin {
   }
 
   eligible(s) {
-    return s.ready && Date.now() - s.seen < 70000 && Date.now() - s.audited < 150000;
+    return !s.check && s.ready && Date.now() - s.seen < 70000 && Date.now() - s.audited < 150000;
   }
 
   health() {
-    const workers = Array.from(this.sockets, ([ws, s]) => ({
+    const workers = Array.from(this.sockets).filter(([,s]) => !s.check).map(([ws, s]) => ({
       models: s.models, lane: "community", state: this.eligible(s) ? "verified" : "probation",
       active_jobs: Number(this.jobs.has(ws)), max_concurrent: 1,
     }));
@@ -175,7 +175,8 @@ export class CommunityOrigin {
     if ([...this.sockets.values()].some(s => s.pub === pub)) return fail(409, "already_connected");
     const [client, server] = Object.values(new WebSocketPair());
     const now = Date.now();
-    const session = { pub, models: [], seen: now, joined: now, ready: false, probes: 0, frames: 0, window: now };
+    const check = new URL(request.url).searchParams.get("check") === "1";
+    const session = { pub, check, models: [], seen: now, joined: now, ready: false, probes: 0, frames: 0, window: now };
     this.ctx.acceptWebSocket(server);
     this.sockets.set(server, session);
     server.serializeAttachment(session);
@@ -207,7 +208,7 @@ export class CommunityOrigin {
         if (now - s.joined > 10000 || !validHello(m, s.pub) ||
             !this.gate("hello:" + s.pub + ":" + m.hello_ts, 1, 2 * SKEW)) return this.drop(ws);
         s.models = m.models;
-        send(ws, { type: "registered", lane: "community", state: "probation", max_concurrent: 1 });
+        send(ws, { type: "registered", ...(s.check ? {check:true} : {}), lane: "community", state: "probation", max_concurrent: 1 });
         return this.probe(ws, s);
       }
       s.seen = now;
@@ -232,6 +233,13 @@ export class CommunityOrigin {
         this.count("canaries_passed");
         s.probes++;
         if (s.probes < 2 * s.models.length) return this.probe(ws, s);
+        if (s.check) {
+          this.count("self_checks_passed");
+          send(ws,{type:"checked",probes:s.probes});
+          this.sockets.delete(ws);
+          ws.close(1000,"checks passed");
+          return;
+        }
         s.ready = true;
         s.probe = null;
         s.audited = now;

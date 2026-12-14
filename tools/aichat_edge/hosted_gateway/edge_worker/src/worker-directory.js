@@ -79,7 +79,13 @@ export async function workerDirectory(request, fetchOrigin = fetch) {
           : "Community routing isolation is unconfirmed. Enrollment instructions are paused.",
         ...(ready && lane.enabled ? {
           models: "https://aichat.fyi/v1/models?community=1",
-          consent: "Independent providers can read messages and tools. Set community to true in each chat request to permit this. Listing models does not opt in.",
+          ...(report.community_origin?.transport === "edge_websocket" ? {
+            self_check: websocket + "?check=1",
+            checked: count(report.community_origin.self_checks_passed) || 0,
+            verified: count(lane.verified_workers),
+            text_only:true,
+          } : {}),
+          consent: (report.community_origin ? "Independent providers can read the messages you send." : "Independent providers can read messages and tools.") + " Set community to true in each chat request to permit this. Listing models does not opt in.",
         } : {}),
         disclosure: "A public worker can receive model requests and verification tasks. No guaranteed jobs or earnings. Keep signing keys private.",
       },

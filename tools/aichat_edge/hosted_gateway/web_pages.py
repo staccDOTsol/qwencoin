@@ -1291,6 +1291,7 @@ const fx = (() => {{
 
 let liveModels = [];
 let fastModel = "";
+let fastHistory = true;
 let catalogRequest = null;
 let catalogVersion = 0;
 let catalogKnown = false;
@@ -1635,7 +1636,7 @@ function updateLiveWorkerPill() {{
   const label = count === 1 ? "1 WORKER LIVE" : `${{count}} WORKERS LIVE`;
   liveWorkerText.textContent = active ? `${{label}} · ${{shortName(active.id)}}`
     : catalogKnown ? "0 WORKERS LIVE" : "Availability unknown";
-  if (fastModel && !chatKey && sel.value === "auto" && !communityEl.checked && !privateHistory.length) {{
+  if (fastModel && !chatKey && sel.value === "auto" && !communityEl.checked && fastHistory && privateHistory.length < 8) {{
     liveWorkerText.textContent = "Auto · Cloudflare Qwen or hosted Qwen";
   }}
   workerDot.classList.toggle("is-warm", !active);
@@ -2481,7 +2482,8 @@ sendBtn.onclick = async () => {{
   const model = activeModel()?.id;
   let servedBy = shortName(model);
   let fast = !!fastModel && !token && !community && requested === "auto" && !pendingAttachments.length &&
-    !historyMsgs.length && new TextEncoder().encode(text).length <= 3000;
+    fastHistory && historyMsgs.length < 8 &&
+    new TextEncoder().encode(text + JSON.stringify(historyMsgs)).length <= 3800;
   if (!fast && (!model || (requested !== "auto" && requested !== model))) {{
     statusEl.textContent = model ? "Model offline. Retry with Auto." : "Unavailable. Try again.";
     return;
@@ -2520,6 +2522,7 @@ sendBtn.onclick = async () => {{
 
   addMsg("user", text || (imgAtts.length ? "" : `${{textAtts.length}} file(s) attached`), atts);
   historyMsgs.push({{ role: "user", content: outboundContent }});
+  if (!fast && !community) fastHistory = false;
   const workers = Number(activeModel()?.live_workers) || 0;
   const context = "aichat.fyi · " + model + " · " + workers + " live worker(s) · " +
     (token ? maxTokens : 512) + " tokens. Answer directly. No verified GPU, peer or payout data. See /health.";
@@ -2621,6 +2624,8 @@ sendBtn.onclick = async () => {{
         clearTimeout(timeout);
         if (fast && !resp.ok && [403,413,429,500,502,503,504].includes(resp.status) && model) {{
           fast = false;
+          fastHistory = false;
+          updateLiveWorkerPill();
           await resp.body?.cancel().catch(()=>{{}});
           progress = "Connecting to " + shortName(model);
           showWait();
@@ -2648,7 +2653,7 @@ sendBtn.onclick = async () => {{
         const reader = resp.body.getReader();
         const dec = new TextDecoder();
         let buf = "";
-        let httpAcc = "", finished = false, truncated = false;
+        let httpAcc = "", finished = false, truncated = false, interrupted = false;
         while (true) {{
           const idle = setTimeout(() => abort.abort(), 90000);
           const {{ value, done }} = await reader.read().finally(() => clearTimeout(idle));
@@ -2664,6 +2669,7 @@ sendBtn.onclick = async () => {{
             if (!payload) continue;
             try {{
               const obj = JSON.parse(payload);
+              if (obj.error) interrupted = true;
               if (obj.choices?.[0]?.finish_reason === "length") truncated = true;
               const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta && obj.choices[0].delta.content;
               if (delta) {{
@@ -2675,14 +2681,14 @@ sendBtn.onclick = async () => {{
             }} catch (_e) {{}}
           }}
         }}
-        if (!httpAcc.trim() || !finished) throw new Error("No complete chat output");
+        if (interrupted || !httpAcc.trim() || !finished) throw new Error("No complete chat output");
         finalizeAssistant(httpAcc, {{
           cost_sats: Number(resp.headers.get("X-Aichat-Cost-Sats") || 0),
           local_cmd: resp.headers.get("X-Qwencoin-Run-Local") || "",
           huggingface_url: "https://huggingface.co/" + (resp.headers.get("X-Qwencoin-HF-Repo") || "staccs"),
         }});
         if (truncated) statusEl.textContent = "Limit reached";
-        if (fast) updateLiveWorkerPill();
+        updateLiveWorkerPill();
       }} catch (_e) {{
         aMsg.div.classList.remove("is-streaming");
         setActiveVisual("idle");

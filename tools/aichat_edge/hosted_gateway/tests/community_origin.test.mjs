@@ -249,3 +249,21 @@ test("excess output cannot be returned as a completed job", async () => {
   assert.equal((await pending).status, 502);
   assert.equal(origin.health().totals.jobs_completed, undefined);
 });
+
+test('self-check verifies the GPU without advertising capacity or serving a customer', async () => {
+  assert.equal((await req("/v1/workers/connect?check=1", {
+    headers:{upgrade:"websocket",...upgrade},
+  })).status,101);
+  const ws=sockets.at(-1);
+  ws.emit(register);
+  assert.equal(ws.sent[0].check,true);
+  assert.equal(origin.health().pool.ws_workers,0);
+  ws.pass();
+  assert.equal((await chat()).status,503);
+  ws.pass();
+  assert.equal(ws.code,1000);
+  assert.deepEqual(ws.sent.at(-1),{type:"checked",probes:2});
+  assert.equal((await getModel()).live_workers,0);
+  assert.equal(origin.health().totals.self_checks_passed,1);
+  assert.equal(origin.health().totals.jobs_completed,undefined);
+});

@@ -1283,6 +1283,9 @@ class BridgeWorkerClient:
             ack = ws.recv_json()
             if not isinstance(ack, dict) or ack.get("type") != "registered":
                 return {"ok": False, "error": f"unexpected_ack: {ack}"}
+            check = urllib.parse.parse_qs(urllib.parse.urlparse(self.gateway_ws_url).query).get("check") == ["1"]
+            if check and ack.get("check") is not True:
+                return {"ok": False, "error": "gateway_does_not_support_check_only"}
             self.last_registered = ack
             ws.sock.settimeout(max(5.0, float(ping_interval_s) * 2.5))
             last_ping = time.monotonic()
@@ -1355,6 +1358,9 @@ class BridgeWorkerClient:
                 if not isinstance(msg, dict):
                     continue
                 mtype = str(msg.get("type") or "")
+                if check and mtype == "checked":
+                    return {"ok": msg.get("probes") == len(self.models) * 2, "check_only": True,
+                            "probes": msg.get("probes"), "registered": ack, "jobs_completed": 0}
                 if mtype == "ping":
                     ws.send_json({"type": "pong", "ts": int(time.time())})
                     continue
@@ -1749,7 +1755,8 @@ def _cmd_join(args: argparse.Namespace) -> int:
         print(f"[qwencoin-share] leaderboard: {leaderboard_url}", flush=True)
 
     try:
-        if args.once or no_reconnect:
+        check = urllib.parse.parse_qs(parsed_gw.query).get("check") == ["1"]
+        if args.once or no_reconnect or check:
             if probe_upstream:
                 hp = probe_upstream_health(upstream, timeout=2.0)
                 if not hp["ok"]:
@@ -1766,7 +1773,7 @@ def _cmd_join(args: argparse.Namespace) -> int:
                             file=sys.stderr,
                         )
                     return 2
-            res = client.run_session(max_jobs=1 if args.once else None)
+            res = client.run_session(max_jobs=1 if args.once and not check else None)
         else:
             res = client.serve_forever(
                 reconnect_delay=reconnect_delay,

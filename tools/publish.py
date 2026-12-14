@@ -81,7 +81,7 @@ def first_line(p) -> str | None:
     return None
 
 
-def api():
+def api(*, require_auth: bool = False):
     from huggingface_hub import HfApi
 
     t = token()
@@ -90,13 +90,13 @@ def api():
               ".hugginface.key or .huggingface.key in the Linux home, in a Windows user's home (C:\\Users\\NAME) and next to go.cmd, "
               "hf_key.txt / huggingface_key.txt in Documents, then the Hugging Face CLI's own token file. Put the token on the first "
               "line of one of those (or the PATH of your token file in a file named HF_TOKEN_FILE next to go.cmd) and run: go.cmd publish")
-        sys.exit(0)
+        sys.exit(1 if require_auth else 0)
     a = HfApi(token=t)
     try:
         who = a.whoami()["name"]
     except Exception as e:  # noqa: BLE001
         print(f"publish: the token here was not accepted by huggingface.co ({type(e).__name__}); nothing is published")
-        sys.exit(0)
+        sys.exit(1 if require_auth else 0)
     return a, who
 
 
@@ -331,15 +331,16 @@ CODE = ["tools", "qwencoin_runner", "graph", "rails", "hashformer", "leanify", "
 def code() -> bool:
     """The project's code as this checkout has it (CODE) to ACCOUNT/qwencoin in one commit: no page, no logs, nothing
     built (a box's `publish.py hub LOGS` still does those). Files are added or replaced, never removed, so a box's
-    publish and this one never undo each other's files. Without a token nothing is published (exit 0)."""
-    a, who = api()
+    publish and this one never undo each other's files. Missing auth fails CI. Local publishing remains optional."""
+    a, who = api(require_auth=os.environ.get("GITHUB_ACTIONS") == "true")
     repo = f"{who}/qwencoin"
     dirs = [d for d in CODE if (ROOT / d).is_dir()]
     at = os.environ.get("GITHUB_SHA", "")[:12]
     a.upload_folder(repo_id=repo, repo_type="model", folder_path=str(ROOT), allow_patterns=[f"{d}/**" for d in dirs],
-                    ignore_patterns=["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "sdk/build/**", "sdk/*.egg-info/**"],
+                    ignore_patterns=["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "**/node_modules/**", "**/.wrangler/**", "**/generated_assets.js",
+                                     "sdk/build/**", "sdk/*.egg-info/**"],
                     commit_message=f"qwencoin: the code{' at ' + at if at else ''} ({', '.join(d + '/' for d in dirs)})")
-    print(f"publish: the code ({', '.join(dirs)}) -> https://huggingface.co/{repo}; the pods take it within ten minutes")
+    print(f"publish: the code ({', '.join(dirs)}) -> https://huggingface.co/{repo}; verify each running gateway after upload")
     return True
 
 

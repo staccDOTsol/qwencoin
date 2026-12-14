@@ -750,7 +750,7 @@ code{{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;c
   <section class="card">
     <h2>1. Where chat goes</h2>
     <ul>
-      <li>Free Auto can send the first plain-text message to Qwen on Cloudflare Workers AI. Pick a specific hosted model to skip this route. The reply shows the provider.</li>
+      <li>Free Auto can send short text chats to Qwen on Cloudflare Workers AI. Pick a specific hosted model to skip this route. The reply shows the provider.</li>
       <li>Community processing is off by default. If enabled, independent operators may read and retain messages. Community mode keeps a separate chat history in the tab. Do not share sensitive information.</li>
       <li><strong>No prompt logging at the gateway.</strong> Text prompts, uploaded images, tool arguments, and model responses are relayed in memory solely to fulfill the active request and discarded immediately on completion.</li>
       <li><strong>No model training:</strong> The gateway does not train on your requests. Other providers have their own data policies.</li>

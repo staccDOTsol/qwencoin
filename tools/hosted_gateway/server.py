@@ -964,7 +964,7 @@ class HostedGatewayApp:
             "service": "qwencoin-hosted-gateway",
             "version": "0.2.0",
             "pool": pool_stats,
-            "models_count": len(HERO_TIERS),
+            "models_count": len(self.list_models_payload()),
             "free_max_tokens": FREE_TIER_MAX_TOKENS,
             "spot_sats": self.spot_sats,
             "receipt_pubkey": self.ledger.receipt_pubkey_hex,

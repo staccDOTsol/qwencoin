@@ -1,3 +1,9 @@
+<a href="https://fullstacc.fun"><img src="https://fullstacc.fun/hero.svg" alt="FullStacc Radio — Night Shift 24/7. Listen live." width="100%"></a>
+
+▶ **[Listen live — FullStacc Radio 24/7](https://fullstacc.fun)** · [Embed the player](https://fullstacc.fun/embed) · [Stream URL](https://fullstacc.fun/stream)
+
+---
+
 # Qwencoin (`qwencoin` v0.4.0)
 
 Zero-dependency universal localhost AI API proxy, local model runner, hardware auto-sizer, zero-redownload GGUF bridge, and cryptographic circuit verifier for `staccs/*` open models (`162,708` 30-day Hugging Face downloads across the `staccs/*` catalog).

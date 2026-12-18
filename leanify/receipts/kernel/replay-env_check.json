@@ -1,0 +1,23 @@
+{
+ "firmware": "tiny_env_check.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 50749,
+ "exit": 1,
+ "fault": null,
+ "chunks": 5,
+ "tokens": 73339,
+ "positions_checked": 73334,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 176.4,
+ "output": "env_check reject(contradiction) steps=1 proof=@ax_c\n"
+}

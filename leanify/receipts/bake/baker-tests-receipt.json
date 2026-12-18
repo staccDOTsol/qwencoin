@@ -1,0 +1,12 @@
+{
+  "status": "PASSED",
+  "total_checks": 47,
+  "jinja2_verified": true,
+  "sections": {
+    "tool_catalog": 6,
+    "bake_shard": 0,
+    "bake_template": 32,
+    "bake_repo": 8,
+    "self_hygiene": 1
+  }
+}

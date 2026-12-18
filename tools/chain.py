@@ -42,7 +42,7 @@ curve with FUN_CPU of one core and pays what its blocks owe out of a wallet of i
 fills within FUN_LIMIT (MIND_LIMIT unless set). The node's model is then also offered, in its turn, to
 mine a block of such a coin or to make a coin of its own.
 """
-import json, os, signal, subprocess, sys, threading, time
+import json, os, re, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -396,8 +396,75 @@ def spawn(name, *args):
     (PIDS / f"{name}.pid").write_text(str(p.pid))
 
 
+def _pid_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\0", b" ").decode("utf-8", "replace")
+
+
+def web_process_alive() -> bool:
+    """True when run/pids/web.pid is a live `chain.py web` process, not a recycled pid."""
+    f = PIDS / "web.pid"
+    try:
+        pid = int(f.read_text().strip())
+    except (OSError, ValueError):
+        return False
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    if Path("/proc").is_dir():
+        cmd = _pid_cmdline(pid)
+        return "chain.py" in cmd and re.search(r"(?:^|\s)web(?:\s|$)", cmd) is not None
+    return True
+
+
+def ensure_web() -> str:
+    """Restart the pages if they have died.
+
+    `up` starts web once. A later crash (a hashfun RPC timeout escaping a request, the
+    process exiting) used to leave :8080 empty: cloudflared keeps dialing 127.0.0.1 and
+    `stale-helpers` does not notice a dead pid when the code stamp is unchanged.
+    Returns 'skipped', 'alive', or 'spawned'.
+    """
+    if os.environ.get("QWEN_WEB_PORT", "0") in ("", "0"):
+        return "skipped"
+    if STOP.exists():
+        return "skipped"
+    if web_process_alive():
+        return "alive"
+    pidf = PIDS / "web.pid"
+    try:
+        pidf.unlink(missing_ok=True)
+    except OSError:
+        pass
+    PIDS.mkdir(parents=True, exist_ok=True)
+    spawn("web", "web")
+    print(f"{time.strftime('%H:%M:%S')} web: respawned on :{os.environ.get('QWEN_WEB_PORT')} "
+          f"(the pages were not running)", flush=True)
+    return "spawned"
+
+
+def _watch_housekeeping() -> None:
+    """Redact /status and bring the pages back. Failures here must not end `watch`."""
+    try:
+        import redact_status
+        redact_status.redact_status_dir(os.environ.get("QWEN_WEB_STATUS") or "")
+    except Exception as exc:  # noqa: BLE001
+        print("  status redact:", type(exc).__name__, str(exc)[:80], flush=True)
+    try:
+        ensure_web()
+    except Exception as exc:  # noqa: BLE001
+        print("  web respawn:", type(exc).__name__, str(exc)[:80], flush=True)
+
+
 GENESIS = "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"  # this chain (kernel/chainparams.cpp)
 STAMP = RUN / "tooling.stamp"  # which files the running helpers were started from
+UP_DONE = RUN / "up.done"  # `up` got to its end; an `up` that stopped half-way leaves none (stale() then says so)
 
 
 def tooling(web: bool = True) -> str:
@@ -420,9 +487,12 @@ def tooling(web: bool = True) -> str:
         ROOT / "tools" / "blob_transport.py",
         ROOT / "tools" / "matrix_maker.py",
         ROOT / "tools" / "swap_keeper.py",
+        *sorted((ROOT / "tools" / "hosted_gateway").glob("*.py")),
+        *sorted((ROOT / "tools" / "hosted_gateway").glob("*.json")),
     ] if web else []
     for f in ([ROOT / "tools" / "net.py", ROOT / "tools" / "chain.py", ROOT / "tools" / "fun.py", ROOT / "tools" / "blob_transport.py"] + web_files
-              + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))):
+              + sorted((ROOT / "graph").glob("*.py")) + sorted((ROOT / "rails").glob("*.py"))
+              + sorted((ROOT / "rails" / "nontraditional").glob("*.py"))):
         if not f.exists():
             continue
         c = zlib.crc32(f.read_bytes(), c)
@@ -430,10 +500,14 @@ def tooling(web: bool = True) -> str:
 
 
 def stale() -> bool:
-    """Helpers are running, and from other files than the ones here now."""
+    """Helpers are running, and from other files than the ones here now; or the last `up` stopped half-way. After
+    `stop-helpers` and an `up` that failed, nothing runs and nothing is compared: a rented pod, which looks here every
+    ten minutes, would never start its miner, ord and pages again (on 6 Dec the public pages stayed down that way)."""
     running = any(alive(f.stem) for f in PIDS.glob("*.pid")) if PIDS.exists() else False
     stamp = (STAMP.read_text().split() if STAMP.exists() else []) or [""]
-    return running and stamp[0] != tooling(stamp[1] == "web" if len(stamp) > 1 else True)  # (a stamp without the word: an earlier version's)
+    if running and stamp[0] != tooling(stamp[1] == "web" if len(stamp) > 1 else True):  # (a stamp without the word: an earlier version's)
+        return True
+    return STAMP.exists() and not UP_DONE.exists() and not STOP.exists()  # `down` (STOP) is meant; a half-way `up` is not
 
 
 def set_aside_other_chain(say):
@@ -457,10 +531,16 @@ def up(n):
     set_aside_other_chain(say)
     PIDS.mkdir(parents=True, exist_ok=True)
     STOP.unlink(missing_ok=True)
+    UP_DONE.unlink(missing_ok=True)
     net.refresh_seeds()  # an installed copy: the project's public nodes as they are now (a rented one moves)
     if not any(alive(f.stem) for f in PIDS.glob("*.pid")):  # every helper below starts from the files as they are now
         web = os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0")
         STAMP.write_text(f"{tooling(web)} {'web' if web else 'noweb'}\n")
+    if os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0"):  # ord's explorer and the graph as a read-only site (tools/web.py)
+        # first: the pages answer without a node or an ord (and say so), so nothing below (a node that will not start, an
+        # index being built again for up to an hour, the hashfun site) keeps the site down
+        spawn("web", "web")
+        say(f"web: http://{os.environ.get('QWEN_WEB_BIND', '127.0.0.1')}:{os.environ['QWEN_WEB_PORT']}/  (the explorer, the graph; run/web.log)")
     say(f"starting {n} qwencoind (datadirs in {RUN})")
     net.up(n)
     say("nodes answer; heights", [net.cli(i, "getblockcount") for i in range(1, n + 1)])
@@ -496,13 +576,11 @@ def up(n):
         fun.up()
         spawn("fun", "fun", fun.node())
         say(f"fun: node {fun.node()} follows {fun.site() or 'the launch files in launches/'} (run/fun.log)")
-    if os.environ.get("QWEN_WEB_PORT", "0") not in ("", "0"):  # ord's explorer and the graph as a read-only site (tools/web.py)
-        spawn("web", "web")
-        say(f"web: http://{os.environ.get('QWEN_WEB_BIND', '127.0.0.1')}:{os.environ['QWEN_WEB_PORT']}/  (the explorer, the graph; run/web.log)")
     g = net.cli(1, "getblockhash", 0)
     assert g == GENESIS, f"the node's genesis is {g}"
     print(f"{n} nodes up: p2p ports {[net.port(i) for i in range(1, n + 1)]}, each with its ord, miner and agent; "
           f"genesis {g}, work table {net.QWORK}", flush=True)
+    UP_DONE.write_text(time.strftime("%Y-%m-%d %H:%M:%S") + "\n")
 
 
 FLUSH_EVERY = int(os.environ.get("QWEN_FLUSH_EVERY", "600"))  # seconds between a node's writes of its chain state to disk
@@ -622,7 +700,8 @@ def sweep(i):
             have = net.ord_wallet(i, "balance").get("cardinal", 0)
             if have > keep + 10 * 10**8:  # worth a transaction
                 with node_lock(i):
-                    r = net.ord_wallet(i, "send", "--fee-rate", "2", to, f"{have - keep}sat")
+                    fee_rate = str(net.dynamic_fee_rate(i))
+                    r = net.ord_wallet(i, "send", "--fee-rate", fee_rate, to, f"{have - keep}sat")
                 say(f"sent {(have - keep) / 1e8:.2f} coins on: {r.get('txid', r) if isinstance(r, dict) else r}")
         except Exception as e:
             if _should_stop():
@@ -647,7 +726,8 @@ def tidy(i, to: str) -> dict | None:
         return None
     take = sorted(big, key=lambda u: -u["confirmations"])[:-TIDY_LEAVE][:TIDY_AT_ONCE]  # the oldest first; the newest stay
     with net.wallet_lock(i):
-        r = net.cli(i, "sendall", json.dumps([to]), "null", "unset", 2, json.dumps({"inputs": [{"txid": u["txid"], "vout": u["vout"]} for u in take]}),
+        fee_rate = net.dynamic_fee_rate(i)
+        r = net.cli(i, "sendall", json.dumps([to]), "null", "unset", fee_rate, json.dumps({"inputs": [{"txid": u["txid"], "vout": u["vout"]} for u in take]}),
                     wallet="ord", timeout=300)
     return {"merged": len(take), "of": len(big), "coins": sum(u["amount"] for u in take), "txid": r.get("txid") if isinstance(r, dict) else r}
 
@@ -667,7 +747,8 @@ def tidy_small(i, own: str, to: str) -> dict | None:
         return None
     sats = lambda u: round(u["amount"] * 1e8)  # noqa: E731
     total = sum(sats(u) for u in small)
-    fee = 2 * (11 + 58 * (len(small) + 1) + 43 * 2)  # 2 sat/vB: taproot key spends in, two taproot outputs out
+    fee_rate = net.dynamic_fee_rate(i)
+    fee = fee_rate * (11 + 58 * (len(small) + 1) + 43 * 2)  # dynamic sat/vB: taproot key spends in, two taproot outputs out
     ins = [{"txid": u["txid"], "vout": u["vout"]} for u in small + [big]]
     outs_ = [{own: f"{total / 1e8:.8f}"}, {to: f"{(sats(big) - fee) / 1e8:.8f}"}]
     with net.wallet_lock(i):
@@ -1011,8 +1092,13 @@ def watch():
                     t_ord = time.time()
                     net.ord_heal(1)
             except Exception as e:
+                # Includes "the node of CNY does not answer (TimeoutError)". That is one
+                # hashfun coin, not a reason to stop following or to leave the pages down.
                 print("  ", str(e)[:120], flush=True)
-            time.sleep(poll_sec)
+            finally:
+                _watch_housekeeping()
+            if _sleep_stop(poll_sec):
+                break
     except KeyboardInterrupt:
         print("\nstill running. `python3 tools/chain.py down` stops it; `up` resumes from the same chain.")
 

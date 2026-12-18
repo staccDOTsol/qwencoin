@@ -1,0 +1,199 @@
+{
+ "report": {
+  "export": "/root/leanify-work/solana/lean-build/Lamport.ndjson",
+  "full_export_lk": "decls=2034 derived=2030 admitted=4 rejected=0",
+  "cases": 21,
+  "agree": 21,
+  "lk_rejects": 20,
+  "nanoda_rejects": 20,
+  "disagreements": []
+ },
+ "rows": [
+  {
+   "case": "original",
+   "lk": false,
+   "nanoda": false,
+   "lk_first": null
+  },
+  {
+   "case": "inductive #268: rec 0 rules 1<->0",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "5 Nat.le reject(rec_rule,e208)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 26012: sort level 28",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "776 implies_congr reject(undef_univ,e26012)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 20867: sort level 24",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 20867 duplicates expr 2439: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #1089: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "39 BitVec reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 2694: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 2776 duplicates expr 2694: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "thm 11239: value of 7495",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "1802 UInt64.toNat_ofNat' reject(undef_univ,e42)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "inductive #23216: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "571 Std.IsLinearPreorder reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "thm 1470: value of 1625",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "213 Nat.add_pos_right reject(thm_type_mismatch,e5109)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 617: natVal+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 753 duplicates expr 617: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "expr 4094: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 25693 duplicates expr 4094: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #17597: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "431 Std.LawfulOrderMin reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 1068: sort level 35",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: line 1382: reference to a record not yet in the stream",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #13525: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "336 Acc reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 353: sort level 1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 353 duplicates expr 0: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "expr 2892: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 2946 duplicates expr 2892: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "def 1829: type of 8648",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: line 11017: reference to a record not yet in the stream",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #1164: numIndices+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "42 Bool reject(ind_metadata,e92)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  },
+  {
+   "case": "expr 107561: natVal+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "1901 Leanify.Solana.Lamport.sumNat_lt_two_pow_128._proof_1_4 reject(resource,-)",
+   "nanoda_tail": [
+    "fatal runtime error: stack overflow, aborting"
+   ]
+  },
+  {
+   "case": "expr 2890: bvar+1",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "lkb: expr 2892 duplicates expr 2890: the export is not hash-consed",
+   "nanoda_tail": [
+    "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+   ]
+  },
+  {
+   "case": "inductive #9423: ctor numFields",
+   "lk": true,
+   "nanoda": true,
+   "lk_first": "251 Std.PreorderPackage reject(ctor_metadata,-)",
+   "nanoda_tail": [
+    "A thread in `check_all_declars` panicked while being joined: Any { .. }"
+   ]
+  }
+ ]
+}

@@ -99,10 +99,16 @@ class QwenPublic:
         return json.loads(_get(f"{self.base}/r/blockinfo/{block_hash}"))
 
     def _header(self, block_hash: str) -> Optional[dict]:
-        """The site's own /chain/header (the node's header and period start, cheap); None where it has none."""
+        """The site's own /chain/header (the node's header and period start, cheap); None where the site has no
+        such route (an older site: ord's blockinfo instead). A busy node (503) is asked again, then given up on."""
+        import urllib.error
         try:
-            j = json.loads(_get(f"{self.base}/chain/header/{block_hash}", tries=2))
-        except Exception:  # noqa: BLE001  (an older site: ord's blockinfo instead)
+            j = json.loads(_get(f"{self.base}/chain/header/{block_hash}", tries=5))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise ChainError(f"{self.base}: its node did not answer for {block_hash[:16]}.. (HTTP {e.code}); try again") from None
+        except (OSError, ValueError):  # no answer at all, or not JSON: an older site
             return None
         if not isinstance(j, dict) or header_hash(bytes.fromhex(j.get("header", ""))) != block_hash:
             raise ChainError(f"{self.base}: /chain/header gave a header that does not hash to {block_hash}")

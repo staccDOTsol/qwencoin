@@ -1,0 +1,67 @@
+{
+  "lean_version": "4.36.0 (611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9)",
+  "hygiene": {
+    "forbidden_hits": {
+      "Fee.lean": {},
+      "Lamport.lean": {},
+      "Sbpf.lean": {}
+    },
+    "clean": true
+  },
+  "modules": {
+    "Sbpf": {
+      "module": "Sbpf",
+      "theorem": "Leanify.Solana.Sbpf.circuit_step_eq_spec_step",
+      "ndjson_sha256": "92f1964b6f477c9918922ac44bc0cb449b0a72f65c425214beae3a38520d2399",
+      "lkb_sha256": "d162fff94b67ce685a4687b2dfa2dcfe3e7f701915c3a53b2d40c6a82cf925c3",
+      "lk_summary": "decls=3188 derived=3185 admitted=3 rejected=0",
+      "lk_theorem_line": "3140 Leanify.Solana.Sbpf.circuit_step_eq_spec_step derived[propext,Classical.choice,Quot.sound]",
+      "lk_rejected_count": 0,
+      "conform_report": {
+        "export": "/root/leanify-work/solana/lean-build/Sbpf.ndjson",
+        "full_export_lk": "decls=3188 derived=3185 admitted=3 rejected=0",
+        "cases": 21,
+        "agree": 21,
+        "lk_rejects": 19,
+        "nanoda_rejects": 19,
+        "disagreements": []
+      }
+    },
+    "Fee": {
+      "module": "Fee",
+      "theorem": "Leanify.Solana.Fee.circuit_step_eq_spec_step",
+      "ndjson_sha256": "4952846cd25f198e865730c499ba82ec56b8b7bf5f4c330fdeb7fc6309283da3",
+      "lkb_sha256": "4357bdf1b8fe874e7a945104e32838a6d839ef0507cc6b5de8729d46849f05d5",
+      "lk_summary": "decls=2492 derived=2489 admitted=3 rejected=0",
+      "lk_theorem_line": "2315 Leanify.Solana.Fee.circuit_step_eq_spec_step._proof_1_1 derived[propext,Quot.sound]",
+      "lk_rejected_count": 0,
+      "conform_report": {
+        "export": "/root/leanify-work/solana/lean-build/Fee.ndjson",
+        "full_export_lk": "decls=2492 derived=2489 admitted=3 rejected=0",
+        "cases": 21,
+        "agree": 21,
+        "lk_rejects": 20,
+        "nanoda_rejects": 20,
+        "disagreements": []
+      }
+    },
+    "Lamport": {
+      "module": "Lamport",
+      "theorem": "Leanify.Solana.Lamport.circuit_step_eq_spec_step",
+      "ndjson_sha256": "1ed19d9a0974f86c8b0190f9974881f7436d2ad6be1df34f9a21d1262eef3702",
+      "lkb_sha256": "095af15cdb55e00a89831d7e6deb28c83cb657733ddc12a1b7aadb2ab80ebd6f",
+      "lk_summary": "decls=2034 derived=2030 admitted=4 rejected=0",
+      "lk_theorem_line": "1812 Leanify.Solana.Lamport.circuit_step_eq_spec_step._simp_1_1 derived[propext]",
+      "lk_rejected_count": 0,
+      "conform_report": {
+        "export": "/root/leanify-work/solana/lean-build/Lamport.ndjson",
+        "full_export_lk": "decls=2034 derived=2030 admitted=4 rejected=0",
+        "cases": 21,
+        "agree": 21,
+        "lk_rejects": 20,
+        "nanoda_rejects": 20,
+        "disagreements": []
+      }
+    }
+  }
+}

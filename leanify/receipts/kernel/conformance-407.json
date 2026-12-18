@@ -1,0 +1,74 @@
+{
+  "spec": "HANDOFF.md \u00a76.1 invariants",
+  "total_cases": 407,
+  "total_agree": 407,
+  "disagreements": 0,
+  "default_mode_verdicts_unchanged": [
+    "t1.lkb",
+    "PinRef.lkb",
+    "BFTQuorumSafety.lkb",
+    "BisectionCompleteness.lkb",
+    "CartelDeterrence.lkb",
+    "P4IEscrowConservation.lkb",
+    "QWorkFP32Exact.lkb",
+    "SlotReferenceFee.lkb"
+  ],
+  "corpora": [
+    {
+      "corpus": "t1.ndjson",
+      "full_export_lk": "decls=26 derived=25 admitted=1 rejected=0",
+      "cases": 151,
+      "agree": 151,
+      "lk_rejects": 150,
+      "nanoda_rejects": 150
+    },
+    {
+      "corpus": "SlotReferenceFee.ndjson",
+      "full_export_lk": "decls=631 derived=629 admitted=2 rejected=0",
+      "cases": 81,
+      "agree": 81,
+      "lk_rejects": 74,
+      "nanoda_rejects": 74
+    },
+    {
+      "corpus": "QWorkFP32Exact.ndjson",
+      "full_export_lk": "decls=1816 derived=1800 admitted=16 rejected=0",
+      "cases": 41,
+      "agree": 41,
+      "lk_rejects": 38,
+      "nanoda_rejects": 38
+    },
+    {
+      "corpus": "P4IEscrowConservation.ndjson",
+      "full_export_lk": "decls=1701 derived=1698 admitted=3 rejected=0",
+      "cases": 31,
+      "agree": 31,
+      "lk_rejects": 26,
+      "nanoda_rejects": 26
+    },
+    {
+      "corpus": "CartelDeterrence.ndjson",
+      "full_export_lk": "decls=1520 derived=1518 admitted=2 rejected=0",
+      "cases": 41,
+      "agree": 41,
+      "lk_rejects": 38,
+      "nanoda_rejects": 38
+    },
+    {
+      "corpus": "BisectionCompleteness.ndjson",
+      "full_export_lk": "decls=1617 derived=1611 admitted=6 rejected=0",
+      "cases": 31,
+      "agree": 31,
+      "lk_rejects": 30,
+      "nanoda_rejects": 30
+    },
+    {
+      "corpus": "BFTQuorumSafety.ndjson",
+      "full_export_lk": "decls=2009 derived=2005 admitted=4 rejected=0",
+      "cases": 31,
+      "agree": 31,
+      "lk_rejects": 28,
+      "nanoda_rejects": 28
+    }
+  ]
+}

@@ -34,7 +34,30 @@ SEEN_PATH = HERE / "p4i-fleet-seen.json"
 if str(IQ4_FARM_DIR) not in sys.path:
     sys.path.insert(0, str(IQ4_FARM_DIR))
 
-import qwg_win  # noqa: E402
+try:
+    import qwg_win  # noqa: E402
+except ImportError:
+    # Cross-platform stdlib fallback (macOS/Linux tests or non-Windows runners) using graph.p4i BIP-340 primitives.
+    _REPO_ROOT = HERE.parents[1]
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from graph import p4i as _graph_p4i  # noqa: E402
+
+    class _QwgFallback:
+        @staticmethod
+        def keypair(seed: bytes) -> tuple[bytes, bytes]:
+            sec = hashlib.sha256(seed).digest()
+            return sec, _graph_p4i.pubkey_xonly(sec)
+
+        @staticmethod
+        def sign_schnorr(sec: bytes, msg32: bytes) -> bytes:
+            return _graph_p4i.schnorr_sign(sec, msg32)
+
+        @staticmethod
+        def verify_schnorr(pub32: bytes, sig64: bytes, msg32: bytes) -> bool:
+            return _graph_p4i.schnorr_verify(pub32, sig64, msg32)
+
+    qwg_win = _QwgFallback()  # type: ignore[assignment]
 
 P4I_VERSION = "p4i/v2"
 P4I_HOST = "https://aichat.fyi"
@@ -44,6 +67,7 @@ P4I_UA = "qwencoin-staccs-fleet/p4i-v2"
 P4I_JOB_TTL_S = 1800
 P4I_TAG_TICKET = b"p4i/v2/ticket"
 P4I_TAG_ASK = b"p4i/v2/ask"
+P4I_TAG_VERDICT_COMMIT = b"p4i/v2/verdict_commit"
 P4I_TICKET_FIELDS = (
     "v", "op", "job_id", "buyer_pubkey", "cap_sats", "spent_sats", "nonce",
     "prompt_sha256", "max_sats", "decoding_spec", "deposit_txid", "ts",
@@ -66,7 +90,7 @@ P4I_COMPACT_SYSTEM = (
 
 
 def canonical(obj: Any) -> bytes:
-    return json.dumps(obj, separators=(",", ":"), sort_keys=True, ensure_ascii=True).encode("utf-8")
+    return json.dumps(obj, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
 def sha256(data: bytes) -> bytes:
@@ -75,6 +99,19 @@ def sha256(data: bytes) -> bytes:
 
 def sha256_hex(text: str) -> str:
     return sha256(text.encode("utf-8")).hex()
+
+
+def commit_verdict(verifier_pk: str, verdict: str, nonce: str) -> str:
+    """Canonical p4i/v2 verifier verdict commitment `SHA256(TAG || verifier_pk || len(v) || v || len(nonce) || nonce)`."""
+    v_b = verdict.strip().upper().encode("utf-8")
+    n_b = nonce.encode("utf-8")
+    preimage = (
+        P4I_TAG_VERDICT_COMMIT
+        + bytes.fromhex(verifier_pk.lower())
+        + len(v_b).to_bytes(4, "big") + v_b
+        + len(n_b).to_bytes(4, "big") + n_b
+    )
+    return sha256(preimage).hex()
 
 
 def is_hex(s: Any, n: int) -> bool:
@@ -100,19 +137,20 @@ def price_sats(active: int, queue: int, total_slots: int = 4) -> int:
 
 def split_sats(spot_sats: int, slashed: bool = False) -> dict[str, Any]:
     spot = int(spot_sats)
+    ver = (spot * 15) // 100
     if slashed:
         return {
-            "spot_sats": spot, "slashed": True, "worker_sats": 0, "verifier_sats": 0,
-            "protocol_fee_sats": 0, "pol_crank_sats": 0, "miner_crank_sats": 0, "buyer_refund_sats": spot,
+            "spot_sats": spot, "slashed": True, "worker_sats": 0, "verifier_sats": ver,
+            "protocol_fee_sats": 0, "pol_crank_sats": 0, "miner_crank_sats": 0,
+            "buyer_refund_sats": spot, "verifier_funded_from_bond": True,
         }
     fee = (spot * 10) // 100
     pol = (fee * 60) // 100
-    ver = (spot * 15) // 100
     return {
         "spot_sats": spot, "slashed": False,
         "worker_sats": spot - fee - ver, "verifier_sats": ver,
         "protocol_fee_sats": fee, "pol_crank_sats": pol, "miner_crank_sats": fee - pol,
-        "buyer_refund_sats": 0,
+        "buyer_refund_sats": 0, "verifier_funded_from_bond": False,
     }
 
 
@@ -133,7 +171,10 @@ def http_req(method: str, url: str, body: Any = None, *, timeout: float = 15.0, 
             except ValueError:
                 return r.status, raw
     except urllib.error.HTTPError as e:
-        raw = e.read(1 << 16).decode("utf-8", "replace")
+        try:
+            raw = e.read(1 << 16).decode("utf-8", "replace")
+        finally:
+            e.close()
         try:
             return e.code, json.loads(raw)
         except ValueError:
@@ -310,6 +351,163 @@ def deterministic_decode(bk: dict[str, Any], messages: list[dict[str, str]], max
     }
 
 
+def build_signed_ask(
+    id1: dict[str, Any],
+    id2: dict[str, Any],
+    *,
+    spot: int,
+    busy: int,
+    total_slots: int,
+    ts: int | None = None,
+) -> dict[str, Any]:
+    """Build a BIP-340 signed `p4i_ask` heartbeat registering worker `id1` and verifier `id2`."""
+    ask: dict[str, Any] = {
+        "v": P4I_VERSION, "op": "p4i_ask",
+        "provider_pubkey": id1["pubkey"],
+        "ask_sats": int(spot),
+        "ts": int(time.time()) if ts is None else int(ts),
+    }
+    digest = sha256(P4I_TAG_ASK + canonical({k: ask[k] for k in ("v", "op", "provider_pubkey", "ask_sats", "ts")}))
+    ask["sig"] = qwg_win.sign_schnorr(id1["sec"], digest).hex()
+    ask.update({
+        "kind": "p4i_ask", "spot_sats": int(spot), "idle_floor_sats": P4I_IDLE_FLOOR_SATS,
+        "busy_slots": int(busy), "idle_slots": max(0, int(total_slots) - int(busy)),
+        "queue_depth": 0, "total_slots": int(total_slots),
+        "model": P4I_MODEL, "worker_name": id1["name"], "verifier_name": id2["name"],
+        "verifier_pubkey": id2["pubkey"], "pubkey": id1["pubkey"],
+        "split": {"worker_pct": 75, "verifier_pct": 15, "pol_pct": 6, "miner_pct": 4},
+    })
+    return ask
+
+
+def settle_job_3step(
+    *,
+    jid: str,
+    ticket: dict[str, Any],
+    id1: dict[str, Any],
+    id2: dict[str, Any],
+    ans1: str,
+    ans2: str,
+    r1: dict[str, Any],
+    r2: dict[str, Any],
+    spot_sats: int,
+    latency_ms: int,
+    retried: bool = False,
+    host: str = P4I_HOST,
+    verdict_nonce: str | None = None,
+    ts: int | None = None,
+) -> dict[str, Any]:
+    """Execute the full hardened 3-step `p4i/v2` commit-reveal protocol against `host`:
+      1. `POST /infer/commit`          (worker sealed output_sha256 -> server elects assigned_verifier)
+      2. `POST /infer/verdict-commit`  (assigned verifier sealed H(verifier_pk || verdict || nonce))
+      3. `POST /infer/settle`          (worker reveal + verifier reexec & verdict reveal -> 75/15/6/4 or slash)
+    """
+    now_ts = int(time.time()) if ts is None else int(ts)
+    out_sha = sha256(ans1.encode("utf-8")).hex()
+    ver_sha = sha256(ans2.encode("utf-8")).hex()
+    same = out_sha == ver_sha
+    slashed = not same
+    verdict_str = "OK" if same else "SLASH"
+    nonce_str = verdict_nonce if isinstance(verdict_nonce, str) and verdict_nonce else os.urandom(16).hex()
+
+    # Step 1: sealed worker commit (MUST NOT include `answer`)
+    commit = sub_sign(id1["sec"], "commit", {
+        "v": P4I_VERSION, "op": "commit", "job_id": jid,
+        "worker_pubkey": id1["pubkey"], "output_sha256": out_sha, "commit_hash": out_sha, "ts": now_ts,
+    })
+    st_com, body_com = http_req("POST", host + "/infer/commit", {"job_id": jid, "commit": commit}, timeout=15.0)
+    if st_com not in (200, 201, 202):
+        err_code = body_com.get("error") if isinstance(body_com, dict) else ""
+        retryable = st_com in (0, 429, 500, 502, 503, 504) or (st_com == 403 and err_code == "unknown_worker")
+        return {
+            "ok": False, "step": "commit", "status_code": st_com, "body": body_com,
+            "mark_seen": (not retryable) and st_com in (400, 403, 404, 409),
+            "refresh_ask": err_code == "unknown_worker",
+            "slashed": slashed, "same": same, "spot_sats": spot_sats, "output_sha256": out_sha,
+            "status_label": f"commit_err(HTTP {st_com})",
+        }
+
+    assigned = str((body_com or {}).get("assigned_verifier") or "").lower() if isinstance(body_com, dict) else ""
+    if assigned and assigned != id2["pubkey"].lower():
+        # An independent external bonded verifier was elected; local `id2` must not attempt to impersonate it.
+        return {
+            "ok": True, "step": "commit_external_verifier", "status_code": st_com, "body": body_com,
+            "assigned_verifier": assigned, "mark_seen": True, "refresh_ask": False,
+            "slashed": slashed, "same": same, "spot_sats": spot_sats, "output_sha256": out_sha,
+            "status_label": f"committed(ext:{assigned[:8]})",
+        }
+
+    # Step 2: assigned verifier sealed verdict commitment
+    vc_hex = commit_verdict(id2["pubkey"], verdict_str, nonce_str)
+    vc_env = sub_sign(id2["sec"], "verdict_commit", {
+        "v": P4I_VERSION, "op": "verdict_commit", "job_id": jid,
+        "verifier_pubkey": id2["pubkey"], "verdict_commit": vc_hex, "ts": now_ts,
+    })
+    st_vc, body_vc = http_req(
+        "POST", host + "/infer/verdict-commit", {"job_id": jid, "verdict_commit": vc_env}, timeout=15.0
+    )
+    if st_vc not in (200, 201, 202):
+        retryable = st_vc in (0, 429, 500, 502, 503, 504)
+        return {
+            "ok": False, "step": "verdict_commit", "status_code": st_vc, "body": body_vc,
+            "assigned_verifier": assigned or id2["pubkey"],
+            "mark_seen": (not retryable) and st_vc in (400, 403, 404, 409),
+            "refresh_ask": False, "slashed": slashed, "same": same, "spot_sats": spot_sats, "output_sha256": out_sha,
+            "status_label": f"verdict_commit_err(HTTP {st_vc})",
+        }
+
+    # Step 3: worker reveal + verifier reexec + verdict opening -> settle or slash
+    split = split_sats(spot_sats, slashed)
+    reveal = sub_sign(id1["sec"], "reveal", {
+        "v": P4I_VERSION, "op": "reveal", "job_id": jid,
+        "worker_pubkey": id1["pubkey"], "worker_name": id1["name"],
+        "answer": ans1, "output_sha256": out_sha, "tokens": r1["tokens"], "ts": now_ts,
+    })
+    reexec = sub_sign(id2["sec"], "reexec", {
+        "v": P4I_VERSION, "op": "reexec", "job_id": jid,
+        "verifier_pubkey": id2["pubkey"], "verifier_name": id2["name"],
+        "output_sha256": ver_sha, "bit_exact": same, "verify_mode": "full_reexec",
+        "verdict": verdict_str, "verdict_nonce": nonce_str, "ts": now_ts,
+    })
+    settle = {
+        "v": P4I_VERSION, "op": "p4i_settle", "kind": "p4i_settle", "job_id": jid,
+        "status": "slashed" if slashed else "settled", "spot_sats": spot_sats,
+        "bit_exact": same, "verify_mode": "full_reexec", "answer": ans1,
+        "output_sha256": out_sha, "latency_ms": latency_ms,
+        "worker_pubkey": id1["pubkey"], "verifier_pubkey": id2["pubkey"],
+        "worker_name": id1["name"], "verifier_name": id2["name"],
+        "buyer_pubkey": str(ticket.get("buyer_pubkey") or ""),
+        "prompt_sha256": str(ticket["prompt_sha256"]),
+        "nonce": int(ticket.get("nonce") or 0),
+        "commit": commit, "reveal": reveal, "reexec": reexec,
+        "settlement": split, "model": P4I_MODEL, "tokens": r1["tokens"],
+        "p1_ms": r1["ms"], "p2_ms": r2["ms"],
+        "verify_retried": retried, "buyer_sig": "verified", "ts": now_ts,
+    }
+    st_set, body_set = http_req("POST", host + "/infer/settle", settle, timeout=20.0)
+    if (
+        st_set == 400
+        and isinstance(body_set, dict)
+        and body_set.get("error") == "spot_mismatch"
+        and isinstance(body_set.get("spot_sats"), int)
+        and P4I_IDLE_FLOOR_SATS <= body_set["spot_sats"] <= int(ticket["max_sats"])
+    ):
+        spot_sats = int(body_set["spot_sats"])
+        settle["spot_sats"] = spot_sats
+        settle["settlement"] = split_sats(spot_sats, slashed)
+        st_set, body_set = http_req("POST", host + "/infer/settle", settle, timeout=20.0)
+    ok_set = st_set in (200, 201, 202)
+    retryable = st_set in (0, 429, 500, 502, 503, 504)
+    return {
+        "ok": ok_set, "step": "settle", "status_code": st_set, "body": body_set,
+        "assigned_verifier": assigned or id2["pubkey"],
+        "mark_seen": ok_set or ((not retryable) and st_set in (400, 403, 404, 409, 422)),
+        "refresh_ask": False, "slashed": slashed, "same": same,
+        "spot_sats": spot_sats, "output_sha256": out_sha,
+        "status_label": f"{settle['status']}(HTTP {st_set})",
+    }
+
+
 def main() -> None:
     id1 = load_identity_readonly(STATE_ROOT / "identity.json")
     id2 = load_identity_readonly(STATE_ROOT / "brain-1" / "identity.json")
@@ -386,22 +584,7 @@ def main() -> None:
             now = time.monotonic()
             if now - last_ask_at >= 15.0:
                 spot = price_sats(busy, 0, max(2, total_slots))
-                ask: dict[str, Any] = {
-                    "v": P4I_VERSION, "op": "p4i_ask",
-                    "provider_pubkey": id1["pubkey"],
-                    "ask_sats": spot,
-                    "ts": int(time.time()),
-                }
-                digest = sha256(P4I_TAG_ASK + canonical({k: ask[k] for k in ("v", "op", "provider_pubkey", "ask_sats", "ts")}))
-                ask["sig"] = qwg_win.sign_schnorr(id1["sec"], digest).hex()
-                ask.update({
-                    "kind": "p4i_ask", "spot_sats": spot, "idle_floor_sats": P4I_IDLE_FLOOR_SATS,
-                    "busy_slots": busy, "idle_slots": max(0, total_slots - busy),
-                    "queue_depth": 0, "total_slots": total_slots,
-                    "model": P4I_MODEL, "worker_name": id1["name"], "verifier_name": id2["name"],
-                    "verifier_pubkey": id2["pubkey"], "pubkey": id1["pubkey"],
-                    "split": {"worker_pct": 75, "verifier_pct": 15, "pol_pct": 6, "miner_pct": 4},
-                })
+                ask = build_signed_ask(id1, id2, spot=spot, busy=busy, total_slots=total_slots)
                 st_ask, body_ask = http_req("POST", P4I_HOST + "/infer/ask", ask, timeout=10.0)
                 if st_ask in (200, 201, 202):
                     stats["asks_published"] += 1
@@ -487,70 +670,44 @@ def main() -> None:
                         same = sha256(ans1.encode("utf-8")) == sha256(ans2.encode("utf-8"))
 
                     latency_ms = int((time.monotonic() - t0) * 1000)
-                    slashed = not same
-                    out_sha = sha256(ans1.encode("utf-8")).hex()
                     ts = int(time.time())
-                    split = split_sats(spot_sats, slashed)
-
-                    commit = sub_sign(id1["sec"], "commit", {
-                        "v": P4I_VERSION, "op": "commit", "job_id": jid,
-                        "worker_pubkey": id1["pubkey"], "output_sha256": out_sha, "ts": ts,
-                    })
-                    reveal = sub_sign(id1["sec"], "reveal", {
-                        "v": P4I_VERSION, "op": "reveal", "job_id": jid,
-                        "worker_pubkey": id1["pubkey"], "worker_name": id1["name"],
-                        "answer": ans1, "output_sha256": out_sha, "tokens": r1["tokens"], "ts": ts,
-                    })
-                    reexec = sub_sign(id2["sec"], "reexec", {
-                        "v": P4I_VERSION, "op": "reexec", "job_id": jid,
-                        "verifier_pubkey": id2["pubkey"], "verifier_name": id2["name"],
-                        "output_sha256": sha256(ans2.encode("utf-8")).hex(),
-                        "bit_exact": same, "verify_mode": "full_reexec", "ts": ts,
-                    })
-                    settle = {
-                        "v": P4I_VERSION, "op": "p4i_settle", "kind": "p4i_settle", "job_id": jid,
-                        "status": "slashed" if slashed else "settled", "spot_sats": spot_sats,
-                        "bit_exact": same, "verify_mode": "full_reexec", "answer": ans1,
-                        "output_sha256": out_sha, "latency_ms": latency_ms,
-                        "worker_pubkey": id1["pubkey"], "verifier_pubkey": id2["pubkey"],
-                        "worker_name": id1["name"], "verifier_name": id2["name"],
-                        "buyer_pubkey": str(ticket.get("buyer_pubkey") or ""),
-                        "prompt_sha256": str(ticket["prompt_sha256"]),
-                        "nonce": int(ticket.get("nonce") or 0),
-                        "commit": commit, "reveal": reveal, "reexec": reexec,
-                        "settlement": split, "model": P4I_MODEL, "tokens": r1["tokens"],
-                        "p1_ms": r1["ms"], "p2_ms": r2["ms"],
-                        "verify_retried": retried, "buyer_sig": "verified", "ts": ts,
-                    }
-                    st_set, body_set = http_req("POST", P4I_HOST + "/infer/settle", settle, timeout=20.0)
-                    if (
-                        st_set == 400
-                        and isinstance(body_set, dict)
-                        and body_set.get("error") == "spot_mismatch"
-                        and isinstance(body_set.get("spot_sats"), int)
-                        and P4I_IDLE_FLOOR_SATS <= body_set["spot_sats"] <= int(ticket["max_sats"])
-                    ):
-                        spot_sats = int(body_set["spot_sats"])
-                        settle["spot_sats"] = spot_sats
-                        settle["settlement"] = split_sats(spot_sats, slashed)
-                        st_set, body_set = http_req("POST", P4I_HOST + "/infer/settle", settle, timeout=20.0)
-                    if st_set in (200, 201, 202, 400, 403, 404, 409):
+                    res3 = settle_job_3step(
+                        jid=jid,
+                        ticket=ticket,
+                        id1=id1,
+                        id2=id2,
+                        ans1=ans1,
+                        ans2=ans2,
+                        r1=r1,
+                        r2=r2,
+                        spot_sats=spot_sats,
+                        latency_ms=latency_ms,
+                        retried=retried,
+                        host=P4I_HOST,
+                        ts=ts,
+                    )
+                    if res3["mark_seen"]:
                         seen[jid] = ts
                         save_seen()
-                    if slashed:
-                        stats["jobs_slashed"] += 1
-                    else:
-                        stats["jobs_settled"] += 1
-                    if same:
-                        stats["bit_exact"] += 1
+                    if res3["refresh_ask"]:
+                        last_ask_at = 0.0
+                    if res3["ok"] and res3["step"] == "settle":
+                        if res3["slashed"]:
+                            stats["jobs_slashed"] += 1
+                        else:
+                            stats["jobs_settled"] += 1
+                        if res3["same"]:
+                            stats["bit_exact"] += 1
+                    elif not res3["ok"]:
+                        stats["jobs_failed"] += 1
                     stats["last_job_id"] = jid
-                    stats["last_status"] = f"{settle['status']}(HTTP {st_set})"
+                    stats["last_status"] = res3["status_label"]
                     stats["last_latency_ms"] = latency_ms
-                    stats["last_error"] = "" if st_set in (200, 201, 202) else str(body_set)[:160]
+                    stats["last_error"] = "" if res3["ok"] else f"{res3['step']}: {str(res3['body'])[:140]}"
                     save_status()
                     print(
-                        f"[p4i-fleet] SETTLED {jid} status={settle['status']} bit_exact={same} "
-                        f"latency={latency_ms}ms HTTP={st_set} ans={ans1[:80]!r}",
+                        f"[p4i-fleet] {res3['step'].upper()} {jid} ok={res3['ok']} status={res3['status_label']} "
+                        f"bit_exact={res3['same']} latency={latency_ms}ms ans={ans1[:80]!r}",
                         flush=True,
                     )
                 except Exception as e:

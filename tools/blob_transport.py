@@ -133,7 +133,7 @@ def find_tor_cookie(hint_dir: Optional[Path] = None) -> Optional[str]:
     cands.extend([
         ROOT / "run" / "tor" / "control_auth_cookie",
         Path("/qwencoin/run/tor/control_auth_cookie"),
-        Path("/Users/stacc/qwencoin/run/tor/control_auth_cookie"),
+        Path.home() / "qwencoin" / "run" / "tor" / "control_auth_cookie",
         Path("/var/lib/tor/control_auth_cookie"),
         Path("/run/tor/control.authcookie"),
         Path("/opt/homebrew/var/lib/tor/control_auth_cookie"),

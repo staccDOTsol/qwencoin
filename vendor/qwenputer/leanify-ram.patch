@@ -1,0 +1,41 @@
+diff --git a/experimental/riscv/chipformer/rv/core.py b/experimental/riscv/chipformer/rv/core.py
+index 679480f..1be5af1 100644
+--- a/experimental/riscv/chipformer/rv/core.py
++++ b/experimental/riscv/chipformer/rv/core.py
+@@ -884,6 +884,7 @@ def build(target: Target | None = None, text=None) -> RvCore:
+     # row i = the i-th captured token's bytes (2 value heads of 8 bytes), read as memory at
+     # TEXT_ADDR + 16 i: row EA[10:4], value head EA[3], word EA[2]
+     if text:
++        assert 4 * S.RAM_WORDS <= S.TEXT_ADDR, "the RAM covers the text buffer"
+         tmem = c.zeros(32, "tmem")
+         tsel = [EA[15]] + [1 - EA[b] for b in range(11, 15)]
+         q = {i: andpre(lits_of(EA[4:11], i) + tsel) for i in caprow}
+@@ -906,7 +907,7 @@ def build(target: Target | None = None, text=None) -> RvCore:
+ 
+     # ---------------------------------------------------------------- loads, merge, compares
+     lane = EA[0:2]
+-    in_ram = c.and_([1 - b for b in EA[15:32]], "in_ram")
++    in_ram = c.and_([1 - b for b in EA[(4 * S.RAM_WORDS - 1).bit_length():32]], "in_ram")
+     in_drom = c.and_([1 - b for b in EA[18:32]] + [EA[17]], "in_drom")
+     in_text = (c.and_(tsel + [1 - b for b in EA[16:32]], "in_text") if text else None)
+     ld = []
+diff --git a/experimental/riscv/chipformer/rv/spec.py b/experimental/riscv/chipformer/rv/spec.py
+index b8a5aed..917fbe4 100644
+--- a/experimental/riscv/chipformer/rv/spec.py
++++ b/experimental/riscv/chipformer/rv/spec.py
+@@ -78,6 +78,15 @@ DROM_BASE, DROM_WORDS = 0x20000, 1 << 15  # 128 KB of read-only data (one sublay
+ RAM_BASE, RAM_WORDS = 0x0, 1 << 13  # 32 KB (two sublayers)
+ DATA_BASE = 0x100  # .data starts here (address 0 stays a null pointer)
+ SP_INIT = RAM_BASE + 4 * RAM_WORDS
++
++
++def set_ram_words(words: int) -> None:
++    """Resize the RAM before building a circuit or a Machine: a power of two from 2^13 words
++    (32 KB, the default) up to the DROM base (2^15 words, 128 KB). The RAM heads grow with it, 16
++    per sublayer. Above 32 KB the RAM covers TEXT_ADDR, so such a machine has no P3 text buffer."""
++    global RAM_WORDS, SP_INIT
++    assert words & (words - 1) == 0 and 1 << 13 <= words <= (DROM_BASE - RAM_BASE) >> 2, words
++    RAM_WORDS, SP_INIT = words, RAM_BASE + 4 * words
+ N_MAX = 63  # the R refresh comes before the instruction when n == N_MAX
+ MISA = 0x40001100  # RV32, I and M
+ # (P3) the text buffer, loads only: row i (1..CAP_MAX) holds the i-th token of the latest tool

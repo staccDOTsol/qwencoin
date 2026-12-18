@@ -6,7 +6,7 @@
 
 Over the internet the same commands apply with -addnode=<host>:8733 instead of localhost.
 """
-import fcntl, json, os, re, signal, subprocess, sys, time
+import fcntl, json, math, os, re, signal, subprocess, sys, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -27,21 +27,216 @@ def ordport(i): return ORD_BASE + i
 def datadir(i): return RUN / f"n{i}"
 
 
+def _tor_seed_mod():
+    try:
+        import importlib
+        if str(ROOT / "tools") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools"))
+        return importlib.import_module("tor_seed")
+    except Exception:
+        return None
+
+
+def onion_seeds() -> list:
+    """Tor v3 `.onion` seeds to dial: QWEN_ONION_SEEDS, ONION_SEEDS, and run/ONION_SEED."""
+    ts = _tor_seed_mod()
+    if ts is not None:
+        return ts.load_onion_seeds(root=ROOT, run_dir=RUN)
+    text = os.environ.get("QWEN_ONION_SEEDS")
+    if text is not None:
+        if text.strip().lower() == "none":
+            return []
+        return [s for s in text.replace(",", " ").split() if s.lower().endswith(".onion") or ".onion:" in s.lower()]
+    out = []
+    for p in (ROOT / "ONION_SEEDS", RUN / "ONION_SEED"):
+        if p.is_file():
+            for raw in p.read_text(errors="replace").splitlines():
+                ln = raw.split("#", 1)[0].strip()
+                for tok in ln.replace(",", " ").split():
+                    if (tok.lower().endswith(".onion") or ".onion:" in tok.lower()) and tok not in out:
+                        out.append(tok)
+    return out
+
+
+def seed_transport_plan() -> dict:
+    """Resolve active seed dial plan and explicit transport metadata (`tor` vs `clearnet`).
+
+    Defaults to onion seeds when `QWEN_TRANSPORT` is `tor` (default) and onion seeds exist;
+    explicitly records `effective_transport='clearnet'` when falling back to clearnet `SEEDS`
+    such as `157.157.221.29:56877`. Never promotes omitted/unknown transport to `tor`.
+    """
+    ts = _tor_seed_mod()
+    if ts is not None:
+        try:
+            return ts.resolve_dial_plan(root=ROOT, run_dir=RUN)
+        except Exception:  # noqa: BLE001  (its channel certificates need leanify/, which a copy may not have, a rented pod
+            pass           # that only follows tools/ graph/ rails/ hashformer/ tests/ among them: the plan below, without them)
+    req_t = os.environ.get("QWEN_TRANSPORT", "tor").strip().lower() or "unspecified"
+    osds = onion_seeds()
+    csds = seeds()
+    if req_t == "tor" and osds:
+        return {
+            "ok": True,
+            "requested_transport": "tor",
+            "effective_transport": "tor",
+            "selected_seeds": osds,
+            "onion_seeds": osds,
+            "clearnet_seeds": csds,
+            "clearnet_fallback": False,
+            "onlynet_onion": True,
+            "args": [],
+            "conf_lines": [],
+        }
+    if req_t in ("tor", "clearnet") and csds:
+        return {
+            "ok": True,
+            "requested_transport": req_t,
+            "effective_transport": "clearnet",
+            "selected_seeds": csds,
+            "onion_seeds": osds,
+            "clearnet_seeds": csds,
+            "clearnet_fallback": (req_t == "tor"),
+            "onlynet_onion": False,
+            "args": [],
+            "conf_lines": [],
+        }
+    return {
+        "ok": req_t in ("tor", "clearnet"),
+        "requested_transport": req_t,
+        "effective_transport": req_t,
+        "selected_seeds": [],
+        "onion_seeds": osds,
+        "clearnet_seeds": csds,
+        "clearnet_fallback": False,
+        "onlynet_onion": False,
+        "args": [],
+        "conf_lines": [],
+    }
+
+
+def _container_mem_mb() -> int | None:
+    """Return Linux container/host memory ceiling in MiB (cgroup v2, cgroup v1, /proc/meminfo), or None."""
+    limits_mb: list[int] = []
+    # cgroup v2
+    try:
+        raw = Path("/sys/fs/cgroup/memory.max").read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 0 < val < (1 << 50):
+                limits_mb.append(val // (1024 * 1024))
+    except OSError:
+        pass
+    # cgroup v1
+    try:
+        raw = Path("/sys/fs/cgroup/memory/memory.limit_in_bytes").read_text(encoding="utf-8").strip()
+        if raw.isdigit():
+            val = int(raw)
+            if 0 < val < (1 << 50):
+                limits_mb.append(val // (1024 * 1024))
+    except OSError:
+        pass
+    # Linux /proc/meminfo fallback
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    kb = int(parts[1])
+                    if kb > 0:
+                        limits_mb.append(kb // 1024)
+                break
+    except OSError:
+        pass
+    return min(limits_mb) if limits_mb else None
+
+
 def conf(i, n):
-    # QWEN_BIND=0.0.0.0 opens n1's p2p port to other machines; QWEN_SEEDS=host:port,.. are peers elsewhere
+    # QWEN_BIND=0.0.0.0 opens n1's p2p port to other machines; QWEN_SEEDS=host:port,.. are clearnet peers;
+    # QWEN_ONION_SEEDS / ONION_SEEDS are Tor v3 onion peers (preferred when QWEN_TRANSPORT=tor).
     bind = os.environ.get("QWEN_BIND", "127.0.0.1") if i == 1 else "127.0.0.1"
-    dbcache = int(os.environ.get("QWEN_DBCACHE", "256"))
+    low_mem = bool(os.environ.get("RUNPOD_POD_ID")) or ((_container_mem_mb() or 999999) <= 12288)
+    env_dbcache = os.environ.get("QWEN_DBCACHE", "").strip()
+    if env_dbcache:
+        dbcache = int(env_dbcache)
+    else:
+        dbcache = 64 if low_mem else 256
+    env_maxmempool = os.environ.get("QWEN_MAXMEMPOOL", "").strip()
+    if env_maxmempool:
+        maxmempool = int(env_maxmempool)
+    else:
+        maxmempool = 48 if low_mem else 128
+    env_maxconn = os.environ.get("QWEN_MAXCONNECTIONS", "").strip()
+    if env_maxconn:
+        maxconnections = int(env_maxconn)
+    else:
+        maxconnections = 32 if low_mem else 64
     rpcthreads = int(os.environ.get("QWEN_RPCTHREADS", "16"))
     rpcworkqueue = int(os.environ.get("QWEN_RPCWORKQUEUE", "128"))
-    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}", "listen=1",
+
+    req_transport = os.environ.get("QWEN_TRANSPORT", "tor").strip().lower()
+    osds = onion_seeds()
+    csds = seeds()
+    qwen_seeds_none = os.environ.get("QWEN_SEEDS", "").strip().lower() == "none"
+
+    # Activate Tor-by-default flags when QWEN_TOR=1, or when a local Tor SOCKS5 proxy is
+    # actually reachable (preventing behind-NAT desktops without Tor installed from getting
+    # trapped on `onlynet=onion` with 0 peers when `ONION_SEEDS` is populated).
+    tor_flag = os.environ.get("QWEN_TOR", "").strip().lower()
+    ts = _tor_seed_mod()
+    tor_socks_ready = bool(ts is not None and not qwen_seeds_none and ts.tor_socks_probe())
+    tor_active = False
+    if tor_flag in ("1", "true", "yes", "on"):
+        tor_active = True
+    elif tor_flag not in ("0", "false", "no", "off"):
+        if not qwen_seeds_none and req_transport == "tor" and tor_socks_ready:
+            tor_active = True
+
+    # Select remote seeds: Tor onion seeds when Tor is active and onion seeds exist;
+    # fall back cleanly to clearnet SEEDS when local Tor SOCKS5 is unavailable.
+    if req_transport == "tor" and osds and tor_active:
+        remote_seeds = list(osds)
+        if os.environ.get("QWEN_ALLOW_CLEARNET_FALLBACK") == "1":
+            remote_seeds += [s for s in csds if s not in remote_seeds]
+    elif req_transport == "clearnet":
+        remote_seeds = list(csds)
+    else:
+        remote_seeds = list(csds)
+
+    natpmp_flag = os.environ.get("QWEN_NATPMP", "").strip().lower()
+    natpmp_val = "0" if (natpmp_flag in ("0", "false", "no", "off") or qwen_seeds_none or tor_active) else "1"
+
+    lines = ["server=1", "txindex=1", "fallbackfee=0.0001", "keypool=5", f"dbcache={dbcache}",
+             f"maxmempool={maxmempool}", f"maxconnections={maxconnections}", "listen=1",
              f"port={port(i)}", f"rpcport={rpcport(i)}", f"bind={bind}", "rpcbind=127.0.0.1",
              "rpcallowip=127.0.0.1", f"rpcthreads={rpcthreads}", f"rpcworkqueue={rpcworkqueue}",
-             "dnsseed=0", "natpmp=0", "listenonion=0", "par=1",
+             f"natpmp={natpmp_val}", "par=1",
              "maxtxfee=1", "datacarriersize=100000", "minrelaytxfee=0.00001", f"qwork={QWORK}"]
+
+    if tor_active and ts is not None:
+        onlynet_forced = os.environ.get("QWEN_ONLYNET_ONION", "").strip() == "1"
+        has_local_peers = (n > 1 and not onlynet_forced)
+        clearnet_selected = [s for s in remote_seeds if ts.classify_peer_transport(s) == "clearnet"]
+        tor_lines = ts.qwencoind_tor_conf_lines(
+            transport="clearnet" if (req_transport == "clearnet" or (clearnet_selected and not osds)) else "tor",
+            onion_seeds=osds,
+            clearnet_seeds=clearnet_selected,
+            socks_host=os.environ.get("QWEN_TOR_SOCKS_HOST", ts.DEFAULT_TOR_SOCKS_HOST),
+            socks_port=int(os.environ.get("QWEN_TOR_SOCKS_PORT", str(ts.DEFAULT_TOR_SOCKS_PORT))),
+            ctrl_host=os.environ.get("QWEN_TOR_CTRL_HOST", ts.DEFAULT_TOR_CTRL_HOST),
+            ctrl_port=int(os.environ.get("QWEN_TOR_CTRL_PORT", str(ts.DEFAULT_TOR_CTRL_PORT))),
+            listen_onion=(i == 1),
+            allow_clearnet=(has_local_peers or bool(clearnet_selected) or req_transport == "clearnet"),
+        )
+        lines.extend(tor_lines)
+    else:
+        lines.extend(["dnsseed=0", "listenonion=0"])
+
     # one link per pair of this machine's nodes: a node dials the ones before it (each dialing every other gave a
     # pair two connections, and a node among four others showed 7 peers)
     lines += [f"addnode=127.0.0.1:{port(j)}" for j in range(1, i)]
-    lines += [f"addnode={s}" for s in seeds()]
+    for s in remote_seeds:
+        lines.append(f"seednode={s}")
+        lines.append(f"addnode={s}")
     if i == 1 and os.environ.get("QWEN_EXTERNAL"):  # host:port under which others reach node 1 (a mapped port, say)
         lines.append(f"externalip={os.environ['QWEN_EXTERNAL']}")
     return "\n".join(lines) + "\n"
@@ -53,7 +248,13 @@ def seeds() -> list:
     text = os.environ.get("QWEN_SEEDS") or ((ROOT / "SEEDS").read_text() if (ROOT / "SEEDS").exists() else "")
     if text.strip().lower() == "none":
         return []
-    return [s for s in text.replace(",", " ").split() if s and not s.startswith("#")]
+    out = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        for s in line.replace(",", " ").split():
+            if s and s not in out:
+                out.append(s)
+    return out
 
 
 def cli(i, *args, wallet=None, check=True, timeout=900):
@@ -79,6 +280,41 @@ def cli(i, *args, wallet=None, check=True, timeout=900):
         return out
 
 
+def dynamic_fee_rate(i: int, floor: int = 2) -> int:
+    """Resolve dynamic integer sat/vB fee rate for node `i`.
+
+    Honors `QWG_FEE_RATE` env override when valid (>0); otherwise returns
+    `max(floor, ceil(mempoolminfee), ceil(estimatesmartfee 2))` in sat/vB.
+    """
+    env_raw = os.environ.get("QWG_FEE_RATE", "").strip()
+    if env_raw:
+        try:
+            v = int(math.ceil(float(env_raw)))
+            if v >= 1:
+                return v
+        except ValueError:
+            pass
+    best = max(1, int(floor))
+    try:
+        mp = cli(i, "getmempoolinfo", check=False, timeout=10)
+        if isinstance(mp, dict):
+            for k in ("mempoolminfee", "minrelaytxfee"):
+                val = mp.get(k)
+                if isinstance(val, (int, float)) and val > 0:
+                    best = max(best, int(math.ceil(float(val) * 100_000.0)))
+    except Exception:
+        pass
+    try:
+        est = cli(i, "estimatesmartfee", 2, check=False, timeout=10)
+        if isinstance(est, dict):
+            fr = est.get("feerate")
+            if isinstance(fr, (int, float)) and fr > 0:
+                best = max(best, int(math.ceil(float(fr) * 100_000.0)))
+    except Exception:
+        pass
+    return best
+
+
 def refresh_seeds(timeout: int = 15) -> list:
     """An installed copy of the project asks the project for its current list of public nodes and keeps it in the file
     SEEDS: a rented public node gets a new address when it is replaced, and a node that only knew the old one would be
@@ -96,8 +332,52 @@ def refresh_seeds(timeout: int = 15) -> list:
             text = r.read(4000).decode("utf-8", "replace")
         # host:port and nothing else: these lines go into the node's configuration
         new = [x for x in text.replace(",", " ").split() if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+:[0-9]{2,5}", x)][:8]
+        # Supplement with live public peers & Tor v3 seeds from aichat.fyi/v1/peers (helps behind-NAT nodes when getaddr returns 0 peers)
+        peers_onions = []
+        try:
+            preq = urllib.request.Request("https://aichat.fyi/v1/peers", headers={"User-Agent": "qwencoin-node/1", "Accept": "application/json"})
+            with urllib.request.urlopen(preq, timeout=timeout) as prsp:
+                pdata = json.loads(prsp.read(16384).decode("utf-8", "replace"))
+            for ep in list(pdata.get("clearnet_seeds") or []) + list(pdata.get("active_peers") or []):
+                s = str(ep).strip()
+                if re.fullmatch(r"(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+:[0-9]{2,5}", s) and s not in new and len(new) < 12:
+                    new.append(s)
+            for ep in list(pdata.get("onion_seeds") or []):
+                s = str(ep).strip().lower()
+                if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", s) and s not in peers_onions:
+                    peers_onions.append(s)
+        except Exception:  # noqa: BLE001
+            pass
         if new and new != seeds():
             (ROOT / "SEEDS").write_text("\n".join(new) + "\n")
+        # Opportunistically refresh Tor v3 ONION_SEEDS from HF, aichat.fyi/v1/peers, or aichat.fyi/api/v1/transport
+        if not os.environ.get("QWEN_ONION_SEEDS"):
+            onew = list(peers_onions)
+            try:
+                oreq = urllib.request.Request(f"https://huggingface.co/{origin}/qwencoin/resolve/main/ONION_SEEDS", headers={"User-Agent": "qwencoin-node/1"})
+                with urllib.request.urlopen(oreq, timeout=timeout) as orsp:
+                    otext = orsp.read(4000).decode("utf-8", "replace")
+                for x in otext.replace(",", " ").split():
+                    xl = x.lower()
+                    if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", xl) and xl not in onew and len(onew) < 8:
+                        onew.append(xl)
+            except Exception:  # noqa: BLE001
+                pass
+            if not onew:
+                try:
+                    treq = urllib.request.Request("https://aichat.fyi/api/v1/transport", headers={"User-Agent": "qwencoin-node/1", "Accept": "application/json"})
+                    with urllib.request.urlopen(treq, timeout=timeout) as trsp:
+                        tdata = json.loads(trsp.read(16384).decode("utf-8", "replace"))
+                    for raw_o in (tdata.get("live_onions") or []):
+                        h = str(raw_o).strip().lower()
+                        if re.fullmatch(r"[a-z2-7]{56}\.onion", h):
+                            ep = f"{h}:8733"
+                            if ep not in onew:
+                                onew.append(ep)
+                except Exception:  # noqa: BLE001
+                    pass
+            if onew and onew != onion_seeds():
+                (ROOT / "ONION_SEEDS").write_text("\n".join(onew) + "\n")
     except Exception:  # noqa: BLE001  (no way out, or the project has no public node now: the list stays as it is)
         pass
     return seeds()
@@ -107,6 +387,11 @@ def up(n):
     if not QWORK.exists():
         raise RuntimeError(f"the chain's work table is not at {QWORK}: build it with "
                            f"`python -m hashformer.work build base/Qwen3.5-0.8B {QWORK}` (the pipeline does)")
+    try:
+        RUN.mkdir(parents=True, exist_ok=True)
+        (RUN / "transport.json").write_text(json.dumps(seed_transport_plan(), indent=2) + "\n")
+    except Exception:  # noqa: BLE001  (a report of the seed plan: never the reason a node does not start)
+        pass
     for i in range(1, n + 1):
         d = datadir(i)
         d.mkdir(parents=True, exist_ok=True)
@@ -117,10 +402,42 @@ def up(n):
             with open(d / "start.log", "a") as out:
                 subprocess.run([str(BIN / "qwencoind"), f"-datadir={d}", "-daemon"], check=True,
                                stdout=out, stderr=out, stdin=subprocess.DEVNULL, timeout=120)
+    start_wait = int(os.environ.get("QWEN_START_WAIT", "600"))
+    grace_s = int(os.environ.get("QWEN_START_GRACE", "15"))
     for i in range(1, n + 1):
-        for _ in range(180):
+        d = datadir(i)
+        needle = f"-datadir={d}"
+        retried = False
+        for tick in range(start_wait):
             if cli(i, "getblockcount", check=False, timeout=20) != "":
                 break
+            if tick >= grace_s and not retried:
+                alive_pids = find_procs(lambda _pid, cmd, _n=needle: "qwencoind" in cmd and _has_path_prefix(cmd, _n))
+                if not alive_pids:
+                    retried = True
+                    msg = (
+                        f"[net] n{i} qwencoind not alive after {tick}s (possible OOM); "
+                        "retrying once with -dbcache=32 -maxmempool=24 -maxconnections=16"
+                    )
+                    print(msg, flush=True)
+                    with open(d / "start.log", "a") as out:
+                        out.write(msg + "\n")
+                        out.flush()
+                        subprocess.run(
+                            [
+                                str(BIN / "qwencoind"),
+                                f"-datadir={d}",
+                                "-daemon",
+                                "-dbcache=32",
+                                "-maxmempool=24",
+                                "-maxconnections=16",
+                            ],
+                            check=True,
+                            stdout=out,
+                            stderr=out,
+                            stdin=subprocess.DEVNULL,
+                            timeout=120,
+                        )
             time.sleep(1)
         else:
             log = datadir(i) / "debug.log"
@@ -817,10 +1134,25 @@ def ord_wallet_ready(i, log=print, tries=3) -> None:
 
 
 def ord_get(i, path):
+    """Retry a timed-out read once at the same page/record, never treat failure as absence."""
+    import urllib.error
     import urllib.request
+
     req = urllib.request.Request(f"http://127.0.0.1:{ordport(i)}{path}", headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read())
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=30 if attempt == 0 else 60) as r:
+                return json.loads(r.read())
+        except (TimeoutError, urllib.error.URLError) as exc:
+            cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            if not isinstance(cause, TimeoutError):
+                raise
+            if attempt:
+                # Keep per-request location in the graph's existing error display. Strip
+                # queries and record IDs; they aren't needed to identify the refresh phase.
+                route = path.split("?", 1)[0].strip("/").split("/", 1)[0]
+                raise TimeoutError(f"ord {route or 'root'} read timed out twice") from exc
+            time.sleep(0.25)
 
 
 _fork = {}  # node -> [when this process last looked at its index, looks in a row that found it off, rebuilds, since when, last deep look, what the last look found]

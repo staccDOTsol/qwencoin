@@ -1,0 +1,235 @@
+{
+  "total": 13,
+  "valid_cases": 5,
+  "invalid_cases": 8,
+  "wrong": 0,
+  "cases": [
+    {
+      "name": "valid_coop_settle",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyCustodyInst.permitted_1e19659309bd",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=87 derived=87 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 62812,
+      "lkb_sha256": "b3c746ae10e7efcbdb9fe32c40897346271d5e4b082d832c4fbc57f96bf3a4bc",
+      "payload_sha256": "1e19659309bdc472e8c7e62eb690c05426802d1eb50b31fe424ef9e0ecc6b546",
+      "warrant_hash_int": 1311768467463790320
+    },
+    {
+      "name": "valid_fund_escrow",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyCustodyInst.permitted_f8e4ee3d8f84",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=87 derived=87 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 62380,
+      "lkb_sha256": "ea6e006474736a81187c18eac033fec73ae30833e1d285fe0d56fce70366fd81",
+      "payload_sha256": "f8e4ee3d8f840924bf89b5ccf551194970cf5dc001f4885b84edb31400ce79e1",
+      "warrant_hash_int": 12379813738877118345
+    },
+    {
+      "name": "valid_unbond_unlocked",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyCustodyInst.permitted_c4fc77a23ceb",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=87 derived=87 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 62484,
+      "lkb_sha256": "602acfdcd73cc4de6b4f9fcaadb226fdaebf8a68d6882fe3029ec5b91c1c5b2a",
+      "payload_sha256": "c4fc77a23ceb957357f837b473edb0f2a82f062be69502324b4930d24985503f",
+      "warrant_hash_int": 16045690981114315524
+    },
+    {
+      "name": "valid_single_slash",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyCustodyInst.permitted_cb9fd9525dc7",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=87 derived=87 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 62532,
+      "lkb_sha256": "d1274b678cfa24b2687a35a54c3a4992405aad1aa64edc4b23b2bbed17f2ac40",
+      "payload_sha256": "cb9fd9525dc703e2cfa7d375298c86fe5515482953a92167343896084a34d18e",
+      "warrant_hash_int": 11063223766036525858
+    },
+    {
+      "name": "valid_cartel_double_slash",
+      "expected": true,
+      "passed": true,
+      "ok": true,
+      "verdict": "derived[]",
+      "theorem": "LeanifyCustodyInst.permitted_4d48b20ba233",
+      "lean_ok": true,
+      "lk_ok": true,
+      "lk_summary": "decls=87 derived=87 admitted=0 rejected=0",
+      "nanoda_ok": true,
+      "nanoda_info": {
+        "rejects": false,
+        "exit": 0,
+        "tail": [
+          "]"
+        ]
+      },
+      "lkb_bytes": 62532,
+      "lkb_sha256": "dda517c141c885da907e900c27500231e86e1817dea8fbfcc99a56dd255ab921",
+      "payload_sha256": "4d48b20ba23305657b2e86c33a79b77affd6bf8ab40bc01e122d8b68fd6fff65",
+      "warrant_hash_int": 6153737369425722316
+    },
+    {
+      "name": "invalid_zero_warrant",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_f817a6b2b0f6",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "f817a6b2b0f6905838400607740859de62b8e0e284221318ffeb138c67e40d18",
+      "warrant_hash_int": 0,
+      "error": "PermInst_f817a6b2b0f6.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_frontrun_unbond_locked",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_9a34b377c489",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "9a34b377c48990a4be44ce4275c11063d455506301343cbfd791126edbe81778",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_9a34b377c489.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_insolvent_slash",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_9adeba1d5524",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "9adeba1d5524e256d06e12d866941ae2e202ef0277c2493216b4ad58106f98a2",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_9adeba1d5524.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_coop_settle_mismatch",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_feeed5544eb8",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "feeed5544eb87552be21a441803b9d1874d1c6475a7e4e7bf2940f8e7498f171",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_feeed5544eb8.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_quorum_below_2_3",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_6bc9864422bc",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "6bc9864422bcdb9ca2cd390de871179737def9adcf842747fc8d957ee5d0d80b",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_6bc9864422bc.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_worker_self_verify",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_a46e36549912",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "a46e36549912d161f456449c65303c1046c4cf32e748bdaf83cd9db418b4db1b",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_a46e36549912.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_duplicate_signers",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_1de246d19632",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "1de246d1963250ecee69c89883c6c79a1a98b46dcb133dcd113ec22f660476b5",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_1de246d19632.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    },
+    {
+      "name": "invalid_byzantine_bound",
+      "expected": false,
+      "passed": true,
+      "ok": false,
+      "verdict": "reject(decide_failed)",
+      "theorem": "LeanifyCustodyInst.permitted_0b1408e7b919",
+      "lean_ok": false,
+      "lk_ok": false,
+      "nanoda_ok": false,
+      "payload_sha256": "0b1408e7b9195190985abfaca227538c603c8cb812667d6d8c06bcf345c6eaf2",
+      "warrant_hash_int": 1311768467463790320,
+      "error": "PermInst_0b1408e7b919.lean:23:2: error: Tactic `decide` proved that the proposition\n  LeanifyCustody.permitted instPayload\nis false"
+    }
+  ]
+}

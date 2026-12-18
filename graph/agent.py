@@ -55,7 +55,8 @@ class Agent:
             json.dump(msg, f, separators=(",", ":"))
         # --no-backup: ord's recovery-key import makes the node rescan the last two hours of
         # blocks, which on a chain this young is every block, once per inscription
-        args = ["inscribe", "--fee-rate", "2", "--no-backup", "--file", f.name]
+        fee_rate = str(net.dynamic_fee_rate(self.node))
+        args = ["inscribe", "--fee-rate", fee_rate, "--no-backup", "--file", f.name]
         if dest:
             args += ["--destination", dest]
         if postage:

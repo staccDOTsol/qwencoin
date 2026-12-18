@@ -404,6 +404,8 @@ def rpc(ticker: str, method: str, *params, wallet: str | None = None, timeout: i
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             body = json.loads(r.read())
+    except TimeoutError as err:
+        raise RuntimeError(f"the node of {ticker} does not answer (TimeoutError)") from err
     except urllib.error.HTTPError as err:  # the node answers an error with a status and a body
         try:
             body = json.loads(err.read() or b"{}")

@@ -108,6 +108,51 @@ class Gaps(unittest.TestCase):
             with self.assertRaises(KeyError):
                 self.ix.refresh()
 
+    def test_a_read_ord_keeps_failing_is_set_aside(self):
+        self.ix.stakes = {"a": stake(1), "b": stake(2)}
+        asked = []
+
+        def locate(st):
+            asked.append(st.number)
+            if st.number == 1:
+                raise TimeoutError("ord inscription read timed out twice")
+            return True
+
+        self.ix._locate = locate
+        with patch.object(net, "ord_get", self.listing([])):
+            for _ in range(I.HOLD_AFTER):
+                self.ix.refresh()
+                self.assertEqual(len(self.ix.gaps), 1)  # a gap each pass while it is still being asked
+            asked.clear()
+            self.ix.refresh()
+        self.assertEqual(asked, [2])  # set aside: not asked
+        self.assertEqual(self.ix.gaps, [])  # so the pass is complete, and says what it set aside
+        self.assertEqual(len(self.ix.set_aside), 1)
+        self.assertIn("stake", self.ix.set_aside[0])
+        later = I.time.time() + I.HOLD_FOR + 1
+        with patch.object(net, "ord_get", self.listing([])), patch.object(I.time, "time", lambda: later):
+            self.ix._locate = lambda st: True  # its wait is over and ord answers
+            self.ix.refresh()
+        self.assertEqual((self.ix.gaps, self.ix.set_aside, self.ix.held), ([], [], {}))
+
+    def test_an_inscription_set_aside_does_not_cut_the_reading(self):
+        read = []
+
+        def ingest(iid):
+            if iid == "y":
+                raise TimeoutError("timed out")
+            read.append(iid)
+            self.ix.seen[iid] = {}
+
+        self.ix._ingest = ingest
+        with patch.object(net, "ord_get", self.listing(["x", "y", "z"])):
+            for _ in range(I.HOLD_AFTER):
+                self.ix.refresh()
+            self.ix.refresh()
+        self.assertEqual(read, ["x", "z"])  # z is read past the one set aside
+        self.assertEqual(self.ix.gaps, [])
+        self.assertFalse(self.ix._swept)  # the list is read whole again until y is read
+
     def test_listing_unanswered(self):
         def down(node, path):
             raise TimeoutError("down")

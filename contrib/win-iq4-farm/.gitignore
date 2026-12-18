@@ -1,0 +1,5 @@
+runtime/
+vendor/
+farm.local.ps1
+__pycache__/
+*.pyc

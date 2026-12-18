@@ -4,21 +4,21 @@
 Publishes deterministic, cryptographically chained exchange state commitments and Pyth/Oracle
 price snapshots directly into live Qwencoin Mainnet blocks via standard <=80-byte OP_RETURN outputs:
 
-  1. QCSC\\x01 (77 bytes):
-       magic (5B: "QCSC\\x01")
+  1. QCSC\\x02 (77 bytes): what a replay of the public WAL can be checked against
+       magic (5B: "QCSC\\x02")
      + prev_anchor_txid (32B raw, all-zero for genesis anchor)
-     + event_seq (8B uint64 LE)
-     + state_hash (32B SHA-256 of deterministic matching engine state)
+     + wal_lines (8B uint64 LE): the engine's WAL up to this many whole lines ...
+     + state_hash (32B): ... replays from empty to the state with this ExchangeEngine.state_hash()
+     (GET /api/v1/exchange/commitment; check: tools/exchange_audit.py wal.jsonl --anchor LINES:HASH).
+     QCSC\\x01 carried the engine's event counter instead, which a replay does not reproduce.
 
-  2. QWOR\\x01 (57 bytes):
-       magic (5B: "QWOR\\x01")
+  2. QWOR\\x02 (65 bytes): the verified on-chain Pyth prints the marks use (tools/pyth_onchain.py)
+       magic (5B: "QWOR\\x02")
      + observed_ts (4B uint32 LE)
-     + btc_usd_cents (8B uint64 LE)
-     + xau_usd_cents (8B uint64 LE)
-     + xag_usd_cents (8B uint64 LE)
-     + xpt_usd_cents (8B uint64 LE)
-     + xpd_usd_cents (8B uint64 LE)
-     + usd_jpy_e4    (8B uint64 LE)
+     + btc_usd_cents, xau_usd_cents, xag_usd_cents (3 x 8B uint64 LE; 0 where no verified print)
+     + proofs_root (32B): SHA-256 over {symbol: proof sha256} of every verified print in the snapshot
+       (GET /api/v1/oracle "verified"; each proof also sits in the WAL line that used it).
+     QWOR\\x01 carried the display medians of exchanges, which nothing on chain can check.
 
 Runs locally on the Mac node (`qwencoind` `ord` wallet, zero private keys on the rented pod)
 and posts each live mainnet anchor receipt back to `POST /api/v1/admin/chain_anchor` so
@@ -47,8 +47,8 @@ for _p in (str(ROOT), str(TOOLS_DIR)):
 import net  # noqa: E402
 
 UA = "qwencoin-chain-anchor/1"
-QCSC_MAGIC = b"QCSC\x01"
-QWOR_MAGIC = b"QWOR\x01"
+QCSC_MAGIC = b"QCSC\x02"
+QWOR_MAGIC = b"QWOR\x02"
 
 
 def log(*args) -> None:
@@ -65,32 +65,27 @@ def _http_json(url: str, *, method: str = "GET", body: bytes | None = None, head
         return json.loads(raw) if raw else {}
 
 
-def build_qcsc_payload(prev_txid_hex: str, event_seq: int, state_hash_hex: str) -> bytes:
+def build_qcsc_payload(prev_txid_hex: str, wal_lines: int, state_hash_hex: str) -> bytes:
     prev_b = bytes.fromhex(prev_txid_hex) if (prev_txid_hex and len(prev_txid_hex) == 64) else (b"\x00" * 32)
     sh_b = bytes.fromhex(state_hash_hex)
     if len(prev_b) != 32 or len(sh_b) != 32:
         raise ValueError("prev_txid and state_hash must be 32 bytes (64 hex)")
-    payload = QCSC_MAGIC + prev_b + struct.pack("<Q", int(event_seq)) + sh_b
+    payload = QCSC_MAGIC + prev_b + struct.pack("<Q", int(wal_lines)) + sh_b
     assert len(payload) == 77 <= 80, f"QCSC payload {len(payload)} > 80B"
     return payload
 
 
-def build_qwor_payload(ts: int, feeds: dict) -> bytes:
+def qwor_proofs_root(verified: dict) -> bytes:
+    return hashlib.sha256(json.dumps({k: v.get("proof_sha256", "") for k, v in sorted(verified.items())},
+                                     sort_keys=True, separators=(",", ":")).encode()).digest()
+
+
+def build_qwor_payload(ts: int, verified: dict) -> bytes:
+    """verified: /api/v1/oracle's "verified" map (symbol -> {usd, proof_sha256, ..})."""
     def _cents(sym: str) -> int:
-        return max(0, int((feeds.get(sym) or {}).get("usd_cents") or 0))
-    jpy_u = float((feeds.get("JPY") or {}).get("units_per_usd") or 0)
-    jpy_e4 = max(0, int(round(jpy_u * 10_000)))
-    payload = QWOR_MAGIC + struct.pack(
-        "<IQQQQQQ",
-        int(ts) & 0xFFFFFFFF,
-        _cents("BTC"),
-        _cents("XAU"),
-        _cents("XAG"),
-        _cents("XPT"),
-        _cents("XPD"),
-        jpy_e4,
-    )
-    assert len(payload) == 57 <= 80, f"QWOR payload {len(payload)} > 80B"
+        return max(0, int(round(float((verified.get(sym) or {}).get("usd") or 0) * 100)))
+    payload = QWOR_MAGIC + struct.pack("<IQQQ", int(ts) & 0xFFFFFFFF, _cents("BTC"), _cents("XAU"), _cents("XAG")) + qwor_proofs_root(verified)
+    assert len(payload) == 65 <= 80, f"QWOR payload {len(payload)} > 80B"
     return payload
 
 
@@ -121,27 +116,15 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
         except Exception:
             st = {}
 
-    insts = _http_json(f"{base}/api/v1/instruments")
+    com = _http_json(f"{base}/api/v1/exchange/commitment")
     reserves = _http_json(f"{base}/api/v1/vault/reserves")
     pyth = _http_json(f"{base}/api/v1/oracle")
 
-    event_seq = int(insts.get("event_seq") or 0)
-    fence_epoch = int(insts.get("fence_epoch") or 0)
-    state_hash = str(insts.get("state_hash") or "")
+    # A commitment a replay of the public WAL can be checked against, or nothing (no stand-in hash)
+    event_seq = int(com.get("wal_lines") or 0)  # (named event_seq in the state file and receipts, as before)
+    state_hash = str(com.get("state_hash") or "")
     if len(state_hash) != 64:
-        # Deterministic SHA-256 commitment over event_seq, fence_epoch, vault reserves, and live FX
-        state_hash = hashlib.sha256(
-            json.dumps(
-                {
-                    "event_seq": event_seq,
-                    "fence_epoch": fence_epoch,
-                    "assets": reserves.get("assets") or {},
-                    "quote_fx_e4": reserves.get("quote_fx_e4") or {},
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
-        ).hexdigest()
+        raise RuntimeError("the exchange gave no state commitment (/api/v1/exchange/commitment): nothing anchored")
 
     prev_seq = int(st.get("last_event_seq") or -1)
     prev_hash = str(st.get("last_state_hash") or "")
@@ -159,14 +142,14 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
     log(f"ANCHORED QCSC\\x01 on Qwencoin Mainnet: txid={qcsc_txid} event_seq={event_seq} state_hash={state_hash[:16]}.. tip={tip_h}")
 
     # 2. Publish QWOR\x01 live Pyth/Oracle price snapshot on Qwencoin Mainnet L1
-    feeds = pyth.get("feeds") or {}
+    feeds = pyth.get("verified") or {}
     qwor_txid = ""
     qwor_hex = ""
-    if feeds.get("BTC") and feeds.get("XAU"):
-        qwor_payload = build_qwor_payload(int(pyth.get("updated") or time.time()), feeds)
+    if feeds.get("BTC"):
+        qwor_payload = build_qwor_payload(int(pyth.get("verified_at") or time.time()), feeds)
         qwor_hex = qwor_payload.hex()
         qwor_txid = broadcast_op_return_qwen(qwor_payload)
-        log(f"ANCHORED QWOR\\x01 on Qwencoin Mainnet: txid={qwor_txid} BTC=${(feeds['BTC'].get('usd_price'))} XAU=${(feeds['XAU'].get('usd_price'))}")
+        log(f"ANCHORED QWOR\\x02 on Qwencoin Mainnet: txid={qwor_txid} BTC=${(feeds['BTC'].get('usd'))} XAU=${((feeds.get('XAU') or {}).get('usd'))}")
 
     rec = {
         "schema": "qwencoin-l1-anchor/1",
@@ -174,14 +157,17 @@ def anchor_once(base_url: str, admin_token: str, state_file: Path, *, force: boo
         "ts": int(time.time()),
         "qwen_tip_height": tip_h,
         "event_seq": event_seq,
+        "wal_lines": event_seq,
+        "wal_sha256": com.get("wal_sha256"),
         "state_hash": state_hash,
         "prev_anchor_txid": prev_txid,
         "qcsc_txid": qcsc_txid,
         "qcsc_op_return_hex": qcsc_payload.hex(),
         "qwor_txid": qwor_txid,
         "qwor_op_return_hex": qwor_hex,
-        "btc_usd": (feeds.get("BTC") or {}).get("usd_price"),
-        "xau_usd": (feeds.get("XAU") or {}).get("usd_price"),
+        "btc_usd": (feeds.get("BTC") or {}).get("usd"),
+        "xau_usd": (feeds.get("XAU") or {}).get("usd"),
+        "verified_prints": {k: v.get("proof_sha256") for k, v in feeds.items()},
         "vault_assets": {a: int(v.get("net_real_l1_vault_sats") or 0) for a, v in (reserves.get("assets") or {}).items()},
         "operator_unbacked_credit_sats": sum(int(v.get("operator_quote_credit_sats") or 0) for v in (reserves.get("assets") or {}).values()),
     }

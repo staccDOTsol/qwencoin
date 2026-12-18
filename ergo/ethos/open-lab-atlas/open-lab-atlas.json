@@ -1,0 +1,796 @@
+{
+  "schema_version": "1.0.0",
+  "atlas_id": "open-lab-post-memecoin-atlas",
+  "snapshot_date": "2026-12-01",
+  "title": "Unified Open-Source Post-Memecoin Research Atlas",
+  "subtitle": "Plain-English First, Cryptographic Receipts Second — Uniting Weight-Resident Local AI, Machine-Checked Conservation Math, Descriptive On-Chain Forensics, and Sovereign Identity",
+  "candor_banner": {
+    "badge": "EXPERIMENTAL RESEARCH — NOT AN INVESTMENT",
+    "headline": "Plain-Spoken Candor & Non-Investment Notice",
+    "plain_english": "This atlas documents experimental open-source software, local AI tooling, and machine-checked mathematics — it is NOT an investment, financial product, or promise of price appreciation, yield, or liquidity. Every artifact carries an explicit status badge separating verified receipts and merged upstream PRs from small beta networks and unmerged standards proposals.",
+    "rules": [
+      "Zero token promotion, zero return or liquidity promises, zero investment advice.",
+      "Every major component begins with a 2-sentence plain-English explanation before technical receipts.",
+      "Open and closed upstream standards proposals (SlotReferenceFee, EIP-8429) are explicitly marked NOT MERGED.",
+      "Strict boundary between what cryptographic/Lean proofs verify and what remains an operational or real-world limit."
+    ]
+  },
+  "summary_metrics": [
+    {
+      "id": "models",
+      "value": "15",
+      "label": "Live Models Across 6 AI Labs",
+      "detail": "staccs/qwencoin-universal-models (17 total items incl. Space & Dataset)",
+      "status": "LIVE_BETA_TESTNET"
+    },
+    {
+      "id": "tensors",
+      "value": "252",
+      "label": "Weight-Resident Circuit Tensors",
+      "detail": "140d1f59...a4da; 55.55x FP32 headroom; FULL_E2E_UAT_PASS",
+      "status": "VERIFIED_RECEIPT"
+    },
+    {
+      "id": "actions",
+      "value": "145",
+      "label": "aichat.fyi Mid-Thought Actions",
+      "detail": "50 compact baked tools (111 RO + 34 dual-tested writes)",
+      "status": "VERIFIED_RECEIPT"
+    },
+    {
+      "id": "theorems",
+      "value": "92",
+      "label": "Audited Lean 4 Theorems",
+      "detail": "135 machine-checked proofs, 0 sorrys, 0 custom axioms",
+      "status": "VERIFIED_RECEIPT"
+    },
+    {
+      "id": "compression",
+      "value": "30%-80%",
+      "label": "Context Cost Reduction",
+      "detail": "ttfx-zoo benchmarks + leCore (3 merged upstream PRs) + OpenZoo x402",
+      "status": "MERGED_UPSTREAM"
+    },
+    {
+      "id": "proposals",
+      "value": "0",
+      "label": "Unmerged Proposals Claimed Merged",
+      "detail": "SlotReferenceFee & EIP-8429 explicitly labeled Open/Closed Proposals",
+      "status": "OPEN_PROPOSAL"
+    }
+  ],
+  "status_definitions": {
+    "VERIFIED_RECEIPT": {
+      "label": "Verified Receipt",
+      "tone": "verified",
+      "plain_english": "Reproducible machine-checked proof, exact SHA-256 artifact hash, or passed automated end-to-end test suite."
+    },
+    "MERGED_UPSTREAM": {
+      "label": "Merged Upstream",
+      "tone": "merged",
+      "plain_english": "Code contribution formally accepted and merged into an external open-source repository."
+    },
+    "LIVE_BETA_TESTNET": {
+      "label": "Live Experimental Beta",
+      "tone": "beta",
+      "plain_english": "Publicly reachable experimental software, model repo, or small-scale beta network that may reset, rotate, or go offline."
+    },
+    "OPEN_PROPOSAL": {
+      "label": "Open Proposal (Not Merged)",
+      "tone": "proposal",
+      "plain_english": "Public technical specification or standards draft under discussion; it has NOT been merged into upstream chain consensus."
+    },
+    "CLOSED_PROPOSAL": {
+      "label": "Closed / Archived Proposal (Not Merged)",
+      "tone": "closed",
+      "plain_english": "Public standards proposal that was closed or archived upstream without merging, preserved here strictly as an open engineering reference."
+    },
+    "RESEARCH_PROTOTYPE": {
+      "label": "Research Prototype",
+      "tone": "prototype",
+      "plain_english": "Self-contained open-source library or simulator tested locally; not formally audited by a third-party security firm."
+    }
+  },
+  "pillars": [
+    {
+      "id": "pillar-1-local-ai",
+      "number": 1,
+      "short_title": "Weight-Resident Local AI",
+      "title": "Pillar 1 — Weight-Resident Local AI & Universal Models",
+      "plain_english_summary": "Instead of trusting a cloud API that can silently change rules or shut off access, this pillar packages exact verification math and open tool schemas directly alongside open-weight AI models you can inspect and run locally. It also connects those models to pure-CPU prompt compression and zero-account pay-per-call HTTP gateways so regular developers can use local or shared inference without gatekept accounts.",
+      "counter_design_target": "Replaces opaque cloud API lock-in, silent prompt-layer tampering, and bloated tool prompts.",
+      "components": [
+        {
+          "id": "universal-model-fleet",
+          "name": "Universal Multi-Lab Model Fleet (15 Live Models / 6 AI Labs)",
+          "status": "LIVE_BETA_TESTNET",
+          "plain_english": "Fifteen open-weight language models from six AI labs share the exact same sidecar cryptographic weight file and mid-thought tool template without altering a single upstream model weight. Users can scale from a 4B laptop checkpoint up to 1.1T sparse Mixture-of-Experts models while keeping stock inference loaders working.",
+          "receipts": [
+            "Collection: staccs/qwencoin-universal-models (17 items: 15 models + 1 Space + 1 Dataset)",
+            "6 AI Labs covered: Amazon FMR (4), Inkling (2), Qwen (6), DeepSeek (1), GLM (1), OpenAI (1)",
+            "Dual-index strict-safe packaging: upstream model.safetensors.index.json remains 100% untouched",
+            "All 15/15 repos synced with hashlib-free mid_thought_runner.py SHA-256 c583a98fd781...87d8"
+          ],
+          "links": [
+            {
+              "label": "HF Collection (17 items)",
+              "url": "https://huggingface.co/collections/staccs/qwencoin-universal-models-6b0f2c3099ecdf79a6e34e53"
+            },
+            {
+              "label": "GitHub Repo (staccDOTsol/qwencoin)",
+              "url": "https://github.com/staccDOTsol/qwencoin"
+            }
+          ]
+        },
+        {
+          "id": "unified-circuit-shard",
+          "name": "252-Tensor Unified Circuit Shard & FULL_E2E_UAT_PASS",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "A single 505 MiB safetensors file stores the deterministic proof-of-work matrices, exact SHA-256 predicate circuits, and chain encoding tables directly as model tensors. Every check runs bit-identically with Python's standard hashlib disabled in a poisoned subprocess so nothing can silently fall back to host code.",
+          "receipts": [
+            "Artifact: model-qwencoin-circuits.safetensors (529,619,912 bytes / 505.08 MiB, data_offset=26432)",
+            "SHA-256: 140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+            "252 tensors: 72 INT16 qwork.v1.* (64B-aligned) + 164 F32/I32 sha256.* + 16 U64/I32/U8 aichat.fyi tables",
+            "QWork/1 exactness: max_row_l1 = 302,002 vs FP32 exact integer ceiling 2^24 = 16,777,216 (55.55x headroom; INT32 == FP32-BLAS 0/256 diff)",
+            "Lossless qwork.bin round-trip SHA-256: 8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+            "Master E2E UAT Verdict: FULL_E2E_UAT_PASS (86.70s; 7/7 turns A-G; 50/50 compact tools = 145/145 atomic aichat.fyi actions; 111 RO + 34 dual-tested writes; 23/23 live HTTP 200 probes; 252/252 + 142/142 neural Bech32m tensors)"
+          ],
+          "links": [
+            {
+              "label": "Live aichat.fyi Explorer",
+              "url": "https://aichat.fyi/"
+            },
+            {
+              "label": "GitHub Repo",
+              "url": "https://github.com/staccDOTsol/qwencoin"
+            }
+          ]
+        },
+        {
+          "id": "inspector-space-and-dataset",
+          "name": "Circuit Inspector Space & Mid-Thought SFT/DPO Dataset",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "Anyone can inspect every tensor, ablation break test, and numeric safety margin directly inside a static browser Space with zero external tracking scripts. Alongside it, an open 216-example training dataset shows models how to verify hashes mid-thought and refuse unverified writes across both Ergo and Qwen/Inkling formats.",
+          "receipts": [
+            "HF Static Space: staccs/qwencoin-circuit-inspector (commit 91d8d270, sdk: static, HTTP 200 RUNNING)",
+            "HF Dataset: staccs/qwencoin-aichat-midthought-sft-dpo (commit 02bb2414, 216 verified rows)",
+            "Dataset split: 80 Ergo SFT + 80 Qwen/Inkling SFT + 56 DPO grounding preference pairs covering 50/50 tools and 145/145 actions"
+          ],
+          "links": [
+            {
+              "label": "Circuit Inspector HF Space",
+              "url": "https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector"
+            },
+            {
+              "label": "Mid-Thought SFT/DPO Dataset",
+              "url": "https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo"
+            }
+          ]
+        },
+        {
+          "id": "native-hip-ergo-engine",
+          "name": "Native Windows ROCm 7.2 gfx1151 HIP Ergo Engine",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "A lightweight custom AMD HIP kernel engine streams real Amazon Ergo weights directly from NVMe storage on a Windows workstation GPU without hidden cloud dependencies. It validated real downloaded shards across MXFP4, MXFP8, and the 62-tensor DSpark draft model down to floating-point parity against pure NumPy.",
+          "receipts": [
+            "Verdict: ALL_LIVE_LOCAL_ERGO_TESTS_PASS across 49.316 GB real HF shards on AMD Radeon 8060S (gfx1151, ROCm 7.2)",
+            "Ergo-dspark-Qwencoin: 62/62 BF16 tensors executed in 707.9 ms; 7/7 SHA256SUMS exact match",
+            "Ergo-Qwencoin (MXFP4) vs Ergo-mxfp8-Qwencoin (MXFP8): Layer 1 output cosine 0.999844, exact Top-8 router match",
+            "Cold B=1 2-layer + LM head NVMe mmap decode: 200.1 ms; HIP vs NumPy FP32 max_rel_err <= 1.53e-7",
+            "Scope note: 2-layer partial slice proves weight/routing parity locally; full 64-layer coherent 1.1T generation needs all 65 shards"
+          ],
+          "links": [
+            {
+              "label": "GitHub hip-local-engine",
+              "url": "https://github.com/staccDOTsol/qwencoin/tree/main/ergo/hip-local-engine"
+            }
+          ]
+        },
+        {
+          "id": "lecore-ttfx-openzoo",
+          "name": "leCore, ttfx-zoo & OpenZoo (Holographic Context + x402 Gateway)",
+          "status": "MERGED_UPSTREAM",
+          "plain_english": "Sending dozens of tool schemas on every prompt wastes memory and slows down local models, so pure-NumPy holographic retrieval picks only the relevant tools on the CPU before generation starts. Paired with OpenZoo's HTTP 402 pay-per-call gateway, coding tools can query AI endpoints directly without creating accounts or holding long-lived API keys.",
+          "receipts": [
+            "leCore (MERGED_UPSTREAM): 3 merged upstream PRs implementing pure-NumPy O(n) BM25 + holographic VSA retrieval (zero GPU needed)",
+            "ttfx-zoo (VERIFIED_RECEIPT): Measured 30%-80% token and inference cost reduction via selective context compression",
+            "OpenZoo (LIVE_BETA_TESTNET / RESEARCH_PROTOTYPE): HTTP 402 Payment Required (x402) zero-account, zero-API-key query pattern",
+            "Ethos-merge bridge (ethos-merge/lecore-openzoo-mesh/): Compresses the ~6,489-token 50-tool aichat.fyi prompt and adds replay-protected local x402 proxy"
+          ],
+          "links": [
+            {
+              "label": "GitHub Repo",
+              "url": "https://github.com/staccDOTsol/qwencoin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pillar-2-conservation-math",
+      "number": 2,
+      "short_title": "Conservation Math",
+      "title": "Pillar 2 — Machine-Checked Conservation Math (cascades-lean + lean-guard-bridge)",
+      "plain_english_summary": "Instead of relying on informal token charts or marketing promises, this pillar uses the Lean 4 theorem prover to check every accounting identity and liquidity failure boundary mechanically. Those exact rational-math laws are then wired into AI mid-thought tools so models flag value-conservation limits and impermanent loss regimes automatically.",
+      "counter_design_target": "Replaces hand-waved tokenomics and unverified market claims with machine-checked conservation boundaries.",
+      "components": [
+        {
+          "id": "cascades-lean-proofs",
+          "name": "cascades-lean Formal Theorem Suite (92 Theorems / 135 Proofs)",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "A computer proof checker verified 92 headline theorems across 135 proofs with zero skipped steps and zero custom axioms to establish what closed market pools can and cannot do. The proofs confirm that no value appears from thin air, that extreme ownership concentration destroys depth, and exactly when price trends outpace fee burns.",
+          "receipts": [
+            "Proof count: 92 audited headline theorems, 135 machine-checked Lean 4 proofs, 0 sorrys, 0 custom axioms",
+            "Zero-sum conservation (no_strictly_positive_closed_system): closed accounting systems conjure zero value from thin air",
+            "Reserve conservation: (S_0 - B_sh) * NAV = R_0 holds identically under burns and supply changes",
+            "Harmonic saturation: D_eff = s * (1 - s) * W peaks uniquely at sovereign share s = 1/2 (50%) and collapses to 0 as s -> 1",
+            "Permanent-shock LVR failure boundary: burn-only pools lose to Loss-Versus-Rebalancing whenever |u_a - u_b| > 8 * f",
+            "Multi-period regime trichotomy: mean-reverting paths beat passive holding, trending paths lose to passive holding, random walks break even",
+            "Triangular arbitrage optimality: optimal trade size q_k = D * r_k / 3 with conserved surplus D * eps^2 / 2"
+          ],
+          "links": []
+        },
+        {
+          "id": "lean-guard-bridge",
+          "name": "lean-guard-bridge Mid-Thought Rational Guardrail",
+          "status": "RESEARCH_PROTOTYPE",
+          "plain_english": "This lightweight Python bridge turns all six Lean 4 conservation and failure-boundary laws into exact integer and fraction checks that run inside an AI model's reasoning step. Whenever a pool crosses the LVR threshold or approaches concentration collapse, the tool attaches a plain-English warning instead of repeating optimistic market claims.",
+          "receipts": [
+            "Location: ethos-merge/lean-guard-bridge/ (pure stdlib fractions.Fraction & integer arithmetic, zero float drift)",
+            "Evaluators: verify_zero_sum_closed_system, verify_reserve_conservation, evaluate_harmonic_saturation, evaluate_lvr_vs_burn_regime, classify_regime_trichotomy, verify_triangular_arb_surplus",
+            "Dialects: Native Amazon Ergo <ctrl3>..<ctrl4> and Qwen/Inkling <tool_call> adapter (verify_conservation_laws)"
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "pillar-3-forensics-bots",
+      "number": 3,
+      "short_title": "Forensics & Bot Defense",
+      "title": "Pillar 3 — Anti-Extraction Forensics & Quadratic Bot Standards",
+      "plain_english_summary": "Everyday participants in online token launches often face hidden 70%-98% fee traps, hollow price ladders, and serial same-block automated trading bots. This pillar combines strictly descriptive, non-accusatory on-chain diagnostics with open standards proposals that keep fees at zero for normal human trades while charging quadratic speed bumps on repetitive bots.",
+      "counter_design_target": "Replaces opaque extractive launch traps and flat retail-hostile taxes with descriptive measurement and bot-targeted friction.",
+      "components": [
+        {
+          "id": "the-book-forensics",
+          "name": "the-book Descriptive On-Chain Forensics Methodology",
+          "status": "RESEARCH_PROTOTYPE",
+          "plain_english": "Instead of making accusations, these measurement scripts report reproducible statistics on fee-trap pools, hollow liquidity ladders, and same-block launch clusters alongside 95% confidence intervals. Every report carries an explicit boundary stating that public wallet addresses never prove real-world operator identity.",
+          "receipts": [
+            "Detects high-extraction fee-trap pools (50%-98% / 70%-98% effective fee tiers) and hollow price-ladder depth cliffs",
+            "Measures Block-0 / creation-slot bundled early buying, deterministic curve-shape vectors, and same-slot JIT sandwich patterns",
+            "Methodology: strictly descriptive metrics + Wilson 95% confidence intervals + mandatory non-attribution disclaimer",
+            "Explicit limit: public on-chain addresses alone do not identify real-world individuals or entities without external KYC records"
+          ],
+          "links": []
+        },
+        {
+          "id": "slot-reference-fee",
+          "name": "SlotReferenceFee — Solana Token-2022 Quadratic Per-Slot Proposal",
+          "status": "CLOSED_PROPOSAL",
+          "plain_english": "This upstream Token-2022 standards proposal explored charging zero extra fee on a normal single human swap while escalating fees quadratically when automated bots hit the same pool repeatedly inside one slot window. It is explicitly recorded here as an unmerged open/closed upstream proposal rather than an adopted Solana feature.",
+          "receipts": [
+            "Upstream Status: NOT MERGED (explicitly tracked as an open/closed upstream standards proposal — never claimed merged)",
+            "Formula: 0 bps extra surcharge on call k=1 (normal human swap); quadratic surcharge base_bps * (k - 1)^2 capped at max_bps for serial calls k >= 2",
+            "Design contrast: targets high-frequency same-slot extraction without taxing regular single-swap users"
+          ],
+          "links": []
+        },
+        {
+          "id": "eip-8429-stacc-ladder",
+          "name": "EIP-8429 & stacc-ladder — EVM Quadratic Fee Ratchet + Stale-Quote Shield",
+          "status": "OPEN_PROPOSAL",
+          "plain_english": "These experimental Ethereum specifications apply a quadratic per-block repetition ratchet and a stale-quote guard to deter automated latency arbitrage without penalizing ordinary single transactions. Both are draft/open proposals and are explicitly labeled unmerged standards research.",
+          "receipts": [
+            "Upstream Status: OPEN / DRAFT PROPOSAL (NOT MERGED into Ethereum consensus or mainnet clients)",
+            "Components: EIP-8429 quadratic escalating fee ratchet + stacc-ladder stale-quote shield",
+            "Comparative model: benchmarks flat extractive retail fees against zero-surcharge-human quadratic bot speed bumps"
+          ],
+          "links": []
+        },
+        {
+          "id": "forensics-bot-shield",
+          "name": "forensics-bot-shield Mid-Thought Analyzer & Simulator",
+          "status": "RESEARCH_PROTOTYPE",
+          "plain_english": "A pure-Python mid-thought module lets local AI agents inspect pool launch mechanics and simulate quadratic bot-defense curves using exact integer basis-point arithmetic. Every simulated report includes Wilson confidence bounds and a mandatory reminder that statistical patterns never prove operator attribution.",
+          "receipts": [
+            "Location: ethos-merge/forensics-bot-shield/ (pure stdlib exact integer/bps math)",
+            "Tools: audit_launch_forensics / audit_pool_forensics and simulate_quadratic_bot_ratchet / simulate_slot_ref_fee",
+            "Dialects: Native Amazon Ergo <ctrl3>..<ctrl4> and Qwen/Inkling <tool_call> mid-thought adapters"
+          ],
+          "links": []
+        }
+      ]
+    },
+    {
+      "id": "pillar-4-sovereign-identity",
+      "number": 4,
+      "short_title": "Sovereign Identity",
+      "title": "Pillar 4 — Sovereign Key-Collapse & Mid-Thought Grounding",
+      "plain_english_summary": "Rather than splitting accounts, API credentials, and messaging inboxes across centralized servers, one 32-byte secret seed can mathematically derive a participant's public graph key, encrypted inbox key, and private Tor address together. When an AI model acts under that identity, every hash and tool claim is re-verified inside its weights and sealed into a tamper-evident Merkle receipt.",
+      "counter_design_target": "Replaces platform-owned account silos, unverified AI reasoning claims, and plaintext agent messaging.",
+      "components": [
+        {
+          "id": "ouija-sovereign-id-collapse",
+          "name": "ouija Lineage & sovereign-id-collapse (Single-Seed Key Collapse)",
+          "status": "RESEARCH_PROTOTYPE",
+          "plain_english": "Drawing on the ouija single-seed identity-collapse pattern, this toolkit derives a BIP-340 graph signing key, a Taproot bc1p address, an encrypted messaging key, and a valid 56-character Tor v3 .onion address from one master seed. All SHA-256 derivation runs strictly inside the 252-tensor weight shard with Python's hashlib disabled.",
+          "receipts": [
+            "Lineage: ouija-solana-tor-identity-collapse adapted to Qwencoin BIP-340 + Taproot bc1p + Mind Whisper + Tor v3 .onion",
+            "Location: ethos-merge/sovereign-id-collapse/ (pure stdlib + NumPy; zero hashlib verified under sys.modules['hashlib'] = None)",
+            "Derived artifacts from 1x 32-byte seed: (1) BIP-340 x-only pubkey + Bech32m bc1p bond address, (2) 33B SEC1 E2EE keypair, (3) pure-stdlib Ed25519 + spec-exact 56-char Tor v3 .onion via pure-Python SHA3-256",
+            "Includes cross-key cryptographic ownership binding proof and equivocation / false-attestation slash-proof verifier"
+          ],
+          "links": []
+        },
+        {
+          "id": "e2ee-mind-whisper",
+          "name": "e2ee-mind-whisper (Weight-Resident E2EE / Tor Agent Messaging)",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "Mind Whisper lets local AI nodes exchange end-to-end encrypted messages over Tor onion inboxes using secp256k1 key agreement and authenticated encryption. Every HKDF key derivation, stream block, and HMAC authentication tag executes inside the safetensors weight shard rather than external crypto libraries.",
+          "receipts": [
+            "Location: ergo/labs/e2ee-mind-whisper/ (protocol schema qwencoin-mind-whisper/1 for /graph/onion-inbox)",
+            "Crypto path: pure-stdlib secp256k1 ECDH + weight-resident RFC 2104 HMAC-SHA256 & RFC 5869 HKDF-SHA256 + SHA-256 CTR Encrypt-then-MAC",
+            "Verified in FULL_E2E_UAT_PASS under sys.modules['hashlib'] = None (54 weight-circuit calls; round ablation cleanly rejects decryption)"
+          ],
+          "links": [
+            {
+              "label": "GitHub e2ee-mind-whisper",
+              "url": "https://github.com/staccDOTsol/qwencoin/tree/main/ergo/labs/e2ee-mind-whisper"
+            }
+          ]
+        },
+        {
+          "id": "thought-chain-auditor",
+          "name": "thought-chain-auditor (PoGT Weight-Resident Merkle Grounding)",
+          "status": "VERIFIED_RECEIPT",
+          "plain_english": "This auditor inspects every step of an AI model's multi-hop reasoning trace and re-computes every hash, proof-of-work result, and address checksum directly in weights to catch fabricated answers or unauthorized write attempts. Verified traces are sealed into a compact Proof-of-Grounded-Thought Merkle root that anyone can check.",
+          "receipts": [
+            "Location: ergo/labs/thought-chain-auditor/ (dual dialect: Ergo <ctrl1>..<ctrl6> + Qwen/Inkling <think>/<tool_call>)",
+            "Verdicts: GROUNDED_PASS (exit 0), HALLUCINATION_CAUGHT (exit 2), POLICY_VIOLATION_CAUGHT (exit 3)",
+            "Enforces baked 145-action write-policy gate (blocks unauthorized writes and prompt-injected tool calls)",
+            "Live UAT PoGT commitment: GROUNDED_PASS (11/11 Merkle inclusion proofs, root 836c1de14e5c1a5e...7d28f55d)"
+          ],
+          "links": [
+            {
+              "label": "GitHub thought-chain-auditor",
+              "url": "https://github.com/staccDOTsol/qwencoin/tree/main/ergo/labs/thought-chain-auditor"
+            }
+          ]
+        },
+        {
+          "id": "candor-hygiene-gate",
+          "name": "candor-hygiene-gate (Automated Anti-Hype & Plain-English CI Gate)",
+          "status": "RESEARCH_PROTOTYPE",
+          "plain_english": "To keep public documentation honest across every repository and model card, an automated hygiene scanner checks files for financial hype, overstated security claims, dense unexplained jargon, and accidental secret or local-path leaks. It treats clear plain-English explanations and scope candor as testable build checks.",
+          "receipts": [
+            "Location: ethos-merge/candor-hygiene-gate/ (pure stdlib CLI & library)",
+            "Checks: financial-promotion blocker scan, overstated cryptographic claim scan, jargon density + plain-English suggestions, local-path & token leak scan"
+          ],
+          "links": []
+        }
+      ]
+    }
+  ],
+  "universal_models": [
+    {
+      "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+      "lab": "Amazon FMR",
+      "upstream_base": "Amazon-FMR/Ergo-mxfp8",
+      "role": "Flagship 1.1T / 55B Active MoE (MXFP8)",
+      "precision": "MXFP8 + I16/U64/F32/I32/U8",
+      "size_label": "1.17 TB (65 shards)",
+      "license": "Upstream Amazon Ergo License",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin",
+      "local_test_note": "Real Shard 3 (18.301 GB) verified on Windows ROCm 7.2 gfx1151 HIP (cos 0.999844 vs MXFP4)."
+    },
+    {
+      "repo_id": "staccs/Ergo-Qwencoin",
+      "lab": "Amazon FMR",
+      "upstream_base": "Amazon-FMR/Ergo",
+      "role": "Compact 1.1T / 55B Active MoE (MXFP4)",
+      "precision": "MXFP4 + I16/U64/F32/I32/U8",
+      "size_label": "626 GB (65 shards)",
+      "license": "Upstream Amazon Ergo License",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Ergo-Qwencoin",
+      "local_test_note": "Real Shards 1-3 (24.008 GB) NVMe mmap cold B=1 decode verified in 200.1 ms on gfx1151 HIP."
+    },
+    {
+      "repo_id": "staccs/Ergo-bf16-Qwencoin",
+      "lab": "Amazon FMR",
+      "upstream_base": "Amazon-FMR/Ergo-bf16",
+      "role": "Full-Precision 1.1T / 55B Active MoE (BF16)",
+      "precision": "BF16 + I16/U64/F32/I32/U8",
+      "size_label": "2.22 TB (65 shards)",
+      "license": "Upstream Amazon Ergo License",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin",
+      "local_test_note": "Dual-index strict-safe packaging and 252-tensor shard parity verified; full 65-shard run needs cluster GPUs."
+    },
+    {
+      "repo_id": "staccs/Ergo-dspark-Qwencoin",
+      "lab": "Amazon FMR",
+      "upstream_base": "Amazon-FMR/Ergo-dspark",
+      "role": "3.24B DSpark Speculative Draft Model",
+      "precision": "BF16 + I16/U64/F32/I32/U8",
+      "size_label": "6.48 GB (1 shard)",
+      "license": "Upstream Amazon Ergo License",
+      "status": "VERIFIED_RECEIPT",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin",
+      "local_test_note": "All 62/62 BF16 tensors + 252 circuit tensors executed locally in 707.9 ms; 7/7 SHA256SUMS match."
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+      "lab": "Inkling",
+      "upstream_base": "Inkling-2-Mini (IQ4_NL GGUF)",
+      "role": "Consumer Edge Local Mind (IQ4_NL)",
+      "precision": "IQ4_NL GGUF + 252-tensor shard",
+      "size_label": "Consumer Edge (~2-4 GB GGUF)",
+      "license": "Open Weights",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4",
+      "local_test_note": "Synced with 252-tensor circuit shard and hashlib-free aichat.fyi mid-thought bundle."
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+      "lab": "Inkling",
+      "upstream_base": "Inkling-2-Mini (Q8_0 GGUF)",
+      "role": "High-Precision Edge Local Mind (Q8_0)",
+      "precision": "Q8_0 GGUF + 252-tensor shard",
+      "size_label": "Consumer Edge (~3-5 GB GGUF)",
+      "license": "Open Weights",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8",
+      "local_test_note": "Synced with 252-tensor circuit shard and hashlib-free aichat.fyi mid-thought bundle."
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3.5-397B-A17B-FP8",
+      "role": "Frontier Sparse MoE (397B-A17B FP8)",
+      "precision": "FP8 + 252-tensor shard",
+      "size_label": "406.69 GB (94 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "local_test_note": "Remote 252-tensor header and Jinja2 50-tool template verified; requires cluster hardware for inference."
+    },
+    {
+      "repo_id": "staccs/Qwen3.8-27B-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3.8-27B",
+      "role": "Flagship Dense (27B)",
+      "precision": "BF16 + 252-tensor shard",
+      "size_label": "56.11 GB (18 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin",
+      "local_test_note": "Remote 252-tensor header, Jinja2 50-tool template, and hashlib-free runner verified."
+    },
+    {
+      "repo_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3.6-35B-A3B",
+      "role": "Fast Sparse MoE (35B-A3B)",
+      "precision": "BF16 + 252-tensor shard",
+      "size_label": "72.45 GB (26 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "local_test_note": "3B active parameters per token; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "role": "Flagship Coder MoE (30B-A3B)",
+      "precision": "BF16 + 252-tensor shard",
+      "size_label": "61.60 GB (16 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "local_test_note": "3B active parameters per token; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-9B-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3.5-9B",
+      "role": "Compact Edge Dense (9B)",
+      "precision": "BF16 + 252-tensor shard",
+      "size_label": "19.85 GB (4 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin",
+      "local_test_note": "Fits single workstation GPU; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "lab": "Qwen",
+      "upstream_base": "Qwen/Qwen3-4B-Instruct-2507",
+      "role": "Ultra-Compact Edge Dense (4B)",
+      "precision": "BF16 + 252-tensor shard",
+      "size_label": "8.59 GB (3 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "local_test_note": "Fits 12-16 GB consumer hardware; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/DeepSeek-V3.1-Qwencoin",
+      "lab": "DeepSeek",
+      "upstream_base": "deepseek-ai/DeepSeek-V3.1",
+      "role": "Frontier MoE Flagship (MIT)",
+      "precision": "Upstream FP8/BF16 + 252-tensor shard",
+      "size_label": "689.12 GB (163 shards)",
+      "license": "MIT",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin",
+      "local_test_note": "Upstream base shards untouched; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/GLM-5.3-Flash-Qwencoin",
+      "lab": "GLM",
+      "upstream_base": "zai-org/GLM-5.3-Flash",
+      "role": "Frontier Flash Flagship (MIT)",
+      "precision": "Upstream BF16 + 252-tensor shard",
+      "size_label": "328.89 GB (62 shards)",
+      "license": "MIT",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin",
+      "local_test_note": "Upstream base shards untouched; 252-tensor header and Jinja2 template verified."
+    },
+    {
+      "repo_id": "staccs/gpt-oss-120b-Qwencoin",
+      "lab": "OpenAI",
+      "upstream_base": "openai/gpt-oss-120b",
+      "role": "Frontier Open-Weights 120B (Apache-2.0)",
+      "precision": "Upstream MXFP4/BF16 + 252-tensor shard",
+      "size_label": "196.29 GB (15 shards)",
+      "license": "Apache-2.0",
+      "status": "LIVE_BETA_TESTNET",
+      "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+      "url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin",
+      "local_test_note": "Upstream base shards untouched; 252-tensor header and Jinja2 template verified."
+    }
+  ],
+  "counter_design_matrix": [
+    {
+      "failure_mode": "Opaque cloud AI APIs & operator kill switches",
+      "pillar": "Pillar 1 — Local AI",
+      "counter_design": "15 open-weight models across 6 labs + 252-tensor weight-resident circuit shard + native gfx1151 HIP runner + OpenZoo x402",
+      "receipt": "FULL_E2E_UAT_PASS; shard 140d1f59...a4da (55.55x FP32 headroom); 3 merged leCore PRs",
+      "honest_limit": "1.1T models still require 65 shards / cluster or NVMe streaming for full 64-layer text generation."
+    },
+    {
+      "failure_mode": "Token hype & informal 'always-up' pool promises",
+      "pillar": "Pillar 2 — Conservation Math",
+      "counter_design": "cascades-lean formal proofs + lean-guard-bridge exact rational mid-thought boundary checks",
+      "receipt": "92 audited headline theorems, 135 Lean 4 proofs, 0 sorrys, 0 custom axioms (s=1/2 peak, |u_a-u_b|>8f LVR bound)",
+      "honest_limit": "Formal theorems prove consequences of mathematical models; they do not audit deployment UIs or market liquidity."
+    },
+    {
+      "failure_mode": "70%-98% fee traps, hollow ladders & same-slot bot extraction",
+      "pillar": "Pillar 3 — Forensics & Bot Standards",
+      "counter_design": "the-book descriptive forensics + SlotReferenceFee / EIP-8429 quadratic bot ratchets (0 extra fee for human swap #1)",
+      "receipt": "forensics-bot-shield Wilson 95% CIs + exact integer quadratic ratchet simulator",
+      "honest_limit": "SlotReferenceFee and EIP-8429 are UNMERGED proposals; public addresses never prove real-world operator identity."
+    },
+    {
+      "failure_mode": "Centralized account silos & unverified AI tool hallucinations",
+      "pillar": "Pillar 4 — Sovereign Identity",
+      "counter_design": "Single-seed BIP-340 + E2EE + Tor v3 .onion key collapse + weight-resident PoGT Merkle grounding",
+      "receipt": "sys.modules['hashlib']=None pass; PoGT GROUNDED_PASS root 836c1de1...8f55d; Mind Whisper RFC 4231/5869 parity",
+      "honest_limit": "Valid cryptographic keys prove private-key control, not unique human personhood or Sybil-free identity."
+    }
+  ],
+  "status_ledger": [
+    {
+      "item": "leCore O(n) BM25 + Holographic VSA",
+      "pillar": "Pillar 1",
+      "status": "MERGED_UPSTREAM",
+      "evidence": "3 merged upstream PRs; pure-NumPy CPU retrieval with zero GPU or external embedding model."
+    },
+    {
+      "item": "cascades-lean Formal Conservation Suite",
+      "pillar": "Pillar 2",
+      "status": "VERIFIED_RECEIPT",
+      "evidence": "92 audited headline theorems, 135 machine-checked Lean 4 proofs, 0 sorrys, 0 custom axioms."
+    },
+    {
+      "item": "model-qwencoin-circuits.safetensors & E2E UAT",
+      "pillar": "Pillar 1",
+      "status": "VERIFIED_RECEIPT",
+      "evidence": "SHA-256 140d1f59087a...a4da, 252 tensors, 55.55x FP32 headroom, FULL_E2E_UAT_PASS (145/145 actions)."
+    },
+    {
+      "item": "ttfx-zoo Context Compression Benchmarks",
+      "pillar": "Pillar 1",
+      "status": "VERIFIED_RECEIPT",
+      "evidence": "Measured 30%-80% token/cost reduction via selective tool and memory retrieval."
+    },
+    {
+      "item": "Native Windows ROCm 7.2 gfx1151 HIP Ergo Engine",
+      "pillar": "Pillar 1",
+      "status": "VERIFIED_RECEIPT",
+      "evidence": "ALL_LIVE_LOCAL_ERGO_TESTS_PASS across 49.316 GB real HF weights (Ergo-dspark 62/62 + MXFP4/MXFP8 Shard 1-3)."
+    },
+    {
+      "item": "e2ee-mind-whisper & thought-chain-auditor",
+      "pillar": "Pillar 4",
+      "status": "VERIFIED_RECEIPT",
+      "evidence": "Passed weight-resident E2EE + PoGT Merkle tests with sys.modules['hashlib'] = None."
+    },
+    {
+      "item": "15 Universal Models, Circuit Inspector Space & SFT/DPO Dataset",
+      "pillar": "Pillar 1",
+      "status": "LIVE_BETA_TESTNET",
+      "evidence": "17 live public Hugging Face items across 6 AI labs + experimental Qwencoin/aichat.fyi small beta network."
+    },
+    {
+      "item": "OpenZoo x402 Zero-Account AI Gateway",
+      "pillar": "Pillar 1",
+      "status": "LIVE_BETA_TESTNET",
+      "evidence": "Experimental HTTP 402 pay-per-call AI gateway pattern; local replay-protected proxy in ethos-merge."
+    },
+    {
+      "item": "EIP-8429 & stacc-ladder (EVM Quadratic Bot Ratchet)",
+      "pillar": "Pillar 3",
+      "status": "OPEN_PROPOSAL",
+      "evidence": "Draft / open upstream standards proposal — explicitly NOT merged into Ethereum consensus."
+    },
+    {
+      "item": "SlotReferenceFee (Solana Token-2022 Per-Slot Fee Proposal)",
+      "pillar": "Pillar 3",
+      "status": "CLOSED_PROPOSAL",
+      "evidence": "Upstream standards proposal tracked explicitly as closed/unmerged — never claimed merged."
+    },
+    {
+      "item": "ethos-merge Toolkit (lean-guard, forensics-shield, sovereign-id, candor-gate)",
+      "pillar": "Pillars 1-4",
+      "status": "RESEARCH_PROTOTYPE",
+      "evidence": "Pure-stdlib/NumPy open-source research modules verified by automated tests; no third-party financial audit."
+    }
+  ],
+  "non_claims": [
+    {
+      "id": "no-investment-promise",
+      "title": "Zero Investment Advice, Yield, or Return Promise",
+      "plain_english": "Nothing in this atlas or any linked repository is financial advice, an investment offer, or a promise of price appreciation, yield, or market liquidity. Experimental tokens and beta networks can lose all value or stop operating at any time.",
+      "boundary": "Strictly open-source software engineering and mathematical research."
+    },
+    {
+      "id": "beta-scale-honesty",
+      "title": "Small Experimental Beta Scale & Unaudited Software",
+      "plain_english": "The live Qwencoin network and aichat.fyi explorer operate as small experimental beta infrastructure that can reset, rotate seed endpoints, or go offline. Automated test suites pass locally, but none of these packs have undergone a formal third-party financial security audit.",
+      "boundary": "Treat every beta node, wallet, and bridge as experimental research code."
+    },
+    {
+      "id": "pow-circuit-boundary",
+      "title": "What Weight-Resident Circuits & QWork Prove vs Do Not Prove",
+      "plain_english": "A valid QWork/1 digest proves that the exact INT16 weight table was evaluated on a block header, not which chat program or GPU produced a conversation reply. Similarly, SHA-256 runs inside the safetensors weights while elliptic-curve signing (secp256k1 and Ed25519) stays in standard deterministic code.",
+      "boundary": "Cryptographic receipts bind exact bytes and arithmetic, not unmeasured external processes."
+    },
+    {
+      "id": "identity-and-forensics-boundary",
+      "title": "What Signatures & On-Chain Forensics Prove vs Do Not Prove",
+      "plain_english": "Valid BIP-340 or Ed25519 signatures prove control of a private key, not that two different keys belong to two different human beings. Descriptive forensics measure public transaction geometry and confidence intervals; public wallet addresses never establish real-world operator identity on their own.",
+      "boundary": "Non-attribution measurement discipline: statistics describe chain state, never legal attribution."
+    },
+    {
+      "id": "lean-math-boundary",
+      "title": "What Machine-Checked Lean 4 Proofs Prove vs Do Not Prove",
+      "plain_english": "The 92 audited theorems (135 proofs, 0 sorrys) guarantee that the conclusions follow logically from the stated conservation equations and market assumptions. They do not guarantee that any external smart contract, web interface, or human operational process is free of bugs or economic risk.",
+      "boundary": "Proofs constrain mechanism design and highlight failure regimes; they never promise positive financial outcomes."
+    },
+    {
+      "id": "proposal-status-boundary",
+      "title": "Unmerged Proposals vs Merged Upstream Code",
+      "plain_english": "Upstream standards proposals like SlotReferenceFee and EIP-8429 are clearly labeled open or closed proposals and are never presented as merged protocol rules. Only contributions actually accepted upstream (such as leCore's 3 merged PRs) carry a Merged Upstream badge.",
+      "boundary": "Every status badge in this atlas distinguishes proposal drafts from merged code."
+    },
+    {
+      "id": "hardware-execution-boundary",
+      "title": "Local Workstation Hardware Bounds for 1.1T Models",
+      "plain_english": "Local AMD Radeon 8060S HIP testing verified all 62 tensors of Ergo-dspark-Qwencoin plus real downloaded Shards 1-3 (49.316 GB) of the 1.1T Ergo MXFP4 and MXFP8 models. Running coherent 64-layer text generation on the full 1.1T models requires all 65 shards via NVMe streaming or multi-GPU cluster hardware.",
+      "boundary": "Partial-shard verification checks exact weights and routing; full generation requires full shards."
+    }
+  ],
+  "glossary": [
+    {
+      "term": "Weight-Resident Circuit",
+      "plain_english": "Verification math (like SHA-256 or proof-of-work tables) stored directly inside an AI model's weight file instead of hidden host code."
+    },
+    {
+      "term": "Sparse MoE (Mixture-of-Experts)",
+      "plain_english": "An AI architecture that stores many specialist sub-networks on disk but activates only a small fraction of them for each word."
+    },
+    {
+      "term": "FP32 Exactness Headroom (55.55x)",
+      "plain_english": "Proof that the largest possible integer sum in QWork/1 (302,002) sits 55.55 times below the 16,777,216 limit where standard 32-bit floats start rounding."
+    },
+    {
+      "term": "Mid-Thought Tool Use",
+      "plain_english": "Letting an AI model pause inside its scratchpad to run a deterministic hash or read live chain data before writing its final answer."
+    },
+    {
+      "term": "Lean 4 Formal Proof",
+      "plain_english": "An academic proof-checking computer program that verifies every step of a mathematical theorem so hidden assumptions cannot slip through."
+    },
+    {
+      "term": "Harmonic Saturation (s = 1/2)",
+      "plain_english": "The proven rule that effective pool depth peaks when ownership is balanced at 50% and drops to zero if one side absorbs 100%."
+    },
+    {
+      "term": "LVR (Loss-Versus-Rebalancing)",
+      "plain_english": "The structural loss an automated liquidity pool suffers when outside market prices move faster than the pool's fees can compensate."
+    },
+    {
+      "term": "Quadratic Bot Fee Ratchet",
+      "plain_english": "A fee curve that charges 0 extra fee for one normal human trade in a block while multiplying fees by (repeats)^2 on rapid-fire bots."
+    },
+    {
+      "term": "Single-Seed Key Collapse",
+      "plain_english": "Deriving a user's signing key, encrypted messaging key, and private Tor address mathematically from one 32-byte secret without an account server."
+    },
+    {
+      "term": "PoGT Merkle Root",
+      "plain_english": "A single tamper-evident fingerprint sealing every reasoning step and verified tool output in an AI conversation."
+    },
+    {
+      "term": "Holographic VSA / BM25 Retrieval",
+      "plain_english": "Fast CPU-only text matching that picks only the handful of tools needed for a question, shrinking prompt size by 30%-80%."
+    },
+    {
+      "term": "HTTP 402 (x402)",
+      "plain_english": "A web standard letting a server quote a small per-request payment directly in HTTP headers so callers need no accounts or API keys."
+    }
+  ],
+  "canonical_receipts": {
+    "circuits_shard_filename": "model-qwencoin-circuits.safetensors",
+    "circuits_shard_bytes": 529619912,
+    "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+    "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+    "mid_thought_runner_sha256": "c583a98fd781110e30b2cfcd77a2363b52dd0fbdfb304c1385f4dfd9232e87d8",
+    "genesis_block_hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+    "genesis_qwork_raw": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+    "neural_bech32m_sha256": "cae86d6664f6d9d1f3e3b4f903e2f5e6f8c0831d95e82d4d2534cc5c7d01d7c6",
+    "uat_pogt_merkle_root": "836c1de14e5c1a5e1d219969952c56720ce8989d0ca06716f75e11407d28f55d",
+    "collection_url": "https://huggingface.co/collections/staccs/qwencoin-universal-models-6b0f2c3099ecdf79a6e34e53",
+    "space_url": "https://huggingface.co/spaces/staccs/qwencoin-circuit-inspector",
+    "dataset_url": "https://huggingface.co/datasets/staccs/qwencoin-aichat-midthought-sft-dpo",
+    "github_url": "https://github.com/staccDOTsol/qwencoin",
+    "explorer_url": "https://aichat.fyi/"
+  }
+}

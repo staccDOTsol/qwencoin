@@ -1,0 +1,96 @@
+{
+  "$schema_note": "Ready-to-paste MCP client configuration snippets for qwencoin_mcp_server.py. Replace /path/to/... with your local clone and safetensors paths. Runs in safe offline/read-only mode by default; add '--enable-rpc' only when connecting to a live Qwencoin node.",
+  "antigravity": {
+    "config_file": "~/.gemini/antigravity/mcp_config.json",
+    "snippet": {
+      "mcpServers": {
+        "qwencoin": {
+          "command": "python3",
+          "args": [
+            "/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py",
+            "--shard",
+            "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          ],
+          "env": {
+            "QWENCOIN_SHARD_PATH": "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          }
+        }
+      }
+    }
+  },
+  "claude_desktop": {
+    "config_file": "claude_desktop_config.json",
+    "snippet": {
+      "mcpServers": {
+        "qwencoin": {
+          "command": "python3",
+          "args": [
+            "/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py",
+            "--shard",
+            "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          ],
+          "env": {
+            "QWENCOIN_SHARD_PATH": "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          }
+        }
+      }
+    }
+  },
+  "cursor": {
+    "config_file": ".cursor/mcp.json",
+    "snippet": {
+      "mcpServers": {
+        "qwencoin": {
+          "command": "python3",
+          "args": [
+            "/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py",
+            "--shard",
+            "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          ],
+          "env": {
+            "QWENCOIN_SHARD_PATH": "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          }
+        }
+      }
+    }
+  },
+  "codex_cli": {
+    "config_file": "~/.codex/config.toml",
+    "snippet": {
+      "mcp_servers": {
+        "qwencoin": {
+          "command": "python3",
+          "args": [
+            "/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py",
+            "--shard",
+            "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          ],
+          "env": {
+            "QWENCOIN_SHARD_PATH": "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors"
+          }
+        }
+      }
+    },
+    "toml_snippet": "[mcp_servers.qwencoin]\ncommand = \"python3\"\nargs = [\n  \"/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py\",\n  \"--shard\",\n  \"/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors\"\n]\n\n[mcp_servers.qwencoin.env]\nQWENCOIN_SHARD_PATH = \"/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors\"\n"
+  },
+  "live_rpc_optional_example": {
+    "warning": "Read-only RPC passthrough requires --enable-rpc. State-changing/spending tools additionally require --allow-spend and optional --max-spend-sats. Never commit real credentials.",
+    "mcpServers": {
+      "qwencoin-live-readonly": {
+        "command": "python3",
+        "args": [
+          "/path/to/qwencoin/longtail/mcp-qwencoin-server/qwencoin_mcp_server.py",
+          "--shard",
+          "/path/to/qwencoin/artifacts/model-qwencoin-circuits.safetensors",
+          "--enable-rpc",
+          "--node-index",
+          "1"
+        ],
+        "env": {
+          "QWENCOIN_SRC": "/path/to/qwencoin/src/qwencoin",
+          "QWENCOIN_RPC_URL": "http://127.0.0.1:21562"
+        }
+      }
+    }
+  }
+}

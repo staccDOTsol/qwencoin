@@ -1,0 +1,687 @@
+{
+  "schema_version": 1,
+  "circuits_shard": {
+    "filename": "model-qwencoin-circuits.safetensors",
+    "bytes": 529619912,
+    "mib": 505.08,
+    "tensor_count": 252,
+    "sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da"
+  },
+  "host_profile": {
+    "name": "AMD Ryzen AI Max+ 395 / Radeon 8060S (gfx1151, Strix Halo)",
+    "cpu_cores": 16,
+    "cpu_threads": 32,
+    "total_ram_gib": 123.65,
+    "free_ram_gib": 104.64,
+    "win_rocm_vram_gib": 78.19,
+    "win_rocm_free_gib": 78.04,
+    "win_vulkan_vram_gib": 102.92,
+    "win_vulkan_free_gib": 97.77,
+    "wsl2_rocm_vram_gib": 102.75,
+    "wsl2_host_ram_gib": 98.23,
+    "unified_mem_bw_gbps": 210.0,
+    "nvme_drive": "addlink M.2 PCIe Gen4x4 NVMe SSD (2 TB / 1,906.65 GiB)",
+    "nvme_total_gib": 1906.65,
+    "nvme_free_gib": 541.91,
+    "nvme_seq_low_gbps": 5.0,
+    "nvme_seq_high_gbps": 6.5
+  },
+  "variants": {
+    "dspark": {
+      "variant": "dspark",
+      "target_repo": "staccs/Ergo-dspark-Qwencoin",
+      "upstream_repo": "Amazon-FMR/Ergo-dspark",
+      "architecture": "DSparkDraftModel",
+      "model_type": "qwen3",
+      "quant_method": "BF16",
+      "base_shards": 1,
+      "total_tensors_base": 62,
+      "computed_payload_bytes": 6476221442,
+      "base_disk_bytes": 6476228114,
+      "circuits_shard_bytes": 529619912,
+      "qwencoin_total_disk_bytes": 7005848026,
+      "total_params": 3238110721,
+      "has_embed_tokens": false,
+      "has_lm_head": false,
+      "standalone_causal_lm_compatible": false,
+      "llama_cpp_direct_bootable": false,
+      "target_layer_ids": [
+        1,
+        16,
+        31,
+        46,
+        61
+      ],
+      "draft_block_size": 8,
+      "breakdown_bytes": {
+        "fc_target_projector_and_norm": 671105024,
+        "decoder_5_layers_and_final_norm": 5536664064,
+        "markov_head_w1_w2": 268435456,
+        "confidence_head": 16898
+      },
+      "kv_cache_32k_bf16_gib": 0.625,
+      "local_host_eval": {
+        "disk_required_gib": 6.52,
+        "disk_fits_today": true,
+        "disk_shortfall_gib": 0.0,
+        "vram_required_gib": 7.15,
+        "fits_win_rocm": true,
+        "fits_wsl2_rocm": true,
+        "fits_vulkan": true,
+        "note": "Fits ~15x over in VRAM, but lacks tok_embeddings/lm_head and requires target hidden states from Ergo layers [1,16,31,46,61] (DSparkDraftModel, not standalone CausalLM). Qwencoin circuits (529.62 MB, 252 tensors) boot & mine standalone immediately (~18.8k H/s on ROCm 7.2)."
+      },
+      "cluster_eval": []
+    },
+    "mxfp4": {
+      "variant": "mxfp4",
+      "target_repo": "staccs/Ergo-Qwencoin",
+      "upstream_repo": "Amazon-FMR/Ergo",
+      "architecture": "ErgoForCausalLM",
+      "model_type": "ergo",
+      "quant_method": "MXFP4",
+      "base_shards": 65,
+      "total_tensors_base": 1275,
+      "index_metadata_total_bytes": 625993710592,
+      "computed_payload_bytes": 625993710592,
+      "reconciliation_diff_bytes": 0,
+      "base_disk_bytes": 626061868552,
+      "circuits_shard_bytes": 529619912,
+      "qwencoin_total_disk_bytes": 626591488464,
+      "total_params": 1105550933760,
+      "active_params_per_token": 54766567168,
+      "layers": {
+        "total": 64,
+        "dense": 1,
+        "moe": 63,
+        "global_attention": 16,
+        "swa_attention": 48,
+        "swa_window": 512,
+        "experts_per_layer": 256,
+        "active_experts_per_tok": 8,
+        "total_routed_experts": 16128
+      },
+      "footprint_bytes": {
+        "shard1_embeddings_and_lm_head": 12884934656,
+        "tok_embeddings_f32": 8589934592,
+        "output_lm_head_bf16": 4294967296,
+        "layer0_dense": 1375929344,
+        "moe_always_active_per_layer": 583239680,
+        "moe_always_active_all_63_layers": 36744099840,
+        "pinned_all_base": 51004963840,
+        "pinned_gpu_with_cpu_mmap_embeddings": 42415029248,
+        "routed_expert_single_weights": 33554432,
+        "routed_expert_single_scales": 2097152,
+        "routed_expert_single_total": 35651584,
+        "routed_experts_per_layer_total": 9126805504,
+        "routed_experts_all_63_weights": 541165879296,
+        "routed_experts_all_63_scales": 33822867456,
+        "routed_experts_all_63_total": 574988746752
+      },
+      "active_per_token_bytes": {
+        "pinned_vram_read": 41903094784,
+        "routed_nvme_read_weights": 16911433728,
+        "routed_nvme_read_scales": 1056964608,
+        "routed_nvme_read_total": 17968398336,
+        "total_memory_read": 59871493120
+      },
+      "kv_cache_gib": {
+        "4096": {
+          "bf16_gib": 0.3438,
+          "fp8_gib": 0.1719
+        },
+        "32768": {
+          "bf16_gib": 2.0938,
+          "fp8_gib": 1.0469
+        },
+        "131072": {
+          "bf16_gib": 8.0938,
+          "fp8_gib": 4.0469
+        },
+        "1048576": {
+          "bf16_gib": 64.0938,
+          "fp8_gib": 32.0469
+        }
+      },
+      "local_host_eval": {
+        "disk_required_gib": 583.56,
+        "disk_fits_today": false,
+        "disk_fits_on_2tb_drive_if_freed": true,
+        "disk_need_to_free_gib_with_50g_headroom": 91.65,
+        "pinned_all_plus_kv32k_circuits_gib": 50.09,
+        "pinned_gpu_cpu_emb_plus_kv32k_circuits_gib": 42.09,
+        "pinned_fits_win_rocm_78g": true,
+        "pinned_fits_wsl2_rocm_102g": true,
+        "lru_cache_win_rocm_gib": 31.95,
+        "lru_cache_win_rocm_experts": 962,
+        "lru_cache_win_rocm_pct": 5.96,
+        "lru_cache_wsl2_rocm_gib": 54.66,
+        "lru_cache_wsl2_rocm_experts": 1646,
+        "lru_cache_wsl2_rocm_pct": 10.21,
+        "vram_pinned_read_gb_per_tok": 41.9,
+        "nvme_routed_read_gb_per_tok_cold": 17.97,
+        "vram_compute_floor_s": 0.2,
+        "roofline": {
+          "cold_0pct_hit_5gbps": {
+            "nvme_gb_per_tok": 17.97,
+            "sec_per_tok": 3.77,
+            "tok_per_sec": 0.265
+          },
+          "cold_0pct_hit_6_5gbps": {
+            "nvme_gb_per_tok": 17.97,
+            "sec_per_tok": 2.94,
+            "tok_per_sec": 0.34
+          },
+          "warm_35pct_lru_5_5gbps": {
+            "nvme_gb_per_tok": 11.68,
+            "sec_per_tok": 2.33,
+            "tok_per_sec": 0.429
+          },
+          "warm_35pct_lru_plus_dspark_2_5x": {
+            "nvme_gb_per_tok": 11.68,
+            "sec_per_tok": 0.93,
+            "tok_per_sec": 1.073
+          }
+        }
+      },
+      "cluster_eval": [
+        {
+          "cluster": "4x GB300 NVL4 (288 GiB/GPU)",
+          "topology": "DP1xTP4 EP4",
+          "weights_per_gpu_gib": 146.4,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 129.6,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell)"
+        },
+        {
+          "cluster": "8x H200 SXM (141 GiB/GPU)",
+          "topology": "DP2xTP4 EP8",
+          "weights_per_gpu_gib": 79.4,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 49.6,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM (DP2xTP4 EP8 Marlin MXFP4)"
+        },
+        {
+          "cluster": "8x B200 SXM (192 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 73.5,
+          "hbm_per_gpu_gib": 192.0,
+          "kv_headroom_per_gpu_gib": 106.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM100 Blackwell, DeepGEMM/MegaMoE)"
+        },
+        {
+          "cluster": "8x B300 SXM (288 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 73.5,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 202.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell, TP8 EP8 FP8 KV)"
+        },
+        {
+          "cluster": "16x H100 SXM (80 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 40.0,
+          "hbm_per_gpu_gib": 80.0,
+          "kv_headroom_per_gpu_gib": 28.0,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM (2-node DP2xTP8 EP16 Marlin MXFP4)"
+        },
+        {
+          "cluster": "16x H200 SXM (141 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 40.0,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 89.0,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM (2-node DP2xTP8 EP16; MXFP4 native / MXFP8 dequant)"
+        },
+        {
+          "cluster": "8x AMD Instinct MI325X (256 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 73.5,
+          "hbm_per_gpu_gib": 256.0,
+          "kv_headroom_per_gpu_gib": 170.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": false,
+          "engine": "ROCm vLLM/SGLang (2,048 GiB HBM3e; BF16/dequant MXFP8)"
+        },
+        {
+          "cluster": "2x NVIDIA DGX Station (250 GiB HBM + 494 GiB Host)",
+          "topology": "DP1xTP2 EP2",
+          "weights_per_gpu_gib": 292.1,
+          "hbm_per_gpu_gib": 250.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "HOST_EXPERT_OFFLOAD",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "SGLang (SGLANG_ERGO_GPU_EXPERT_LAYERS=38 host-backed)"
+        }
+      ]
+    },
+    "mxfp8": {
+      "variant": "mxfp8",
+      "target_repo": "staccs/Ergo-mxfp8-Qwencoin",
+      "upstream_repo": "Amazon-FMR/Ergo-mxfp8",
+      "architecture": "ErgoForCausalLM",
+      "model_type": "ergo",
+      "quant_method": "MXFP8",
+      "base_shards": 65,
+      "total_tensors_base": 1275,
+      "index_metadata_total_bytes": 1167159589888,
+      "computed_payload_bytes": 1167159589888,
+      "reconciliation_diff_bytes": 0,
+      "base_disk_bytes": 1167227747848,
+      "circuits_shard_bytes": 529619912,
+      "qwencoin_total_disk_bytes": 1167757367760,
+      "total_params": 1105550933760,
+      "active_params_per_token": 54766567168,
+      "layers": {
+        "total": 64,
+        "dense": 1,
+        "moe": 63,
+        "global_attention": 16,
+        "swa_attention": 48,
+        "swa_window": 512,
+        "experts_per_layer": 256,
+        "active_experts_per_tok": 8,
+        "total_routed_experts": 16128
+      },
+      "footprint_bytes": {
+        "shard1_embeddings_and_lm_head": 12884934656,
+        "tok_embeddings_f32": 8589934592,
+        "output_lm_head_bf16": 4294967296,
+        "layer0_dense": 1375929344,
+        "moe_always_active_per_layer": 583239680,
+        "moe_always_active_all_63_layers": 36744099840,
+        "pinned_all_base": 51004963840,
+        "pinned_gpu_with_cpu_mmap_embeddings": 42415029248,
+        "routed_expert_single_weights": 67108864,
+        "routed_expert_single_scales": 2097152,
+        "routed_expert_single_total": 69206016,
+        "routed_experts_per_layer_total": 17716740096,
+        "routed_experts_all_63_weights": 1082331758592,
+        "routed_experts_all_63_scales": 33822867456,
+        "routed_experts_all_63_total": 1116154626048
+      },
+      "active_per_token_bytes": {
+        "pinned_vram_read": 41903094784,
+        "routed_nvme_read_weights": 33822867456,
+        "routed_nvme_read_scales": 1056964608,
+        "routed_nvme_read_total": 34879832064,
+        "total_memory_read": 76782926848
+      },
+      "kv_cache_gib": {
+        "4096": {
+          "bf16_gib": 0.3438,
+          "fp8_gib": 0.1719
+        },
+        "32768": {
+          "bf16_gib": 2.0938,
+          "fp8_gib": 1.0469
+        },
+        "131072": {
+          "bf16_gib": 8.0938,
+          "fp8_gib": 4.0469
+        },
+        "1048576": {
+          "bf16_gib": 64.0938,
+          "fp8_gib": 32.0469
+        }
+      },
+      "local_host_eval": {
+        "disk_required_gib": 1087.56,
+        "disk_fits_today": false,
+        "disk_fits_on_2tb_drive_if_freed": true,
+        "disk_need_to_free_gib_with_50g_headroom": 595.65,
+        "pinned_all_plus_kv32k_circuits_gib": 50.09,
+        "pinned_gpu_cpu_emb_plus_kv32k_circuits_gib": 42.09,
+        "pinned_fits_win_rocm_78g": true,
+        "pinned_fits_wsl2_rocm_102g": true,
+        "lru_cache_win_rocm_gib": 31.95,
+        "lru_cache_win_rocm_experts": 495,
+        "lru_cache_win_rocm_pct": 3.07,
+        "lru_cache_wsl2_rocm_gib": 54.66,
+        "lru_cache_wsl2_rocm_experts": 848,
+        "lru_cache_wsl2_rocm_pct": 5.26,
+        "vram_pinned_read_gb_per_tok": 41.9,
+        "nvme_routed_read_gb_per_tok_cold": 34.88,
+        "vram_compute_floor_s": 0.2,
+        "roofline": {
+          "cold_0pct_hit_5gbps": {
+            "nvme_gb_per_tok": 34.88,
+            "sec_per_tok": 7.16,
+            "tok_per_sec": 0.14
+          },
+          "cold_0pct_hit_6_5gbps": {
+            "nvme_gb_per_tok": 34.88,
+            "sec_per_tok": 5.55,
+            "tok_per_sec": 0.18
+          },
+          "warm_35pct_lru_5_5gbps": {
+            "nvme_gb_per_tok": 22.67,
+            "sec_per_tok": 4.35,
+            "tok_per_sec": 0.23
+          },
+          "warm_35pct_lru_plus_dspark_2_5x": {
+            "nvme_gb_per_tok": 22.67,
+            "sec_per_tok": 1.74,
+            "tok_per_sec": 0.574
+          }
+        }
+      },
+      "cluster_eval": [
+        {
+          "cluster": "4x GB300 NVL4 (288 GiB/GPU)",
+          "topology": "DP1xTP4 EP4",
+          "weights_per_gpu_gib": 272.4,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 3.6,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell)"
+        },
+        {
+          "cluster": "8x H200 SXM (141 GiB/GPU)",
+          "topology": "DP2xTP4 EP8",
+          "weights_per_gpu_gib": 142.4,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": false,
+          "engine": "vLLM (DP2xTP4 EP8 Marlin MXFP4)"
+        },
+        {
+          "cluster": "8x B200 SXM (192 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 136.5,
+          "hbm_per_gpu_gib": 192.0,
+          "kv_headroom_per_gpu_gib": 43.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM100 Blackwell, DeepGEMM/MegaMoE)"
+        },
+        {
+          "cluster": "8x B300 SXM (288 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 136.5,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 139.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell, TP8 EP8 FP8 KV)"
+        },
+        {
+          "cluster": "16x H100 SXM (80 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 71.5,
+          "hbm_per_gpu_gib": 80.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": false,
+          "engine": "vLLM (2-node DP2xTP8 EP16 Marlin MXFP4)"
+        },
+        {
+          "cluster": "16x H200 SXM (141 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 71.5,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 57.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": false,
+          "engine": "vLLM (2-node DP2xTP8 EP16; MXFP4 native / MXFP8 dequant)"
+        },
+        {
+          "cluster": "8x AMD Instinct MI325X (256 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 136.5,
+          "hbm_per_gpu_gib": 256.0,
+          "kv_headroom_per_gpu_gib": 107.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": false,
+          "engine": "ROCm vLLM/SGLang (2,048 GiB HBM3e; BF16/dequant MXFP8)"
+        },
+        {
+          "cluster": "2x NVIDIA DGX Station (250 GiB HBM + 494 GiB Host)",
+          "topology": "DP1xTP2 EP2",
+          "weights_per_gpu_gib": 544.1,
+          "hbm_per_gpu_gib": 250.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "HOST_EXPERT_OFFLOAD",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "SGLang (SGLANG_ERGO_GPU_EXPERT_LAYERS=38 host-backed)"
+        }
+      ]
+    },
+    "bf16": {
+      "variant": "bf16",
+      "target_repo": "staccs/Ergo-bf16-Qwencoin",
+      "upstream_repo": "Amazon-FMR/Ergo-bf16",
+      "architecture": "ErgoForCausalLM",
+      "model_type": "ergo",
+      "quant_method": "BF16",
+      "base_shards": 65,
+      "total_tensors_base": 1149,
+      "index_metadata_total_bytes": 2215668481024,
+      "computed_payload_bytes": 2215668481024,
+      "reconciliation_diff_bytes": 0,
+      "base_disk_bytes": 2215736638984,
+      "circuits_shard_bytes": 529619912,
+      "qwencoin_total_disk_bytes": 2216266258896,
+      "total_params": 1105550933760,
+      "active_params_per_token": 54766567168,
+      "layers": {
+        "total": 64,
+        "dense": 1,
+        "moe": 63,
+        "global_attention": 16,
+        "swa_attention": 48,
+        "swa_window": 512,
+        "experts_per_layer": 256,
+        "active_experts_per_tok": 8,
+        "total_routed_experts": 16128
+      },
+      "footprint_bytes": {
+        "shard1_embeddings_and_lm_head": 12884934656,
+        "tok_embeddings_f32": 8589934592,
+        "output_lm_head_bf16": 4294967296,
+        "layer0_dense": 1375929344,
+        "moe_always_active_per_layer": 583239680,
+        "moe_always_active_all_63_layers": 36744099840,
+        "pinned_all_base": 51004963840,
+        "pinned_gpu_with_cpu_mmap_embeddings": 42415029248,
+        "routed_expert_single_weights": 134217728,
+        "routed_expert_single_scales": 0,
+        "routed_expert_single_total": 134217728,
+        "routed_experts_per_layer_total": 34359738368,
+        "routed_experts_all_63_weights": 2164663517184,
+        "routed_experts_all_63_scales": 0,
+        "routed_experts_all_63_total": 2164663517184
+      },
+      "active_per_token_bytes": {
+        "pinned_vram_read": 41903094784,
+        "routed_nvme_read_weights": 67645734912,
+        "routed_nvme_read_scales": 0,
+        "routed_nvme_read_total": 67645734912,
+        "total_memory_read": 109548829696
+      },
+      "kv_cache_gib": {
+        "4096": {
+          "bf16_gib": 0.3438,
+          "fp8_gib": 0.1719
+        },
+        "32768": {
+          "bf16_gib": 2.0938,
+          "fp8_gib": 1.0469
+        },
+        "131072": {
+          "bf16_gib": 8.0938,
+          "fp8_gib": 4.0469
+        },
+        "1048576": {
+          "bf16_gib": 64.0938,
+          "fp8_gib": 32.0469
+        }
+      },
+      "local_host_eval": {
+        "disk_required_gib": 2064.06,
+        "disk_fits_today": false,
+        "disk_fits_on_2tb_drive_if_freed": false,
+        "disk_need_to_free_gib_with_50g_headroom": 1572.15,
+        "pinned_all_plus_kv32k_circuits_gib": 50.09,
+        "pinned_gpu_cpu_emb_plus_kv32k_circuits_gib": 42.09,
+        "pinned_fits_win_rocm_78g": true,
+        "pinned_fits_wsl2_rocm_102g": true,
+        "lru_cache_win_rocm_gib": 31.95,
+        "lru_cache_win_rocm_experts": 255,
+        "lru_cache_win_rocm_pct": 1.58,
+        "lru_cache_wsl2_rocm_gib": 54.66,
+        "lru_cache_wsl2_rocm_experts": 437,
+        "lru_cache_wsl2_rocm_pct": 2.71,
+        "vram_pinned_read_gb_per_tok": 41.9,
+        "nvme_routed_read_gb_per_tok_cold": 67.65,
+        "vram_compute_floor_s": 0.2,
+        "roofline": {
+          "cold_0pct_hit_5gbps": {
+            "nvme_gb_per_tok": 67.65,
+            "sec_per_tok": 13.71,
+            "tok_per_sec": 0.073
+          },
+          "cold_0pct_hit_6_5gbps": {
+            "nvme_gb_per_tok": 67.65,
+            "sec_per_tok": 10.59,
+            "tok_per_sec": 0.094
+          },
+          "warm_35pct_lru_5_5gbps": {
+            "nvme_gb_per_tok": 43.97,
+            "sec_per_tok": 8.28,
+            "tok_per_sec": 0.121
+          },
+          "warm_35pct_lru_plus_dspark_2_5x": {
+            "nvme_gb_per_tok": 43.97,
+            "sec_per_tok": 3.31,
+            "tok_per_sec": 0.302
+          }
+        }
+      },
+      "cluster_eval": [
+        {
+          "cluster": "4x GB300 NVL4 (288 GiB/GPU)",
+          "topology": "DP1xTP4 EP4",
+          "weights_per_gpu_gib": 516.5,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell)"
+        },
+        {
+          "cluster": "8x H200 SXM (141 GiB/GPU)",
+          "topology": "DP2xTP4 EP8",
+          "weights_per_gpu_gib": 264.5,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM (DP2xTP4 EP8 Marlin MXFP4)"
+        },
+        {
+          "cluster": "8x B200 SXM (192 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 258.5,
+          "hbm_per_gpu_gib": 192.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM100 Blackwell, DeepGEMM/MegaMoE)"
+        },
+        {
+          "cluster": "8x B300 SXM (288 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 258.5,
+          "hbm_per_gpu_gib": 288.0,
+          "kv_headroom_per_gpu_gib": 17.5,
+          "status": "FITS_HBM",
+          "fits_with_dspark": true,
+          "native_quant_kernels": true,
+          "engine": "vLLM / SGLang (SM103 Blackwell, TP8 EP8 FP8 KV)"
+        },
+        {
+          "cluster": "16x H100 SXM (80 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 132.5,
+          "hbm_per_gpu_gib": 80.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM (2-node DP2xTP8 EP16 Marlin MXFP4)"
+        },
+        {
+          "cluster": "16x H200 SXM (141 GiB/GPU, 2x8)",
+          "topology": "DP2xTP8 EP16",
+          "weights_per_gpu_gib": 132.5,
+          "hbm_per_gpu_gib": 141.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "vLLM (2-node DP2xTP8 EP16; MXFP4 native / MXFP8 dequant)"
+        },
+        {
+          "cluster": "8x AMD Instinct MI325X (256 GiB/GPU)",
+          "topology": "DP1xTP8 EP8",
+          "weights_per_gpu_gib": 258.5,
+          "hbm_per_gpu_gib": 256.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "ROCm vLLM/SGLang (2,048 GiB HBM3e; BF16/dequant MXFP8)"
+        },
+        {
+          "cluster": "2x NVIDIA DGX Station (250 GiB HBM + 494 GiB Host)",
+          "topology": "DP1xTP2 EP2",
+          "weights_per_gpu_gib": 1032.4,
+          "hbm_per_gpu_gib": 250.0,
+          "kv_headroom_per_gpu_gib": 0.0,
+          "status": "OOM",
+          "fits_with_dspark": false,
+          "native_quant_kernels": true,
+          "engine": "SGLang (SGLANG_ERGO_GPU_EXPERT_LAYERS=38 host-backed)"
+        }
+      ]
+    }
+  },
+  "recommendations": {
+    "immediate_zero_disk_freeing": "Tier 1: Pull staccs/Ergo-dspark-Qwencoin (6.52 GiB incl. circuits). Boots Qwencoin SHA-256 + QWork/1 circuits immediately (~18.8k H/s ROCm 7.2) + validates 3.24B DSpark tensors, while Inkling-2-Mini (GGUF Vulkan) or remote Ergo-mxfp8-Qwencoin provides live chat.",
+    "max_practical_local_1_1t": "Tier 2: staccs/Ergo-Qwencoin (MXFP4, 583.56 GiB total on disk). Free ~92 GiB on C: (keeping 50 GiB OS headroom), pin all 39.50 GiB dense/attn/shared/lm_head weights in Radeon 8060S VRAM (tok_embeddings 8.00 GiB CPU-mmap'd), cache ~1,000-1,600 hot experts in remaining 34-54 GiB unified memory, and stream only 8 selected routed experts/layer (17.97 GB/tok cold -> ~11.68 GB/tok at 35% LRU hit -> 0.26-0.43 tok/s decode, up to ~0.8-1.1 tok/s with DSpark block verification).",
+    "dream_target_mxfp8_local_vs_cluster": "Tier 3: staccs/Ergo-mxfp8-Qwencoin (MXFP8 Flagship, 1,087.56 GiB on disk). Fits on 2 TB C: ONLY after freeing ~596 GiB (with 50 GiB headroom) and streams 34.88 GB/tok cold (~0.14-0.20 tok/s local NVMe). For real-time interactive flagship coding (>50-200 tok/s), deploy on 8x B200/B300 (137 GiB/GPU, native MXFP8 DeepGEMM) or 8x MI325X (256 GiB HBM3e/GPU) paired with local Qwencoin node & ROCm miner."
+  }
+}

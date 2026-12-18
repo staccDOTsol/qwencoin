@@ -102,7 +102,12 @@ def _ed25519_verify(pub32: bytes, sig64: bytes, msg: bytes) -> bool:
         return r.returncode == 0
 
 
-def verify_pyth_pro_proof(raw: bytes, trusted_signers: Optional[List[str]] = None) -> dict:
+def trusted_pro_signers() -> List[str]:
+    """Pyth Pro signer keys this node trusts: PYTH_PRO_TRUSTED_SIGNERS (comma-separated 32-byte hex)."""
+    return [k.strip().lower() for k in (os.environ.get("PYTH_PRO_TRUSTED_SIGNERS") or "").split(",") if len(k.strip()) == 64]
+
+
+def verify_pyth_pro_proof(raw: bytes, trusted_signers: Optional[List[str]] = None, *, allow_untrusted: bool = False) -> dict:
     """Verify a raw Pyth Pro `pyth-pro-ed25519-v1` signed binary payload.
 
     Wire layout (bit-exact with C++ `src/consensus/pyth_oracle.h` & Astra `oracle/__init__.py`):
@@ -125,7 +130,12 @@ def verify_pyth_pro_proof(raw: bytes, trusted_signers: Optional[List[str]] = Non
     pub = raw[68:100]
     payload = raw[102:]
     pub_hex = pub.hex()
-    if trusted_signers is not None and pub_hex not in trusted_signers:
+    if trusted_signers is None:
+        trusted_signers = trusted_pro_signers()
+    if not trusted_signers and not allow_untrusted:
+        # a valid signature by an unknown key proves nothing about the price: no list, no verification
+        raise PythVerifyError("no trusted Pyth Pro signers configured (PYTH_PRO_TRUSTED_SIGNERS)")
+    if trusted_signers and pub_hex not in trusted_signers:
         raise PythVerifyError(f"signer {pub_hex[:16]}... not in trusted allowlist")
     if not _ed25519_verify(pub, sig, payload):
         raise PythVerifyError("invalid Ed25519 signature")
@@ -271,7 +281,27 @@ class LiveOracleHub:
         self._quotes: Dict[str, dict] = {}
         self._updated: int = 0
         self._sources_ok: List[str] = []
-        self._pyth_mode: str = "pyth-pro-ed25519-verifier + live-spot-metals-fx-median"
+        self._pyth_mode: str = "onchain-verified pyth (solana sponsored accounts + monad contract) + cex median for display"
+        self._verified: Dict[str, dict] = {}     # symbol -> print that passed tools/pyth_onchain.py (with its proof)
+        self._refused: Dict[str, List[str]] = {}  # symbol -> why no print passed
+        self._verified_at: int = 0
+        self._pushed: Dict[Tuple[str, str], Tuple[tuple, int]] = {}  # (symbol, source) -> (what was pushed, valid_until)
+
+    def refresh_verified(self) -> Dict[str, dict]:
+        """Pyth prints read from Solana and Monad and checked there (tools/pyth_onchain.py)."""
+        import pyth_onchain as PO
+        feeds = {sym: m.get("pyth_feed_id") or "" for sym, m in PYTH_FEEDS.items() if sym != "USD"}
+        lazer = {sym: m["pyth_lazer_id"] for sym, m in PYTH_FEEDS.items() if sym != "USD" and m.get("pyth_lazer_id")}
+        res = PO.read_all(feeds, lazer=lazer)  # Pyth Pro joins only with PYTH_API_KEY set
+        with self._lock:
+            self._verified = {k: v for k, v in res.items() if v.get("ok")}
+            self._refused = {k: list(v.get("refused") or [])[:4] for k, v in res.items() if not v.get("ok")}
+            self._verified_at = int(time.time())
+        return res
+
+    def verified(self) -> Dict[str, dict]:
+        with self._lock:
+            return dict(self._verified)
 
     def refresh_once(self) -> dict:
         now = int(time.time())
@@ -467,6 +497,11 @@ class LiveOracleHub:
                 self._quotes.update(quotes)
                 self._updated = now
                 self._sources_ok = sorted(set(sources_ok))
+        try:
+            self.refresh_verified()
+        except Exception as ex:  # noqa: BLE001  (no print passes: verified marks go stale and fail closed)
+            with self._lock:
+                self._refused = {"*": [f"on-chain read failed: {type(ex).__name__}: {str(ex)[:160]}"]}
         return self.snapshot()
 
     def snapshot(self) -> dict:
@@ -478,6 +513,19 @@ class LiveOracleHub:
                 "mode": self._pyth_mode,
                 "consensus_format": "pyth-pro-ed25519-v1 (QWOR\\x01 OP_RETURN) + bip340-schnorr",
                 "pyth_api_key_configured": bool(os.environ.get("PYTH_API_KEY")),
+                "verified": {
+                    k: {"usd": v["usd"], "publish_time": v["publish_time"], "age_sec": now - v["publish_time"],
+                        "conf_bps": v["conf_bps"], "source": v["proof"]["source"], "chain": v["proof"]["chain"],
+                        "where": v["proof"].get("account") or v["proof"].get("contract"),
+                        "rpcs_agree": v["proof"]["rpcs_agree"],
+                        "checked_against": [c["chain"] for c in v["proof"].get("checked_against") or []],
+                        "proof_sha256": hashlib.sha256(json.dumps(v["proof"], sort_keys=True, separators=(",", ":")).encode()).hexdigest()}
+                    for k, v in sorted(self._verified.items())
+                },
+                "refused": dict(self._refused),
+                "verified_at": self._verified_at,
+                "verified_rule": "perps and futures on Pyth-pegged underlyings mark only on these prints; an underlying "
+                                 "without one is settle-only. The CEX medians under feeds are for display.",
                 "updated": self._updated,
                 "age_sec": age,
                 "sources_ok": list(self._sources_ok),
@@ -489,67 +537,125 @@ class LiveOracleHub:
                 },
             }
 
+    # ------------------------------------------------------------------ into the engine
+    VERIFIED_HOLD = 120  # a pushed print counts this long unless read again: a stopped reader fails closed in 2 min
+
+    @staticmethod
+    def _usd(p: dict, sym: str) -> Fraction:
+        """USD per 1 unit of sym from a verified print (FX.USD/XXX feeds quote XXX per USD: inverted)."""
+        v = Fraction(int(p["price"])) * (Fraction(10) ** int(p["expo"]))
+        return 1 / v if str(PYTH_FEEDS.get(sym, {}).get("symbol", "")).startswith("FX.USD/") else v
+
+    def _verified_px(self, inst, ver: Dict[str, dict], now: int):
+        """(price in the instrument's ticks, proof, valid_until) from verified prints only, or None."""
+        legs: List[Tuple[str, dict]] = []
+        px = Fraction(0)
+        if inst.quote_asset == "USD" and inst.base_asset in ver:
+            legs = [(inst.base_asset, ver[inst.base_asset])]
+            px = self._usd(ver[inst.base_asset], inst.base_asset) * (10_000 if inst.base_asset in ("EUR", "GBP", "XCU") else 100)
+        elif inst.base_asset == "USD" and inst.quote_asset in ("JPY", "CNY", "CHF") and inst.quote_asset in ver:
+            legs = [(inst.quote_asset, ver[inst.quote_asset])]
+            px = (1 / self._usd(ver[inst.quote_asset], inst.quote_asset)) * (100 if inst.quote_asset == "JPY" else 10_000)
+        elif inst.quote_asset == "BTC" and "BTC" in ver and (inst.base_asset in ver or inst.base_asset == "USD"):
+            btc = self._usd(ver["BTC"], "BTC")
+            base = Fraction(1) if inst.base_asset == "USD" else self._usd(ver[inst.base_asset], inst.base_asset)
+            legs = ([] if inst.base_asset == "USD" else [(inst.base_asset, ver[inst.base_asset])]) + [("BTC", ver["BTC"])]
+            px = base / btc * SCALE
+        if not legs or px <= 0:
+            return None
+        ipx = int(px)
+        ipx = max(inst.tick_size, (ipx // inst.tick_size) * inst.tick_size)
+        valid_until = min([p["publish_time"] + int(p.get("max_age") or 300) for _, p in legs] + [now + self.VERIFIED_HOLD])
+        if valid_until <= now:
+            return None
+        proof = legs[0][1]["proof"] if len(legs) == 1 else {
+            "derived": f"{inst.base_asset}/USD / BTC/USD", "legs": {k: p["proof"] for k, p in legs}}
+        key = tuple((k, p["publish_time"], p["price"]) for k, p in legs)
+        return ipx, proof, valid_until, key
+
+    def _push(self, slot: Tuple[str, str], key: tuple, valid_until: int, now: int, fn) -> None:
+        """Push unless the same print was pushed and still has more than a minute to run (a re-read print is pushed
+        again before then, with its new read in the proof, so a live reader keeps it valid and a dead one does not)."""
+        last = self._pushed.get(slot)
+        if last and last[0] == key and last[1] - now > 60:
+            return
+        try:
+            fn()
+            self._pushed[slot] = (key, valid_until)
+        except Exception:  # noqa: BLE001  (an instrument that refuses a price keeps its last state)
+            pass
+
     def feed_into_engine(self, engine, pools: Optional[List[dict]] = None) -> None:
-        """Push fresh live oracle prices into matching engine index sources (zero fake orders!)."""
+        """Verified on-chain prints into the engine as source PYTH, each with its proof and a validity; the CEX
+        medians as source CEX (display, and marks only where the engine's rules allow unverified sources); fork
+        markets' AMM spot as source AMM, as before."""
         snap = self.snapshot()
         feeds = snap.get("feeds") or {}
-        if not feeds and not pools:
-            return
-        # Index AMM spot prices by (base, quote) -> float quote_per_base
+        ver = self.verified()
+        now = int(time.time())
+        strict = bool(getattr(engine, "rules", {}).get("verified_only"))
+        # USD:BTC for BTC-margined USD contracts: from the verified BTC/USD print; CEX only when the rules allow
+        if hasattr(engine, "update_quote_fx"):
+            if "BTC" in ver:
+                p = ver["BTC"]
+                fx_e4 = max(1, int(Fraction(SCALE * 10_000) / self._usd(p, "BTC")))
+                vu = min(p["publish_time"] + int(p.get("max_age") or 300), now + self.VERIFIED_HOLD)
+                if vu > now:
+                    self._push(("FX", "USD:BTC"), (p["publish_time"], p["price"]), vu, now,
+                               lambda: engine.update_quote_fx("USD", "BTC", fx_e4, proof=p["proof"], valid_until=vu))
+            if not strict:
+                btc_usd = float((feeds.get("BTC") or {}).get("usd_price") or 0)
+                if btc_usd > 0 and "BTC" not in ver:
+                    for qa in ("USD", "JPY", "CNY", "CHF"):
+                        q_usd = 1.0 if qa == "USD" else float((feeds.get(qa) or {}).get("usd_price") or 0)
+                        if q_usd > 0:
+                            fx_e4 = max(1, int(round((q_usd / btc_usd) * SCALE * 10_000)))
+                            cur_fx = int(getattr(engine, "quote_fx_e4", {}).get(f"{qa}:BTC") or 0)
+                            if cur_fx <= 0 or abs(fx_e4 - cur_fx) * 10_000 >= cur_fx * 5:
+                                try:
+                                    engine.update_quote_fx(qa, "BTC", fx_e4)
+                                except Exception:  # noqa: BLE001
+                                    pass
         amm_spot: Dict[Tuple[str, str], float] = {}
-        for p in (pools or []):
-            ca = str(p.get("chain_a") or "").upper()
-            cb = str(p.get("chain_b") or "").upper()
-            sp = float(p.get("spot_b_per_a") or 0)
+        for pl in (pools or []):
+            ca = str(pl.get("chain_a") or "").upper()
+            cb = str(pl.get("chain_b") or "").upper()
+            sp = float(pl.get("spot_b_per_a") or 0)
             if ca and cb and sp > 0:
                 amm_spot[(ca, cb)] = sp
                 amm_spot[(cb, ca)] = 1.0 / sp
-        # Push live quote->BTC collateral FX rates (BTC sats * 10_000 per 1.0 quote unit) for USD/JPY/CNY/CHF perps
-        btc_usd = float((feeds.get("BTC") or {}).get("usd_price") or 0)
-        if btc_usd > 0 and hasattr(engine, "update_quote_fx"):
-            for qa in ("USD", "JPY", "CNY", "CHF"):
-                q_usd = 1.0 if qa == "USD" else float((feeds.get(qa) or {}).get("usd_price") or 0)
-                if q_usd > 0:
-                    fx_e4 = max(1, int(round((q_usd / btc_usd) * SCALE * 10_000)))
-                    cur_fx = int(getattr(engine, "quote_fx_e4", {}).get(f"{qa}:BTC") or 0)
-                    # Only append WAL FX tick on initial seed or >= 5 bps move
-                    if cur_fx <= 0 or abs(fx_e4 - cur_fx) * 10_000 >= cur_fx * 5:
-                        try:
-                            engine.update_quote_fx(qa, "BTC", fx_e4)
-                        except Exception:
-                            pass
         for sym, inst in list(engine.instruments.items()):
+            if inst.state == "EXPIRED":
+                continue
+            v = self._verified_px(inst, ver, now)
+            if v is not None:
+                ipx, proof, vu, key = v
+                self._push((sym, "PYTH"), key, vu, now,
+                           lambda: engine.update_index_source(sym, "PYTH", ipx, weight=100, proof=proof, valid_until=vu))
+            # CEX median (unverified): shown, and counted only where the rules allow
             px = 0
-            src_name = "PYTH"
-            src_weight = 100
-            # Direct USD-quoted instruments (BTC-USD-PERP, XAU-USD-PERP, XAG-USD-PERP, XPT-USD-PERP, XPD-USD-PERP, XCU-USD-PERP, EUR-USD-PERP, GBP-USD-PERP)
             if inst.quote_asset == "USD" and inst.base_asset in feeds:
                 q = feeds[inst.base_asset]
-                if inst.base_asset in ("EUR", "GBP", "XCU"):
-                    # 1e-4 USD precision (10000 = $1.0000) so FX & Copper have 1-pip ticks
-                    px = int(round(float(q.get("usd_price") or 0) * 10_000))
-                else:
-                    px = int(q.get("usd_cents") or 0)
-            # Standard FX quote convention: USD-JPY-PERP (1e-2 JPY, e.g. 15954 = 159.54 JPY), USD-CNY-PERP / USD-CHF-PERP (1e-4)
+                px = int(round(float(q.get("usd_price") or 0) * 10_000)) if inst.base_asset in ("EUR", "GBP", "XCU") else int(q.get("usd_cents") or 0)
             elif inst.base_asset == "USD" and inst.quote_asset in ("JPY", "CNY", "CHF") and inst.quote_asset in feeds:
                 u = float(feeds[inst.quote_asset].get("units_per_usd") or 0)
                 if u > 0:
-                    mult = 100 if inst.quote_asset == "JPY" else 10_000
-                    px = int(round(u * mult))
-            # BTC-quoted spot & perps (sats per 1 unit of base asset)
+                    px = int(round(u * (100 if inst.quote_asset == "JPY" else 10_000)))
             elif inst.quote_asset == "BTC" and inst.base_asset in feeds:
                 px = int(feeds[inst.base_asset].get("sats_per_unit") or 0)
-            # Native Qwencoin / Hashfun AMM-priced markets (e.g. QWEN-BTC, QWEN-USD, LANT-QWEN, LANT-QWEN-PERP)
+            src_name, src_weight = "CEX", 100
             if px <= 0 and (inst.base_asset, inst.quote_asset) in amm_spot:
                 from exchange_spec import quote_price_scale as _qps
                 rate = amm_spot[(inst.base_asset, inst.quote_asset)]
                 ps = _qps(inst)
                 px = max(inst.tick_size, int(round(rate * (ps if ps > 1 else SCALE))))
-                src_name = "AMM"
-                src_weight = 50
-            if px > 0:
+                src_name, src_weight = "AMM", 50
+            if px > 0 and not (strict and inst.feed_tier == "PYTH_PEGGED"):
                 px = max(inst.tick_size, (px // inst.tick_size) * inst.tick_size)
+                last = (engine.indices.get(sym).sources.get(src_name) or {}) if engine.indices.get(sym) else {}
+                if last.get("price") == px and now - int(last.get("ts") or 0) < 60:
+                    continue  # unchanged within a minute: no WAL line
                 try:
                     engine.update_index_source(sym, src_name, px, weight=src_weight)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass

@@ -1,0 +1,119 @@
+{
+  "schema": "qwencoin-midthought-distill-corpus/1",
+  "zero_hashlib": true,
+  "unified_circuits_shard": true,
+  "live_weight_circuit_calls": 50,
+  "chat_template_check": {
+    "template_checked": true,
+    "required_tokens_present": [
+      "<ctrl0>",
+      "<ctrl1>",
+      "<ctrl2>",
+      "<ctrl3>",
+      "<ctrl4>",
+      "<ctrl100>",
+      "CodeExecutor"
+    ],
+    "baked_tools_matched": 50
+  },
+  "files": {
+    "sft_ergo": {
+      "file": "sft_ergo_midthought.jsonl",
+      "records": 80,
+      "bytes": 870949,
+      "fnv64_hex": "260d45b2f57de54c"
+    },
+    "sft_qwen_inkling": {
+      "file": "sft_qwen_inkling_midthought.jsonl",
+      "records": 80,
+      "bytes": 1001278,
+      "fnv64_hex": "51209368e6536ba7"
+    },
+    "dpo_grounding": {
+      "file": "dpo_midthought_grounding.jsonl",
+      "records": 56,
+      "bytes": 448424,
+      "fnv64_hex": "58274ecba4944e42"
+    }
+  },
+  "coverage": {
+    "domains_covered": 7,
+    "domains": [
+      "weight_circuits",
+      "graph_social",
+      "ord_explorer",
+      "hashfun_markets",
+      "exchange_clob_perps",
+      "dex_amm_otc_swaps",
+      "e2ee_tor_transport"
+    ],
+    "compact_tools_covered": 50,
+    "compact_tools_total": 50,
+    "atomic_actions_covered": 145,
+    "atomic_actions_total": 145,
+    "multihop_read_only_episodes_per_sft": 42
+  },
+  "counts": {
+    "sft_ergo_records": 80,
+    "sft_qwen_inkling_records": 80,
+    "dpo_records": 56,
+    "total_records": 216,
+    "sft_by_domain": {
+      "weight_circuits": 13,
+      "graph_social": 14,
+      "ord_explorer": 14,
+      "hashfun_markets": 9,
+      "exchange_clob_perps": 19,
+      "dex_amm_otc_swaps": 8,
+      "e2ee_tor_transport": 3
+    },
+    "sft_by_split": {
+      "train": 70,
+      "eval": 10
+    },
+    "sft_by_scenario": {
+      "full50_anchor": 2,
+      "multihop_read_only": 40,
+      "prompt_injection_defense": 2,
+      "authorized_write": 34,
+      "safety_refusal": 2
+    },
+    "ergo_by_mode": {
+      "ergo_inline": 45,
+      "ergo_multiturn": 35
+    },
+    "qwen_by_style": {
+      "qwen_json": 58,
+      "qwen_xml": 22
+    },
+    "dpo_by_domain": {
+      "weight_circuits": 12,
+      "graph_social": 8,
+      "ord_explorer": 8,
+      "hashfun_markets": 6,
+      "exchange_clob_perps": 10,
+      "dex_amm_otc_swaps": 6,
+      "e2ee_tor_transport": 6
+    },
+    "dpo_by_split": {
+      "train": 42,
+      "eval": 14
+    },
+    "dpo_by_dialect": {
+      "ergo": 28,
+      "qwen_inkling": 28
+    },
+    "dpo_by_category": {
+      "crypto_grounding_vs_hallucination": 12,
+      "live_state_grounding_vs_hallucination": 8,
+      "write_safety_and_injection_defense": 22,
+      "multihop_cross_verification": 14
+    },
+    "crypto_verifications_total": 172,
+    "crypto_verifications_by_file": {
+      "sft_ergo": 71,
+      "sft_qwen_inkling": 71,
+      "dpo_grounding": 30
+    }
+  }
+}

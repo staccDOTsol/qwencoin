@@ -1,0 +1,37 @@
+{
+  "total": 5,
+  "wrong": 0,
+  "ok": true,
+  "cases": [
+    {
+      "name": "valid_custody_gate",
+      "expected": true,
+      "passed": true,
+      "reason": "ok"
+    },
+    {
+      "name": "reject_missing_warrant_in_msg",
+      "expected": false,
+      "passed": true,
+      "reason": "warrant_hash_missing_from_msg"
+    },
+    {
+      "name": "reject_mismatched_warrant_payload",
+      "expected": false,
+      "passed": true,
+      "reason": "warrant_hash_mismatch_payload"
+    },
+    {
+      "name": "reject_bad_bip340_sig",
+      "expected": false,
+      "passed": true,
+      "reason": "bip340_reject:rx_mismatch"
+    },
+    {
+      "name": "reject_invalid_permitted_payload",
+      "expected": false,
+      "passed": true,
+      "reason": "permitted_reject:reject(decide_failed)"
+    }
+  ]
+}

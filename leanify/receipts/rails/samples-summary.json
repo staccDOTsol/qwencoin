@@ -1,0 +1,36 @@
+{
+  "bytes": 52828,
+  "categories": {
+    "admitted_debt": 1,
+    "amendment_lint_provenance": 1,
+    "axiom_selection": 2,
+    "derived_axioms": 3,
+    "derived_pure": 1,
+    "positions_transport": 1,
+    "reject_withdraw": 2,
+    "search_exhausted": 2,
+    "warrant_gate": 2
+  },
+  "count": 15,
+  "hashlib_sha256": "8858b53c48c54a59b2f73bfef4f8391ee4adfa2b468fc07bbbe9bd5082a22a3a",
+  "path": "leanify/samples/samples.jsonl",
+  "resident_sha256": "8858b53c48c54a59b2f73bfef4f8391ee4adfa2b468fc07bbbe9bd5082a22a3a",
+  "sample_ids": [
+    "01a_reject_withdraw_valid",
+    "01b_reject_kept_broken",
+    "02a_derived_pure_t1",
+    "03a_derived_axioms_kept",
+    "03b_derived_axioms_dropped_broken",
+    "03c_canonical_one_char_edit_broken",
+    "04a_admitted_is_debt_not_trust",
+    "05a_search_exhausted_not_relied_upon",
+    "05b_search_exhausted_relied_broken",
+    "06a_tool_call_refused_without_warrant",
+    "06b_tool_call_accepted_with_warrant_and_live_custody_vote_gates",
+    "07a_selected_with_preference",
+    "07b_no_pick_without_preference_and_intersection",
+    "08a_positions_tor_vs_clearnet_seed",
+    "09a_amendment_lint_and_provenance_separation"
+  ],
+  "sha256_match": true
+}

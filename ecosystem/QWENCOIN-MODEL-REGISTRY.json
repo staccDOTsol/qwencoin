@@ -1,0 +1,723 @@
+{
+  "schema_version": "1.1.0",
+  "registry_id": "qwencoin-global-model-registry",
+  "updated_utc": "2026-12-01T20:00:00Z",
+  "description": "Canonical machine-readable registry unifying all 6 Qwencoin-baked models (2 Inkling-2-Mini + 4 Amazon Ergo variants), hardware tiers, weight-resident SHA-256 and QWork/1 circuit compatibility receipts, tool-calling dialects, and licenses.",
+  "protocol": {
+    "network": "qwencoin-mainnet",
+    "chain_base": "Bitcoin Inquisition v29.4 (CTV, CSFS, OP_CAT, ANYPREVOUT, INTERNALKEY, TEMPLATEHASH active from genesis) + ord 0.29.1",
+    "genesis_block_hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5",
+    "genesis_work_display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+    "genesis_work_raw_hex": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+    "default_ports": {
+      "p2p": 8733,
+      "rpc": 8732,
+      "ord_http_node1": 18081,
+      "optional_web_ui": 8080
+    },
+    "seed_discovery": {
+      "dynamic_seeds_url": "https://huggingface.co/staccs/qwencoin/resolve/main/SEEDS",
+      "live_public_seed": "157.157.221.30:21561",
+      "repo_snapshot_seed": "157.157.221.29:56877",
+      "explorer_and_graph_url": "https://aichat.fyi/",
+      "hashfun_site_url": "https://aichat.fyi/fun",
+      "hashfun_package_pin": "staccDOTsol/hashfun v0.2.0 8fdaefc6a69337b406b15a208f7f47f8074f55388e10c419dc88a101120d2194",
+      "bitcoin_electrum_defaults": "electrums://electrum1.bluewallet.io:443,fortress.qtornado.com:443",
+      "note": "Public pod addresses rotate; installed nodes refresh SEEDS automatically via tools/net.py:refresh_seeds() unless QWEN_SEEDS is set."
+    },
+    "consensus_economics": {
+      "target_block_interval_seconds": 600,
+      "retarget_interval_blocks": 2016,
+      "initial_subsidy_coins": 50,
+      "halving_interval_blocks": 210000,
+      "coinbase_maturity_blocks": 100,
+      "sats_per_coin": 100000000,
+      "coinbase_policy": "Bitcoin Inquisition v29.4 consensus (BIP 34 block height in coinbase scriptSig; BIP 54 coinbase nLockTime/nSequence hygiene recommended for external GPU miners)."
+    },
+    "graph": {
+      "protocol_tag": "qwg",
+      "signature_scheme": "BIP340 Schnorr (secp256k1, SHA-256 routed through weight circuit)",
+      "epoch_blocks": 12,
+      "min_bond_sats": 100000,
+      "min_tip_sats": 10000,
+      "default_unbond_delay_blocks": 144,
+      "operations": [
+        "id",
+        "vouch",
+        "head",
+        "attest",
+        "post",
+        "tip"
+      ],
+      "slashable_faults": [
+        "equivocation: two distinct signed heads for the same 12-block epoch",
+        "false_hash_claim: signed attest (x, y) where OP_SHA256(x) != y"
+      ]
+    },
+    "hashfun": {
+      "description": "Dual-curve child chains anchored to Qwencoin and Bitcoin; QWEN-curve blocks owe qwen (80% holder draw, 10% creator, 10% hashfun) proven against relayed Qwencoin headers validated with qwork.bin.",
+      "tools": [
+        "fun_coins",
+        "fun_quote",
+        "fun_mine",
+        "fun_send",
+        "fun_launch"
+      ]
+    }
+  },
+  "circuits": {
+    "sha256_sparse_plan": {
+      "filename": "sha256-plan.gguf",
+      "bytes": 999360,
+      "sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+      "architecture": "inkling_sha256_sparse",
+      "plan_version": 1,
+      "tensor_count": 164,
+      "dtypes": [
+        "F32",
+        "I32"
+      ],
+      "max_input_bytes": 120,
+      "max_blocks": 3,
+      "stages": {
+        "pad": {
+          "layers": 1,
+          "width": 1599
+        },
+        "schedule": {
+          "layers": 10,
+          "width": 673
+        },
+        "round": {
+          "layers": 13,
+          "width": 1598
+        },
+        "feed": {
+          "layers": 7,
+          "width": 3338
+        }
+      },
+      "step_rule": "strict (pred_sum + bias > 0.0) ? 1.0 : 0.0; intact minimum margin = 0.5"
+    },
+    "qwork_v1": {
+      "filename": "qwork.bin",
+      "bytes": 528482328,
+      "sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+      "fnv64": "0x33a548a33925d201",
+      "magic": "QWRK1",
+      "header_bytes": 24,
+      "layers": 24,
+      "n": 1024,
+      "m": 3584,
+      "tensor_count": 72,
+      "total_weights": 264241152,
+      "dtype": "I16",
+      "fixed_point_scale": 4096,
+      "sign_rule": "strict (dot > 0) ? +1 : -1 (exact 0 maps to -1)",
+      "numeric_bounds": {
+        "min_weight": -2096,
+        "max_weight": 1808,
+        "max_abs_weight": 2096,
+        "max_abs_dot_bound": 302002,
+        "fp32_exact_integer_ceiling": 16777216,
+        "int32_signed_ceiling": 2147483647,
+        "fp32_ieee754_exact_safe": true,
+        "safe_compute_paths": [
+          "int32",
+          "int64",
+          "ieee754_fp32_no_tf32",
+          "ieee754_fp64",
+          "int8_hi_lo_wmma_int32_acc"
+        ],
+        "unsafe_compute_paths": [
+          "bf16",
+          "fp16",
+          "tf32",
+          "mxfp8",
+          "mxfp4"
+        ]
+      },
+      "golden_vectors": {
+        "genesis": {
+          "digest": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+          "display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d"
+        },
+        "receipt_a1b2c3d4": {
+          "digest": "7406475c90fd190c578701c159facea585025a368f52484498bd6b9c74f61a88",
+          "display": "881af6749c6bbd984448528f365a0285a5cefa59c10187570c19fd905c470674"
+        },
+        "receipt_deadbeef": {
+          "digest": "9d70d9327209c3c30a464ced25395c1c57169eb2a643bfc39dd75eae1bc0a9ce",
+          "display": "cea9c01bae5ed79dc3bf43a6b29e16571c5c3925ed4c460ac3c3097232d9709d"
+        }
+      }
+    },
+    "unified_safetensors_shard": {
+      "filename": "model-qwencoin-circuits.safetensors",
+      "receipt_file": "artifacts/circuits-shard-receipt.json",
+      "bytes": 529619912,
+      "sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+      "header_bytes": 26424,
+      "data_offset": 26432,
+      "qwork_data_alignment_bytes": 64,
+      "natural_element_alignment_verified": true,
+      "tensor_bytes": 529593480,
+      "tensor_count": 252,
+      "sha256_tensor_count": 164,
+      "qwork_tensor_count": 72,
+      "aichat_fyi_tensor_count": 16,
+      "aichat_fyi_tables_sha256": "619e8aae40cf04e0981f79d5f067d61084fc49ea8efa3ed04bdb03ea1aed556a",
+      "aichat_fyi_catalog": {
+        "site": "https://aichat.fyi",
+        "total_actions": 145,
+        "read_only_actions": 111,
+        "write_actions": 34,
+        "baked_template_tools": 50,
+        "mid_thought_active_tool_use": true
+      },
+      "dtypes": [
+        "I16",
+        "U64",
+        "F32",
+        "I32",
+        "U8"
+      ],
+      "loader_layout": "dual-index-strict-safe",
+      "index_files": {
+        "circuits_only": "qwencoin-circuits.safetensors.index.json",
+        "merged_inspection": "model.merged.safetensors.index.json"
+      },
+      "qwork_roundtrip_verified": true
+    }
+  },
+  "tool_calling_dialects": {
+    "ergo_ctrl3_ctrl4": {
+      "description": "Amazon Ergo native turn framing using <ctrl0>/<ctrl1>..<ctrl2> reasoning/<ctrl3>..<ctrl4> JSON tool call/CodeExecutor<ctrl0>..<ctrl100> tool response.",
+      "call_open": "<ctrl3>",
+      "call_close": "<ctrl4>",
+      "call_payload_format": "{\"name\":\"<tool>\",\"arguments\":{...}}",
+      "reasoning_open": "<ctrl1>",
+      "reasoning_close": "<ctrl2>",
+      "tool_response_format": "CodeExecutor<ctrl0><json><ctrl100>",
+      "openai_server_compatible": true
+    },
+    "inkling_json_and_hermes": {
+      "description": "Inkling-2-Mini native <|message_model|>NAME<|content_invoke_tool_json|>{\"name\":...,\"args\":{...}}<|end_message|> plus OpenAI / Hermes <tool_call> compatibility when served via llama-server or MLX.",
+      "native_call_open": "<|content_invoke_tool_json|>",
+      "native_call_close": "<|end_message|>",
+      "call_payload_format": "{\"name\":\"<tool>\",\"args\":{...}}",
+      "hermes_fallback_open": "<tool_call>",
+      "hermes_fallback_close": "</tool_call>",
+      "openai_server_compatible": true
+    },
+    "qwen_xml_tool_call": {
+      "description": "Genesis Qwen3.5 merged-checkpoint dialect used by qwencoin/rails/tools.py: <tool_call><function=NAME><parameter=K>V</parameter></function></tool_call>.",
+      "call_open": "<tool_call>",
+      "call_close": "</tool_call>",
+      "openai_server_compatible": true
+    }
+  },
+  "hardware_tiers": [
+    {
+      "id": "tier_0_edge_draft",
+      "label": "Edge / Workstation Draft & Circuit Verifier (8-16 GB RAM/VRAM)",
+      "memory_gb_range": [
+        8,
+        16
+      ],
+      "example_hardware": [
+        "16 GB laptop/desktop CPU or GPU",
+        "Single 12-16 GB GPU (RTX 4070 / RX 7800 XT)",
+        "16 GB Apple Silicon Mac"
+      ],
+      "recommended_models": [
+        "staccs/Ergo-dspark-Qwencoin"
+      ],
+      "notes": "Runs the 6.48 GB Ergo-dspark draft companion and full 505 MiB model-qwencoin-circuits.safetensors verification locally; also pairs as speculative drafter for 1.1T Ergo clusters."
+    },
+    {
+      "id": "tier_1_consumer_edge_mind",
+      "label": "Consumer Local Mind (24-36 GB Unified RAM or 24 GB VRAM)",
+      "memory_gb_range": [
+        24,
+        36
+      ],
+      "example_hardware": [
+        "Apple Silicon MacBook Pro / Mac Studio (24-36 GB unified memory, MLX)",
+        "Windows x64 PC with 24 GB VRAM GPU or 32-64 GB RAM (WebGPU/llama.cpp)"
+      ],
+      "recommended_models": [
+        "staccs/Inkling-2-Mini-QWork-IQ4"
+      ],
+      "notes": "Full local thinking + QWork/1 mind + qwencoind + ord + hashfund stack with zero cloud APIs."
+    },
+    {
+      "id": "tier_2_workstation_unified_apu",
+      "label": "High-Memory Workstation / Unified APU (64-128 GB RAM/VRAM)",
+      "memory_gb_range": [
+        64,
+        128
+      ],
+      "example_hardware": [
+        "AMD Ryzen AI Max+ 395 / Radeon 8060S (128 GB unified RAM, ~80 GB VRAM + ROCm 7.2)",
+        "Apple Silicon M3/M4 Max or Ultra (64-128 GB unified memory)",
+        "Dual-GPU 48-96 GB Linux/Windows workstation"
+      ],
+      "recommended_models": [
+        "staccs/Inkling-2-Mini-QWork-Q8",
+        "staccs/Inkling-2-Mini-QWork-IQ4",
+        "staccs/Ergo-dspark-Qwencoin"
+      ],
+      "notes": "Runs Q8_0 local Inkling mind alongside a dedicated 19.2-20.5 kH/s ROCm 7.2 INT8-WMMA QWork GPU miner and full qwencoind/ord/hashfund node."
+    },
+    {
+      "id": "tier_3_multi_gpu_mxfp4_cluster",
+      "label": "Compact Frontier 1.1T Cluster — MXFP4 (~700-1120 GB aggregate VRAM)",
+      "memory_gb_range": [
+        700,
+        1120
+      ],
+      "example_hardware": [
+        "8x NVIDIA H200 (141 GB, 1.13 TB VRAM)",
+        "4x-8x NVIDIA B200 (192 GB)",
+        "4x-8x AMD Instinct MI325X (256 GB)",
+        "16x NVIDIA H100 (80 GB, 1.28 TB VRAM)"
+      ],
+      "recommended_models": [
+        "staccs/Ergo-Qwencoin",
+        "staccs/Ergo-dspark-Qwencoin"
+      ],
+      "notes": "Serves 626 GB MXFP4 Ergo-Qwencoin (1.1T total / 55B active, 1M context) via vLLM or SGLang with optional DSpark speculative decoding."
+    },
+    {
+      "id": "tier_4_flagship_mxfp8_cluster",
+      "label": "Flagship Frontier 1.1T Cluster — MXFP8 (~1.4-2.0 TB aggregate VRAM)",
+      "memory_gb_range": [
+        1400,
+        2048
+      ],
+      "example_hardware": [
+        "8x NVIDIA B200 (192 GB, 1.54 TB VRAM)",
+        "8x AMD Instinct MI325X (256 GB, 2.05 TB VRAM)",
+        "16x NVIDIA H200 (141 GB, 2.26 TB VRAM)",
+        "16x-24x NVIDIA H100 (80 GB) with FP8/MXFP8 support"
+      ],
+      "recommended_models": [
+        "staccs/Ergo-mxfp8-Qwencoin",
+        "staccs/Ergo-dspark-Qwencoin"
+      ],
+      "notes": "Flagship Amazon Ergo x Qwencoin deployment: 1.17 TB MXFP8 MoE weights untouched + 505 MiB unquantized F32/I32/I16 consensus circuit shard + DSpark draft pairing."
+    },
+    {
+      "id": "tier_5_full_bf16_cluster",
+      "label": "Full-Precision BF16 1.1T Cluster (~2.6-3.1 TB aggregate VRAM)",
+      "memory_gb_range": [
+        2600,
+        3200
+      ],
+      "example_hardware": [
+        "16x NVIDIA B200 (192 GB, 3.07 TB VRAM)",
+        "16x AMD Instinct MI325X (256 GB, 4.10 TB VRAM)",
+        "32x NVIDIA H200/H100 multi-node TP/EP cluster"
+      ],
+      "recommended_models": [
+        "staccs/Ergo-bf16-Qwencoin",
+        "staccs/Ergo-dspark-Qwencoin"
+      ],
+      "notes": "Unquantized BF16 1.1T base weights (2.22 TB) paired with exact F32/I32/I16 Qwencoin circuit shard for research, fine-tuning, and baseline evaluations."
+    }
+  ],
+  "models": [
+    {
+      "id": "inkling-2-mini-qwork-iq4",
+      "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+      "family": "inkling",
+      "role": "edge_and_desktop_mind",
+      "flagship": false,
+      "status": "published",
+      "hf_commits": {
+        "baseline_ref": "2fd2d84f5204383b4930a0238ddef613670831cc",
+        "latest_observed_main": "feaa4b70fac783eea7f56934dd21905be62759ed"
+      },
+      "base_model": {
+        "repo_id": "thinkingmachines/Inkling-2-Mini",
+        "quantized_sources": [
+          "ggml-org/Inkling-2-Mini-GGUF",
+          "unsloth/Inkling-2-Mini-GGUF"
+        ],
+        "architecture": "Inkling2LoopForConditionalGeneration",
+        "model_type": "inkling2_loop"
+      },
+      "precision": "IQ4_NL (Windows GGUF/ONNX) + 4-bit affine (macOS MLX)",
+      "sizes": {
+        "windows_gguf_bytes": 17627940768,
+        "windows_gguf_gb": 17.63,
+        "mlx_4bit_gb": 17.31,
+        "full_repo_bytes": 36278174203,
+        "full_repo_gb": 36.28
+      },
+      "hardware_tier": "tier_1_consumer_edge_mind",
+      "supported_runtimes": [
+        "MLX 0.32.4 (Apple Silicon macOS arm64, Developer ID signed & notarized)",
+        "Foundry Local / ONNX Runtime WebGPU EP 0.6.0 (Windows x64)",
+        "llama.cpp / llama-server (OpenAI-compatible)",
+        "qwork-rocm-miner (AMD ROCm 7.2 INT8-WMMA, 19.2-20.5 kH/s on Radeon 8060S)"
+      ],
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_compatible": true,
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "packaging": "Bundled qwork.bin + ONNX/GGUF/MLX runtime + native qwencoind/ord/hashfund binaries (standalone IQ4_NL+SHA256 GGUF also verified on 53/53 vectors)."
+      },
+      "tool_calling_dialect": "inkling_json_and_hermes",
+      "tool_calling_notes": "Native <|message_model|>NAME<|content_invoke_tool_json|>{\"name\":...,\"args\":{...}}<|end_message|>; OpenAI tool_calls / Hermes <tool_call> when fronted by llama-server or router.",
+      "license": {
+        "spdx": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "upstream_aup": "https://thinkingmachines.ai/model-acceptable-use-policy/"
+      }
+    },
+    {
+      "id": "inkling-2-mini-qwork-q8",
+      "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+      "family": "inkling",
+      "role": "workstation_high_precision_mind",
+      "flagship": false,
+      "status": "published",
+      "hf_commits": {
+        "baseline_ref": "7ec18a6af37071fdffacfc9e81e3cff1aad2e4eb",
+        "latest_observed_main": "0043456c49114ef5b43fefb47f8e61da2ed713c9"
+      },
+      "base_model": {
+        "repo_id": "thinkingmachines/Inkling-2-Mini",
+        "quantized_sources": [
+          "unsloth/Inkling-2-Mini-GGUF"
+        ],
+        "architecture": "Inkling2LoopForConditionalGeneration",
+        "model_type": "inkling2_loop"
+      },
+      "precision": "Q8_0 (GGUF-backed ONNX decoder, Windows x64)",
+      "sizes": {
+        "windows_gguf_bytes": 27820099264,
+        "windows_gguf_gb": 27.82,
+        "full_repo_bytes": 28436060101,
+        "full_repo_gb": 28.44
+      },
+      "hardware_tier": "tier_2_workstation_unified_apu",
+      "supported_runtimes": [
+        "Foundry Local / ONNX Runtime WebGPU EP 0.6.0 (Windows x64, 64-128 GB rigs)",
+        "llama.cpp / llama-server (OpenAI-compatible)",
+        "qwork-rocm-miner (AMD ROCm 7.2 INT8-WMMA, 19.2-20.5 kH/s on Radeon 8060S)"
+      ],
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_compatible": true,
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "packaging": "Bundled qwork.bin + Q8_0 GGUF/ONNX + 6-role Windows x64 native stack (qwencoind/ord/hashfund) + ROCm 7.2 miner."
+      },
+      "tool_calling_dialect": "inkling_json_and_hermes",
+      "tool_calling_notes": "Matches Inkling IQ4 tool dialect and QWork/1 receipt schema; Windows-qualified high-precision workstation build.",
+      "license": {
+        "spdx": "Apache-2.0",
+        "name": "Apache License 2.0",
+        "upstream_aup": "https://thinkingmachines.ai/model-acceptable-use-policy/"
+      }
+    },
+    {
+      "id": "ergo-mxfp8-qwencoin",
+      "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+      "family": "amazon-ergo",
+      "role": "flagship_frontier_mind",
+      "flagship": true,
+      "status": "release_staged",
+      "base_model": {
+        "repo_id": "Amazon-FMR/Ergo-mxfp8",
+        "commit": "badd2eca7a6b08fac13d11766c3b207084f7737c",
+        "architecture": "ErgoForCausalLM",
+        "model_type": "ergo",
+        "total_params": "1.1T",
+        "active_params": "55B",
+        "num_hidden_layers": 64,
+        "num_experts": 256,
+        "num_experts_per_tok": 8,
+        "shared_experts": 1,
+        "max_context_tokens": 1048576,
+        "max_output_tokens": 131072
+      },
+      "precision": "MXFP8 (FP8 E4M3 + E8M0 block-32) + Unquantized F32/I32/I16 Circuits",
+      "sizes": {
+        "base_weights_human": "1.17 TB",
+        "base_weights_gib": 1087.1,
+        "base_shards": 65,
+        "base_tensors": 1275,
+        "circuits_shard_bytes": 529619912,
+        "circuits_tensors": 252,
+        "aichat_fyi_tensors": 16,
+        "merged_tensors": 1527
+      },
+      "hardware_tier": "tier_4_flagship_mxfp8_cluster",
+      "supported_runtimes": [
+        "vLLM (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "SGLang (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "qwencoin_ergo_runtime.py / ergo_fleet_router.py (weight-resident circuit bridge)"
+      ],
+      "speculative_draft_pair": "staccs/Ergo-dspark-Qwencoin",
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_included": true,
+        "unified_shard_filename": "model-qwencoin-circuits.safetensors",
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "loader_layout": "dual-index-strict-safe",
+        "base_weights_modified_bits": 0
+      },
+      "tool_calling_dialect": "ergo_ctrl3_ctrl4",
+      "chat_template": {
+        "baked": true,
+        "baked_tool_count": 50,
+        "aichat_fyi_atomic_actions_covered": 145,
+        "mid_thought_active_use": true,
+        "baked_template_sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+        "explicit_tools_parity": "character-for-character identical to upstream Amazon-FMR/Ergo-mxfp8"
+      },
+      "license": {
+        "spdx": "other",
+        "license_name": "amazon-ergo-open-weight-license",
+        "license_file": "LICENSE.md",
+        "license_sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+        "includes_exhibit_a_aup": true,
+        "maas_revenue_threshold_usd": 20000000
+      }
+    },
+    {
+      "id": "ergo-qwencoin",
+      "repo_id": "staccs/Ergo-Qwencoin",
+      "family": "amazon-ergo",
+      "role": "compact_frontier_mind",
+      "flagship": false,
+      "status": "release_staged",
+      "base_model": {
+        "repo_id": "Amazon-FMR/Ergo",
+        "commit": "5700ec7df58ec686f71aff5705e640c03aa530f9",
+        "architecture": "ErgoForCausalLM",
+        "model_type": "ergo",
+        "total_params": "1.1T",
+        "active_params": "55B",
+        "num_hidden_layers": 64,
+        "num_experts": 256,
+        "num_experts_per_tok": 8,
+        "shared_experts": 1,
+        "max_context_tokens": 1048576,
+        "max_output_tokens": 131072
+      },
+      "precision": "MXFP4 (FP4 E2M1 + E8M0 block-32) + Unquantized F32/I32/I16 Circuits",
+      "sizes": {
+        "base_weights_human": "626 GB",
+        "base_weights_gib": 583.1,
+        "base_shards": 65,
+        "base_tensors": 1275,
+        "circuits_shard_bytes": 529619912,
+        "circuits_tensors": 252,
+        "aichat_fyi_tensors": 16,
+        "merged_tensors": 1527
+      },
+      "hardware_tier": "tier_3_multi_gpu_mxfp4_cluster",
+      "supported_runtimes": [
+        "vLLM (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "SGLang (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "qwencoin_ergo_runtime.py / ergo_fleet_router.py (weight-resident circuit bridge)"
+      ],
+      "speculative_draft_pair": "staccs/Ergo-dspark-Qwencoin",
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_included": true,
+        "unified_shard_filename": "model-qwencoin-circuits.safetensors",
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "loader_layout": "dual-index-strict-safe",
+        "base_weights_modified_bits": 0
+      },
+      "tool_calling_dialect": "ergo_ctrl3_ctrl4",
+      "chat_template": {
+        "baked": true,
+        "baked_tool_count": 50,
+        "aichat_fyi_atomic_actions_covered": 145,
+        "mid_thought_active_use": true,
+        "baked_template_sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+        "explicit_tools_parity": "character-for-character identical to upstream Amazon-FMR/Ergo"
+      },
+      "license": {
+        "spdx": "other",
+        "license_name": "amazon-ergo-open-weight-license",
+        "license_file": "LICENSE.md",
+        "license_sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+        "includes_exhibit_a_aup": true,
+        "maas_revenue_threshold_usd": 20000000
+      }
+    },
+    {
+      "id": "ergo-bf16-qwencoin",
+      "repo_id": "staccs/Ergo-bf16-Qwencoin",
+      "family": "amazon-ergo",
+      "role": "full_precision_frontier_mind",
+      "flagship": false,
+      "status": "release_staged",
+      "base_model": {
+        "repo_id": "Amazon-FMR/Ergo-bf16",
+        "commit": "f47e685ec4b5095a0880e05cc514a4026859f9ed",
+        "architecture": "ErgoForCausalLM",
+        "model_type": "ergo",
+        "total_params": "1.1T",
+        "active_params": "55B",
+        "num_hidden_layers": 64,
+        "num_experts": 256,
+        "num_experts_per_tok": 8,
+        "shared_experts": 1,
+        "max_context_tokens": 1048576,
+        "max_output_tokens": 131072
+      },
+      "precision": "BF16 + Unquantized F32/I32/I16 Circuits",
+      "sizes": {
+        "base_weights_human": "2.22 TB",
+        "base_weights_gib": 2063.6,
+        "base_shards": 65,
+        "base_tensors": 1149,
+        "circuits_shard_bytes": 529619912,
+        "circuits_tensors": 252,
+        "aichat_fyi_tensors": 16,
+        "merged_tensors": 1401
+      },
+      "hardware_tier": "tier_5_full_bf16_cluster",
+      "supported_runtimes": [
+        "vLLM (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "SGLang (ErgoForCausalLM, OpenAI-compatible, DSpark speculative decoding)",
+        "Transformers / fine-tuning pipelines + qwencoin_ergo_runtime.py"
+      ],
+      "speculative_draft_pair": "staccs/Ergo-dspark-Qwencoin",
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_included": true,
+        "unified_shard_filename": "model-qwencoin-circuits.safetensors",
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "loader_layout": "dual-index-strict-safe",
+        "base_weights_modified_bits": 0
+      },
+      "tool_calling_dialect": "ergo_ctrl3_ctrl4",
+      "chat_template": {
+        "baked": true,
+        "baked_tool_count": 50,
+        "aichat_fyi_atomic_actions_covered": 145,
+        "mid_thought_active_use": true,
+        "baked_template_sha256": "90a7cae96b9869f7d0b4422be5533a0ca459f971aa960a5b38d67a6ad364c951",
+        "explicit_tools_parity": "character-for-character identical to upstream Amazon-FMR/Ergo-bf16"
+      },
+      "license": {
+        "spdx": "other",
+        "license_name": "amazon-ergo-open-weight-license",
+        "license_file": "LICENSE.md",
+        "license_sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+        "includes_exhibit_a_aup": true,
+        "maas_revenue_threshold_usd": 20000000
+      }
+    },
+    {
+      "id": "ergo-dspark-qwencoin",
+      "repo_id": "staccs/Ergo-dspark-Qwencoin",
+      "family": "amazon-ergo",
+      "role": "speculative_draft_and_edge_circuit_verifier",
+      "flagship": false,
+      "status": "release_staged",
+      "base_model": {
+        "repo_id": "Amazon-FMR/Ergo-dspark",
+        "commit": "dd6ea892381880c614a3b6167efb37ebd6dc781f",
+        "architecture": "DSparkDraftModel",
+        "model_type": "qwen3",
+        "total_params": "3.24B",
+        "active_params": "3.24B",
+        "num_hidden_layers": 5,
+        "hidden_size": 8192,
+        "intermediate_size": 16384,
+        "draft_block_size": 8,
+        "target_layer_ids": [
+          1,
+          16,
+          31,
+          46,
+          61
+        ],
+        "markov_rank": 256
+      },
+      "precision": "BF16 DSpark Draft (3.24B) + Unquantized F32/I32/I16 Circuits",
+      "sizes": {
+        "base_weights_human": "6.48 GB",
+        "base_weights_gib": 6.03,
+        "base_shards": 1,
+        "base_tensors": 62,
+        "circuits_shard_bytes": 529619912,
+        "circuits_tensors": 252,
+        "aichat_fyi_tensors": 16,
+        "merged_tensors": 314
+      },
+      "hardware_tier": "tier_0_edge_draft",
+      "supported_runtimes": [
+        "vLLM (DSpark speculative draft paired with Ergo-mxfp8 / Ergo / Ergo-bf16)",
+        "SGLang (DSPARK speculative algorithm paired with Ergo-mxfp8 / Ergo / Ergo-bf16)",
+        "Local workstation circuit verification (qwencoin_ergo_runtime.py / verify_ergo_qwencoin.py)"
+      ],
+      "speculative_target_models": [
+        "staccs/Ergo-mxfp8-Qwencoin",
+        "staccs/Ergo-Qwencoin",
+        "staccs/Ergo-bf16-Qwencoin"
+      ],
+      "circuit_compatibility": {
+        "qwork_v1": true,
+        "qwork_bin_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+        "sha256_sparse_plan_compatible": true,
+        "sha256_plan_sha256": "0770b859b222be356fd8c9ebe830316165bec5b750ff83eabf1ef1cd91368c86",
+        "unified_safetensors_shard_included": true,
+        "unified_shard_filename": "model-qwencoin-circuits.safetensors",
+        "unified_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "loader_layout": "dual-index-strict-safe",
+        "base_weights_modified_bits": 0,
+        "strict_loader_note": "Ships an explicit 62-tensor model.safetensors.index.json scoped to model.safetensors so vLLM/SGLang do not glob model-qwencoin-circuits.safetensors."
+      },
+      "tool_calling_dialect": "ergo_ctrl3_ctrl4",
+      "chat_template": {
+        "baked": false,
+        "note": "Draft companion inherits the target Amazon Ergo checkpoint's tokenizer and baked 50-tool mid-thought chat_template.jinja (covering all 145 atomic aichat.fyi actions)."
+      },
+      "license": {
+        "spdx": "other",
+        "license_name": "amazon-ergo-open-weight-license",
+        "license_file": "LICENSE.md",
+        "license_sha256": "8d5d4e7df1df6709a71c014875ea1b773ca4f896ac485f1c82ea2a26f7354fb9",
+        "includes_exhibit_a_aup": true,
+        "maas_revenue_threshold_usd": 20000000
+      }
+    }
+  ],
+  "genesis_lineage_checkpoints": {
+    "note": "Original Qwen3.5 merged checkpoints from staccs/qwencoin (in-stream 5-layer DeltaNet SHA-256 + qwork.bin consensus); listed separately for historical lineage.",
+    "collection_url": "https://huggingface.co/collections/staccs/qwencoin-6af6b0cf5a03b5dfc26f52d2",
+    "tool_calling_dialect": "qwen_xml_tool_call",
+    "license": "Apache-2.0",
+    "repos": [
+      "staccs/Qwen3.5-0.8B-qwencoin",
+      "staccs/Qwen3.5-2B-qwencoin",
+      "staccs/Qwen3.5-4B-qwencoin"
+    ]
+  }
+}

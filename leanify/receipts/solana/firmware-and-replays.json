@@ -1,0 +1,75 @@
+{
+  "slices": {
+    "sbpf": {
+      "elf": "sbpf_trace.elf",
+      "sha256": "9141d1f990f5c421b0a15efa6054f7a8ec5772880cae228dd300c21654becddd",
+      "text_rodata_bytes": 11312,
+      "data_bytes": 0,
+      "bss_bytes": 0,
+      "stack_bytes": 16384,
+      "ram_total_bytes": 16384,
+      "rom_ok_le_256k": true,
+      "ram_ok_le_128k": true,
+      "has_global_exit": true
+    },
+    "fee": {
+      "elf": "fee_trace.elf",
+      "sha256": "acf4faa79ef3474f35e491c8d2aa281a83623ee9afc56d557c52d04fcd80356a",
+      "text_rodata_bytes": 7828,
+      "data_bytes": 0,
+      "bss_bytes": 0,
+      "stack_bytes": 16384,
+      "ram_total_bytes": 16384,
+      "rom_ok_le_256k": true,
+      "ram_ok_le_128k": true,
+      "has_global_exit": true
+    },
+    "lamport": {
+      "elf": "lamport_trace.elf",
+      "sha256": "84978cb82a30a9cade6182694956b556a6e930f95002dfb01cf2b6591bfef5bf",
+      "text_rodata_bytes": 3044,
+      "data_bytes": 0,
+      "bss_bytes": 0,
+      "stack_bytes": 16384,
+      "ram_total_bytes": 16384,
+      "rom_ok_le_256k": true,
+      "ram_ok_le_128k": true,
+      "has_global_exit": true
+    }
+  },
+  "replays": {
+    "sbpf": {
+      "instructions": 31041,
+      "tokens": 62787,
+      "positions_checked": 62785,
+      "wrong": 0,
+      "exit": 0,
+      "fault": null,
+      "output_matches_rust": true,
+      "output_matches_qemu": true,
+      "output": "sbpf sha256=3edb9b9c570f7aeb2493b84c212ac1b95d1a8de4fe957c12cd5ffe2003cab42f st=0 err=0 ret=0000000000000000 regs=feedface123456780000000400000008deadbeefcafebabe000000000000133700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002 mem=0104070a0d101316191c1f2225282b2e3134373a3d404346494c4f5255585b5e6164676a6d707376797c7f8285888b8e9194979a9da0a3a6a9acafb2b5b8bbbe"
+    },
+    "fee": {
+      "instructions": 7885,
+      "tokens": 16009,
+      "positions_checked": 16008,
+      "wrong": 0,
+      "exit": 0,
+      "fault": null,
+      "output_matches_rust": true,
+      "output_matches_qemu": true,
+      "output": "fee sha256=7380e44decee11677a5030e376fb6a75c0d8936bc47b0674f0063e1ddab7aef0 sig=20000 prio=300001 total=320001"
+    },
+    "lamport": {
+      "instructions": 16516,
+      "tokens": 32589,
+      "positions_checked": 32588,
+      "wrong": 0,
+      "exit": 0,
+      "fault": null,
+      "output_matches_rust": true,
+      "output_matches_qemu": true,
+      "output": "lamport sha256=096e75ffa00ec81fedbc1adbcaa493ba01595b59a2cca84e4e3ed2b427b31a57 ok=1 pre=0000000000000001000000003ba26b49 post=0000000000000001000000003ba26b49"
+    }
+  }
+}

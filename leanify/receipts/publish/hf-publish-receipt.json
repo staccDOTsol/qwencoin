@@ -1,0 +1,1049 @@
+{
+  "schema_version": "1.0",
+  "phase": "6.8-final-complete",
+  "generated_utc": "2026-12-06T02:33:24.242861+00:00",
+  "hf_account": "staccs",
+  "summary": {
+    "new_model_repos_published": 2,
+    "new_dataset_repos_published": 1,
+    "existing_qwencoin_repos_updated": 21,
+    "total_repos_touched": 24,
+    "collection_items_count": 13,
+    "hygiene_issues": 0,
+    "bookend_refreshed_repos": 24,
+    "final_refreshed_repos": 24,
+    "audited_receipt_areas": 10,
+    "audited_receipt_files": 67,
+    "total_chip_positions_checked": 19904894,
+    "total_chip_wrong": 0,
+    "em_en_dashes_in_generated_readmes": 0
+  },
+  "collection": {
+    "title": "Leanify",
+    "slug": "staccs/leanify-6b14afe133d79537dcc10c04",
+    "url": "https://huggingface.co/collections/staccs/leanify-6b14afe133d79537dcc10c04",
+    "items": [
+      {
+        "item_id": "staccs/Leanify-1-Kernel",
+        "item_type": "model",
+        "note": "Audited 2.51 GB Leanify/1 warrant shard (17L, 2679D, 195H, 42014 FFN, 128 KB RAM RV32IM+Zba Qwen3.5 circuit), lk_dyn.elf firmware, spec, and audited receipts (Lean v4.36.0 / nanoda 0.4.17)."
+      },
+      {
+        "item_id": "staccs/leanify-1-samples",
+        "item_type": "dataset",
+        "note": "14 real kernel-checked Leanify/1 traces across all 8 claim-channel, ledger, warrant-gate, axiom-selection, and Tor-vs-clearnet categories (including reject->withdraw demo; SHA-256 800569b8...811)."
+      },
+      {
+        "item_id": "staccs/Qwen3-4B-Instruct-2507-Leanify",
+        "item_type": "model",
+        "note": "Standalone bake-any-hf Leanify/1 sample model: Qwen3-4B-Instruct-2507 + model-leanify-circuits.safetensors (dual-index strict-safe, mid-thought claim channel, 0 base weight bits altered)."
+      },
+      {
+        "item_id": "staccs/Qwen3.5-0.8B-qwencoin",
+        "item_type": "model",
+        "note": "Qwen3.5-0.8B merged Qwencoin SHA-256 checkpoint with Leanify/1 warrant shard + claim-channel tool enabled by default."
+      },
+      {
+        "item_id": "staccs/Qwen3.5-9B-Qwencoin",
+        "item_type": "model",
+        "note": "Qwen3.5-9B universal-baked Qwencoin + Leanify/1 warrant shard (dual/triple index, 61 tools including leanify)."
+      },
+      {
+        "item_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+        "item_type": "model",
+        "note": "Qwen3.6-35B-A3B universal-baked Qwencoin + Leanify/1 warrant shard (dual/triple index, 61 tools including leanify)."
+      },
+      {
+        "item_id": "staccs/Qwen3.8-27B-Qwencoin",
+        "item_type": "model",
+        "note": "Qwen3.8-27B universal-baked Qwencoin + Leanify/1 warrant shard (dual/triple index, 61 tools including leanify)."
+      },
+      {
+        "item_id": "staccs/Ergo-dspark-Qwencoin",
+        "item_type": "model",
+        "note": "Amazon Ergo-dspark universal-baked Qwencoin + Leanify/1 warrant shard (3-way collision-checked merged index)."
+      },
+      {
+        "item_id": "staccs/Ergo-Qwencoin",
+        "item_type": "model",
+        "note": "Amazon Ergo universal-baked Qwencoin + Leanify/1 warrant shard (Ergo dialect mid-thought leanify tool + 60 universe tools)."
+      },
+      {
+        "item_id": "staccs/DeepSeek-V3.1-Qwencoin",
+        "item_type": "model",
+        "note": "DeepSeek-V3.1 universal-baked Qwencoin + Leanify/1 warrant shard (3-way collision-checked merged index + leanify tool)."
+      },
+      {
+        "item_id": "staccs/GLM-5.3-Flash-Qwencoin",
+        "item_type": "model",
+        "note": "GLM-5.3-Flash universal-baked Qwencoin + Leanify/1 warrant shard (3-way collision-checked merged index + leanify tool)."
+      },
+      {
+        "item_id": "staccs/gpt-oss-120b-Qwencoin",
+        "item_type": "model",
+        "note": "gpt-oss-120b universal-baked Qwencoin + Leanify/1 warrant shard (3-way collision-checked merged index + leanify tool)."
+      },
+      {
+        "item_id": "staccs/inkling-2-mini-iq4nl-qwork-v2",
+        "item_type": "model",
+        "note": "Inkling-2-Mini QWork v2 (IQ4_NL) with Leanify/1 warrant shard, additive config, and leanify claim-channel template."
+      }
+    ]
+  },
+  "kernel_repo": {
+    "repo_id": "staccs/Leanify-1-Kernel",
+    "repo_type": "model",
+    "repo_url": "https://huggingface.co/staccs/Leanify-1-Kernel",
+    "non_lfs_commit_oid": "c399f01eb3de18e269df2fe5755314efc9c30a9d",
+    "binaries_commit_oid": "74829f9f934a08c05bd7579cb137669a7f552215",
+    "commit_oid": "74829f9f934a08c05bd7579cb137669a7f552215",
+    "commit_url": "https://huggingface.co/staccs/Leanify-1-Kernel/commit/74829f9f934a08c05bd7579cb137669a7f552215",
+    "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+    "shard_bytes": 2510318232,
+    "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d",
+    "elf_bytes": 184820,
+    "audited_receipt_areas": [
+      "bake",
+      "chip",
+      "conform",
+      "custody",
+      "games",
+      "kernel",
+      "mathlib",
+      "rails",
+      "solana",
+      "tor"
+    ],
+    "hygiene_issues": 0,
+    "bookend_refresh_commit_oid": "629fb35e9aa83b9e423ad2da17b718795d4682ed",
+    "bookend_refresh_commit_url": "https://huggingface.co/staccs/Leanify-1-Kernel/commit/629fb35e9aa83b9e423ad2da17b718795d4682ed",
+    "final_commit_oid": "077010b265f6fa8096ca429e0df2823b61bcbb2c",
+    "final_commit_url": "https://huggingface.co/staccs/Leanify-1-Kernel/commit/077010b265f6fa8096ca429e0df2823b61bcbb2c",
+    "receipt_files_uploaded": 67,
+    "total_chip_positions_checked": 19904894,
+    "total_chip_wrong": 0
+  },
+  "samples_dataset": {
+    "repo_id": "staccs/leanify-1-samples",
+    "repo_type": "dataset",
+    "repo_url": "https://huggingface.co/datasets/staccs/leanify-1-samples",
+    "commit_oid": "f43a812250cf84d633ca579a3fe54f180931b4a0",
+    "commit_url": "https://huggingface.co/datasets/staccs/leanify-1-samples/commit/f43a812250cf84d633ca579a3fe54f180931b4a0",
+    "sample_count": 14,
+    "samples_sha256": "800569b86d4e5dac151129eb5052a98999d91e5e229004dcb35a695e819aa811",
+    "samples_bytes": 50116,
+    "hygiene_issues": 0,
+    "bookend_refresh_commit_oid": "4587553dfc802a3b4a326c0ecf1d60d24ef3f892",
+    "bookend_refresh_commit_url": "https://huggingface.co/datasets/staccs/leanify-1-samples/commit/4587553dfc802a3b4a326c0ecf1d60d24ef3f892",
+    "final_commit_oid": "1f225b97649e490926448ea8b66e1153358fe2a4",
+    "final_commit_url": "https://huggingface.co/datasets/staccs/leanify-1-samples/commit/1f225b97649e490926448ea8b66e1153358fe2a4"
+  },
+  "standalone_leanify_model": {
+    "repo_id": "staccs/Qwen3-4B-Instruct-2507-Leanify",
+    "repo_type": "model",
+    "repo_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify",
+    "commit_oid": "d90ba533872353438599a7c1bde9f9e869800d08",
+    "commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify/commit/d90ba533872353438599a7c1bde9f9e869800d08",
+    "upstream_repo": "Qwen/Qwen3-4B-Instruct-2507",
+    "upstream_commit": "cdbee75f17c01a7cc42f958dc650907174af0554",
+    "base_shards_count": 3,
+    "template_baked": true,
+    "dialect": "qwen_hermes",
+    "copy_ops_count": 9,
+    "add_ops_count": 8,
+    "hygiene_issues": 0,
+    "bookend_refresh_commit_oid": "6760dd3fadd5c58f7f60c4fca86d05f52cd866c0",
+    "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify/commit/6760dd3fadd5c58f7f60c4fca86d05f52cd866c0",
+    "final_commit_oid": "f69925061e741e8a21ff9839a81c793dcd109cfd",
+    "final_commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify/commit/f69925061e741e8a21ff9839a81c793dcd109cfd",
+    "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+    "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+  },
+  "updated_qwencoin_repos": [
+    {
+      "repo_id": "staccs/DeepSeek-V3.1-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "acc15939656b2aceb9d178c5549d087718059a6e",
+      "commit_oid": "572cfaf4b10ea7dfd8e5e2cc294752f95e865b1c",
+      "commit_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin/commit/572cfaf4b10ea7dfd8e5e2cc294752f95e865b1c",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "350a38f2aa998e1be033785271719dd18409f975",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin/commit/350a38f2aa998e1be033785271719dd18409f975",
+      "final_commit_oid": "7408abe5e01618dc81b1e5d1833661f471486110",
+      "final_commit_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin/commit/7408abe5e01618dc81b1e5d1833661f471486110",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Ergo-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Ergo-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "9725498f3121fced4d6099b56ea1ce117b1ccfb1",
+      "commit_oid": "a3b740829af94b4d2476c459f627bb39a4a5af14",
+      "commit_url": "https://huggingface.co/staccs/Ergo-Qwencoin/commit/a3b740829af94b4d2476c459f627bb39a4a5af14",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "42b6667a15ebf7e8680fbf763e4125bb8570c47a",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Ergo-Qwencoin/commit/42b6667a15ebf7e8680fbf763e4125bb8570c47a",
+      "final_commit_oid": "2b9ee3765243c6db0c88d14fa6fd9e005260a9a1",
+      "final_commit_url": "https://huggingface.co/staccs/Ergo-Qwencoin/commit/2b9ee3765243c6db0c88d14fa6fd9e005260a9a1",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Ergo-bf16-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "f8fae649b940d5802fb625679f75f9e5a89c3de2",
+      "commit_oid": "af17a4d88ea2f6b7c73dd11b9bf52a4f1d569d1f",
+      "commit_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin/commit/af17a4d88ea2f6b7c73dd11b9bf52a4f1d569d1f",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "8f10e51706ad26044e3f0be465c6e2901c5b8e72",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin/commit/8f10e51706ad26044e3f0be465c6e2901c5b8e72",
+      "final_commit_oid": "225f506fb79ba7b9f3417f6dead8deb3b3860444",
+      "final_commit_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin/commit/225f506fb79ba7b9f3417f6dead8deb3b3860444",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Ergo-dspark-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "7b661715569319c9b4482bc07a92a37670d103b4",
+      "commit_oid": "07b2289945f90756a97172081e645ae8df665e93",
+      "commit_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin/commit/07b2289945f90756a97172081e645ae8df665e93",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "b6a2b58b4938c82a5cd5a7f313da994c900d5c57",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin/commit/b6a2b58b4938c82a5cd5a7f313da994c900d5c57",
+      "final_commit_oid": "694576e11818a9edd07e6e187b843e6e3fa79253",
+      "final_commit_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin/commit/694576e11818a9edd07e6e187b843e6e3fa79253",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "a695dce8ab79cab14b055279110383b444c1ed24",
+      "commit_oid": "7c04525070f351ba7af49573b17e3930be6f4f51",
+      "commit_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin/commit/7c04525070f351ba7af49573b17e3930be6f4f51",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "bca9c5b5ca87e63411dbb27dc67708b49bf05781",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin/commit/bca9c5b5ca87e63411dbb27dc67708b49bf05781",
+      "final_commit_oid": "7b47dd18dea97ec2e755efc62dbcf89117aedc47",
+      "final_commit_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin/commit/7b47dd18dea97ec2e755efc62dbcf89117aedc47",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/GLM-5.3-Flash-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "de4b21b1837ac5b9e99a7fdaa7f1a6a1fbff5319",
+      "commit_oid": "ce7f7e3ebdfef228f5c6a99d9055862fa6a6a211",
+      "commit_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin/commit/ce7f7e3ebdfef228f5c6a99d9055862fa6a6a211",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "98a32b82a6a847d267f914c965383aa978735535",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin/commit/98a32b82a6a847d267f914c965383aa978735535",
+      "final_commit_oid": "33e10c6b090a1d95f7861588d1a210d6e317fc64",
+      "final_commit_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin/commit/33e10c6b090a1d95f7861588d1a210d6e317fc64",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "965b3eca84554a64762b924931c91738589fc8f0",
+      "commit_oid": "393d14b1803d78f2c2cb3540ab41e8290ffbabc8",
+      "commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin/commit/393d14b1803d78f2c2cb3540ab41e8290ffbabc8",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "f0e3cf0ed488aafc1939527e0eeb1e708e11aa41",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin/commit/f0e3cf0ed488aafc1939527e0eeb1e708e11aa41",
+      "final_commit_oid": "182def1f234ca5369ee23561eec679d2046026b2",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin/commit/182def1f234ca5369ee23561eec679d2046026b2",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "e7a796afd69058ec39385299a475190cdc9ccaff",
+      "commit_oid": "a1f4c420e7c4aeb3a85a73fe78521eacd79579c4",
+      "commit_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin/commit/a1f4c420e7c4aeb3a85a73fe78521eacd79579c4",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "05f6ca4b2f4200b3aa75a5134bdb1a0f73eff2be",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin/commit/05f6ca4b2f4200b3aa75a5134bdb1a0f73eff2be",
+      "final_commit_oid": "3c1589163e0d187a054ad9be1d657a47bafbd7b5",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin/commit/3c1589163e0d187a054ad9be1d657a47bafbd7b5",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "167fcd81703e310fedc051b9d8d1262b4293104e",
+      "commit_oid": "d17c9e93a5f764ca8a93ad26b3051e20fec32b39",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin/commit/d17c9e93a5f764ca8a93ad26b3051e20fec32b39",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "9fb8f11703196c8fb6f8abef1aea9e8135bdbe49",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin/commit/9fb8f11703196c8fb6f8abef1aea9e8135bdbe49",
+      "final_commit_oid": "4f4d6f193000027ac8d4d9d95b7b75d9019ff91f",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin/commit/4f4d6f193000027ac8d4d9d95b7b75d9019ff91f",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-9B-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "083ac2622d96b3db523e52bed03afbcb6510d5af",
+      "commit_oid": "b49c6cb68dd31c22f016ea6cc0ae00f378c318a2",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin/commit/b49c6cb68dd31c22f016ea6cc0ae00f378c318a2",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "a3ce8f63dda967d967a97c455c15c2d1b0a79de9",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin/commit/a3ce8f63dda967d967a97c455c15c2d1b0a79de9",
+      "final_commit_oid": "db409a2f8dc181041eb10f30144c644ef63ed84a",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin/commit/db409a2f8dc181041eb10f30144c644ef63ed84a",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "835d24a1af31b063938adb13be5fc7b6f528a6f3",
+      "commit_oid": "b000bd0227356afb46a8276a9f5f4174bbfdbdcd",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin/commit/b000bd0227356afb46a8276a9f5f4174bbfdbdcd",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "36260390d1d69e10da9e96b848b487a758001308",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin/commit/36260390d1d69e10da9e96b848b487a758001308",
+      "final_commit_oid": "eab8d6ca53543798dd927ed0b901ba201dc05507",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin/commit/eab8d6ca53543798dd927ed0b901ba201dc05507",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.8-27B-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "106b451be2cde3035c680e171f340712fd186f57",
+      "commit_oid": "bd0deb60d5d1a75414013936f1cbb45196882dfb",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin/commit/bd0deb60d5d1a75414013936f1cbb45196882dfb",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "6a8bde73e40a810f75fe8c83ce4262456c42d9fd",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin/commit/6a8bde73e40a810f75fe8c83ce4262456c42d9fd",
+      "final_commit_oid": "6a666ae338547eb0d715d597f2d539a6a76a7c9e",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin/commit/6a666ae338547eb0d715d597f2d539a6a76a7c9e",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/gpt-oss-120b-Qwencoin",
+      "repo_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin",
+      "family": "universal_baker",
+      "prior_sha": "f112dbb7a98d47e2b34dcf48f63ad57214aab5ff",
+      "commit_oid": "fc95f813cf22fbe0c4bab78b7324e4aa9c7c3714",
+      "commit_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin/commit/fc95f813cf22fbe0c4bab78b7324e4aa9c7c3714",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "f86536d7f452928274d401701951e025dab91558",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin/commit/f86536d7f452928274d401701951e025dab91558",
+      "final_commit_oid": "ff169fac3e7f55992243378715bf338abfd9d887",
+      "final_commit_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin/commit/ff169fac3e7f55992243378715bf338abfd9d887",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-0.8B-qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin",
+      "family": "merged_qwen35",
+      "prior_sha": "22bb5f6d73f6d2f8f4231e669825f047d6033199",
+      "commit_oid": "83c859e302e12de93f9561404e58e1827dba841b",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin/commit/83c859e302e12de93f9561404e58e1827dba841b",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "4d169828bfe0febed273c3207da4e1f6411168ef",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin/commit/4d169828bfe0febed273c3207da4e1f6411168ef",
+      "final_commit_oid": "23a6b94b7214c5232cc3d8ffa85232a607ba57cd",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin/commit/23a6b94b7214c5232cc3d8ffa85232a607ba57cd",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-2B-qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin",
+      "family": "merged_qwen35",
+      "prior_sha": "960e4fd3fdfc35cfe919f9559c86d6ba22514ca2",
+      "commit_oid": "4a8edd10a2935aada7b159bcd18e9d9600191670",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin/commit/4a8edd10a2935aada7b159bcd18e9d9600191670",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "d1abfc14ee203094989755ccb36bcd0d203f562a",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin/commit/d1abfc14ee203094989755ccb36bcd0d203f562a",
+      "final_commit_oid": "c0bba0db87d322efb0ab4aa8c1b18cf2f6c8d8af",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin/commit/c0bba0db87d322efb0ab4aa8c1b18cf2f6c8d8af",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Qwen3.5-4B-qwencoin",
+      "repo_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin",
+      "family": "merged_qwen35",
+      "prior_sha": "9941ed72a95eabc6a405d21fc47419a6e55d320d",
+      "commit_oid": "ecba8fd6d71012fa8364bb421f50b74472c49c39",
+      "commit_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin/commit/ecba8fd6d71012fa8364bb421f50b74472c49c39",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "model.merged.safetensors.index.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": true,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "42892e7420c686c1a94a7792a28b89112092403c",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin/commit/42892e7420c686c1a94a7792a28b89112092403c",
+      "final_commit_oid": "ef9d62020aa50a3b51d65e218c4a84d6dd2790e4",
+      "final_commit_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin/commit/ef9d62020aa50a3b51d65e218c4a84d6dd2790e4",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-IQ4_NL-SHA256",
+      "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256",
+      "family": "inkling_qwork",
+      "prior_sha": "5a71a3152319fb38c066e1a83c6d137cbb5b99ef",
+      "commit_oid": "7e4b9aaf7740cd407a7dd572ddbaf7dd6d2ce30a",
+      "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256/commit/7e4b9aaf7740cd407a7dd572ddbaf7dd6d2ce30a",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": false,
+      "templates_updated": [],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "b716bbbffe0af349f226b536e9163921a0bc988c",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256/commit/b716bbbffe0af349f226b536e9163921a0bc988c",
+      "final_commit_oid": "287211ab6f6288f722d9bd2009b40d535a0a0415",
+      "final_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256/commit/287211ab6f6288f722d9bd2009b40d535a0a0415",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+      "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4",
+      "family": "inkling_qwork",
+      "prior_sha": "0b13aed676affabb51f4152caff74b7daf6a1f52",
+      "commit_oid": "72a9925184fbac6332430db6ad69cbf5c2daa009",
+      "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4/commit/72a9925184fbac6332430db6ad69cbf5c2daa009",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": false,
+      "templates_updated": [],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "66993faa1fabf7ec6ead9fa772d06d6859af57b7",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4/commit/66993faa1fabf7ec6ead9fa772d06d6859af57b7",
+      "final_commit_oid": "73a65aae6e103cb9ede9c43eaf3a5368566bf5df",
+      "final_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4/commit/73a65aae6e103cb9ede9c43eaf3a5368566bf5df",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+      "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8",
+      "family": "inkling_qwork",
+      "prior_sha": "1b339ba5c3dc9df49a8a5c4fc8a2adcada472464",
+      "commit_oid": "95db3db448f3b5a3fa9d4651fbf9270ff68e4f46",
+      "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8/commit/95db3db448f3b5a3fa9d4651fbf9270ff68e4f46",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": false,
+      "templates_updated": [],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "fd23466215bdb42b1c7b9fd9b431ffdcdd74cf12",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8/commit/fd23466215bdb42b1c7b9fd9b431ffdcdd74cf12",
+      "final_commit_oid": "ec7bb11131bd19cfcc9eea305ab0d053b6aae8f1",
+      "final_commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8/commit/ec7bb11131bd19cfcc9eea305ab0d053b6aae8f1",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/inkling-2-mini-iq4nl-qwork-v2",
+      "repo_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2",
+      "family": "inkling_qwork",
+      "prior_sha": "7755c79f5df81f8fc6889382aefffcb7abfa7dfc",
+      "commit_oid": "06db5b0ce1abebcc76d93776a9cc724873d3c7c2",
+      "commit_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2/commit/06db5b0ce1abebcc76d93776a9cc724873d3c7c2",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "07b72df9af4213ce7a08c29c913dbd5ffbd667cf",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2/commit/07b72df9af4213ce7a08c29c913dbd5ffbd667cf",
+      "final_commit_oid": "950d640966a526185e390ab6b0f7b96355cf8b8d",
+      "final_commit_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2/commit/950d640966a526185e390ab6b0f7b96355cf8b8d",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    },
+    {
+      "repo_id": "staccs/inkling-2-mini-q8-qwork-v2",
+      "repo_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2",
+      "family": "inkling_qwork",
+      "prior_sha": "ef9914a537ad916086f68b183878799eadc17b5e",
+      "commit_oid": "f5323170b81ed5882b6575ba0931705a64e54358",
+      "commit_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2/commit/f5323170b81ed5882b6575ba0931705a64e54358",
+      "copied_files": [
+        "model-leanify-circuits.safetensors"
+      ],
+      "staged_files": [
+        "README.md",
+        "chat_template.jinja",
+        "config.json",
+        "leanify-circuits.safetensors.index.json",
+        "leanify-shard-receipt.json",
+        "tokenizer_config.json"
+      ],
+      "merged_index_updated": false,
+      "config_updated": true,
+      "templates_updated": [
+        "chat_template.jinja",
+        "tokenizer_config.json"
+      ],
+      "hygiene_issues": 0,
+      "bookend_refresh_commit_oid": "e7edfaf9f9bea5d190085d508e2a5ad68de036d4",
+      "bookend_refresh_commit_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2/commit/e7edfaf9f9bea5d190085d508e2a5ad68de036d4",
+      "final_commit_oid": "9fcbe7984b1c40ad56fad83701beb00c9eb84fd0",
+      "final_commit_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2/commit/9fcbe7984b1c40ad56fad83701beb00c9eb84fd0",
+      "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+      "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d"
+    }
+  ],
+  "hub_repo_verified_untouched": {
+    "repo_id": "staccs/qwencoin",
+    "sha": "b271fec0a3f87acf41f66c6aecf774b92b9955f3",
+    "note": "Left untouched for PR merge CI (tools/publish.py code)."
+  },
+  "marketing_bookends_refresh": {
+    "timestamp_utc": "2026-12-06T01:07:56.819296+00:00",
+    "repo_count": 24,
+    "repos": [
+      {
+        "repo_id": "staccs/Leanify-1-Kernel",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Leanify-1-Kernel",
+        "commit_oid": "629fb35e9aa83b9e423ad2da17b718795d4682ed",
+        "commit_url": "https://huggingface.co/staccs/Leanify-1-Kernel/commit/629fb35e9aa83b9e423ad2da17b718795d4682ed",
+        "readme_bytes": 10473,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/leanify-1-samples",
+        "repo_type": "dataset",
+        "repo_url": "https://huggingface.co/datasets/staccs/leanify-1-samples",
+        "commit_oid": "4587553dfc802a3b4a326c0ecf1d60d24ef3f892",
+        "commit_url": "https://huggingface.co/datasets/staccs/leanify-1-samples/commit/4587553dfc802a3b4a326c0ecf1d60d24ef3f892",
+        "readme_bytes": 9221,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3-4B-Instruct-2507-Leanify",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify",
+        "commit_oid": "6760dd3fadd5c58f7f60c4fca86d05f52cd866c0",
+        "commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Leanify/commit/6760dd3fadd5c58f7f60c4fca86d05f52cd866c0",
+        "readme_bytes": 9042,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/DeepSeek-V3.1-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin",
+        "commit_oid": "350a38f2aa998e1be033785271719dd18409f975",
+        "commit_url": "https://huggingface.co/staccs/DeepSeek-V3.1-Qwencoin/commit/350a38f2aa998e1be033785271719dd18409f975",
+        "readme_bytes": 10422,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Ergo-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Ergo-Qwencoin",
+        "commit_oid": "42b6667a15ebf7e8680fbf763e4125bb8570c47a",
+        "commit_url": "https://huggingface.co/staccs/Ergo-Qwencoin/commit/42b6667a15ebf7e8680fbf763e4125bb8570c47a",
+        "readme_bytes": 17769,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Ergo-bf16-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin",
+        "commit_oid": "8f10e51706ad26044e3f0be465c6e2901c5b8e72",
+        "commit_url": "https://huggingface.co/staccs/Ergo-bf16-Qwencoin/commit/8f10e51706ad26044e3f0be465c6e2901c5b8e72",
+        "readme_bytes": 17710,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Ergo-dspark-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin",
+        "commit_oid": "b6a2b58b4938c82a5cd5a7f313da994c900d5c57",
+        "commit_url": "https://huggingface.co/staccs/Ergo-dspark-Qwencoin/commit/b6a2b58b4938c82a5cd5a7f313da994c900d5c57",
+        "readme_bytes": 19152,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Ergo-mxfp8-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin",
+        "commit_oid": "bca9c5b5ca87e63411dbb27dc67708b49bf05781",
+        "commit_url": "https://huggingface.co/staccs/Ergo-mxfp8-Qwencoin/commit/bca9c5b5ca87e63411dbb27dc67708b49bf05781",
+        "readme_bytes": 18124,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/GLM-5.3-Flash-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin",
+        "commit_oid": "98a32b82a6a847d267f914c965383aa978735535",
+        "commit_url": "https://huggingface.co/staccs/GLM-5.3-Flash-Qwencoin/commit/98a32b82a6a847d267f914c965383aa978735535",
+        "readme_bytes": 10478,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin",
+        "commit_oid": "f0e3cf0ed488aafc1939527e0eeb1e708e11aa41",
+        "commit_url": "https://huggingface.co/staccs/Qwen3-4B-Instruct-2507-Qwencoin/commit/f0e3cf0ed488aafc1939527e0eeb1e708e11aa41",
+        "readme_bytes": 15489,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin",
+        "commit_oid": "05f6ca4b2f4200b3aa75a5134bdb1a0f73eff2be",
+        "commit_url": "https://huggingface.co/staccs/Qwen3-Coder-30B-A3B-Instruct-Qwencoin/commit/05f6ca4b2f4200b3aa75a5134bdb1a0f73eff2be",
+        "readme_bytes": 10634,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin",
+        "commit_oid": "9fb8f11703196c8fb6f8abef1aea9e8135bdbe49",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.5-397B-A17B-FP8-Qwencoin/commit/9fb8f11703196c8fb6f8abef1aea9e8135bdbe49",
+        "readme_bytes": 10572,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.5-9B-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin",
+        "commit_oid": "a3ce8f63dda967d967a97c455c15c2d1b0a79de9",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.5-9B-Qwencoin/commit/a3ce8f63dda967d967a97c455c15c2d1b0a79de9",
+        "readme_bytes": 15366,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.6-35B-A3B-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin",
+        "commit_oid": "36260390d1d69e10da9e96b848b487a758001308",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.6-35B-A3B-Qwencoin/commit/36260390d1d69e10da9e96b848b487a758001308",
+        "readme_bytes": 10514,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.8-27B-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin",
+        "commit_oid": "6a8bde73e40a810f75fe8c83ce4262456c42d9fd",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.8-27B-Qwencoin/commit/6a8bde73e40a810f75fe8c83ce4262456c42d9fd",
+        "readme_bytes": 10441,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/gpt-oss-120b-Qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin",
+        "commit_oid": "f86536d7f452928274d401701951e025dab91558",
+        "commit_url": "https://huggingface.co/staccs/gpt-oss-120b-Qwencoin/commit/f86536d7f452928274d401701951e025dab91558",
+        "readme_bytes": 10406,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.5-0.8B-qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin",
+        "commit_oid": "4d169828bfe0febed273c3207da4e1f6411168ef",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.5-0.8B-qwencoin/commit/4d169828bfe0febed273c3207da4e1f6411168ef",
+        "readme_bytes": 24082,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.5-2B-qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin",
+        "commit_oid": "d1abfc14ee203094989755ccb36bcd0d203f562a",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.5-2B-qwencoin/commit/d1abfc14ee203094989755ccb36bcd0d203f562a",
+        "readme_bytes": 20699,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Qwen3.5-4B-qwencoin",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin",
+        "commit_oid": "42892e7420c686c1a94a7792a28b89112092403c",
+        "commit_url": "https://huggingface.co/staccs/Qwen3.5-4B-qwencoin/commit/42892e7420c686c1a94a7792a28b89112092403c",
+        "readme_bytes": 20700,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Inkling-2-Mini-IQ4_NL-SHA256",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256",
+        "commit_oid": "b716bbbffe0af349f226b536e9163921a0bc988c",
+        "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-IQ4_NL-SHA256/commit/b716bbbffe0af349f226b536e9163921a0bc988c",
+        "readme_bytes": 9034,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Inkling-2-Mini-QWork-IQ4",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4",
+        "commit_oid": "66993faa1fabf7ec6ead9fa772d06d6859af57b7",
+        "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-IQ4/commit/66993faa1fabf7ec6ead9fa772d06d6859af57b7",
+        "readme_bytes": 37594,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/Inkling-2-Mini-QWork-Q8",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8",
+        "commit_oid": "fd23466215bdb42b1c7b9fd9b431ffdcdd74cf12",
+        "commit_url": "https://huggingface.co/staccs/Inkling-2-Mini-QWork-Q8/commit/fd23466215bdb42b1c7b9fd9b431ffdcdd74cf12",
+        "readme_bytes": 27969,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/inkling-2-mini-iq4nl-qwork-v2",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2",
+        "commit_oid": "07b72df9af4213ce7a08c29c913dbd5ffbd667cf",
+        "commit_url": "https://huggingface.co/staccs/inkling-2-mini-iq4nl-qwork-v2/commit/07b72df9af4213ce7a08c29c913dbd5ffbd667cf",
+        "readme_bytes": 18356,
+        "hygiene_issues": 0
+      },
+      {
+        "repo_id": "staccs/inkling-2-mini-q8-qwork-v2",
+        "repo_type": "model",
+        "repo_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2",
+        "commit_oid": "e7edfaf9f9bea5d190085d508e2a5ad68de036d4",
+        "commit_url": "https://huggingface.co/staccs/inkling-2-mini-q8-qwork-v2/commit/e7edfaf9f9bea5d190085d508e2a5ad68de036d4",
+        "readme_bytes": 18337,
+        "hygiene_issues": 0
+      }
+    ]
+  },
+  "final_refresh": {
+    "timestamp_utc": "2026-12-06T02:33:24.242981+00:00",
+    "shard_sha256": "56f531b05524577305bededca4a66d190f861cc3c9c2da0a3f7db0b4fdbf7beb",
+    "shard_bytes": 2510318232,
+    "elf_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d",
+    "elf_bytes": 184820,
+    "kernel_commit_oid": "077010b265f6fa8096ca429e0df2823b61bcbb2c",
+    "samples_commit_oid": "1f225b97649e490926448ea8b66e1153358fe2a4",
+    "model_repos_refreshed": 22,
+    "total_repos_refreshed": 24,
+    "hygiene_issues": 0
+  }
+}

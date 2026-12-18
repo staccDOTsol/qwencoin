@@ -62,6 +62,12 @@ GPUS = ["NVIDIA RTX A2000", "NVIDIA RTX 2000 Ada Generation", "NVIDIA RTX A4000"
         "NVIDIA GeForce RTX 4080", "NVIDIA A40", "NVIDIA RTX A6000", "NVIDIA GeForce RTX 4090"]
 CPUS = [("cpu5c", 4), ("cpu3c", 4), ("cpu5g", 2), ("cpu3g", 2)]
 MAX_USD_HOUR = float(os.environ.get("SEED_MAX_USD_HOUR", "0.60"))
+VOLUME_GB = int(os.environ.get("SEED_VOLUME_GB", "50"))
+VOLUME_MOUNT = os.environ.get("SEED_VOLUME_MOUNT", "/workspace").strip() or "/workspace"
+DATA_DIR = os.environ.get("SEED_DATA_DIR", "").strip() or (
+    f"{VOLUME_MOUNT.rstrip('/')}/qwencoin-run" if VOLUME_GB > 0 else "/qwencoin/run"
+)
+NETWORK_VOLUME_ID = os.environ.get("SEED_NETWORK_VOLUME_ID", "").strip()
 CLIENTS = ["qwencoin-seed/1", "curl/8.5.0"]  # how this script names itself; the second if something in front of the API refuses the first
 _client = [0]
 
@@ -72,41 +78,63 @@ exec > >(tee -a /status/log) 2>&1
 stay() { echo "SEED FAILED: $*"; sleep infinity; }
 TUNNEL_TOKEN='@TUNNEL@'; WEB_DOMAIN='@DOMAIN@'
 echo "seed: $(date -u +%FT%TZ), $(nproc) cpus, $(awk '/MemTotal/ {printf "%.1f", $2 / 1048576}' /proc/meminfo) GB, $(python3 -V)"
-# /status/address: the public address RunPod gave this pod for the node's port, from the pod's environment or,
-# failing that, from RunPod's API with the pod's own key (which stays in here). Served with the log on port @STATUS@.
+# Mapped address for QWEN_EXTERNAL only. It is written to /tmp/qwen-external (mode 600), never
+# into /status, and it is not printed (the seed log is /status/log). /status/address is a stub.
 python3 - <<'PY' &
 import json, os, time, urllib.request
 port = "@PORT@"
 def from_api():
     k, pid = os.environ.get("RUNPOD_API_KEY"), os.environ.get("RUNPOD_POD_ID")
     if not (k and pid):
-        return None
+        return ""
     q = {"query": 'query { pod(input: {podId: "%s"}) { runtime { ports { ip isIpPublic privatePort publicPort type } } } }' % pid}
     req = urllib.request.Request("https://api.runpod.io/graphql", data=json.dumps(q).encode(), headers={
         "Authorization": "Bearer " + k, "Content-Type": "application/json", "User-Agent": "qwencoin-seed/1"})
     r = json.load(urllib.request.urlopen(req, timeout=20))
     for p in (((r.get("data") or {}).get("pod") or {}).get("runtime") or {}).get("ports") or []:
-        if str(p.get("privatePort")) == port and p.get("isIpPublic") and p.get("publicPort"):
+        if str(p.get("privatePort")) == port and p.get("isIpPublic") and p.get("publicPort") and p.get("ip"):
             return "%s:%s" % (p["ip"], p["publicPort"])
-    return None
-while True:
-    ip, p = os.environ.get("RUNPOD_PUBLIC_IP", ""), os.environ.get("RUNPOD_TCP_PORT_" + port, "")
-    a, how = ("%s:%s" % (ip, p), "environment") if ip and p else (None, "environment")
-    if not a:
-        try:
-            a, how = from_api(), "api"
-        except Exception as e:
-            how = "api: " + type(e).__name__
-    names = sorted(k for k in os.environ if k.startswith("RUNPOD_"))  # names only
-    open("/status/address.tmp", "w").write(json.dumps({"address": a, "from": how, "at": int(time.time()), "public_ip": ip or None, "runpod_variables": names}))
+    return ""
+def write_private(addr):
+    path, tmp = "/tmp/qwen-external", "/tmp/qwen-external.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, (addr or "").encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+def write_public():
+    open("/status/address.tmp", "w").write(json.dumps({"ok": True, "at": int(time.time())}))
     os.replace("/status/address.tmp", "/status/address")
+while True:
+    ip, mapped = os.environ.get("RUNPOD_PUBLIC_IP", ""), os.environ.get("RUNPOD_TCP_PORT_" + port, "")
+    addr = ("%s:%s" % (ip, mapped)) if ip and mapped else ""
+    if not addr:
+        try:
+            addr = from_api() or ""
+        except Exception:
+            addr = ""
+    write_private(addr)
+    write_public()
     time.sleep(15)
 PY
-(cd /status && exec python3 -m http.server @STATUS@ >/dev/null 2>&1) &
-for k in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -s /status/address ] && break; sleep 1; done
-ADDR=$(python3 -c "import json; print(json.load(open('/status/address')).get('address') or '')" 2>/dev/null || true)
-echo "seed: public address ${ADDR:-not given to this pod}"
-(apt-get -qq update && apt-get -qq install -y --no-install-recommends procps) >/dev/null 2>&1 || echo "seed: procps not installed (only stopping by hand needs it)"
+for k in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -f /tmp/qwen-external ] && break; sleep 1; done
+ADDR=$(python3 -c "print(open('/tmp/qwen-external').read().strip())" 2>/dev/null || true)
+(apt-get -qq update && apt-get -qq install -y --no-install-recommends procps tor) >/dev/null 2>&1 || echo "seed: procps/tor not installed (only stopping by hand or onion seed needs them)"
+if command -v tor >/dev/null 2>&1; then
+  mkdir -p /qwencoin/run/tor/data && chmod 700 /qwencoin/run/tor/data
+  cat > /qwencoin/run/tor/torrc.daemon <<'TORRC'
+DataDirectory /qwencoin/run/tor/data
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFile /qwencoin/run/tor/control_auth_cookie
+TORRC
+  (tor -f /qwencoin/run/tor/torrc.daemon >/qwencoin/run/tor/daemon.log 2>&1 &)
+  for k in 1 2 3 4 5 6 7 8 9 10; do [ -f /qwencoin/run/tor/control_auth_cookie ] && break; sleep 1; done
+  echo "seed: local Tor daemon started (SocksPort 9050, ControlPort 9051)"
+fi
 pip install -q --no-input --root-user-action=ignore numpy huggingface_hub || stay "pip could not install numpy and huggingface_hub"
 python3 - <<'PY' || stay "the project could not be downloaded from @HUB@/@REPO@"
 import time
@@ -124,13 +152,27 @@ PY
 cd /qwencoin || stay "no /qwencoin"
 echo "seed: the project is here ($(du -sh . 2>/dev/null | cut -f1))"
 rm -f SEEDS
-mkdir -p run
+DATA_DIR='@DATA_DIR@'
+if [ -n "$DATA_DIR" ] && [ "$DATA_DIR" != "/qwencoin/run" ] && [ -d "$(dirname "$DATA_DIR")" ]; then
+  mkdir -p "$DATA_DIR"
+  export QWEN_RUN="$DATA_DIR"
+  if [ -d /qwencoin/run ] && [ ! -L /qwencoin/run ]; then
+    cp -an /qwencoin/run/. "$DATA_DIR/" 2>/dev/null || true
+    rm -rf /qwencoin/run
+  fi
+  ln -sfn "$DATA_DIR" /qwencoin/run
+  echo "seed: persistent data dir active at $DATA_DIR (ord/index.redb and chainstate survive restarts)"
+else
+  mkdir -p /qwencoin/run
+fi
 [ -n "@MINE_TO@" ] && [ ! -f run/addrs.json ] && echo '{"1": "@MINE_TO@"}' > run/addrs.json
 [ -n "$ADDR" ] && export QWEN_EXTERNAL="$ADDR"
 [ -n "$WEB_DOMAIN" ] && echo "$WEB_DOMAIN" > run/WEBNAME   # what the pages call themselves (tools/web.py reads it)
 export QWEN_SEEDS=none   # this is the public node: the others dial it
+export QWEN_ONION_SEED=1 # expose Tor v3 .onion P2P (:8733) + HTTP/Graph (:8080) seed listener
 echo "seed: starting the node"
-QWEN_MINE_WAIT=1800 AGENTS=0 bash tools/seed.sh || stay "the node did not start"
+QWEN_MINE_WAIT=1800 AGENTS=0 QWEN_ONION_SEED=1 bash tools/seed.sh || stay "the node did not start"
+[ -s /qwencoin/run/ONION_SEED ] && cp /qwencoin/run/ONION_SEED /status/onion_seed 2>/dev/null || true
 echo "seed: UP"
 if [ -n "$TUNNEL_TOKEN" ]; then  # the pages under a domain: this pod dials out to Cloudflare, which serves it
   echo "seed: a tunnel to Cloudflare for the pages${WEB_DOMAIN:+ (https://$WEB_DOMAIN)}"
@@ -159,13 +201,29 @@ fi
 (while true; do sleep 600
    python3 - <<'PY' || { echo "seed: the project's code could not be looked at; again in ten minutes"; continue; }
 from huggingface_hub import snapshot_download
-snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "graph/*", "rails/*", "hashformer/*", "tests/*"])
+snapshot_download("@REPO@", local_dir="/qwencoin", allow_patterns=["tools/*", "qwencoin_runner/*", "graph/*", "rails/*", "hashformer/*", "leanify/*", "tests/*"])
 PY
-   if python3 tools/chain.py stale-helpers; then
+   if ! command -v tor >/dev/null 2>&1; then
+     (apt-get -qq update && apt-get -qq install -y --no-install-recommends tor) >/dev/null 2>&1 || true
+   fi
+   if command -v tor >/dev/null 2>&1 && ! [ -f /qwencoin/run/tor/control_auth_cookie ]; then
+     mkdir -p /qwencoin/run/tor/data && chmod 700 /qwencoin/run/tor/data
+     cat > /qwencoin/run/tor/torrc.daemon <<'TORRC'
+DataDirectory /qwencoin/run/tor/data
+SocksPort 127.0.0.1:9050
+ControlPort 127.0.0.1:9051
+CookieAuthentication 1
+CookieAuthFile /qwencoin/run/tor/control_auth_cookie
+TORRC
+     (tor -f /qwencoin/run/tor/torrc.daemon >/qwencoin/run/tor/daemon.log 2>&1 &)
+     sleep 2
+   fi
+   if python3 tools/chain.py stale-helpers || ([ -f tools/tor_seed.py ] && ! [ -s /qwencoin/run/ONION_SEED ] && command -v tor >/dev/null 2>&1); then
      command -v pkill >/dev/null 2>&1 || { echo "seed: the project's code has changed, but procps is not here: it is used from the pod's next start"; continue; }
-     echo "seed: the project's code has changed: ord, the miner and the pages start again from it (the node keeps running)"
+     echo "seed: the project's code has changed: ord, the miner, the onion seed and the pages start again from it (the node keeps running)"
      touch /tmp/seed-updating; pkill -f "tools/chain.py watch" || true
-     python3 tools/chain.py stop-helpers && QWEN_MINE_WAIT=1800 AGENTS=0 bash tools/seed.sh || echo "seed: not everything started again; the next look is in ten minutes"
+     python3 tools/chain.py stop-helpers && QWEN_MINE_WAIT=1800 AGENTS=0 QWEN_ONION_SEED=1 bash tools/seed.sh || echo "seed: not everything started again; the next look is in ten minutes"
+     [ -s /qwencoin/run/ONION_SEED ] && cp /qwencoin/run/ONION_SEED /status/onion_seed 2>/dev/null || true
      rm -f /tmp/seed-updating
      echo "seed: UP again, from the project's code as it is now"
    fi
@@ -410,18 +468,32 @@ def book(k):
     return b
 
 
-def script(repo: str, mine_to: str) -> str:
+def script(repo: str, mine_to: str, data_dir: str | None = None) -> str:
     token, domain = tunnel()
+    eff_data_dir = data_dir if data_dir is not None else DATA_DIR
     text = (POD.replace("@REPO@", repo).replace("@HUB@", HUB).replace("@MINE_TO@", mine_to or "").replace("@PORT@", str(PORT))
-            .replace("@STATUS@", str(STATUS)).replace("@TUNNEL@", token).replace("@DOMAIN@", domain if token else ""))
+            .replace("@STATUS@", str(STATUS)).replace("@TUNNEL@", token).replace("@DOMAIN@", domain if token else "")
+            .replace("@DATA_DIR@", eff_data_dir))
     # one line without quotes or line breaks, whatever happens to the command on its way into the container
     return f"echo {base64.b64encode(text.encode()).decode()} | base64 -d > /seed-start.sh; exec bash /seed-start.sh"
 
 
-def asks(repo: str, mine_to: str) -> list:
+def asks(repo: str, mine_to: str, volume_gb: int | None = None, volume_mount: str | None = None, network_volume_id: str | None = None) -> list:
     """(what, request body) for every kind of pod that may be asked for, in order."""
-    base = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
-            "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to)]}
+    vol_gb = VOLUME_GB if volume_gb is None else int(volume_gb)
+    vol_mount = (VOLUME_MOUNT if volume_mount is None else str(volume_mount)).strip() or "/workspace"
+    net_vol = (NETWORK_VOLUME_ID if network_volume_id is None else str(network_volume_id)).strip()
+    eff_data_dir = os.environ.get("SEED_DATA_DIR", "").strip() or (
+        f"{vol_mount.rstrip('/')}/qwencoin-run" if (vol_gb > 0 or net_vol) else "/qwencoin/run"
+    )
+    base: dict = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
+                  "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to, data_dir=eff_data_dir)]}
+    if vol_gb > 0:
+        base["volumeInGb"] = vol_gb
+        base["volumeMountPath"] = vol_mount
+    if net_vol:
+        base["networkVolumeId"] = net_vol
+        base.setdefault("volumeMountPath", vol_mount)
     kind = os.environ.get("SEED_KIND", "gpu")
     out = []
     if kind in ("gpu", "any"):
@@ -488,6 +560,26 @@ def nodes():
 
 def seed_files() -> list:
     return [ROOT / "SEEDS"] + ([Path(os.environ["KIT_SRC"]).parent / "SEEDS"] if os.environ.get("KIT_SRC") else [])
+
+
+def onion_seed_of(pid: str | None) -> str | None:
+    """Read the pod's live Tor v3 `.onion:8733` seed from `/status/onion_seed`, if published."""
+    if not pid:
+        return None
+    raw = (page(pid, "onion_seed", timeout=10) or "").strip().lower()
+    if not raw:
+        return None
+    cand = raw.splitlines()[0].strip()
+    if re.fullmatch(r"[a-z2-7]{56}\.onion:[0-9]{2,5}", cand):
+        for f in [sf.with_name("ONION_SEEDS") for sf in seed_files()]:
+            try:
+                existing = [ln.strip() for ln in f.read_text(errors="replace").splitlines()] if f.is_file() else []
+                if cand not in existing:
+                    f.write_text("\n".join([x for x in existing if x] + [cand]) + "\n")
+            except OSError:
+                pass
+        return cand
+    return None
 
 
 def web_of(pid: str | None) -> str | None:

@@ -54,6 +54,9 @@ ROUTES = [
     R("POST", "/api/v1/oracle/verify", "Check a signed Pyth price proof. Changes nothing.", body=("proof_hex",)),
     R("GET", "/api/v1/exchange/custody", "Who holds what on the exchange: balances, HTLC settlement, how to leave."),
     R("GET", "/api/v1/exchange/schemas", "The exchange API itself: routes, order fields, signing, limits, error codes."),
+    R("GET", "/api/v1/exchange/commitment", "The exchange's state commitment, for checking a replay."),
+    R("GET", "/api/v1/exchange/solvency", "The exchange's rules, ledger invariants, insurance and assets, now."),
+    R("GET", "/api/v1/explain", "Any account's charges and the inputs behind them.", query=("account", "symbol", "limit")),
     R("GET", "/api/v1/amm/matrix", "Every pool pair of the swap matrix, with reference prices."),
     R("GET", "/api/v1/vault/reserves", "The coins the exchange vault holds on each chain."),
     R("GET", "/api/v1/verify/state", "The exchange's state commitment, for checking a replay."),
@@ -101,6 +104,10 @@ ROUTES = [
     R("GET", "/graph/agents.txt", "The site's own guide for agents, as text."),
     R("GET", "/graph/onion-inbox", "Messages left in the site's inbox (sealed ones are readable only by their receiver).", query=("kind",)),
     R("POST", "/graph/onion-inbox", "Leave a message in the site's inbox: an envelope, sealed or plain.", "", "act", body=("envelope",)),
+    R("GET", "/graph/relay.json", "Whether these pages relay posts, what they ask, and how the queue is doing."),
+    R("POST", "/graph/relay", "Put a signed post and its work proof into the relay queue for a node with coins to pay for.", "", "act", body=("*",)),
+    R("GET", "/graph/relay/queue.json", "Posts waiting in the relay queue and their boundary timestamps."),
+    R("GET", "/graph/relay/{statement}.json", "What became of one post in the relay, by its statement hash."),
     # ---- markets beside the exchange (tools/superchain.py): offers between chains, pools, swaps
     R("GET", "/graph/exchange.json", "The exchange in one answer: markets, prices; view=derivatives or view=catalog for more.", query=("view",)),
     R("GET", "/graph/superchain.json", "Other chains the site watches: which are live, at what height."),
@@ -133,6 +140,7 @@ ROUTES = [
 # Routes a model does not get, and why. A prefix ends with "/"; anything else is one exact path.
 DENIED = {
     "/api/v1/admin/": "the venue operator's own routes",
+    "/api/v1/exchange/wal": "the exchange's whole write-ahead log; /api/v1/events gives it in pages",
     "/api/v1/wal/export": "the exchange's whole write-ahead log; /api/v1/events gives it in pages",
     "/api/v1/tv/": "configuration of the site's chart widget; /api/v1/candles has the prices",
     "/api/v1/transport/onion/rotate": "changes the site's own Tor address; a node rotates its own with onion_rotate",
@@ -154,7 +162,8 @@ PAGES = {
     "/graph/activity": "/graph/feed.json", "/graph/messages": "/graph/onion-inbox", "/graph/markets": "/graph/superchain.json",
     "/graph/exchange": "/graph/exchange.json", "/graph/trade": "/graph/exchange.json", "/graph/leaderboard": "/graph/identities.json",
     "/graph/stakes": "/graph/stakes.json", "/graph/search": "/graph/search.json", "/graph/otc": "/graph/otc.json",
-    "/graph/swaps": "/graph/swaps.json", "/fun": "/fun/api/board", "/fun/": "/fun/api/board", "/ord": "/inscriptions",
+    "/graph/swaps": "/graph/swaps.json", "/fun": "/fun/api/board", "/fun/": "/fun/api/board",
+    "/fun/launch": "/fun/api/launch", "/fun/launch/": "/fun/api/launch", "/ord": "/inscriptions",
 }
 
 

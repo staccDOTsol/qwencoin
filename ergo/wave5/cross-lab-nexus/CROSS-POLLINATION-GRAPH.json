@@ -1,0 +1,3518 @@
+{
+  "schema_version": "1.0.0",
+  "nexus_id": "qwencoin-cross-lab-nexus",
+  "scope_notice": "Experimental open-source research and verification graph only. Zero financial advice, zero return guarantees, zero real-world operator attribution. SlotReferenceFee (closed) and EIP-8429 (open draft) are explicitly unmerged proposals.",
+  "pinned_shard": {
+    "relpath": "artifacts/model-qwencoin-circuits.safetensors",
+    "bytes": 529619912,
+    "sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+    "tensor_count": 252
+  },
+  "validation": {
+    "passed": true,
+    "node_count": 62,
+    "edge_count": 147,
+    "node_kinds": {
+      "discipline": 6,
+      "pack": 37,
+      "receipt": 6,
+      "wave": 5,
+      "wip": 8
+    },
+    "edge_relations": {
+      "cross_pollinates": 26,
+      "delivered_in": 43,
+      "evolves_into": 15,
+      "grounds": 11,
+      "implements": 40,
+      "verifies": 12
+    },
+    "broken_edges_count": 0,
+    "broken_edges": [],
+    "dangling_nodes_count": 0,
+    "dangling_nodes": [],
+    "connected_components": 1,
+    "disciplines_count": 6,
+    "waves_count": 5,
+    "wips_count": 8,
+    "unreachable_discipline_pairs": [],
+    "unlinked_waves": [],
+    "relative_paths_only": true,
+    "receipts_verified": 6,
+    "receipts_total": 6,
+    "cross_receipt_sha_consistent": true,
+    "required_paths_checked": 54,
+    "required_paths_missing_count": 0,
+    "required_paths_missing": [],
+    "optional_paths_checked": 36,
+    "optional_paths_present": 36
+  },
+  "live_receipt_audit": {
+    "total_receipts": 6,
+    "verified_receipts": 6,
+    "all_receipts_passed": true,
+    "pinned_shard_relpath": "artifacts/model-qwencoin-circuits.safetensors",
+    "pinned_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+    "pinned_shard_bytes": 529619912,
+    "cross_receipt_sha_consistent": true,
+    "cross_receipt_sha_sources": [
+      "artifacts/circuits-shard-receipt.json",
+      "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json",
+      "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "publish-global/GLOBAL-PUBLISH-RECEIPT.json"
+    ],
+    "receipts": [
+      {
+        "node_id": "receipt:circuits-shard",
+        "relpath": "artifacts/circuits-shard-receipt.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "shard_filename_exact": true,
+          "shard_bytes_exact": true,
+          "shard_sha256_pinned": true,
+          "tensor_count_252": true,
+          "tensor_split_72_164_16": true,
+          "qwork_roundtrip_verified": true,
+          "fp32_exact_matvec_safe": true,
+          "binary_shard_size_on_disk": true
+        },
+        "metrics": {
+          "shard_bytes": 529619912,
+          "tensor_count": 252,
+          "max_abs_dot_bound": 302002,
+          "fp32_exact_integer_ceiling": 16777216
+        },
+        "shard_sha256_observed": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "error": ""
+      },
+      {
+        "node_id": "receipt:model-registry",
+        "relpath": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "registry_id_valid": true,
+          "models_count_ge_6": true,
+          "hardware_tiers_count_6": true,
+          "unified_shard_sha256_pinned": true,
+          "unified_shard_tensors_252": true,
+          "dialects_ergo_and_qwen": true
+        },
+        "metrics": {
+          "models_count": 6,
+          "hardware_tiers_count": 6,
+          "aichat_total_actions": 145
+        },
+        "shard_sha256_observed": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "error": ""
+      },
+      {
+        "node_id": "receipt:uat-e2e",
+        "relpath": "uat-e2e/UAT-E2E-REPORT.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "overall_verdict_pass": true,
+          "turns_7_of_7": true,
+          "compact_tools_50_of_50": true,
+          "atomic_actions_145_of_145": true,
+          "live_aichat_probes_23_of_23": true,
+          "hashlib_poison_pass": true,
+          "hygiene_passed": true
+        },
+        "metrics": {
+          "overall_verdict": "FULL_E2E_UAT_PASS",
+          "compact_tools_passed": "50/50",
+          "atomic_actions_passed": "145/145",
+          "live_aichat_fyi_probes": "23/23",
+          "pogt_merkle_root": "836c1de14e5c1a5e1d219969952c56720ce8989d0ca06716f75e11407d28f55d"
+        },
+        "shard_sha256_observed": "",
+        "error": ""
+      },
+      {
+        "node_id": "receipt:live-local-ergo",
+        "relpath": "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "overall_verdict_pass": true,
+          "hip_backend": true,
+          "dspark_sha256sums_ok": true,
+          "dspark_62_tensors_finite": true,
+          "shard_sha256_pinned": true
+        },
+        "metrics": {
+          "overall_verdict": "ALL_LIVE_LOCAL_ERGO_TESTS_PASS",
+          "backend": "hip",
+          "disk_total_gb": 49.316,
+          "dspark_tensors": 62
+        },
+        "shard_sha256_observed": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "error": ""
+      },
+      {
+        "node_id": "receipt:global-publish",
+        "relpath": "publish-global/GLOBAL-PUBLISH-RECEIPT.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "shard_sha256_pinned": true,
+          "track_b_9_models": true,
+          "static_space_verified": true,
+          "dataset_216_rows_verified": true,
+          "collection_17_items_verified": true,
+          "storage_within_guard": true
+        },
+        "metrics": {
+          "track_b_models_published": 9,
+          "dataset_total_rows": 216,
+          "collection_item_count": 17,
+          "total_staccs_model_lfs_tb": 7.5082
+        },
+        "shard_sha256_observed": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "error": ""
+      },
+      {
+        "node_id": "receipt:bookend",
+        "relpath": "card-bookender/BOOKEND-RECEIPT.json",
+        "exists": true,
+        "valid_json": true,
+        "passed": true,
+        "checks": {
+          "total_updated_25": true,
+          "total_verified_live_25": true,
+          "zero_failed": true,
+          "idempotent_zero_diff": true,
+          "public_urls_verified": true
+        },
+        "metrics": {
+          "total_updated": 25,
+          "total_verified_live": 25,
+          "failed": 0,
+          "idempotent_diff_bytes": 0
+        },
+        "shard_sha256_observed": "",
+        "error": ""
+      }
+    ]
+  },
+  "live_repo_layout": {
+    "top_level_dirs_count": 28,
+    "top_level_dirs": [
+      "aichat-fyi",
+      "artifacts",
+      "birth-image",
+      "bit-exact",
+      "card-bookender",
+      "efficacy",
+      "ergo-local-engine",
+      "ethos-merge",
+      "global-ecosystem",
+      "inspect",
+      "local-runner",
+      "local-uat",
+      "longtail",
+      "pay4vwork",
+      "publish",
+      "publish-global",
+      "spec-exact",
+      "uat-e2e",
+      "universal-baker",
+      "verifier",
+      "verifier-ethos",
+      "verifier-wave2",
+      "verifier-wave3",
+      "verifier-wave4",
+      "verifier-wave5",
+      "wave3",
+      "wave4",
+      "wave5"
+    ],
+    "wave_subdirectories": {
+      "wave2_longtail": [
+        "longtail/cluster-deploy-pack",
+        "longtail/consensus-fuzz-suite",
+        "longtail/gguf-circuit-sdk",
+        "longtail/global-quickstart-hub",
+        "longtail/graph-social-sdk",
+        "longtail/hashfun-market-sdk",
+        "longtail/mcp-qwencoin-server",
+        "longtail/qwork-gpu-shaders",
+        "longtail/sha256-proof-kit",
+        "longtail/stratum-ai-pool",
+        "longtail/vllm-ergo-plugin",
+        "longtail/web-circuit-inspector"
+      ],
+      "wave3_emergent": [
+        "wave3/aichat-live-dashboard",
+        "wave3/amm-otc-arb-solver",
+        "wave3/bech32m-circuit-forge",
+        "wave3/clob-perps-mind",
+        "wave3/dspark-nvme-prefetch",
+        "wave3/e2ee-mind-whisper",
+        "wave3/inkling-ergo-distill",
+        "wave3/mxfp-quant-lab",
+        "wave3/ord-inscribe-studio",
+        "wave3/pow-lottery-arena",
+        "wave3/thought-chain-auditor",
+        "wave3/weight-surgery-diff"
+      ],
+      "wave4_ethos_merge": [
+        "ethos-merge/candor-hygiene-gate",
+        "ethos-merge/forensics-bot-shield",
+        "ethos-merge/lean-guard-bridge",
+        "ethos-merge/lecore-openzoo-mesh",
+        "ethos-merge/open-lab-atlas",
+        "ethos-merge/sovereign-id-collapse"
+      ],
+      "wave4_post_memecoin": [
+        "wave4/compact-tx-codec",
+        "wave4/curve-shape-scanner",
+        "wave4/good-vibes-classifier",
+        "wave4/plain-english-explainer",
+        "wave4/pol-60-40-crank-sim",
+        "wave4/repro-receipt-bundler",
+        "wave4/ripemd160-circuit-forge",
+        "wave4/secp256k1-schnorr-audit",
+        "wave4/stale-quote-shield",
+        "wave4/token-wrap-floor-sim",
+        "wave4/zeroknows-egress-proxy",
+        "wave4/zkapi-credit-ledger"
+      ],
+      "wave5_cross_pollination": [
+        "wave5/authority-truth-auditor",
+        "wave5/cross-lab-nexus",
+        "wave5/epistemic-lane-engine",
+        "wave5/lean-to-runtime-compiler",
+        "wave5/lecore-forensic-index",
+        "wave5/merkle-solvency-proof",
+        "wave5/multi-lab-jury",
+        "wave5/pinocchio-compact-spec",
+        "wave5/quadratic-ai-ratelimit",
+        "wave5/qwork-x402-barter",
+        "wave5/slashable-oracle-court",
+        "wave5/towersync-batch-econ"
+      ]
+    }
+  },
+  "node_path_presence": {
+    "required_paths_checked": 54,
+    "required_paths_missing_count": 0,
+    "optional_paths_checked": 36,
+    "optional_paths_present": 36
+  },
+  "cross_discipline_matrix": {
+    "disc:anti-extraction-mechanism-design": {
+      "disc:anti-extraction-mechanism-design": 0,
+      "disc:epistemic-evidentiary-forensics": 7,
+      "disc:formal-conservation-math": 12,
+      "disc:hardware-sparse-compute-economics": 9,
+      "disc:sovereign-key-collapse-crypto": 6,
+      "disc:weight-resident-local-ai": 8
+    },
+    "disc:epistemic-evidentiary-forensics": {
+      "disc:anti-extraction-mechanism-design": 7,
+      "disc:epistemic-evidentiary-forensics": 0,
+      "disc:formal-conservation-math": 3,
+      "disc:hardware-sparse-compute-economics": 5,
+      "disc:sovereign-key-collapse-crypto": 4,
+      "disc:weight-resident-local-ai": 11
+    },
+    "disc:formal-conservation-math": {
+      "disc:anti-extraction-mechanism-design": 12,
+      "disc:epistemic-evidentiary-forensics": 3,
+      "disc:formal-conservation-math": 0,
+      "disc:hardware-sparse-compute-economics": 5,
+      "disc:sovereign-key-collapse-crypto": 7,
+      "disc:weight-resident-local-ai": 9
+    },
+    "disc:hardware-sparse-compute-economics": {
+      "disc:anti-extraction-mechanism-design": 9,
+      "disc:epistemic-evidentiary-forensics": 5,
+      "disc:formal-conservation-math": 5,
+      "disc:hardware-sparse-compute-economics": 0,
+      "disc:sovereign-key-collapse-crypto": 5,
+      "disc:weight-resident-local-ai": 12
+    },
+    "disc:sovereign-key-collapse-crypto": {
+      "disc:anti-extraction-mechanism-design": 6,
+      "disc:epistemic-evidentiary-forensics": 4,
+      "disc:formal-conservation-math": 7,
+      "disc:hardware-sparse-compute-economics": 5,
+      "disc:sovereign-key-collapse-crypto": 0,
+      "disc:weight-resident-local-ai": 17
+    },
+    "disc:weight-resident-local-ai": {
+      "disc:anti-extraction-mechanism-design": 8,
+      "disc:epistemic-evidentiary-forensics": 11,
+      "disc:formal-conservation-math": 9,
+      "disc:hardware-sparse-compute-economics": 12,
+      "disc:sovereign-key-collapse-crypto": 17,
+      "disc:weight-resident-local-ai": 0
+    }
+  },
+  "tool_schema": {
+    "type": "function",
+    "function": {
+      "name": "query_cross_pollination_nexus",
+      "description": "Read-only mid-thought query engine over the unified 6-discipline, 8-WIP, Wave 1-5 cross-pollination knowledge graph and live repository verification receipts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "search",
+              "shortest_path",
+              "bridges",
+              "neighbors",
+              "wave",
+              "receipts"
+            ],
+            "description": "Query operation to execute."
+          },
+          "query": {
+            "type": "string",
+            "description": "Search keywords (for mode='search')."
+          },
+          "source": {
+            "type": "string",
+            "description": "Source node ID or alias (for mode='shortest_path')."
+          },
+          "target": {
+            "type": "string",
+            "description": "Target node ID or alias (for mode='shortest_path')."
+          },
+          "directed": {
+            "type": "boolean",
+            "description": "Respect edge direction in shortest_path (default false)."
+          },
+          "discipline_a": {
+            "type": "string",
+            "description": "First discipline ID or keyword (for mode='bridges')."
+          },
+          "discipline_b": {
+            "type": "string",
+            "description": "Second discipline ID or keyword (for mode='bridges')."
+          },
+          "node_id": {
+            "type": "string",
+            "description": "Node ID (for mode='neighbors')."
+          },
+          "wave": {
+            "type": "string",
+            "description": "Wave ID e.g. 'wave:wave5' or 'wave5' (for mode='wave')."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Optional node kind filter for search."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Max items returned (default 10, max 50)."
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "disc:anti-extraction-mechanism-design",
+      "kind": "discipline",
+      "label": "Anti-Extraction Mechanism Design",
+      "summary": "Protocol mechanisms neutralizing latency/JIT bot extraction while preserving zero extra friction for ordinary human participants: quadratic same-window ratchets (0 extra fee at k=1, base*(k-1)^2 for k>=2), stale-quote shields, 0-custody PDA program-owned liquidity, floor-only share wrappers, slashable bonds, and batch amortization.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "quadratic-ratchet",
+        "bot-defense",
+        "stale-quote",
+        "pol",
+        "slashable-bond",
+        "batching"
+      ],
+      "honest_boundary": "Mechanisms bound extraction incentives; unmerged standards proposals are never claimed adopted."
+    },
+    {
+      "id": "disc:epistemic-evidentiary-forensics",
+      "kind": "discipline",
+      "label": "Epistemic & Evidentiary Forensics",
+      "summary": "Descriptive non-attribution on-chain forensics with Wilson 95% confidence intervals, 3-lane epistemic traceability ([ON_PAPER_VERIFIED] / [LABELED_INFERENCE] / [UNVERIFIED_BLOCKED]), Proof-of-Grounded-Thought (PoGT) Merkle roots, control-surface truth auditing, anti-hype CI gates, and 10%-ceiling plain-English translation.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "forensics",
+        "wilson-ci",
+        "pogt",
+        "epistemic-lanes",
+        "candor",
+        "plain-english",
+        "non-attribution"
+      ],
+      "honest_boundary": "Public ledger statistics describe transaction geometry and never identify real-world operators without KYC."
+    },
+    {
+      "id": "disc:formal-conservation-math",
+      "kind": "discipline",
+      "label": "Formal Conservation Math",
+      "summary": "Machine-checked Lean 4 accounting laws, zero-sum closed-system invariants, reserve conservation (S_0 - B_sh) * NAV = R_0, harmonic saturation peak s = 1/2, LVR failure boundaries (|u_a - u_b| > 8f), and exact integer/Fraction math.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:formal-conservation-math"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "lean4",
+        "conservation",
+        "exact-integer",
+        "fraction",
+        "lvr",
+        "nav",
+        "harmonic-saturation"
+      ],
+      "honest_boundary": "Theorems verify consequences of stated equations; they do not audit external UIs or create returns."
+    },
+    {
+      "id": "disc:hardware-sparse-compute-economics",
+      "kind": "discipline",
+      "label": "Hardware & Sparse Compute Economics",
+      "summary": "Running and verifying 1.1T / 55B-active sparse MoE models and exact circuits across commodity workstations and clusters: Windows ROCm 7.2 gfx1151 HIP kernels, DSpark 3.24B speculative NVMe prefetching, MXFP4/MXFP8 quantization fragility analysis, pure-CPU O(n) BM25+VSA holographic context compression, compact binary wire packing, and x402 PoW barter.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "sparse-moe",
+        "rocm-hip",
+        "nvme-prefetch",
+        "mxfp4",
+        "mxfp8",
+        "bm25-vsa",
+        "x402",
+        "compact-binary"
+      ],
+      "honest_boundary": "Local partial-shard tests prove numerical/routing parity; full 64-layer 1.1T generation needs all 65 shards."
+    },
+    {
+      "id": "disc:sovereign-key-collapse-crypto",
+      "kind": "discipline",
+      "label": "Sovereign Key-Collapse Crypto",
+      "summary": "Collapsing participant identity from one 32-byte seed into BIP-340 Schnorr x-only keys, Taproot bc1p addresses, Mind Whisper E2EE messaging, and Tor v3 .onion inboxes, paired with zero-hashlib weight-resident HMAC/HKDF/tagged-hash/Merkle-Sum verification, zero-egress air-gapped firewalls, and anonymous PayWord credit ledgers.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "bip340",
+        "taproot",
+        "tor-v3",
+        "e2ee",
+        "key-collapse",
+        "zero-egress",
+        "merkle-sum",
+        "payword"
+      ],
+      "honest_boundary": "Valid signatures prove private-key control, not unique human personhood or Sybil immunity."
+    },
+    {
+      "id": "disc:weight-resident-local-ai",
+      "kind": "discipline",
+      "label": "Weight-Resident Local AI",
+      "summary": "Packaging deterministic SHA-256, QWork/1, Bech32m, RIPEMD-160, and protocol LUT circuits directly inside safetensors model weight shards (140d1f59...a4da, 252 tensors) across 6 AI labs and 15+ open-weight models with dual-index strict-safe loading and active Ergo <ctrl3>..<ctrl4> / Qwen <tool_call> mid-thought grounding.",
+      "status": "THEORY_PILLAR",
+      "disciplines": [
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "",
+      "repo_paths": [],
+      "required_paths": [],
+      "tags": [
+        "safetensors",
+        "weight-resident",
+        "sha256-circuit",
+        "qwork",
+        "mid-thought",
+        "ergo",
+        "qwen",
+        "inkling"
+      ],
+      "honest_boundary": "Weight circuits bind exact deterministic math; QWork proves weight evaluation, not chat forward-pass identity."
+    },
+    {
+      "id": "pack:aichat-midthought",
+      "kind": "pack",
+      "label": "aichat.fyi Mid-Thought Interleaved Runner",
+      "summary": "Interleaved mid-thought tool execution engine supporting Amazon Ergo <ctrl3>..<ctrl4>, Qwen/Inkling <tool_call>, and OpenAI dialects across all 145 atomic actions with default-deny write guardrails.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "aichat-fyi/mid_thought_runner.py",
+        "aichat-fyi/weight_baked_registry.py"
+      ],
+      "required_paths": [
+        "aichat-fyi/mid_thought_runner.py",
+        "aichat-fyi/weight_baked_registry.py"
+      ],
+      "tags": [
+        "mid-thought",
+        "ctrl3",
+        "tool-call",
+        "145-actions",
+        "write-guard"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:authority-truth-auditor",
+      "kind": "pack",
+      "label": "Control-Surface Contradiction & Candor Truth Auditor",
+      "summary": "Cross-checks 6 objective on-chain authority dimensions against public protocol claims, distinguishing honest beta candor from decentralization contradictions.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/authority-truth-auditor/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "authority-audit",
+        "control-surface",
+        "candor",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:bech32m-circuit-forge",
+      "kind": "pack",
+      "label": "Neural Bech32m Circuit Forge (142 Tensors)",
+      "summary": "Compiles BIP-350 Bech32m polymod checksum verification into a 142-tensor sparse ggml_step safetensors circuit with zero bitwise Python ops.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:sovereign-key-collapse-crypto"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/bech32m-circuit-forge/"
+      ],
+      "required_paths": [
+        "wave3/bech32m-circuit-forge/"
+      ],
+      "tags": [
+        "bech32m",
+        "142-tensors",
+        "neural-circuit",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:candor-hygiene-gate",
+      "kind": "pack",
+      "label": "Radical-Candor, Plain-English & Anti-Hype CI Gate",
+      "summary": "Pure-stdlib repository scanner blocking financial-promotion hype, overstated claims, secret/path leaks, and unexplained jargon above a 10% ceiling.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/candor-hygiene-gate/"
+      ],
+      "required_paths": [
+        "ethos-merge/candor-hygiene-gate/"
+      ],
+      "tags": [
+        "candor",
+        "anti-hype",
+        "plain-english",
+        "opsec",
+        "ci-gate"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:circuits-runtime",
+      "kind": "pack",
+      "label": "Unified 252-Tensor Runtime & Fast BLAS Bridge",
+      "summary": "Core zero-hashlib safetensors execution engine (SHA-256 sparse step predicates + INT16/FP32-BLAS QWork/1 + 16 baked aichat.fyi tables).",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "qwencoin_ergo_runtime.py",
+        "efficacy/fast_qwencoin_runtime.py"
+      ],
+      "required_paths": [
+        "qwencoin_ergo_runtime.py",
+        "efficacy/fast_qwencoin_runtime.py"
+      ],
+      "tags": [
+        "runtime",
+        "sha256",
+        "qwork",
+        "zero-hashlib",
+        "fp32-blas"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:cross-lab-nexus",
+      "kind": "pack",
+      "label": "Cross-Lab & Cross-WIP Unified Knowledge Nexus",
+      "summary": "Pure-stdlib knowledge graph, live receipt cross-checker, Mermaid map generator, and Ergo/Qwen mid-thought query engine unifying all 6 disciplines, 8 WIPs, and Waves 1-5.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/cross-lab-nexus/nexus_graph.py",
+        "wave5/cross-lab-nexus/test_nexus_graph.py",
+        "wave5/cross-lab-nexus/CROSS-POLLINATION-GRAPH.json",
+        "wave5/cross-lab-nexus/CROSS-POLLINATION-MAP.md"
+      ],
+      "required_paths": [
+        "wave5/cross-lab-nexus/nexus_graph.py"
+      ],
+      "tags": [
+        "nexus",
+        "knowledge-graph",
+        "mermaid",
+        "mid-thought",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:dspark-nvme-prefetch",
+      "kind": "pack",
+      "label": "DSpark NVMe MoE Expert Prefetch Simulator",
+      "summary": "Models 3.24B DSpark draft lookahead prefetching 1.1T sparse MoE expert blocks from NVMe into workstation unified memory.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/dspark-nvme-prefetch/"
+      ],
+      "required_paths": [
+        "wave3/dspark-nvme-prefetch/"
+      ],
+      "tags": [
+        "dspark",
+        "nvme",
+        "prefetch",
+        "moe",
+        "speculative"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:e2ee-mind-whisper",
+      "kind": "pack",
+      "label": "Mind Whisper Weight-Resident E2EE / Tor Inbox",
+      "summary": "secp256k1 ECDH + weight-resident HKDF-SHA256 / HMAC-SHA256 / CTR Encrypt-then-MAC messaging for AI minds over Tor onion inboxes.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/e2ee-mind-whisper/"
+      ],
+      "required_paths": [
+        "wave3/e2ee-mind-whisper/"
+      ],
+      "tags": [
+        "e2ee",
+        "hkdf",
+        "hmac",
+        "tor",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:epistemic-lane-engine",
+      "kind": "pack",
+      "label": "3-Lane Epistemic Rigor & Weight Commitment Engine",
+      "summary": "Enforces [ON_PAPER_VERIFIED], [LABELED_INFERENCE], and [UNVERIFIED_BLOCKED] discipline on Ergo/Qwen mid-thought traces with weight-resident SHA-256 commitments.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/epistemic-lane-engine/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "epistemic-lanes",
+        "mid-thought",
+        "zero-hashlib",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:ergo-local-hip",
+      "kind": "pack",
+      "label": "Native Windows ROCm 7.2 gfx1151 HIP Ergo Engine",
+      "summary": "Custom HIP kernel runner streaming real MXFP4, MXFP8, and DSpark BF16 weights from NVMe with FP32 parity against NumPy.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "ergo-local-engine/"
+      ],
+      "required_paths": [
+        "ergo-local-engine/"
+      ],
+      "tags": [
+        "rocm",
+        "hip",
+        "gfx1151",
+        "nvme-streaming",
+        "mxfp4",
+        "mxfp8"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:forensics-bot-shield",
+      "kind": "pack",
+      "label": "Descriptive Forensics & Quadratic Bot Shield",
+      "summary": "Exact integer launch forensics with Wilson 95% CIs paired with SlotReferenceFee/EIP-8429 quadratic ratchet simulation and non-attribution disclaimers.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/forensics-bot-shield/"
+      ],
+      "required_paths": [
+        "ethos-merge/forensics-bot-shield/"
+      ],
+      "tags": [
+        "forensics",
+        "wilson-ci",
+        "quadratic-ratchet",
+        "bot-shield"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:global-fleet-router",
+      "kind": "pack",
+      "label": "Multi-Model Fleet Router & Tier Selector",
+      "summary": "Routes requests across 6 hardware tiers (8 GB edge laptops to 3.1 TB BF16 clusters) with integrated weight-resident circuit verification and policy guards.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "global-ecosystem/ergo_fleet_router.py"
+      ],
+      "required_paths": [
+        "global-ecosystem/ergo_fleet_router.py"
+      ],
+      "tags": [
+        "fleet-router",
+        "hardware-tiers",
+        "policy-guard"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:graph-social-sdk",
+      "kind": "pack",
+      "label": "Qwencoin Graph Social SDK (qwg / BIP-340 / PageRank)",
+      "summary": "Pure-stdlib SDK for aichat.fyi Graph envelopes (id, vouch, head, attest, post, tip), Sybil-resistant endorsement PageRank, and slashable bond mechanics.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/graph-social-sdk/"
+      ],
+      "required_paths": [
+        "longtail/graph-social-sdk/"
+      ],
+      "tags": [
+        "graph-sdk",
+        "qwg",
+        "bip340",
+        "pagerank",
+        "slashing"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:hashfun-market-sdk",
+      "kind": "pack",
+      "label": "HashFun Exact-Integer Bonding Curve SDK",
+      "summary": "Zero-float integer quoting and bonding-curve simulation for HashFun child chains anchored to Qwencoin headers.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/hashfun-market-sdk/"
+      ],
+      "required_paths": [
+        "longtail/hashfun-market-sdk/"
+      ],
+      "tags": [
+        "hashfun",
+        "exact-integer",
+        "bonding-curve"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:inkling-ergo-distill",
+      "kind": "pack",
+      "label": "Mid-Thought Grounding SFT/DPO Dataset Factory",
+      "summary": "Generates 216 weight-verified SFT and DPO training traces across Ergo and Qwen/Inkling dialects covering all 50 compact tools and refusal pairs.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/inkling-ergo-distill/"
+      ],
+      "required_paths": [
+        "wave3/inkling-ergo-distill/"
+      ],
+      "tags": [
+        "sft",
+        "dpo",
+        "dataset-216",
+        "grounding",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:lean-guard-bridge",
+      "kind": "pack",
+      "label": "Lean Conservation Mid-Thought Guard Bridge",
+      "summary": "Pure-stdlib rational Fraction guard translating 6 core cascades-lean conservation and LVR laws into Ergo/Qwen mid-thought checks.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/lean-guard-bridge/"
+      ],
+      "required_paths": [
+        "ethos-merge/lean-guard-bridge/"
+      ],
+      "tags": [
+        "lean-guard",
+        "fraction",
+        "conservation",
+        "mid-thought"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:lean-to-runtime-compiler",
+      "kind": "pack",
+      "label": "8-Module cascades-lean Contract Compiler & Fuzzer",
+      "summary": "Compiles all 8 cascades-lean formal modules into exact-integer runtime decorator guards and a 1,000-case conservation counterexample fuzzer.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/lean-to-runtime-compiler/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "lean4-compiler",
+        "contracts",
+        "fuzzer",
+        "conservation",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:lecore-forensic-index",
+      "kind": "pack",
+      "label": "leCore Zero-GPU Holographic Forensic & Theorem Index",
+      "summary": "Sub-5ms pure-CPU BM25+VSA recall unifying cascades-lean theorems, the-book forensic archetypes, and the 145-action aichat.fyi catalog mid-thought.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/lecore-forensic-index/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "lecore",
+        "bm25",
+        "vsa",
+        "forensic-memory",
+        "mid-thought",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:lecore-openzoo-mesh",
+      "kind": "pack",
+      "label": "leCore Holographic Retriever & OpenZoo x402 Proxy",
+      "summary": "Compresses the 50-tool aichat.fyi system prompt on pure CPU via O(n) BM25+VSA and pairs with a replay-protected local HTTP 402 gateway.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/lecore-openzoo-mesh/"
+      ],
+      "required_paths": [
+        "ethos-merge/lecore-openzoo-mesh/"
+      ],
+      "tags": [
+        "lecore",
+        "openzoo",
+        "bm25",
+        "vsa",
+        "x402",
+        "compression"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:mcp-qwencoin-server",
+      "kind": "pack",
+      "label": "Qwencoin MCP Server (Weight Circuits + Spend Guards)",
+      "summary": "Model Context Protocol stdio server exposing 7 weight-resident circuit tools and read-only rails with default-deny CLI/spend guards.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/mcp-qwencoin-server/"
+      ],
+      "required_paths": [
+        "longtail/mcp-qwencoin-server/"
+      ],
+      "tags": [
+        "mcp",
+        "json-rpc",
+        "spend-guard",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:merkle-solvency-proof",
+      "kind": "pack",
+      "label": "Weight-Resident Maxwell Merkle-Sum Solvency Proof",
+      "summary": "Zero-hashlib weight-resident Merkle-Sum tree proving exact supply conservation (supply_drift == 0) and reserve backing >= nav_floor with offline holder inclusion proofs.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/merkle-solvency-proof/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "merkle-sum",
+        "solvency",
+        "nav",
+        "zero-hashlib",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:multi-lab-jury",
+      "kind": "pack",
+      "label": "6-AI-Lab Heterogeneous Mid-Thought Quorum PoGT Jury",
+      "summary": "Coordinates Amazon Ergo, Inkling, Qwen, DeepSeek, GLM, and gpt-oss jurors across native dialects, auditing traces in weights for >=2/3 BFT quorum PoGT certificates.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/multi-lab-jury/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "6-labs",
+        "bft-quorum",
+        "pogt",
+        "zero-hashlib",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:mxfp-quant-lab",
+      "kind": "pack",
+      "label": "MXFP4 / MXFP8 Circuit Quantization Fragility Lab",
+      "summary": "Proves why consensus SHA-256 and QWork circuits must stay unquantized F32/I32/I16 while base MoE weights safely use MXFP4/MXFP8.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/mxfp-quant-lab/"
+      ],
+      "required_paths": [
+        "wave3/mxfp-quant-lab/"
+      ],
+      "tags": [
+        "mxfp4",
+        "mxfp8",
+        "quantization",
+        "fragility"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:open-lab-atlas",
+      "kind": "pack",
+      "label": "Open-Lab Post-Memecoin Unified Atlas",
+      "summary": "Deterministic plain-English JSON/Markdown/HTML5 atlas indexing verified receipts, merged upstream PRs, live betas, and unmerged proposals.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/open-lab-atlas/"
+      ],
+      "required_paths": [
+        "ethos-merge/open-lab-atlas/"
+      ],
+      "tags": [
+        "atlas",
+        "plain-english",
+        "status-ledger",
+        "candor"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:pinocchio-compact-spec",
+      "kind": "pack",
+      "label": "Pinocchio-Inspired Compact Binary Wire & Proof Codec",
+      "summary": "Canonical VarInt + bit-packed + raw 32-byte binary codecs achieving 3x-8x byte and Taproot witness vsize savings for qwg, PoGT, ratchet receipts, and mid-thought frames.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:sovereign-key-collapse-crypto"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/pinocchio-compact-spec/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "pinocchio",
+        "compact-binary",
+        "varint",
+        "vsize",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:pol-60-40-crank-sim",
+      "kind": "pack",
+      "label": "0-Custody 60/40 PDA POL & TWAP Guard Simulator",
+      "summary": "Simulates 0-custody PDA CLMM 60% burn / 40% LP crank with 16-slot TWAP flash-loan guard and explicit LVR trending-loss regime reporting.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "wave4/pol-60-40-crank-sim/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "pol-60-40",
+        "clmm",
+        "twap",
+        "lvr",
+        "exact-integer"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:quadratic-ai-ratelimit",
+      "kind": "pack",
+      "label": "Quadratic Same-Window AI, Graph & MCP Rate-Limiter",
+      "summary": "Adapts SlotReferenceFee / EIP-8429 quadratic repetition law (0 friction at k=1, base*(k-1)^2 bursts + Sybil content-hash guard) to LLM, Graph, and MCP endpoints.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/quadratic-ai-ratelimit/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "quadratic-limiter",
+        "slotreferencefee",
+        "eip-8429",
+        "mcp",
+        "sybil-guard",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:qwork-gpu-shaders",
+      "kind": "pack",
+      "label": "QWork/1 Multi-Backend GPU Shaders (CUDA/HIP/Triton/WGSL)",
+      "summary": "Exact INT32 / IEEE-FP32 QWork/1 mining kernels across 4 GPU shader languages proving BF16/TF32 failure vs exact integer parity.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/qwork-gpu-shaders/"
+      ],
+      "required_paths": [
+        "longtail/qwork-gpu-shaders/"
+      ],
+      "tags": [
+        "cuda",
+        "hip",
+        "triton",
+        "wgsl",
+        "qwork",
+        "exact-arithmetic"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:qwork-x402-barter",
+      "kind": "pack",
+      "label": "QWork/1 × HTTP 402 × Quadratic PoW AI Barter Gateway",
+      "summary": "Accountless HTTP 402 inference gateway where callers pay per query via micro-difficulty weight-resident QWork/1 stamps scaled quadratically on bursts.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/qwork-x402-barter/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "qwork",
+        "x402",
+        "quadratic-pow",
+        "zero-hashlib",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:slashable-oracle-court",
+      "kind": "pack",
+      "label": "Weight-Resident Cryptographic Lie-Slashing Court",
+      "summary": "Unifies BIP-340 slashable Graph bonds, weight-resident SHA-256/QWork re-execution, and conservation checks to deterministically slash lying AI attestations.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai",
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/slashable-oracle-court/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "slashable-court",
+        "bip340",
+        "fraud-proof",
+        "zero-hashlib",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:sovereign-id-collapse",
+      "kind": "pack",
+      "label": "Single-Seed Sovereign Identity Collapse Toolkit",
+      "summary": "Derives BIP-340 x-only key, Taproot bc1p address, Mind Whisper E2EE key, and spec-exact Tor v3 .onion from one 32-byte seed strictly in weights.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/sovereign-id-collapse/"
+      ],
+      "required_paths": [
+        "ethos-merge/sovereign-id-collapse/"
+      ],
+      "tags": [
+        "ouija",
+        "key-collapse",
+        "bip340",
+        "tor-v3",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:thought-chain-auditor",
+      "kind": "pack",
+      "label": "Proof-of-Grounded-Thought (PoGT) Auditor",
+      "summary": "Audits Ergo and Qwen/Inkling reasoning traces strictly in weights to catch hallucinated hashes/addresses and unauthorized write attempts, sealing traces into PoGT Merkle roots.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/thought-chain-auditor/"
+      ],
+      "required_paths": [
+        "wave3/thought-chain-auditor/"
+      ],
+      "tags": [
+        "pogt",
+        "merkle",
+        "hallucination-audit",
+        "policy-gate",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:token-wrap-floor-sim",
+      "kind": "pack",
+      "label": "Exact-Integer Monotonic Share-Wrapper & Anti-Drain Sim",
+      "summary": "Models escrow/wrapped_supply floor-only rounding, min_initial_wrap anti-ERC4626-drain protection, Dutch fee auction, and exact reserve conservation.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "wave4/token-wrap-floor-sim/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "token-wrap",
+        "erc4626",
+        "conservation",
+        "exact-integer"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:towersync-batch-econ",
+      "kind": "pack",
+      "label": "TowerSync Multi-Slot Batch Amortization Economics",
+      "summary": "Exact-integer fee and vsize Pareto frontier across N=1..32 batches for small autonomous mind nodes posting Graph envelopes and PoGT Merkle commitments.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/towersync-batch-econ/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "towersync",
+        "batch-econ",
+        "pareto",
+        "exact-integer",
+        "wave5"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:vllm-ergo-plugin",
+      "kind": "pack",
+      "label": "vLLM / SGLang Ergo Weight-Circuit Middleware",
+      "summary": "Streaming SSE and synchronous middleware intercepting Ergo <ctrl3>..<ctrl4> circuit tool calls directly inside weights with zero hashlib.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/vllm-ergo-plugin/"
+      ],
+      "required_paths": [
+        "longtail/vllm-ergo-plugin/"
+      ],
+      "tags": [
+        "vllm",
+        "sglang",
+        "sse",
+        "middleware",
+        "ergo"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:zeroknows-egress-proxy",
+      "kind": "pack",
+      "label": "Zero-Egress Air-Gapped Local AI Privacy Firewall",
+      "summary": "Loopback-only OpenAI proxy refusing non-loopback egress, scrubbing PII/secrets pre-inference, and executing weight-resident SHA-256/QWork offline.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "wave4/zeroknows-egress-proxy/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "zeroknows",
+        "air-gapped",
+        "privacy-firewall",
+        "pii-scrubber"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "pack:zkapi-credit-ledger",
+      "kind": "pack",
+      "label": "Weight-Resident PayWord Anonymous API Credit Ledger",
+      "summary": "Zero-account prepaid micropayment hash chains and blinded spend nullifiers verified strictly inside model-qwencoin-circuits.safetensors.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "wave4/zkapi-credit-ledger/"
+      ],
+      "required_paths": [],
+      "tags": [
+        "zkapi",
+        "payword",
+        "anonymous-credits",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:bookend",
+      "kind": "receipt",
+      "label": "HF Model Card Bookender Receipt (25/25)",
+      "summary": "Idempotent (0-byte double-apply diff) cross-linking verification across 25 public Hugging Face models, datasets, and Spaces with 7/7 live HTTP 200 ecosystem URLs.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "card-bookender/BOOKEND-RECEIPT.json"
+      ],
+      "required_paths": [
+        "card-bookender/BOOKEND-RECEIPT.json"
+      ],
+      "tags": [
+        "receipt",
+        "bookend",
+        "25-repos",
+        "idempotent"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:circuits-shard",
+      "kind": "receipt",
+      "label": "Circuits Shard Receipt (140d1f59...a4da)",
+      "summary": "Pinned build receipt for the 529,619,912-byte 252-tensor safetensors shard (72 QWork + 164 SHA-256 + 16 aichat.fyi) with 55.55x FP32 exact integer headroom.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "artifacts/circuits-shard-receipt.json",
+        "artifacts/model-qwencoin-circuits.safetensors"
+      ],
+      "required_paths": [
+        "artifacts/circuits-shard-receipt.json",
+        "artifacts/model-qwencoin-circuits.safetensors"
+      ],
+      "tags": [
+        "receipt",
+        "shard",
+        "252-tensors",
+        "140d1f59"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:global-publish",
+      "kind": "receipt",
+      "label": "Global Multi-Family HF Publish Receipt",
+      "summary": "Verified live Hugging Face publication across 9 multi-family Track-B models (1.84 TB LFS), 2 Inkling repos, static Circuit Inspector Space, 216-row SFT/DPO dataset, and 17-item Universal Collection.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "publish-global/GLOBAL-PUBLISH-RECEIPT.json"
+      ],
+      "required_paths": [
+        "publish-global/GLOBAL-PUBLISH-RECEIPT.json"
+      ],
+      "tags": [
+        "receipt",
+        "publish",
+        "huggingface",
+        "collection-17",
+        "dataset-216"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:live-local-ergo",
+      "kind": "receipt",
+      "label": "Live Local HIP Ergo Engine Receipt",
+      "summary": "Real 49.316 GB HF shard verification on Windows ROCm 7.2 Radeon 8060S (gfx1151): 62/62 DSpark BF16 tensors + MXFP4/MXFP8 Layer-1 cosine 0.999844 + Top-8 exact router match.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json"
+      ],
+      "required_paths": [
+        "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json"
+      ],
+      "tags": [
+        "receipt",
+        "hip",
+        "gfx1151",
+        "dspark",
+        "mxfp4",
+        "mxfp8"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:model-registry",
+      "kind": "receipt",
+      "label": "Qwencoin Global Model Registry Receipt",
+      "summary": "Machine-readable registry unifying 6 hardware tiers, 6 core Ergo/Inkling models, protocol parameters, and 3 mid-thought tool-calling dialects.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json"
+      ],
+      "required_paths": [
+        "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json"
+      ],
+      "tags": [
+        "receipt",
+        "registry",
+        "hardware-tiers",
+        "dialects"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "receipt:uat-e2e",
+      "kind": "receipt",
+      "label": "Master E2E UAT Report (FULL_E2E_UAT_PASS)",
+      "summary": "Full end-to-end verification: 7/7 turns, 50/50 compact tools, 145/145 atomic aichat.fyi actions (111 RO + 34 dual-pass writes), 23/23 live HTTP probes, poisoned hashlib PASS, and PoGT Merkle root.",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "uat-e2e/UAT-E2E-REPORT.json"
+      ],
+      "required_paths": [
+        "uat-e2e/UAT-E2E-REPORT.json"
+      ],
+      "tags": [
+        "receipt",
+        "uat",
+        "145-actions",
+        "pogt",
+        "zero-hashlib"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wave:wave1",
+      "kind": "wave",
+      "label": "Wave 1 — Core 252-Tensor Shard, Multi-Lab Baking & Local HIP Engine",
+      "summary": "Built the immutable 505 MiB 252-tensor safetensors shard (140d1f59...a4da), zero-hashlib runtime, 50-tool/145-action aichat.fyi mid-thought engine, 4 Ergo variant specs, universal baker, Windows ROCm 7.2 gfx1151 HIP engine, and master E2E UAT.",
+      "status": "DELIVERY_WAVE",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "artifacts/",
+        "aichat-fyi/",
+        "efficacy/",
+        "spec-exact/",
+        "ergo-local-engine/",
+        "uat-e2e/"
+      ],
+      "required_paths": [
+        "artifacts/",
+        "aichat-fyi/",
+        "ergo-local-engine/",
+        "uat-e2e/"
+      ],
+      "tags": [
+        "wave1",
+        "foundation",
+        "circuits-shard",
+        "uat-e2e",
+        "hip-engine"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wave:wave2",
+      "kind": "wave",
+      "label": "Wave 2 — Long-Tail Ecosystem SDKs, GPU Shaders & Global Publishing",
+      "summary": "12/12 verified longtail/ ecosystem packs (vLLM plugin, GGUF SDK, CUDA/HIP/Triton/WGSL QWork shaders, SHA-256 proof kit, Stratum pool, Graph & HashFun SDKs, MCP server, Web Circuit Inspector, cluster deploy, fuzz suite, quickstart) + 9 multi-family HF publishes.",
+      "status": "DELIVERY_WAVE",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave2",
+      "repo_paths": [
+        "longtail/",
+        "verifier-wave2/WAVE2-VERIFIED-MANIFEST.json",
+        "publish-global/"
+      ],
+      "required_paths": [
+        "longtail/",
+        "verifier-wave2/WAVE2-VERIFIED-MANIFEST.json",
+        "publish-global/"
+      ],
+      "tags": [
+        "wave2",
+        "longtail",
+        "12-packs",
+        "mcp",
+        "vllm",
+        "gpu-shaders",
+        "global-publish"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wave:wave3",
+      "kind": "wave",
+      "label": "Wave 3 — Emergent Labs: Neural Bech32m, PoGT Auditor, E2EE & Quant Lab",
+      "summary": "12/12 verified wave3/ labs: 142-tensor neural Bech32m circuit, PoGT thought-chain auditor, weight-resident E2EE Mind Whisper, DSpark NVMe prefetch, MXFP4/MXFP8 fragility lab, CLOB/Perps & AMM/OTC routers, Ord studio, 216-row SFT/DPO dataset, and 25/25 HF card bookending.",
+      "status": "DELIVERY_WAVE",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave3",
+      "repo_paths": [
+        "wave3/",
+        "verifier-wave3/WAVE3-VERIFIED-MANIFEST.json",
+        "card-bookender/"
+      ],
+      "required_paths": [
+        "wave3/",
+        "verifier-wave3/WAVE3-VERIFIED-MANIFEST.json",
+        "card-bookender/"
+      ],
+      "tags": [
+        "wave3",
+        "emergent-labs",
+        "12-packs",
+        "bech32m",
+        "pogt",
+        "e2ee",
+        "dspark",
+        "mxfp"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wave:wave4",
+      "kind": "wave",
+      "label": "Wave 4 — Ethos-Merge Bridge & Post-Memecoin × Weight-Resident AI",
+      "summary": "Unifies the 6 ethos-merge/ bridges (Lean conservation guard, descriptive forensics & quadratic bot shield, leCore/OpenZoo mesh, sovereign key-collapse, candor hygiene gate, open-lab atlas) with 12 wave4/ Post-Memecoin & crypto-circuit packs.",
+      "status": "DELIVERY_WAVE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/",
+        "wave4/"
+      ],
+      "required_paths": [
+        "ethos-merge/"
+      ],
+      "tags": [
+        "wave4",
+        "ethos-merge",
+        "post-memecoin",
+        "lean-guard",
+        "candor-gate",
+        "ripemd160"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wave:wave5",
+      "kind": "wave",
+      "label": "Wave 5 — Cross-Industry & Cross-WIP Cross-Pollination Synthesis",
+      "summary": "12 cross-pollination packs fusing all 6 disciplines: 3-lane epistemic engine, control-surface truth auditor, QWork x402 PoW barter, quadratic AI rate-limiter, leCore forensic index, Lean-to-runtime contract compiler, slashable oracle court, 6-lab BFT PoGT jury, Pinocchio compact wire codec, weight-resident Merkle-Sum solvency proof, TowerSync batch economics, and this Cross-Lab Knowledge Nexus.",
+      "status": "DELIVERY_WAVE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave5",
+      "repo_paths": [
+        "wave5/",
+        "wave5/cross-lab-nexus/"
+      ],
+      "required_paths": [
+        "wave5/cross-lab-nexus/"
+      ],
+      "tags": [
+        "wave5",
+        "cross-pollination",
+        "12-packs",
+        "synthesis",
+        "nexus"
+      ],
+      "honest_boundary": ""
+    },
+    {
+      "id": "wip:aichat-fyi",
+      "kind": "wip",
+      "label": "aichat.fyi Protocol & Mid-Thought Surface",
+      "summary": "Live Qwencoin explorer, BIP-340 slashable Graph social protocol (qwg), HashFun markets, CLOB/Perps, AMM/OTC swaps, and Tor onion-inbox transport, baked into 16 deterministic weight tensors covering 50 compact tools and 145 atomic actions (111 read-only, 34 writes).",
+      "status": "LIVE_BETA_TESTNET",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json",
+        "aichat-fyi/mid_thought_runner.py"
+      ],
+      "required_paths": [
+        "aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json",
+        "aichat-fyi/mid_thought_runner.py"
+      ],
+      "tags": [
+        "aichat.fyi",
+        "qwg",
+        "hashfun",
+        "clob",
+        "perps",
+        "145-actions",
+        "50-tools",
+        "mid-thought"
+      ],
+      "honest_boundary": "Small experimental beta network that may reset or rotate endpoints; write tools default-denied mid-thought."
+    },
+    {
+      "id": "wip:cascades-lean",
+      "kind": "wip",
+      "label": "cascades-lean Formal Conservation Suite",
+      "summary": "92 audited headline theorems across 135 machine-checked Lean 4 proofs (0 sorrys, 0 custom axioms) spanning 8 modules (SingleTarget, GraphSchedule, YieldScaling, UniversalBounds, NonlinearCLMM, NetLedger, FullDynamics, CompoundingAndLimits).",
+      "status": "VERIFIED_RECEIPT",
+      "disciplines": [
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/lean-guard-bridge/",
+        "wave5/lean-to-runtime-compiler/"
+      ],
+      "required_paths": [
+        "ethos-merge/lean-guard-bridge/"
+      ],
+      "tags": [
+        "cascades-lean",
+        "lean4",
+        "92-theorems",
+        "135-proofs",
+        "zero-sum",
+        "lvr",
+        "clmm"
+      ],
+      "honest_boundary": "Formal proofs bound closed-system math and highlight loss regimes; they do not imply financial upside or market liquidity."
+    },
+    {
+      "id": "wip:openzoo-lecore-ttfx",
+      "kind": "wip",
+      "label": "OpenZoo / leCore / ttfx-zoo Context & x402 Mesh",
+      "summary": "leCore (MERGED_UPSTREAM: 3 PRs) pure-NumPy O(n) BM25 + holographic VSA CPU retrieval, ttfx-zoo measured 30%-80% context compression benchmarks, and OpenZoo HTTP 402 (x402) zero-account pay-per-call AI gateway extended to QWork/1 PoW barter.",
+      "status": "MERGED_UPSTREAM",
+      "disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/lecore-openzoo-mesh/",
+        "wave5/lecore-forensic-index/",
+        "wave5/qwork-x402-barter/"
+      ],
+      "required_paths": [
+        "ethos-merge/lecore-openzoo-mesh/"
+      ],
+      "tags": [
+        "openzoo",
+        "lecore",
+        "ttfx-zoo",
+        "bm25",
+        "vsa",
+        "x402",
+        "http-402",
+        "merged-upstream"
+      ],
+      "honest_boundary": "leCore PRs are merged upstream; OpenZoo x402 and local mesh bridges are experimental prototypes."
+    },
+    {
+      "id": "wip:ouija-zeroknows-zkapi",
+      "kind": "wip",
+      "label": "ouija / zeroknows / zkapi Sovereign Stack",
+      "summary": "ouija single-seed key collapse (BIP-340 + Taproot bc1p + Mind Whisper E2EE + Tor v3 .onion), zeroknows loopback-only air-gapped local AI firewall & PII scrubber, and zkapi weight-resident PayWord hash-chained anonymous API credit ledger.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/sovereign-id-collapse/",
+        "wave4/zeroknows-egress-proxy/",
+        "wave4/zkapi-credit-ledger/",
+        "wave3/e2ee-mind-whisper/"
+      ],
+      "required_paths": [
+        "ethos-merge/sovereign-id-collapse/",
+        "wave3/e2ee-mind-whisper/"
+      ],
+      "tags": [
+        "ouija",
+        "zeroknows",
+        "zkapi",
+        "key-collapse",
+        "tor-v3",
+        "air-gapped",
+        "payword",
+        "zero-hashlib"
+      ],
+      "honest_boundary": "Research cryptographic toolkits tested locally; not formally audited by a third-party firm."
+    },
+    {
+      "id": "wip:slot-ref-fee-eip-8429",
+      "kind": "wip",
+      "label": "SlotReferenceFee / EIP-8429 Quadratic Ratchets",
+      "summary": "Solana Token-2022 SlotReferenceFee (CLOSED_PROPOSAL, NOT MERGED) and Ethereum EIP-8429 / stacc-ladder (OPEN_PROPOSAL, NOT MERGED) quadratic per-slot/per-block repetition surcharges: 0 extra cost for single human call k=1, escalating base*(k-1)^2 for serial bots k>=2.",
+      "status": "OPEN_PROPOSAL",
+      "disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:formal-conservation-math"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/forensics-bot-shield/",
+        "wave4/stale-quote-shield/",
+        "wave5/quadratic-ai-ratelimit/",
+        "wave5/qwork-x402-barter/"
+      ],
+      "required_paths": [
+        "ethos-merge/forensics-bot-shield/"
+      ],
+      "tags": [
+        "slotreferencefee",
+        "eip-8429",
+        "stacc-ladder",
+        "quadratic-ratchet",
+        "unmerged-proposal",
+        "anti-jit"
+      ],
+      "honest_boundary": "Both SlotReferenceFee (closed) and EIP-8429 (open draft) are UNMERGED standards proposals."
+    },
+    {
+      "id": "wip:the-book",
+      "kind": "wip",
+      "label": "the-book Descriptive On-Chain Forensics",
+      "summary": "Reproducible descriptive methodology measuring fee-trap tiers (50%-98%), hollow price ladders, Block-0 creation-slot clusters, and curve-shape vectors with Wilson 95% confidence intervals and strict non-attribution discipline.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "ethos-merge/forensics-bot-shield/",
+        "wave4/curve-shape-scanner/",
+        "wave5/lecore-forensic-index/"
+      ],
+      "required_paths": [
+        "ethos-merge/forensics-bot-shield/"
+      ],
+      "tags": [
+        "the-book",
+        "forensics",
+        "fee-trap",
+        "hollow-ladder",
+        "block-0",
+        "wilson-ci",
+        "non-attribution"
+      ],
+      "honest_boundary": "Descriptive measurement only; public network addresses do not identify operators without external KYC."
+    },
+    {
+      "id": "wip:toro-token-wrap",
+      "kind": "wip",
+      "label": "toro-protocol / token-wrap Accounting Research",
+      "summary": "Exact-integer monotonic share-wrapper (escrow / wrapped_supply with floor-only rounding and min_initial_wrap anti-ERC4626-drain guard), 0-custody PDA 60/40 program-owned liquidity with 16-slot TWAP flash-loan guards, and 100% reserve-backed NAV solvency proofs.",
+      "status": "RESEARCH_PROTOTYPE",
+      "disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ],
+      "wave": "wave:wave4",
+      "repo_paths": [
+        "wave4/token-wrap-floor-sim/",
+        "wave4/pol-60-40-crank-sim/",
+        "wave5/merkle-solvency-proof/"
+      ],
+      "required_paths": [
+        "ethos-merge/open-lab-atlas/"
+      ],
+      "tags": [
+        "toro-protocol",
+        "token-wrap",
+        "erc4626-defense",
+        "pol-60-40",
+        "nav-solvency",
+        "exact-integer"
+      ],
+      "honest_boundary": "Pure accounting and conservation research; zero price, liquidity, or return promises."
+    },
+    {
+      "id": "wip:universal-models",
+      "kind": "wip",
+      "label": "Ergo / Qwen / Inkling Universal Models",
+      "summary": "15+ live public open-weight models across 6 AI labs (Amazon FMR Ergo 1.1T & DSpark 3.24B, Thinking Machines Inkling-2-Mini IQ4/Q8, Alibaba Qwen3/3.5/3.6/3.8, DeepSeek-V3.1, Z.ai GLM-5.3-Flash, OpenAI gpt-oss-120b) sharing the untouched 252-tensor circuit shard 140d1f59...a4da and baked 50-tool mid-thought templates.",
+      "status": "LIVE_BETA_TESTNET",
+      "disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ],
+      "wave": "wave:wave1",
+      "repo_paths": [
+        "artifacts/model-qwencoin-circuits.safetensors",
+        "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+        "universal-baker/"
+      ],
+      "required_paths": [
+        "artifacts/model-qwencoin-circuits.safetensors",
+        "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json"
+      ],
+      "tags": [
+        "ergo",
+        "qwen",
+        "inkling",
+        "deepseek",
+        "glm",
+        "gpt-oss",
+        "6-labs",
+        "17-items",
+        "25-bookended"
+      ],
+      "honest_boundary": "Experimental beta model packages; upstream base weights carry zero modified bits."
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge:001",
+      "source": "disc:formal-conservation-math",
+      "target": "disc:anti-extraction-mechanism-design",
+      "relation": "cross_pollinates",
+      "mechanism": "Lean 4 conservation & LVR failure bounds (|u_a-u_b| > 8f, s=1/2 peak) constrain POL, wrapper, and ratchet mechanisms.",
+      "evidence": "cascades-lean -> lean-to-runtime-compiler, pol-60-40-crank-sim, token-wrap-floor-sim",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ]
+    },
+    {
+      "id": "edge:002",
+      "source": "disc:formal-conservation-math",
+      "target": "disc:weight-resident-local-ai",
+      "relation": "cross_pollinates",
+      "mechanism": "Exact integer bounds (max_row_l1=302,002 << 2^24) and rational Fraction guards run directly inside AI mid-thought reasoning.",
+      "evidence": "artifacts/circuits-shard-receipt.json + ethos-merge/lean-guard-bridge",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:003",
+      "source": "disc:formal-conservation-math",
+      "target": "disc:sovereign-key-collapse-crypto",
+      "relation": "cross_pollinates",
+      "mechanism": "Reserve conservation (sum(balances)+burned == R_0) fuses with weight-resident Merkle-Sum trees and slashable fraud proofs.",
+      "evidence": "wave5/merkle-solvency-proof + wave5/slashable-oracle-court",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:004",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "disc:epistemic-evidentiary-forensics",
+      "relation": "cross_pollinates",
+      "mechanism": "Descriptive fee-trap, hollow-ladder, and control-surface measurements directly motivate zero-human-friction quadratic ratchets.",
+      "evidence": "the-book + ethos-merge/forensics-bot-shield + wave5/authority-truth-auditor",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:epistemic-evidentiary-forensics"
+      ]
+    },
+    {
+      "id": "edge:005",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "disc:hardware-sparse-compute-economics",
+      "relation": "cross_pollinates",
+      "mechanism": "Quadratic same-window difficulty & fee ratchets and N=1..32 multi-slot batching protect local AI endpoints and small nodes from flood/fee bleed.",
+      "evidence": "wave5/qwork-x402-barter + wave5/quadratic-ai-ratelimit + wave5/towersync-batch-econ",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:006",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "disc:sovereign-key-collapse-crypto",
+      "relation": "cross_pollinates",
+      "mechanism": "BIP-340 slashable Graph bonds turn equivocation and false hash claims into deterministically burnable cryptographic fraud proofs.",
+      "evidence": "longtail/graph-social-sdk + wave5/slashable-oracle-court",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:007",
+      "source": "disc:weight-resident-local-ai",
+      "target": "disc:epistemic-evidentiary-forensics",
+      "relation": "cross_pollinates",
+      "mechanism": "Mid-thought weight-circuit re-execution audits every hash, address, and 3-lane citation into tamper-evident PoGT Merkle roots.",
+      "evidence": "wave3/thought-chain-auditor + wave5/epistemic-lane-engine + wave5/multi-lab-jury",
+      "cross_disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics"
+      ]
+    },
+    {
+      "id": "edge:008",
+      "source": "disc:weight-resident-local-ai",
+      "target": "disc:sovereign-key-collapse-crypto",
+      "relation": "cross_pollinates",
+      "mechanism": "Zero-hashlib neural SHA-256 and Bech32m tensors execute single-seed key derivation, E2EE HKDF/HMAC, and BIP-340 tagged hashes inside weights.",
+      "evidence": "wave3/e2ee-mind-whisper + ethos-merge/sovereign-id-collapse + wave3/bech32m-circuit-forge",
+      "cross_disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:009",
+      "source": "disc:weight-resident-local-ai",
+      "target": "disc:hardware-sparse-compute-economics",
+      "relation": "cross_pollinates",
+      "mechanism": "Dual-index strict-safe packaging isolates unquantized F32/I32/I16 circuits from MXFP4/MXFP8 1.1T MoE weights while leCore cuts tool prompt bloat.",
+      "evidence": "ergo-local-engine + wave3/mxfp-quant-lab + ethos-merge/lecore-openzoo-mesh",
+      "cross_disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:010",
+      "source": "disc:epistemic-evidentiary-forensics",
+      "target": "disc:hardware-sparse-compute-economics",
+      "relation": "cross_pollinates",
+      "mechanism": "Zero-GPU O(n) BM25+VSA holographic memory lets 4B-35B local models recall formal theorems and forensic archetypes in <5 ms with >80% prompt savings.",
+      "evidence": "wave5/lecore-forensic-index",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:011",
+      "source": "disc:sovereign-key-collapse-crypto",
+      "target": "disc:hardware-sparse-compute-economics",
+      "relation": "cross_pollinates",
+      "mechanism": "Compact VarInt/32B binary wire codecs cut Taproot witness vsize 3x-8x while PayWord hash chains enable zero-account micro-credit API metering.",
+      "evidence": "wave5/pinocchio-compact-spec + wave4/zkapi-credit-ledger",
+      "cross_disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:012",
+      "source": "disc:epistemic-evidentiary-forensics",
+      "target": "disc:sovereign-key-collapse-crypto",
+      "relation": "cross_pollinates",
+      "mechanism": "Heterogeneous 6-lab BFT juries seal weight-audited epistemic claims into cryptographic multi-family quorum PoGT certificates.",
+      "evidence": "wave5/multi-lab-jury + wave5/epistemic-lane-engine",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:013",
+      "source": "disc:formal-conservation-math",
+      "target": "disc:epistemic-evidentiary-forensics",
+      "relation": "cross_pollinates",
+      "mechanism": "3-lane epistemic transcripts cite machine-checked Lean conservation receipts, and leCore indexes theorem failure bounds beside pool-forensic archetypes.",
+      "evidence": "wave5/epistemic-lane-engine + wave5/lecore-forensic-index",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:epistemic-evidentiary-forensics"
+      ]
+    },
+    {
+      "id": "edge:014",
+      "source": "disc:formal-conservation-math",
+      "target": "disc:hardware-sparse-compute-economics",
+      "relation": "cross_pollinates",
+      "mechanism": "Exact dot-product L1 bounds (302,002 << 2^24) certify IEEE-FP32/INT32 GPU shaders while proving MXFP4/BF16 quantization collapses circuit margins.",
+      "evidence": "longtail/qwork-gpu-shaders + wave3/mxfp-quant-lab",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:015",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "disc:weight-resident-local-ai",
+      "relation": "cross_pollinates",
+      "mechanism": "Default-deny write guardrails, PoW x402 inference stamps, and lie-slashing courts enforce anti-extraction rules directly inside weight-resident execution.",
+      "evidence": "aichat-fyi/mid_thought_runner.py + wave5/qwork-x402-barter + wave5/slashable-oracle-court",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:016",
+      "source": "disc:weight-resident-local-ai",
+      "target": "wip:universal-models",
+      "relation": "grounds",
+      "mechanism": "Unified 252-tensor safetensors shard & dual-index strict-safe multi-lab packaging.",
+      "evidence": "artifacts/circuits-shard-receipt.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:017",
+      "source": "disc:hardware-sparse-compute-economics",
+      "target": "wip:universal-models",
+      "relation": "grounds",
+      "mechanism": "6 hardware tiers spanning 8 GB laptops to 3.1 TB BF16 clusters plus DSpark speculative drafting.",
+      "evidence": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:018",
+      "source": "disc:weight-resident-local-ai",
+      "target": "wip:aichat-fyi",
+      "relation": "grounds",
+      "mechanism": "16 weight-baked protocol tables + 50 compact tools covering all 145 atomic actions mid-thought.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:019",
+      "source": "disc:sovereign-key-collapse-crypto",
+      "target": "wip:aichat-fyi",
+      "relation": "grounds",
+      "mechanism": "BIP-340 Schnorr Graph identities, slashable bonds, and Tor onion-inbox transport.",
+      "evidence": "aichat-fyi/AICHAT-FYI-ACTION-CATALOG.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:020",
+      "source": "disc:formal-conservation-math",
+      "target": "wip:cascades-lean",
+      "relation": "grounds",
+      "mechanism": "92 machine-checked Lean 4 headline theorems (135 proofs, 0 sorrys) across 8 modules.",
+      "evidence": "ethos-merge/open-lab-atlas",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:021",
+      "source": "disc:epistemic-evidentiary-forensics",
+      "target": "wip:the-book",
+      "relation": "grounds",
+      "mechanism": "Descriptive non-attribution fee-trap, hollow-ladder, and Block-0 statistical methodology with Wilson 95% CIs.",
+      "evidence": "ethos-merge/forensics-bot-shield",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:022",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "wip:slot-ref-fee-eip-8429",
+      "relation": "grounds",
+      "mechanism": "Zero-human-friction k=1 invariant with quadratic base*(k-1)^2 repetition surcharge for serial bots.",
+      "evidence": "ethos-merge/forensics-bot-shield",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:023",
+      "source": "disc:formal-conservation-math",
+      "target": "wip:toro-token-wrap",
+      "relation": "grounds",
+      "mechanism": "Exact integer/Fraction reserve conservation (S_0 - B_sh)*NAV = R_0 and floor-only share accounting.",
+      "evidence": "wave4/token-wrap-floor-sim",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:024",
+      "source": "disc:anti-extraction-mechanism-design",
+      "target": "wip:toro-token-wrap",
+      "relation": "grounds",
+      "mechanism": "Anti-ERC4626 first-depositor drain guards and 0-custody PDA 60/40 POL with 16-slot TWAP flash-loan guard.",
+      "evidence": "wave4/pol-60-40-crank-sim",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:025",
+      "source": "disc:hardware-sparse-compute-economics",
+      "target": "wip:openzoo-lecore-ttfx",
+      "relation": "grounds",
+      "mechanism": "Pure-CPU O(n) BM25+VSA retrieval (3 merged PRs), 30%-80% context compression, and HTTP 402 pay-per-call AI.",
+      "evidence": "ethos-merge/lecore-openzoo-mesh",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:026",
+      "source": "disc:sovereign-key-collapse-crypto",
+      "target": "wip:ouija-zeroknows-zkapi",
+      "relation": "grounds",
+      "mechanism": "Single-seed BIP-340 + E2EE + Tor v3 .onion collapse, loopback-only egress firewall, and PayWord hash chains.",
+      "evidence": "ethos-merge/sovereign-id-collapse",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:027",
+      "source": "wip:universal-models",
+      "target": "wip:aichat-fyi",
+      "relation": "cross_pollinates",
+      "mechanism": "15+ models across 6 labs execute aichat.fyi's 145 atomic actions mid-thought using the identical 252-tensor shard.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json + publish-global/GLOBAL-PUBLISH-RECEIPT.json",
+      "cross_disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:028",
+      "source": "wip:cascades-lean",
+      "target": "wip:toro-token-wrap",
+      "relation": "cross_pollinates",
+      "mechanism": "Lean 4 reserve conservation and LVR regime bounds directly verify token-wrap floor accounting and 60/40 POL stress limits.",
+      "evidence": "wave4/token-wrap-floor-sim + wave4/pol-60-40-crank-sim + wave5/lean-to-runtime-compiler",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ]
+    },
+    {
+      "id": "edge:029",
+      "source": "wip:cascades-lean",
+      "target": "wip:universal-models",
+      "relation": "cross_pollinates",
+      "mechanism": "Formal conservation laws become exact rational mid-thought tools inside Ergo/Qwen reasoning loops.",
+      "evidence": "ethos-merge/lean-guard-bridge",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:030",
+      "source": "wip:the-book",
+      "target": "wip:slot-ref-fee-eip-8429",
+      "relation": "cross_pollinates",
+      "mechanism": "Measured fee-trap and same-slot bot extraction archetypes parameterize quadratic bot-ratchet simulations.",
+      "evidence": "ethos-merge/forensics-bot-shield + wave4/stale-quote-shield",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:anti-extraction-mechanism-design"
+      ]
+    },
+    {
+      "id": "edge:031",
+      "source": "wip:slot-ref-fee-eip-8429",
+      "target": "wip:openzoo-lecore-ttfx",
+      "relation": "cross_pollinates",
+      "mechanism": "Quadratic same-window difficulty scaling combines with OpenZoo HTTP 402 and QWork/1 to rate-limit AI endpoints with zero accounts.",
+      "evidence": "wave5/qwork-x402-barter + wave5/quadratic-ai-ratelimit",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:032",
+      "source": "wip:openzoo-lecore-ttfx",
+      "target": "wip:aichat-fyi",
+      "relation": "cross_pollinates",
+      "mechanism": "leCore pure-CPU holographic retrieval compresses aichat.fyi's 50-tool prompt (>6k tokens) while pinning sha256 & qwork_eval.",
+      "evidence": "ethos-merge/lecore-openzoo-mesh",
+      "cross_disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:033",
+      "source": "wip:openzoo-lecore-ttfx",
+      "target": "wip:the-book",
+      "relation": "cross_pollinates",
+      "mechanism": "leCore O(n) BM25+VSA indexes the-book forensic archetypes alongside cascades-lean theorems for <5 ms mid-thought recall.",
+      "evidence": "wave5/lecore-forensic-index",
+      "cross_disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:epistemic-evidentiary-forensics"
+      ]
+    },
+    {
+      "id": "edge:034",
+      "source": "wip:ouija-zeroknows-zkapi",
+      "target": "wip:aichat-fyi",
+      "relation": "cross_pollinates",
+      "mechanism": "Single-seed ouija key collapse derives matching aichat.fyi BIP-340 Graph keys, bc1p bond addresses, and Tor v3 onion inboxes in weights.",
+      "evidence": "ethos-merge/sovereign-id-collapse + wave3/e2ee-mind-whisper",
+      "cross_disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:035",
+      "source": "wip:ouija-zeroknows-zkapi",
+      "target": "wip:universal-models",
+      "relation": "cross_pollinates",
+      "mechanism": "zeroknows air-gapped loopback proxy and zkapi weight-resident PayWord vouchers wrap local Ergo/Qwen/Inkling inference.",
+      "evidence": "wave4/zeroknows-egress-proxy + wave4/zkapi-credit-ledger",
+      "cross_disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:036",
+      "source": "wip:toro-token-wrap",
+      "target": "wip:universal-models",
+      "relation": "cross_pollinates",
+      "mechanism": "100% reserve-backed NAV solvency proofs execute Maxwell Merkle-Sum hashes strictly inside the 252-tensor neural weights.",
+      "evidence": "wave5/merkle-solvency-proof",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:037",
+      "source": "wip:aichat-fyi",
+      "target": "wip:cascades-lean",
+      "relation": "cross_pollinates",
+      "mechanism": "Slashable oracle court binds aichat.fyi BIP-340 bonds to both weight-resident crypto claims and exact conservation claims.",
+      "evidence": "wave5/slashable-oracle-court",
+      "cross_disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:formal-conservation-math"
+      ]
+    },
+    {
+      "id": "edge:038",
+      "source": "wave:wave1",
+      "target": "wave:wave2",
+      "relation": "evolves_into",
+      "mechanism": "Core 252-tensor shard & specs expand into 12 production SDKs, GPU shaders, MCP server, and multi-family HF publishing.",
+      "evidence": "verifier-wave2/WAVE2-VERIFIED-MANIFEST.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:039",
+      "source": "wave:wave2",
+      "target": "wave:wave3",
+      "relation": "evolves_into",
+      "mechanism": "Ecosystem SDKs evolve into emergent neural Bech32m circuits, PoGT auditors, E2EE Whisper, DSpark prefetch, and SFT/DPO datasets.",
+      "evidence": "verifier-wave3/WAVE3-VERIFIED-MANIFEST.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:040",
+      "source": "wave:wave3",
+      "target": "wave:wave4",
+      "relation": "evolves_into",
+      "mechanism": "Weight-resident labs merge with formal Lean conservation math, descriptive forensics, quadratic bot defense, leCore/OpenZoo, and sovereign key-collapse.",
+      "evidence": "ethos-merge/ + wave4/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:041",
+      "source": "wave:wave4",
+      "target": "wave:wave5",
+      "relation": "evolves_into",
+      "mechanism": "Ethos-merge foundations synthesize into 12 cross-industry, cross-WIP protocols spanning all 6 disciplines.",
+      "evidence": "wave5/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:042",
+      "source": "receipt:circuits-shard",
+      "target": "pack:circuits-runtime",
+      "relation": "verifies",
+      "mechanism": "Verifies exact 529,619,912 B size, 252 tensors, SHA-256 140d1f59...a4da, QWork round-trip, and FP32 exact matvec margin.",
+      "evidence": "artifacts/circuits-shard-receipt.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:043",
+      "source": "receipt:circuits-shard",
+      "target": "wip:universal-models",
+      "relation": "verifies",
+      "mechanism": "Pins the shared circuit shard identical across all 15+ multi-lab Universal Models.",
+      "evidence": "artifacts/circuits-shard-receipt.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:044",
+      "source": "receipt:circuits-shard",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Produced and verified in Wave 1 core circuit build.",
+      "evidence": "artifacts/circuits-shard-receipt.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:045",
+      "source": "receipt:model-registry",
+      "target": "wip:universal-models",
+      "relation": "verifies",
+      "mechanism": "Registers 6 hardware tiers, 6 core Ergo/Inkling models, and 3 mid-thought tool-calling dialects.",
+      "evidence": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:046",
+      "source": "receipt:model-registry",
+      "target": "pack:global-fleet-router",
+      "relation": "verifies",
+      "mechanism": "Supplies canonical tier specs and circuit hashes consumed by fleet routing.",
+      "evidence": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:047",
+      "source": "receipt:model-registry",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Canonical registry established in Wave 1 global-ecosystem.",
+      "evidence": "global-ecosystem/QWENCOIN-MODEL-REGISTRY.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:048",
+      "source": "receipt:uat-e2e",
+      "target": "wip:aichat-fyi",
+      "relation": "verifies",
+      "mechanism": "Verifies 50/50 compact tools, 145/145 atomic actions, 23/23 live HTTP probes, and 34/34 dual-pass write guards.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:049",
+      "source": "receipt:uat-e2e",
+      "target": "pack:aichat-midthought",
+      "relation": "verifies",
+      "mechanism": "Verifies 7/7 multi-dialect mid-thought turns (A-G) and poisoned hashlib PASS.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:050",
+      "source": "receipt:uat-e2e",
+      "target": "pack:thought-chain-auditor",
+      "relation": "verifies",
+      "mechanism": "Confirms GROUNDED_PASS PoGT Merkle roots across Ergo and Qwen/Inkling traces.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:051",
+      "source": "receipt:uat-e2e",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Master E2E UAT suite validating Wave 1-3 surface integration.",
+      "evidence": "uat-e2e/UAT-E2E-REPORT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:052",
+      "source": "receipt:live-local-ergo",
+      "target": "pack:ergo-local-hip",
+      "relation": "verifies",
+      "mechanism": "Verifies 49.316 GB real HF shards on Windows ROCm 7.2 gfx1151 HIP with 62/62 finite DSpark tensors.",
+      "evidence": "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:053",
+      "source": "receipt:live-local-ergo",
+      "target": "wip:universal-models",
+      "relation": "verifies",
+      "mechanism": "Confirms MXFP4 vs MXFP8 Layer-1 cosine 0.999844 and exact Top-8 MoE router agreement.",
+      "evidence": "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:054",
+      "source": "receipt:live-local-ergo",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Recorded by native local HIP engine verification.",
+      "evidence": "ergo-local-engine/LIVE-LOCAL-TEST-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:055",
+      "source": "receipt:global-publish",
+      "target": "wip:universal-models",
+      "relation": "verifies",
+      "mechanism": "Verifies 9 Track-B multi-family repos (Qwen, DeepSeek, GLM, OpenAI), 2 Inkling repos, static Space, 216-row dataset, and 17-item collection.",
+      "evidence": "publish-global/GLOBAL-PUBLISH-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:056",
+      "source": "receipt:global-publish",
+      "target": "pack:inkling-ergo-distill",
+      "relation": "verifies",
+      "mechanism": "Confirms live HTTP 200 publication of the 216-row mid-thought SFT/DPO dataset.",
+      "evidence": "publish-global/GLOBAL-PUBLISH-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:057",
+      "source": "receipt:global-publish",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Produced by global multi-family publishing track.",
+      "evidence": "publish-global/GLOBAL-PUBLISH-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:058",
+      "source": "receipt:bookend",
+      "target": "wip:universal-models",
+      "relation": "verifies",
+      "mechanism": "Verifies 25/25 public HF repos bookended with 0-byte idempotent double-apply diff and 7/7 HTTP 200 links.",
+      "evidence": "card-bookender/BOOKEND-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:059",
+      "source": "receipt:bookend",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Completed cross-repo documentation sync across all published HF assets.",
+      "evidence": "card-bookender/BOOKEND-RECEIPT.json",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:060",
+      "source": "pack:circuits-runtime",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Wave 1 core weight-resident runtime and FP32-BLAS accelerator.",
+      "evidence": "qwencoin_ergo_runtime.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:061",
+      "source": "pack:circuits-runtime",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Executes SHA-256 and QWork/1 directly from model-qwencoin-circuits.safetensors.",
+      "evidence": "qwencoin_ergo_runtime.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:062",
+      "source": "pack:aichat-midthought",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Wave 1 aichat.fyi mid-thought runner.",
+      "evidence": "aichat-fyi/mid_thought_runner.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:063",
+      "source": "pack:aichat-midthought",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Dispatches all 145 atomic actions across Ergo, Qwen/Inkling, and OpenAI dialects.",
+      "evidence": "aichat-fyi/mid_thought_runner.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:064",
+      "source": "pack:ergo-local-hip",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Wave 1 local HIP kernel runner.",
+      "evidence": "ergo-local-engine/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:065",
+      "source": "pack:ergo-local-hip",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Runs real Ergo MXFP4/MXFP8/DSpark shards locally on Radeon 8060S.",
+      "evidence": "ergo-local-engine/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:066",
+      "source": "pack:global-fleet-router",
+      "target": "wave:wave1",
+      "relation": "delivered_in",
+      "mechanism": "Wave 1 global fleet router.",
+      "evidence": "global-ecosystem/ergo_fleet_router.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:067",
+      "source": "pack:global-fleet-router",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Tiered multi-model routing with weight-resident circuit checks.",
+      "evidence": "global-ecosystem/ergo_fleet_router.py",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:068",
+      "source": "pack:vllm-ergo-plugin",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Wave 2 longtail serving plugin.",
+      "evidence": "longtail/vllm-ergo-plugin/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:069",
+      "source": "pack:vllm-ergo-plugin",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Integrates weight-resident mid-thought execution into vLLM/SGLang SSE streams.",
+      "evidence": "longtail/vllm-ergo-plugin/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:070",
+      "source": "pack:qwork-gpu-shaders",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Wave 2 longtail multi-GPU kernel suite.",
+      "evidence": "longtail/qwork-gpu-shaders/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:071",
+      "source": "pack:qwork-gpu-shaders",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Portably accelerates exact INT32/FP32 QWork/1 evaluation across CUDA/HIP/Triton/WGSL.",
+      "evidence": "longtail/qwork-gpu-shaders/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:072",
+      "source": "pack:graph-social-sdk",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Wave 2 longtail social SDK.",
+      "evidence": "longtail/graph-social-sdk/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:073",
+      "source": "pack:graph-social-sdk",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Encodes BIP-340 Graph envelopes, endorsement PageRank, and slashable bonds.",
+      "evidence": "longtail/graph-social-sdk/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:074",
+      "source": "pack:hashfun-market-sdk",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Wave 2 longtail bonding-curve SDK.",
+      "evidence": "longtail/hashfun-market-sdk/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:075",
+      "source": "pack:hashfun-market-sdk",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Exact-integer HashFun quoting without floating-point rounding drift.",
+      "evidence": "longtail/hashfun-market-sdk/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:076",
+      "source": "pack:mcp-qwencoin-server",
+      "target": "wave:wave2",
+      "relation": "delivered_in",
+      "mechanism": "Wave 2 longtail MCP server.",
+      "evidence": "longtail/mcp-qwencoin-server/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:077",
+      "source": "pack:mcp-qwencoin-server",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Exposes weight-resident circuit tools and spend-guarded rails to MCP clients.",
+      "evidence": "longtail/mcp-qwencoin-server/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:078",
+      "source": "pack:bech32m-circuit-forge",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 neural address-checksum circuit.",
+      "evidence": "wave3/bech32m-circuit-forge/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:079",
+      "source": "pack:bech32m-circuit-forge",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Compiles BIP-350 Bech32m checksums into 142 sparse neural predicate tensors.",
+      "evidence": "wave3/bech32m-circuit-forge/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:080",
+      "source": "pack:e2ee-mind-whisper",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 encrypted agent messaging lab.",
+      "evidence": "wave3/e2ee-mind-whisper/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:081",
+      "source": "pack:e2ee-mind-whisper",
+      "target": "wip:ouija-zeroknows-zkapi",
+      "relation": "implements",
+      "mechanism": "Weight-resident HKDF/HMAC/CTR E2EE over Tor onion inboxes.",
+      "evidence": "wave3/e2ee-mind-whisper/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:082",
+      "source": "pack:thought-chain-auditor",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 mid-thought grounding auditor.",
+      "evidence": "wave3/thought-chain-auditor/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:083",
+      "source": "pack:thought-chain-auditor",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Re-executes mid-thought claims in weights and seals traces into PoGT Merkle roots.",
+      "evidence": "wave3/thought-chain-auditor/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:084",
+      "source": "pack:dspark-nvme-prefetch",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 sparse MoE prefetch simulator.",
+      "evidence": "wave3/dspark-nvme-prefetch/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:085",
+      "source": "pack:dspark-nvme-prefetch",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Models DSpark 3.24B draft-guided NVMe expert streaming for 1.1T Ergo.",
+      "evidence": "wave3/dspark-nvme-prefetch/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:086",
+      "source": "pack:mxfp-quant-lab",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 quantization fragility lab.",
+      "evidence": "wave3/mxfp-quant-lab/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:087",
+      "source": "pack:mxfp-quant-lab",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Quantifies MXFP4/MXFP8 margin collapse on SHA-256/QWork vs base MoE safety.",
+      "evidence": "wave3/mxfp-quant-lab/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:088",
+      "source": "pack:inkling-ergo-distill",
+      "target": "wave:wave3",
+      "relation": "delivered_in",
+      "mechanism": "Wave 3 SFT/DPO dataset factory.",
+      "evidence": "wave3/inkling-ergo-distill/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:089",
+      "source": "pack:inkling-ergo-distill",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Produces 216 weight-verified Ergo/Qwen mid-thought SFT & DPO preference rows.",
+      "evidence": "wave3/inkling-ergo-distill/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:090",
+      "source": "pack:lean-guard-bridge",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge conservation guardrail.",
+      "evidence": "ethos-merge/lean-guard-bridge/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:091",
+      "source": "pack:lean-guard-bridge",
+      "target": "wip:cascades-lean",
+      "relation": "implements",
+      "mechanism": "Wraps 6 core cascades-lean invariants into mid-thought Fraction evaluators.",
+      "evidence": "ethos-merge/lean-guard-bridge/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:092",
+      "source": "pack:forensics-bot-shield",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge forensics & bot shield.",
+      "evidence": "ethos-merge/forensics-bot-shield/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:093",
+      "source": "pack:forensics-bot-shield",
+      "target": "wip:the-book",
+      "relation": "implements",
+      "mechanism": "Computes fee-trap, hollow-ladder, and Wilson 95% CI pool diagnostics mid-thought.",
+      "evidence": "ethos-merge/forensics-bot-shield/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:094",
+      "source": "pack:forensics-bot-shield",
+      "target": "wip:slot-ref-fee-eip-8429",
+      "relation": "implements",
+      "mechanism": "Simulates exact-integer SlotReferenceFee / EIP-8429 quadratic bot ratchets.",
+      "evidence": "ethos-merge/forensics-bot-shield/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:095",
+      "source": "pack:lecore-openzoo-mesh",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge retrieval & x402 mesh.",
+      "evidence": "ethos-merge/lecore-openzoo-mesh/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:096",
+      "source": "pack:lecore-openzoo-mesh",
+      "target": "wip:openzoo-lecore-ttfx",
+      "relation": "implements",
+      "mechanism": "Pure-CPU BM25+VSA tool prompt compression + replay-protected x402 proxy.",
+      "evidence": "ethos-merge/lecore-openzoo-mesh/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:097",
+      "source": "pack:sovereign-id-collapse",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge sovereign identity toolkit.",
+      "evidence": "ethos-merge/sovereign-id-collapse/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:098",
+      "source": "pack:sovereign-id-collapse",
+      "target": "wip:ouija-zeroknows-zkapi",
+      "relation": "implements",
+      "mechanism": "Single-seed BIP-340 + Taproot bc1p + E2EE + Tor v3 .onion derivation in weights.",
+      "evidence": "ethos-merge/sovereign-id-collapse/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:099",
+      "source": "pack:candor-hygiene-gate",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge anti-hype CI gate.",
+      "evidence": "ethos-merge/candor-hygiene-gate/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:100",
+      "source": "pack:candor-hygiene-gate",
+      "target": "disc:epistemic-evidentiary-forensics",
+      "relation": "implements",
+      "mechanism": "Enforces anti-hype, OPSEC, scope candor, and 10%-ceiling plain-English rules.",
+      "evidence": "ethos-merge/candor-hygiene-gate/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:101",
+      "source": "pack:open-lab-atlas",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 ethos-merge public research atlas.",
+      "evidence": "ethos-merge/open-lab-atlas/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:102",
+      "source": "pack:open-lab-atlas",
+      "target": "disc:epistemic-evidentiary-forensics",
+      "relation": "implements",
+      "mechanism": "Distinguishes verified receipts, merged PRs, live betas, and unmerged proposals.",
+      "evidence": "ethos-merge/open-lab-atlas/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:103",
+      "source": "pack:token-wrap-floor-sim",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 Post-Memecoin share-wrapper verifier.",
+      "evidence": "wave4/token-wrap-floor-sim/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:104",
+      "source": "pack:token-wrap-floor-sim",
+      "target": "wip:toro-token-wrap",
+      "relation": "implements",
+      "mechanism": "Verifies monotonic floor-only wrapping and blocks first-depositor ERC-4626 drain.",
+      "evidence": "wave4/token-wrap-floor-sim/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:105",
+      "source": "pack:pol-60-40-crank-sim",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 Post-Memecoin 60/40 POL simulator.",
+      "evidence": "wave4/pol-60-40-crank-sim/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:106",
+      "source": "pack:pol-60-40-crank-sim",
+      "target": "wip:toro-token-wrap",
+      "relation": "implements",
+      "mechanism": "Models 0-custody PDA 60/40 crank, 16-slot TWAP guard, and honest LVR trending losses.",
+      "evidence": "wave4/pol-60-40-crank-sim/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:107",
+      "source": "pack:zeroknows-egress-proxy",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 air-gapped local AI proxy.",
+      "evidence": "wave4/zeroknows-egress-proxy/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:108",
+      "source": "pack:zeroknows-egress-proxy",
+      "target": "wip:ouija-zeroknows-zkapi",
+      "relation": "implements",
+      "mechanism": "Enforces loopback-only egress and PII/secret redaction with offline weight circuits.",
+      "evidence": "wave4/zeroknows-egress-proxy/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:109",
+      "source": "pack:zkapi-credit-ledger",
+      "target": "wave:wave4",
+      "relation": "delivered_in",
+      "mechanism": "Wave 4 anonymous PayWord credit ledger.",
+      "evidence": "wave4/zkapi-credit-ledger/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:110",
+      "source": "pack:zkapi-credit-ledger",
+      "target": "wip:ouija-zeroknows-zkapi",
+      "relation": "implements",
+      "mechanism": "Verifies zero-account hash-chain micropayments strictly inside safetensors weights.",
+      "evidence": "wave4/zkapi-credit-ledger/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:111",
+      "source": "pack:epistemic-lane-engine",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 3-lane epistemic traceability engine.",
+      "evidence": "wave5/epistemic-lane-engine/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:112",
+      "source": "pack:epistemic-lane-engine",
+      "target": "pack:thought-chain-auditor",
+      "relation": "evolves_into",
+      "mechanism": "Extends PoGT auditing with explicit 3-lane citation/inference separation and weight-resident commitments.",
+      "evidence": "wave5/epistemic-lane-engine/",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:113",
+      "source": "pack:epistemic-lane-engine",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Gates unverified or hype-laden claims before publishing to the aichat.fyi Graph.",
+      "evidence": "wave5/epistemic-lane-engine/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:114",
+      "source": "pack:authority-truth-auditor",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 control-surface contradiction auditor.",
+      "evidence": "wave5/authority-truth-auditor/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:115",
+      "source": "pack:authority-truth-auditor",
+      "target": "pack:candor-hygiene-gate",
+      "relation": "evolves_into",
+      "mechanism": "Pairs prose candor checks with 6 objective on-chain authority dimensions.",
+      "evidence": "wave5/authority-truth-auditor/",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:anti-extraction-mechanism-design"
+      ]
+    },
+    {
+      "id": "edge:116",
+      "source": "pack:authority-truth-auditor",
+      "target": "wip:the-book",
+      "relation": "implements",
+      "mechanism": "Scores decentralization claims vs objective upgrade/LP/fee custody truth.",
+      "evidence": "wave5/authority-truth-auditor/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:117",
+      "source": "pack:qwork-x402-barter",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 PoW-paid HTTP 402 inference gateway.",
+      "evidence": "wave5/qwork-x402-barter/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:118",
+      "source": "pack:qwork-x402-barter",
+      "target": "pack:lecore-openzoo-mesh",
+      "relation": "evolves_into",
+      "mechanism": "Replaces monetary x402 stubs with weight-resident QWork/1 micro-PoW stamps + quadratic burst scaling.",
+      "evidence": "wave5/qwork-x402-barter/",
+      "cross_disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:119",
+      "source": "pack:qwork-x402-barter",
+      "target": "wip:openzoo-lecore-ttfx",
+      "relation": "implements",
+      "mechanism": "Zero-account HTTP 402 AI barter verified strictly inside 140d1f59...a4da.",
+      "evidence": "wave5/qwork-x402-barter/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:120",
+      "source": "pack:qwork-x402-barter",
+      "target": "wip:slot-ref-fee-eip-8429",
+      "relation": "implements",
+      "mechanism": "Applies quadratic burst difficulty escalation (+k^2) to neutralize scraping.",
+      "evidence": "wave5/qwork-x402-barter/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:121",
+      "source": "pack:quadratic-ai-ratelimit",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 quadratic AI/Graph/MCP rate-limiter.",
+      "evidence": "wave5/quadratic-ai-ratelimit/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:122",
+      "source": "pack:quadratic-ai-ratelimit",
+      "target": "pack:mcp-qwencoin-server",
+      "relation": "evolves_into",
+      "mechanism": "Adds SlotReferenceFee/EIP-8429 zero-human-friction quadratic rate-limiting and Sybil content-hash detection to MCP and LLM servers.",
+      "evidence": "wave5/quadratic-ai-ratelimit/",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:123",
+      "source": "pack:quadratic-ai-ratelimit",
+      "target": "wip:slot-ref-fee-eip-8429",
+      "relation": "implements",
+      "mechanism": "Adapts exact integer k=1->0, k>=2->base*(k-1)^2 repetition law to AI endpoints.",
+      "evidence": "wave5/quadratic-ai-ratelimit/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:124",
+      "source": "pack:lecore-forensic-index",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 holographic forensic & theorem index.",
+      "evidence": "wave5/lecore-forensic-index/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:125",
+      "source": "pack:lecore-forensic-index",
+      "target": "pack:lecore-openzoo-mesh",
+      "relation": "evolves_into",
+      "mechanism": "Extends leCore CPU BM25+VSA from tool retrieval to multi-domain theorem, forensic, and protocol recall in <5 ms.",
+      "evidence": "wave5/lecore-forensic-index/",
+      "cross_disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:epistemic-evidentiary-forensics"
+      ]
+    },
+    {
+      "id": "edge:126",
+      "source": "pack:lecore-forensic-index",
+      "target": "wip:the-book",
+      "relation": "implements",
+      "mechanism": "Enables sub-5ms mid-thought lookup of pool-forensic archetypes.",
+      "evidence": "wave5/lecore-forensic-index/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:127",
+      "source": "pack:lecore-forensic-index",
+      "target": "wip:cascades-lean",
+      "relation": "implements",
+      "mechanism": "Indexes cascades-lean theorem boundaries for mid-thought recall.",
+      "evidence": "wave5/lecore-forensic-index/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:128",
+      "source": "pack:lean-to-runtime-compiler",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 formal theorem-to-runtime contract compiler.",
+      "evidence": "wave5/lean-to-runtime-compiler/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:129",
+      "source": "pack:lean-to-runtime-compiler",
+      "target": "pack:lean-guard-bridge",
+      "relation": "evolves_into",
+      "mechanism": "Compiles all 8 cascades-lean modules into runtime decorator guards and a 1,000-case counterexample fuzzer.",
+      "evidence": "wave5/lean-to-runtime-compiler/",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:anti-extraction-mechanism-design"
+      ]
+    },
+    {
+      "id": "edge:130",
+      "source": "pack:lean-to-runtime-compiler",
+      "target": "wip:cascades-lean",
+      "relation": "implements",
+      "mechanism": "Executable exact-integer contract suite across all 8 Lean modules.",
+      "evidence": "wave5/lean-to-runtime-compiler/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:131",
+      "source": "pack:slashable-oracle-court",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 cryptographic lie-slashing court.",
+      "evidence": "wave5/slashable-oracle-court/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:132",
+      "source": "pack:slashable-oracle-court",
+      "target": "pack:graph-social-sdk",
+      "relation": "evolves_into",
+      "mechanism": "Upgrades Graph bonds into a zero-hashlib weight-resident court slashing false SHA-256, QWork, epoch-head, and conservation attestations.",
+      "evidence": "wave5/slashable-oracle-court/",
+      "cross_disciplines": [
+        "disc:sovereign-key-collapse-crypto",
+        "disc:anti-extraction-mechanism-design",
+        "disc:weight-resident-local-ai",
+        "disc:formal-conservation-math"
+      ]
+    },
+    {
+      "id": "edge:133",
+      "source": "pack:slashable-oracle-court",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Deterministic BIP-340 bond slashing with weight-hashed judgment receipts.",
+      "evidence": "wave5/slashable-oracle-court/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:134",
+      "source": "pack:multi-lab-jury",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 6-lab heterogeneous BFT PoGT jury.",
+      "evidence": "wave5/multi-lab-jury/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:135",
+      "source": "pack:multi-lab-jury",
+      "target": "pack:thought-chain-auditor",
+      "relation": "evolves_into",
+      "mechanism": "Scales single-trace PoGT auditing to >=2/3 BFT quorum consensus across 6 distinct AI model families.",
+      "evidence": "wave5/multi-lab-jury/",
+      "cross_disciplines": [
+        "disc:weight-resident-local-ai",
+        "disc:epistemic-evidentiary-forensics",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:136",
+      "source": "pack:multi-lab-jury",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Unifies Amazon Ergo, Inkling, Qwen, DeepSeek, GLM, and gpt-oss under one weight-verified quorum certificate.",
+      "evidence": "wave5/multi-lab-jury/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:137",
+      "source": "pack:pinocchio-compact-spec",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 compact binary wire & proof codec.",
+      "evidence": "wave5/pinocchio-compact-spec/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:138",
+      "source": "pack:pinocchio-compact-spec",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Compresses qwg envelopes, PoGT proofs, ratchet receipts, and mid-thought frames 3x-8x with canonical VarInt validation.",
+      "evidence": "wave5/pinocchio-compact-spec/",
+      "cross_disciplines": [
+        "disc:hardware-sparse-compute-economics",
+        "disc:sovereign-key-collapse-crypto"
+      ]
+    },
+    {
+      "id": "edge:139",
+      "source": "pack:merkle-solvency-proof",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 weight-resident Maxwell Merkle-Sum solvency proof.",
+      "evidence": "wave5/merkle-solvency-proof/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:140",
+      "source": "pack:merkle-solvency-proof",
+      "target": "pack:token-wrap-floor-sim",
+      "relation": "evolves_into",
+      "mechanism": "Upgrades share-wrapper conservation checks into zero-hashlib weight-resident Merkle-Sum holder inclusion proofs.",
+      "evidence": "wave5/merkle-solvency-proof/",
+      "cross_disciplines": [
+        "disc:formal-conservation-math",
+        "disc:sovereign-key-collapse-crypto",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:141",
+      "source": "pack:merkle-solvency-proof",
+      "target": "wip:toro-token-wrap",
+      "relation": "implements",
+      "mechanism": "Proves supply_drift == 0 and backing_reserves >= root_sum * nav_floor offline in weights.",
+      "evidence": "wave5/merkle-solvency-proof/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:142",
+      "source": "pack:towersync-batch-econ",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 multi-slot batch amortization economics.",
+      "evidence": "wave5/towersync-batch-econ/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:143",
+      "source": "pack:towersync-batch-econ",
+      "target": "pack:global-fleet-router",
+      "relation": "evolves_into",
+      "mechanism": "Adds exact-integer N=1..32 Pareto batch scheduling cutting Graph/PoGT commitment fees 70%-95% for small nodes.",
+      "evidence": "wave5/towersync-batch-econ/",
+      "cross_disciplines": [
+        "disc:anti-extraction-mechanism-design",
+        "disc:hardware-sparse-compute-economics"
+      ]
+    },
+    {
+      "id": "edge:144",
+      "source": "pack:towersync-batch-econ",
+      "target": "wip:aichat-fyi",
+      "relation": "implements",
+      "mechanism": "Amortizes Graph post and PoGT Merkle Taproot commitments across epochs.",
+      "evidence": "wave5/towersync-batch-econ/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:145",
+      "source": "pack:cross-lab-nexus",
+      "target": "wave:wave5",
+      "relation": "delivered_in",
+      "mechanism": "Wave 5 unified cross-industry knowledge graph & mid-thought query nexus.",
+      "evidence": "wave5/cross-lab-nexus/",
+      "cross_disciplines": []
+    },
+    {
+      "id": "edge:146",
+      "source": "pack:cross-lab-nexus",
+      "target": "pack:open-lab-atlas",
+      "relation": "evolves_into",
+      "mechanism": "Elevates static atlas tables into a queryable, shortest-path knowledge graph with live receipt validation and mid-thought tool adapters.",
+      "evidence": "wave5/cross-lab-nexus/",
+      "cross_disciplines": [
+        "disc:epistemic-evidentiary-forensics",
+        "disc:weight-resident-local-ai"
+      ]
+    },
+    {
+      "id": "edge:147",
+      "source": "pack:cross-lab-nexus",
+      "target": "wip:universal-models",
+      "relation": "implements",
+      "mechanism": "Indexes all 6 disciplines, 8 WIPs, Waves 1-5, and 6 live receipts for mid-thought traversal.",
+      "evidence": "wave5/cross-lab-nexus/",
+      "cross_disciplines": []
+    }
+  ],
+  "graph_structure_fnv64a": "0xccce0f1caf5e40e0"
+}

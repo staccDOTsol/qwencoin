@@ -1,0 +1,23 @@
+{
+ "firmware": "chip_validvote_final.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 530820,
+ "exit": 0,
+ "fault": null,
+ "chunks": 11,
+ "tokens": 771538,
+ "positions_checked": 771527,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 3349.6,
+ "output": "103 ChipVote.vote_ok derived[]\ndecls=1 derived=1 admitted=0 rejected=0 assumed=103\n"
+}

@@ -1,0 +1,23 @@
+{
+ "firmware": "cited_Function_diag_injective.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 463777,
+ "exit": 0,
+ "fault": null,
+ "chunks": 5,
+ "tokens": 711126,
+ "positions_checked": 711121,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 1906.1,
+ "output": "0 Eq derived[]\n1 rfl derived[]\n2 congrArg derived[]\n3 Function.Injective derived[]\n4 Prod derived[]\n5 Prod.fst derived[]\n6 Function.diag derived[]\n7 Function.diag_injective derived[]\ndecls=8 derived=8 admitted=0 rejected=0\n"
+}

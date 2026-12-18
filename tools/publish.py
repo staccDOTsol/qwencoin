@@ -5,7 +5,12 @@
     python tools/publish.py model SIZE DIR LOGS    a merged checkpoint -> ACCOUNT/Qwen3.5-SIZE-qwencoin
     python tools/publish.py pending LOGS           every merged size that passed and is not published yet
     python tools/publish.py cards LOGS             the code, the file SEEDS and every card (the project's and each published
-                                                   checkpoint's) as things are now; no weights are sent
+                                                   checkpoint's) as things are now, and the receipts (tools/receipts.py)
+                                                   captured now; no weights are sent
+    python tools/publish.py code                   only the code (CODE: what a merge to main changes) -> ACCOUNT/qwencoin,
+                                                   in one commit; added or replaced, never removed. What
+                                                   .github/workflows/publish.yml runs on a merge, with the repository's
+                                                   secret HF_TOKEN (without it, nothing)
 
 The token is read on this machine and goes to huggingface.co only: $HF_TOKEN, or the first of
 ~/.hugginface.key, ~/.huggingface.key, the same two names in a Windows user's home
@@ -27,7 +32,7 @@ import cards  # noqa: E402
 
 DIRS = {"0.8B": "dist/qwen08-sha", "2B": "dist/qwen2b-sha", "4B": "dist/qwen4b-sha", "9B": "dist/qwen9b-sha", "27B": "dist/qwen27b-sha"}
 # bin/ libexec/ lib/: the node programs for Linux x86-64; node/PLATFORM/: the same for every other platform they are built for
-SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
+SOURCE = ["hashformer", "rails", "graph", "tools", "tests", "sdk", "leanify", "bake", "vendor/qwenputer", "exec", "patches", "rust", "vendor", "bin", "libexec", "lib", "node"]
 
 
 def token() -> str | None:
@@ -248,10 +253,23 @@ def hub(logs, full: bool = True) -> bool:
     a, who = api()
     repo = f"{who}/qwencoin"
     stage = Path(tempfile.mkdtemp(prefix="qwhub"))
-    (stage / "README.md").write_text(cards.hub_card(who, logs, [r for r in published(logs) if r != repo]))
+    # the receipts as of this publish (tools/receipts.py: the public pages, GitHub and Hugging Face, asked now); where they
+    # cannot be asked, the RECEIPTS.md of this folder, and the card says only where they are
+    summary = None
+    try:
+        import receipts
+        got = receipts.capture(account=who)
+        (stage / "RECEIPTS.md").write_text(receipts.render(got))
+        summary = receipts.summary(got)
+        print("publish: receipts captured now (RECEIPTS.md)")
+    except Exception as e:  # noqa: BLE001  (never a reason for the rest not to be published)
+        print(f"publish: receipts not captured ({type(e).__name__}: {str(e)[:160]}); the folder's RECEIPTS.md goes instead")
+        if (ROOT / "RECEIPTS.md").exists():
+            shutil.copy(ROOT / "RECEIPTS.md", stage / "RECEIPTS.md")
+    (stage / "README.md").write_text(cards.hub_card(who, logs, [r for r in published(logs) if r != repo], receipts=summary))
     # (HASHFUN, HASHFUNPKG, FUNBTC: the hashfun site the nodes follow, the hashfun release they run, where a node that is
     # that site reads Bitcoin: tools/fun.py. An installed node asks for them again at every start, as it does for SEEDS.)
-    for f in ("RESULTS.md", "MODELS", "SEEDS", "WEB", "HASHFUN", "HASHFUNPKG", "FUNBTC"):
+    for f in ("RESULTS.md", "MODELS", "SEEDS", "ONION_SEEDS", "WEB", "HASHFUN", "HASHFUNPKG", "FUNBTC"):
         if (ROOT / f).exists() and (ROOT / f).read_text().strip():
             shutil.copy(ROOT / f, stage / f)
     (stage / "ORIGIN").write_text(who + "\n")  # the account the checkpoints are under: `pipeline.sh join` fetches from it
@@ -306,9 +324,30 @@ def hub(logs, full: bool = True) -> bool:
     return True
 
 
+# what a merge to main changes: the pods follow all of these but sdk/ (tools/runpod.py), every ten minutes
+CODE = ["tools", "qwencoin_runner", "graph", "rails", "hashformer", "leanify", "bake", "vendor/qwenputer", "tests", "sdk"]
+
+
+def code() -> bool:
+    """The project's code as this checkout has it (CODE) to ACCOUNT/qwencoin in one commit: no page, no logs, nothing
+    built (a box's `publish.py hub LOGS` still does those). Files are added or replaced, never removed, so a box's
+    publish and this one never undo each other's files. Without a token nothing is published (exit 0)."""
+    a, who = api()
+    repo = f"{who}/qwencoin"
+    dirs = [d for d in CODE if (ROOT / d).is_dir()]
+    at = os.environ.get("GITHUB_SHA", "")[:12]
+    a.upload_folder(repo_id=repo, repo_type="model", folder_path=str(ROOT), allow_patterns=[f"{d}/**" for d in dirs],
+                    ignore_patterns=["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "sdk/build/**", "sdk/*.egg-info/**"],
+                    commit_message=f"qwencoin: the code{' at ' + at if at else ''} ({', '.join(d + '/' for d in dirs)})")
+    print(f"publish: the code ({', '.join(dirs)}) -> https://huggingface.co/{repo}; the pods take it within ten minutes")
+    return True
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "whoami":
+    if cmd == "code":
+        code()
+    elif cmd == "whoami":
         print("the token on this machine belongs to:", api()[1])
     elif cmd == "hub":
         hub(sys.argv[2])

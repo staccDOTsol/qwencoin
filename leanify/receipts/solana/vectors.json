@@ -1,0 +1,52 @@
+{
+  "pinned_crates": {
+    "solana-sbpf": "0.29.0 (SBPFVersion::V0 legacy semantics)",
+    "solana-fee": "4.4.2 (solana_fee::calculate_signature_fee)",
+    "solana-compute-budget": "4.4.2 (ComputeBudgetLimits::get_prioritization_fee)",
+    "solana-fee-structure": "4.1.0 (FeeDetails::total_fee)",
+    "solana-transaction-context": "4.4.2 (TransactionContext::pop lamport conservation)",
+    "sha2": "0.10.9 (IO warrant SHA-256)"
+  },
+  "slices": {
+    "sbpf": {
+      "slice": "sbpf",
+      "vectors": 20480,
+      "min_required": 20000,
+      "vectors_bin_sha256": "d981295ccda0eb7b549121a48887c3ac471eeb17df7994d41d4ba738ade8da88",
+      "output_sha256": "c9fc5841e688e60c7c528efe14b3c5a0ca2a86eda97e760dbaa79d09a47ef427",
+      "wrong_vs_rust": {
+        "c_native": 0,
+        "qemu_rv32": 0,
+        "lean": 0
+      },
+      "all_agree": true
+    },
+    "fee": {
+      "slice": "fee",
+      "vectors": 2500,
+      "min_required": 2000,
+      "vectors_bin_sha256": "251cf9edb50adb3744fdf4f9b30bf5ef241f5aa15480f256132b66af5856a0a6",
+      "output_sha256": "73d25f430f451e4097f5ca957f611f9864f9723947306335f119733543e63d9a",
+      "wrong_vs_rust": {
+        "c_native": 0,
+        "qemu_rv32": 0,
+        "lean": 0
+      },
+      "all_agree": true
+    },
+    "lamport": {
+      "slice": "lamport",
+      "vectors": 2500,
+      "min_required": 2000,
+      "vectors_bin_sha256": "277fb35b43d5d50dac8f22ae354b501aa2dcad4ff52ac90732987401919d4b31",
+      "output_sha256": "f72c70771b081973950970efc679efbd0ede8e558d40414ca446108596ec4afa",
+      "wrong_vs_rust": {
+        "c_native": 0,
+        "qemu_rv32": 0,
+        "lean": 0
+      },
+      "all_agree": true
+    }
+  },
+  "all_agree": true
+}

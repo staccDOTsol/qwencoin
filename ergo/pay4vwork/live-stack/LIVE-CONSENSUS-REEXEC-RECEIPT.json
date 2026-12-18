@@ -1,0 +1,1838 @@
+{
+  "schema": "pay4vwork-live-consensus-reexec-receipt/2",
+  "generated_utc": "2026-12-02T01:58:01.096959+00:00",
+  "protocol": "p4i/v2",
+  "consensus_protocol": "p4i/v2",
+  "runtime": {
+    "hashlib_loaded": false,
+    "circuits_shard": "artifacts/model-qwencoin-circuits.safetensors",
+    "farm_model": "inkling-iq4",
+    "farm_ctx_size": 8192,
+    "farm_boot_2_peers_ms": 55599.9,
+    "vram_budget_gib": 102.9,
+    "reserved_headroom_gib": 20.0,
+    "used_vram_gib_at_2_peers": 32.92,
+    "max_feasible_by_model": {
+      "qwen3-4b-instruct-2507-qwencoin": 8,
+      "inkling-iq4": 4,
+      "qwen35-9b-qwencoin": 5,
+      "inkling-q8": 3,
+      "qwen3-coder-30b-a3b": 1,
+      "qwen36-35b-a3b": 1
+    },
+    "graph_rail_zero_tunnel": true,
+    "graph_rail_envelopes_count": 19,
+    "farm_scaled_to_zero_ok": true
+  },
+  "live_gpu_peers": {
+    "peer_a": {
+      "worker_id": "farm-inkling-iq4-1",
+      "port": 8081,
+      "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+      "bond_address": "bc1pluggypeduj7j8qgjtls225050587w5nwza7dgylm9awxnxd6xg9sctfe9k",
+      "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+      "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+      "earned_sats": 26000,
+      "jobs_completed": 1
+    },
+    "peer_b": {
+      "worker_id": "farm-inkling-iq4-2",
+      "port": 8082,
+      "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+      "bond_address": "bc1pve8kpn8dwcyqdx5m85lk70wktlakcatn76aaq43fdwug5cx3h9nsxph4cu",
+      "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+      "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+      "earned_sats": 25250,
+      "jobs_completed": 1
+    },
+    "distinct_bip340_keys": true,
+    "identical_model_weights_sha256": true
+  },
+  "honest_same_model_reexec_proof": {
+    "job_id": "live-reexec-honest-1796176405",
+    "wall_ms": 161735.6,
+    "verdict": "CONSENSUS_VERIFIED_SETTLED",
+    "settled": true,
+    "slashed": false,
+    "pogt_root": "6f81f40c8db17bdceda8747c3f253275260fb4a309693e6d68a3cde50a590d05",
+    "output_hash": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+    "final_answer": "Because a fixed model and decoding settings produce reproducible outputs, an independent re-execution gives a reference for what the advertised weights should do; a cheaper substitute would typically diverge in logits/text. Agreement therefore shows the provider’s served behavior matches the advertised model rather than a different one.",
+    "reexec_consensus": {
+      "protocol": "p4i/v2",
+      "verdict": "CONSENSUS_VERIFIED_SETTLED",
+      "commit_reveal_verified": true,
+      "vrf_verified": true,
+      "anchor_block_height": 0,
+      "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+      "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+      "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+      "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+      "worker_id": "farm-inkling-iq4-1",
+      "verifier_worker_ids": [
+        "farm-inkling-iq4-2"
+      ],
+      "tiebreaker_worker_ids": [],
+      "vrf_tickets": {
+        "farm-inkling-iq4-2": {
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "bond_sats": 100000,
+          "ticket_hex": "00288097c216cb1b887d86ea4707c6f8a27b0b0c8643aab2be2febbe7c153a55",
+          "weighted_rank_hex": "0000001a8b29360b2b67fa6c50e1a02c6b21ebd5c1efcbbe92c44692e9a1c82f",
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "in_weights": true
+        }
+      },
+      "match_ratio_bps": 10000,
+      "first_divergent_index": null,
+      "bisection_result": null,
+      "job_envelope": {
+        "v": "p4i/v2",
+        "op": "job",
+        "job_id": "live-reexec-honest-1796176405",
+        "buyer_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "advertised_model_id": "inkling-iq4",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "vrf_seed_sha256": "f761a4cfd4f840c7c1f1424d0292e507796381d7f970a2ffd7c51beb28f07918",
+        "commit_reveal_required": true,
+        "challenger_window_blocks": 6,
+        "context_messages": [
+          {
+            "role": "system",
+            "content": "Be factual, concise, and deterministic."
+          },
+          {
+            "role": "user",
+            "content": "In one or two concise sentences, explain why independent same-model re-execution verifies that an inference provider ran the advertised weights rather than substituting a cheaper model. Do not call any tools and do not make financial claims."
+          }
+        ],
+        "context_sha256": "3646e3b0aea0fbd480bfd72021140e337211b1faac4c7832e1141e4755b8ce49",
+        "decoding_spec": {
+          "temperature": 0,
+          "seed": 42,
+          "max_tokens": 512,
+          "top_k": 1
+        },
+        "bounty_sats": 1000,
+        "verifier_bounty_sats": 250,
+        "min_reexec_verifiers": 1,
+        "vrf_selected_verifiers": [
+          {
+            "worker_id": "farm-inkling-iq4-2",
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "vrf_ticket": {
+              "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+              "bond_sats": 100000,
+              "ticket_hex": "00288097c216cb1b887d86ea4707c6f8a27b0b0c8643aab2be2febbe7c153a55",
+              "weighted_rank_hex": "0000001a8b29360b2b67fa6c50e1a02c6b21ebd5c1efcbbe92c44692e9a1c82f",
+              "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+              "in_weights": true
+            }
+          }
+        ],
+        "timestamp": 1796176406,
+        "envelope_id": "e5c44fa7eb6c0b0e9e5baa527b67a9d2e0c67346b903f0a1260b88586bc5eeac",
+        "sig_bip340": "2807aaf0f3799288956a5a5865a9c3dffdfbcad8a48864be863e7fc28f009308adaf0095a23c6c4ca704f1cfdf02e7ba016a3b3c5b39d4fb128da6db584a5ae9"
+      },
+      "commit_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "commit",
+          "job_id": "live-reexec-honest-1796176405",
+          "role": "worker",
+          "peer_id": "farm-inkling-iq4-1",
+          "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "commit_hash": "76a88495014807e56fe09b5038a0b6aed65c6c246950e2c7032414374df6c67b",
+          "reveal_bond_sats": 10000,
+          "anchor_block_height": 0,
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "phase_seq": 1,
+          "timestamp": 1796176554,
+          "envelope_id": "ec276b85faff8fb756af26ec5127a23ccdf744b235f5d71cd086e5a3a114c36c",
+          "sig_bip340": "29c7ac245df617abb0c55422fefae0fd23d5ff61db955f30032a4ab1ac44c6eb05434b983aca6fbc2f1116329c56fdc837d856a92e07fc3a7d29239a3d2d10a5"
+        },
+        {
+          "v": "p4i/v2",
+          "op": "commit",
+          "job_id": "live-reexec-honest-1796176405",
+          "role": "verifier",
+          "peer_id": "farm-inkling-iq4-2",
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "commit_hash": "d386cf8cf033d35a27abe9269a1f80983367e48d5c8c4f3e32c7055c18bded0f",
+          "reveal_bond_sats": 10000,
+          "anchor_block_height": 0,
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "phase_seq": 1,
+          "timestamp": 1796176555,
+          "envelope_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+          "sig_bip340": "82ca7308c6ee3b4cb80aba684882493bd90c2200ca58b9aae2252800e11f90f12b97f3f2ea3548daef55e606049c985e66831fc9ede37a53dea50a50add672f3"
+        }
+      ],
+      "reveal_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "reveal",
+          "job_id": "live-reexec-honest-1796176405",
+          "claim_id": "clm-a84a1dd6daa18a51",
+          "commit_envelope_id": "ec276b85faff8fb756af26ec5127a23ccdf744b235f5d71cd086e5a3a114c36c",
+          "role": "worker",
+          "peer_id": "farm-inkling-iq4-1",
+          "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "salt_hex": "4ce7d44710bd9466a5bc2c343e1a49e6",
+          "output_text": "Because a fixed model and decoding settings produce reproducible outputs, an independent re-execution gives a reference for what the advertised weights should do; a cheaper substitute would typically diverge in logits/text. Agreement therefore shows the provider’s served behavior matches the advertised model rather than a different one.",
+          "output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+          "logprob_checkpoints": [],
+          "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "pogt_root": "6f81f40c8db17bdceda8747c3f253275260fb4a309693e6d68a3cde50a590d05",
+          "phase_seq": 2,
+          "timestamp": 1796176555,
+          "envelope_id": "f3b3ad4f342bcb02ad3463555a7a66d3a1bee4e146ce277c6f358f35a92748ab",
+          "sig_bip340": "b370f7a35bcabbacebb8adad2aff9f7f6e134d95b433727d9c0ea80adfe5c4f3e092ad344ebf7e7e92fb32af926136584fc112019a55dbb480d9ef3842bac957"
+        },
+        {
+          "v": "p4i/v2",
+          "op": "reveal",
+          "job_id": "live-reexec-honest-1796176405",
+          "claim_id": "clm-a0a51667be9aabd5",
+          "commit_envelope_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+          "role": "verifier",
+          "peer_id": "farm-inkling-iq4-2",
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "salt_hex": "bff694fa1a6c315ce8c1c7ec4214ab44",
+          "output_text": "Because a fixed model and decoding settings produce reproducible outputs, an independent re-execution gives a reference for what the advertised weights should do; a cheaper substitute would typically diverge in logits/text. Agreement therefore shows the provider’s served behavior matches the advertised model rather than a different one.",
+          "output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+          "logprob_checkpoints": [],
+          "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "pogt_root": "6f81f40c8db17bdceda8747c3f253275260fb4a309693e6d68a3cde50a590d05",
+          "phase_seq": 2,
+          "timestamp": 1796176558,
+          "envelope_id": "a1a28e0ddedc9b49389d9c96ce0fd3d30e32adb604cf4cd77ab8365d2204cf45",
+          "sig_bip340": "697ebe77191a023bedf19a3208aa9e8dcde9a9e54b2bc1c408aa85899044f23f041126e5f02c2a82bef25b334301addcdc7b1031e9efdbd355610dd02fa1ed23"
+        }
+      ],
+      "reexec_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "reexec",
+          "job_id": "live-reexec-honest-1796176405",
+          "claim_id": "clm-a84a1dd6daa18a51",
+          "verifier_id": "farm-inkling-iq4-2",
+          "verifier_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "verifier_commit_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+          "verifier_reveal_id": "a1a28e0ddedc9b49389d9c96ce0fd3d30e32adb604cf4cd77ab8365d2204cf45",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "vrf_ticket": {
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "bond_sats": 100000,
+            "ticket_hex": "00288097c216cb1b887d86ea4707c6f8a27b0b0c8643aab2be2febbe7c153a55",
+            "weighted_rank_hex": "0000001a8b29360b2b67fa6c50e1a02c6b21ebd5c1efcbbe92c44692e9a1c82f",
+            "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+            "in_weights": true
+          },
+          "verdict": "MATCH",
+          "exact_match": true,
+          "match_mode": "greedy_replay",
+          "match_ratio_bps": 10000,
+          "first_divergent_index": null,
+          "margin_gap_milli": 0,
+          "eps_tie_milli": 250,
+          "verifier_output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "timestamp": 1796176564,
+          "envelope_id": "2861da29bfcafe7eea3956d32f74c53ca3a7c79976ec11fe7c3bc8512c8ab897",
+          "sig_bip340": "4118516bbdbd7451de35dd309fa68167f4ea14715c1520a8b4cb8b1ad1a39a3dd9f8afe519c3e5109cf00e21f24829885ba333a05aab1758f2d6ad0c03a96ebc"
+        }
+      ],
+      "dispute_step_envelope": null,
+      "settle_envelope": {
+        "v": "p4i/v2",
+        "op": "settle",
+        "job_id": "live-reexec-honest-1796176405",
+        "claim_id": "clm-a84a1dd6daa18a51",
+        "verdict": "CONSENSUS_VERIFIED_SETTLED",
+        "commit_reveal_verified": true,
+        "vrf_verified": true,
+        "bisection_result": null,
+        "accounting": {
+          "rail": "x402-qwc",
+          "escrow_in": 1250,
+          "worker_payout": 1000,
+          "verifier_payout": 250,
+          "challenger_bounty": 0,
+          "slash_burn": 0,
+          "escrow_burn": 0,
+          "bond_burn": 0,
+          "payer_refund": 0,
+          "buyer_refund": 0,
+          "worker_bond_slashed": 0,
+          "payout_by_worker": {
+            "farm-inkling-iq4-1": 1000,
+            "farm-inkling-iq4-2": 250
+          },
+          "equation_holds": true,
+          "equation_str": "1250 == 1000 + 250 + 0 + 0",
+          "supply_drift": 0,
+          "zero_sum_conserved": true,
+          "lean_theorem_id": "no_strictly_positive_closed_system"
+        },
+        "fraud_proof": null,
+        "settler_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "timestamp": 1796176566,
+        "envelope_id": "9933c14f0c8cf6eeb29d3cf14f8a3f49bea047c96d36b53cadcd7c69d757596e",
+        "sig_bip340": "8cb41893ce208e886a39f9d562e73f141581571700ffbaabe684a57174701ce78f524178b02ea90c38d89a7342b061a4a14a17a12302d8e20614f0ca751c2d5f"
+      },
+      "fraud_proof": null,
+      "graph_envelopes_count": 7
+    },
+    "escrow_accounting": {
+      "rail": "x402-qwc",
+      "escrow_in": 1250,
+      "worker_payout": 1000,
+      "verifier_payout": 250,
+      "challenger_bounty": 0,
+      "slash_burn": 0,
+      "escrow_burn": 0,
+      "bond_burn": 0,
+      "payer_refund": 0,
+      "buyer_refund": 0,
+      "worker_bond_slashed": 0,
+      "payout_by_worker": {
+        "farm-inkling-iq4-1": 1000,
+        "farm-inkling-iq4-2": 250
+      },
+      "equation_holds": true,
+      "equation_str": "1250 == 1000 + 250 + 0 + 0",
+      "supply_drift": 0,
+      "zero_sum_conserved": true,
+      "lean_theorem_id": "no_strictly_positive_closed_system"
+    }
+  },
+  "model_substitution_attack_proof": {
+    "job_id": "live-reexec-sub-attack-1796176568",
+    "wall_ms": 106587.56,
+    "verdict": "MODEL_SUBSTITUTION_SLASHED",
+    "settled": false,
+    "slashed": true,
+    "rogue_worker_after": {
+      "worker_id": "rogue-model-substitute",
+      "status": "SLASHED",
+      "reputation": 0.0,
+      "bond_sats": 0,
+      "slashed_sats": 100000
+    },
+    "reexec_consensus": {
+      "protocol": "p4i/v2",
+      "verdict": "MODEL_SUBSTITUTION_SLASHED",
+      "commit_reveal_verified": true,
+      "vrf_verified": true,
+      "anchor_block_height": 0,
+      "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+      "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+      "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+      "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+      "worker_id": "rogue-model-substitute",
+      "verifier_worker_ids": [
+        "farm-inkling-iq4-2"
+      ],
+      "tiebreaker_worker_ids": [
+        "farm-inkling-iq4-1"
+      ],
+      "vrf_tickets": {
+        "farm-inkling-iq4-2": {
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "bond_sats": 100000,
+          "ticket_hex": "f3c197fb9ba80e2329524b5b727f39fdac5c9390220716270a582019fa968e59",
+          "weighted_rank_hex": "00009fbf8228ddf12072cb355be70fceff17c9d794e3d320405341d7f0fe440d",
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "in_weights": true
+        }
+      },
+      "match_ratio_bps": 0,
+      "first_divergent_index": 0,
+      "bisection_result": {
+        "verdict": "FRAUD_CONFIRMED",
+        "committee_size": 1,
+        "confirm_fraud_votes": 1,
+        "confirm_honest_votes": 0,
+        "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+        "first_divergent_index": 0,
+        "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+        "votes": [
+          {
+            "member_id": "farm-inkling-iq4-1",
+            "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+            "observed_token": "Because",
+            "margin_gap_milli": 10250,
+            "vote": "CONFIRM_FRAUD"
+          }
+        ]
+      },
+      "job_envelope": {
+        "v": "p4i/v2",
+        "op": "job",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "buyer_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "advertised_model_id": "inkling-iq4",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "vrf_seed_sha256": "b29f2130da07e4908bb3358ae0a653295e0b5014958fe5d6b1e784408a9cb700",
+        "commit_reveal_required": true,
+        "challenger_window_blocks": 6,
+        "context_messages": [
+          {
+            "role": "system",
+            "content": "Be factual, concise, and deterministic."
+          },
+          {
+            "role": "user",
+            "content": "In one or two concise sentences, explain why independent same-model re-execution verifies that an inference provider ran the advertised weights rather than substituting a cheaper model. Do not call any tools and do not make financial claims."
+          }
+        ],
+        "context_sha256": "3646e3b0aea0fbd480bfd72021140e337211b1faac4c7832e1141e4755b8ce49",
+        "decoding_spec": {
+          "temperature": 0,
+          "seed": 42,
+          "max_tokens": 512,
+          "top_k": 1
+        },
+        "bounty_sats": 1000,
+        "verifier_bounty_sats": 250,
+        "min_reexec_verifiers": 1,
+        "vrf_selected_verifiers": [
+          {
+            "worker_id": "farm-inkling-iq4-2",
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "vrf_ticket": {
+              "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+              "bond_sats": 100000,
+              "ticket_hex": "f3c197fb9ba80e2329524b5b727f39fdac5c9390220716270a582019fa968e59",
+              "weighted_rank_hex": "00009fbf8228ddf12072cb355be70fceff17c9d794e3d320405341d7f0fe440d",
+              "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+              "in_weights": true
+            }
+          }
+        ],
+        "timestamp": 1796176568,
+        "envelope_id": "bc167339817a3621d5cfb9a4f05e148a9c25492b49568d56999b6719c9b3d3fc",
+        "sig_bip340": "1e85d538ecf6bcd6cdae21691886b7d751db19f2dce1b3844c9c366e3fb676ef95228176b1ef3ceae458a0bb45d81ed1a90e4dd11b106eb818d35cd285e61a0b"
+      },
+      "commit_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "commit",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "role": "worker",
+          "peer_id": "rogue-model-substitute",
+          "pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "commit_hash": "e8decdc14b58e46ac17216c65b2b4229be34369d0046e3c9894709e2cbb31c9c",
+          "reveal_bond_sats": 10000,
+          "anchor_block_height": 0,
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "phase_seq": 1,
+          "timestamp": 1796176628,
+          "envelope_id": "32319bd9bd08122c2798701836ce25f4a0d7877df577a0dc06394f1aba4730bc",
+          "sig_bip340": "3655953c84dbea492678883a66b3bf950a92a1eae5451ddf8341e4c425099dc5b49ca2774f03691cfcf10d1110e004b7fb5e9f41dd9fdacf458844c937153973"
+        },
+        {
+          "v": "p4i/v2",
+          "op": "commit",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "role": "verifier",
+          "peer_id": "farm-inkling-iq4-2",
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "commit_hash": "393f9b7815d6bbab92ab88a162c4f33265866fd56fd9cb0234fdef1a8c54c0d1",
+          "reveal_bond_sats": 10000,
+          "anchor_block_height": 0,
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "phase_seq": 1,
+          "timestamp": 1796176628,
+          "envelope_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+          "sig_bip340": "0722c70addba68538c192afd5c04c944e0dba75264e09219eabb1b44a4ce9a13aa6ef3bf6ea22490950a0f0a44b96496e985dc381de20c041b9b86eb05a78970"
+        }
+      ],
+      "reveal_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "reveal",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "claim_id": "clm-978b16bff792a862",
+          "commit_envelope_id": "32319bd9bd08122c2798701836ce25f4a0d7877df577a0dc06394f1aba4730bc",
+          "role": "worker",
+          "peer_id": "rogue-model-substitute",
+          "pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "salt_hex": "1d0d75c5d8533baea6af0b4a83ff1484",
+          "output_text": "Substitution shortcut: unverified single-word placeholder response ignoring the prompt.",
+          "output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+          "logprob_checkpoints": [],
+          "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "pogt_root": "0885dcae15b12e5314eaeaef79821449ee38e2febc07b7defcf36c65224f47c4",
+          "phase_seq": 2,
+          "timestamp": 1796176629,
+          "envelope_id": "fd2167333a4196e7934baaf7be9eeaa17d28912074cac614cfaecc04b156cadf",
+          "sig_bip340": "26b38eb61ad479798e7ba065537dbaa505ff2ba7275c1dfaf490cf401e16db4a3911b36a54d8c5fb4f29732c574ee4caa31b9f76e32d9482c8ee49fc08a390eb"
+        },
+        {
+          "v": "p4i/v2",
+          "op": "reveal",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "claim_id": "clm-c96cf60853051c5e",
+          "commit_envelope_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+          "role": "verifier",
+          "peer_id": "farm-inkling-iq4-2",
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "salt_hex": "e8772d20e6d8ee244f88d21ff6140446",
+          "output_text": "Because the advertised model has a specific input-to-output behavior, an independent re-execution should reproduce the same outputs; a cheaper substitute would generally diverge. Agreement across independent runs is therefore evidence that the provider ran the advertised weights rather than a different model.",
+          "output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+          "logprob_checkpoints": [],
+          "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "pogt_root": "8f4adb2346428699b7618e367df20b4d3a115e05616fbf4dca8c8777406a9842",
+          "phase_seq": 2,
+          "timestamp": 1796176630,
+          "envelope_id": "3d5c27b213579d764a6078e22780c27528e542c6a6761f557ed5cc53a0148d26",
+          "sig_bip340": "fa401e505cde862cf0665a411dae6a9d442818e1688a755e8e0d5f52ce0132fcc78454b1ffc342283a9f6dea7039cc781ee2ae4a5d6c7a21fbd5af3bff45597c"
+        }
+      ],
+      "reexec_envelopes": [
+        {
+          "v": "p4i/v2",
+          "op": "reexec",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "claim_id": "clm-978b16bff792a862",
+          "verifier_id": "farm-inkling-iq4-2",
+          "verifier_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "verifier_commit_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+          "verifier_reveal_id": "3d5c27b213579d764a6078e22780c27528e542c6a6761f557ed5cc53a0148d26",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "vrf_ticket": {
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "bond_sats": 100000,
+            "ticket_hex": "f3c197fb9ba80e2329524b5b727f39fdac5c9390220716270a582019fa968e59",
+            "weighted_rank_hex": "00009fbf8228ddf12072cb355be70fceff17c9d794e3d320405341d7f0fe440d",
+            "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+            "in_weights": true
+          },
+          "verdict": "MISMATCH",
+          "exact_match": false,
+          "match_mode": "greedy_replay",
+          "match_ratio_bps": 0,
+          "first_divergent_index": 0,
+          "margin_gap_milli": 10250,
+          "eps_tie_milli": 250,
+          "verifier_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+          "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+          "timestamp": 1796176631,
+          "envelope_id": "899199b744945b238209199ae3e0984cfa2b3c834d54c347198f5954a9867add",
+          "sig_bip340": "008d97ad4397a6349428f4b8669ed564394ad0029b0cf38f7e6a07b78ea37e38195e1a02c12eb91b4a7cc626e367fb50daf4a0099a4fafcb8467d697896aac2b"
+        }
+      ],
+      "dispute_step_envelope": {
+        "v": "p4i/v2",
+        "op": "dispute_step",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "challenger_id": "farm-inkling-iq4-2",
+        "challenger_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "first_divergent_index": 0,
+        "prefix_token_count": 0,
+        "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+        "claimed_token": "Substitution",
+        "true_top1_token": "Because",
+        "margin_gap_milli": 10250,
+        "eps_tie_milli": 250,
+        "match_ratio_bps": 0,
+        "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+        "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "colluding_verifier_ids": [],
+        "timestamp": 1796176632,
+        "envelope_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+        "sig_bip340": "a237e94fb91b3c5637ad808131cd4ca5480201db183b0dd4b91027886c312fea999f0d854e3d310013c57bfa182ff8ce32ef57dc4bf9ff08f7c452543d734b5a"
+      },
+      "settle_envelope": {
+        "v": "p4i/v2",
+        "op": "settle",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "verdict": "MODEL_SUBSTITUTION_SLASHED",
+        "commit_reveal_verified": true,
+        "vrf_verified": true,
+        "bisection_result": {
+          "verdict": "FRAUD_CONFIRMED",
+          "committee_size": 1,
+          "confirm_fraud_votes": 1,
+          "confirm_honest_votes": 0,
+          "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "votes": [
+            {
+              "member_id": "farm-inkling-iq4-1",
+              "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+              "observed_token": "Because",
+              "margin_gap_milli": 10250,
+              "vote": "CONFIRM_FRAUD"
+            }
+          ]
+        },
+        "accounting": {
+          "rail": "x402-qwc",
+          "escrow_in": 1250,
+          "worker_payout": 0,
+          "verifier_payout": 0,
+          "challenger_bounty": 50000,
+          "slash_burn": 50000,
+          "escrow_burn": 0,
+          "bond_burn": 50000,
+          "payer_refund": 1250,
+          "buyer_refund": 1250,
+          "worker_bond_slashed": 100000,
+          "payout_by_worker": {},
+          "equation_holds": true,
+          "equation_str": "1250 + 100000 == 1250 + 50000 + 50000",
+          "supply_drift": 0,
+          "zero_sum_conserved": true,
+          "lean_theorem_id": "no_strictly_positive_closed_system"
+        },
+        "fraud_proof": {
+          "slash_id": "slash-3f8287fc9a395e87",
+          "proof_type": "MODEL_FRAUD_PROOF",
+          "protocol": "p4i/v2",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "claim_id": "clm-978b16bff792a862",
+          "worker_id": "rogue-model-substitute",
+          "slashed_worker_ids": [
+            "rogue-model-substitute"
+          ],
+          "slashed_pubkeys": [
+            "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9"
+          ],
+          "worker_pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+          "bond_address": "bc1p7xr8fhdt88ta4fyx260hjh80yamfewnhnszccqgv4qxthphhx25s6sqhkk",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "bond_slashed_sats": 100000,
+          "payer_refund_sats": 1250,
+          "challenger_bounty_sats": 50000,
+          "slash_burn_sats": 50000,
+          "challenger_bounty_by_peer": {
+            "farm-inkling-iq4-2": 25000,
+            "farm-inkling-iq4-1": 25000
+          },
+          "violation_codes": [
+            "MODEL_SUBSTITUTION_DETECTED"
+          ],
+          "dispute_step_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "claimed_token": "Substitution",
+          "true_top1_token": "Because",
+          "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+          "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+          "match_ratio_bps": 0,
+          "colluding_verifier_ids": [],
+          "tiebreaker_confirmed": true,
+          "bisection_result": {
+            "verdict": "FRAUD_CONFIRMED",
+            "committee_size": 1,
+            "confirm_fraud_votes": 1,
+            "confirm_honest_votes": 0,
+            "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+            "first_divergent_index": 0,
+            "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+            "votes": [
+              {
+                "member_id": "farm-inkling-iq4-1",
+                "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+                "observed_token": "Because",
+                "margin_gap_milli": 10250,
+                "vote": "CONFIRM_FRAUD"
+              }
+            ]
+          },
+          "model_id": "inkling-iq4",
+          "lab": "RogueSubstitute",
+          "reputation_after": 0.0,
+          "worker_status_after": "SLASHED",
+          "fraud_proof_hash": "3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+          "burn_op_return_hex": "6a2c7177673a736c61736865643a3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+          "conservation_report": {
+            "theorem_id": "no_strictly_positive_closed_system",
+            "conserved": true,
+            "status": "CONSERVED",
+            "total_before": 320000,
+            "total_after": 270000,
+            "fees_burned": 50000,
+            "net_discrepancy": 0,
+            "participant_count": 8,
+            "strict_winners": 2,
+            "strict_losers": 1,
+            "unchanged_participants": 5,
+            "total_gains": 50000,
+            "total_losses": 100000,
+            "all_strictly_positive": false,
+            "participant_deltas": {
+              "bond:farm-inkling-iq4-1": 0,
+              "bond:farm-inkling-iq4-2": 0,
+              "bond:rogue-model-substitute": -100000,
+              "escrow:live-reexec-honest-1796176405": 0,
+              "escrow:live-reexec-sub-attack-1796176568": 0,
+              "payer:consensus-reexec-buyer": 0,
+              "worker:farm-inkling-iq4-1": 25000,
+              "worker:farm-inkling-iq4-2": 25000
+            },
+            "failure_boundary": "Any state with sum(after) + fees_burned != sum(before) or all participants strictly positive breaks closed-system conservation.",
+            "honesty_summary": "Closed-system zero-sum holds exactly: after (270000) + burned (50000) == before (320000). Zero value was created from thin air; any participant's net gain is strictly paid by another participant's loss or reserve transfer."
+          },
+          "timestamp": 1796176672,
+          "verified_in_weights": true
+        },
+        "settler_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "timestamp": 1796176672,
+        "envelope_id": "4075d91c698605f608aae06f05a91886c1863b6f42b4653e341670344ebb5969",
+        "sig_bip340": "b304dea3610a6daff1cda1811319b8b0b48d876a1563c28b6865bfb8cc040f0428b5e791354c09ba6dd670f9e1e7359c792bf98521c07517ce653985e82ff025"
+      },
+      "fraud_proof": {
+        "slash_id": "slash-3f8287fc9a395e87",
+        "proof_type": "MODEL_FRAUD_PROOF",
+        "protocol": "p4i/v2",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "worker_id": "rogue-model-substitute",
+        "slashed_worker_ids": [
+          "rogue-model-substitute"
+        ],
+        "slashed_pubkeys": [
+          "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9"
+        ],
+        "worker_pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+        "bond_address": "bc1p7xr8fhdt88ta4fyx260hjh80yamfewnhnszccqgv4qxthphhx25s6sqhkk",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "bond_slashed_sats": 100000,
+        "payer_refund_sats": 1250,
+        "challenger_bounty_sats": 50000,
+        "slash_burn_sats": 50000,
+        "challenger_bounty_by_peer": {
+          "farm-inkling-iq4-2": 25000,
+          "farm-inkling-iq4-1": 25000
+        },
+        "violation_codes": [
+          "MODEL_SUBSTITUTION_DETECTED"
+        ],
+        "dispute_step_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+        "first_divergent_index": 0,
+        "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+        "claimed_token": "Substitution",
+        "true_top1_token": "Because",
+        "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+        "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "match_ratio_bps": 0,
+        "colluding_verifier_ids": [],
+        "tiebreaker_confirmed": true,
+        "bisection_result": {
+          "verdict": "FRAUD_CONFIRMED",
+          "committee_size": 1,
+          "confirm_fraud_votes": 1,
+          "confirm_honest_votes": 0,
+          "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "votes": [
+            {
+              "member_id": "farm-inkling-iq4-1",
+              "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+              "observed_token": "Because",
+              "margin_gap_milli": 10250,
+              "vote": "CONFIRM_FRAUD"
+            }
+          ]
+        },
+        "model_id": "inkling-iq4",
+        "lab": "RogueSubstitute",
+        "reputation_after": 0.0,
+        "worker_status_after": "SLASHED",
+        "fraud_proof_hash": "3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+        "burn_op_return_hex": "6a2c7177673a736c61736865643a3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+        "conservation_report": {
+          "theorem_id": "no_strictly_positive_closed_system",
+          "conserved": true,
+          "status": "CONSERVED",
+          "total_before": 320000,
+          "total_after": 270000,
+          "fees_burned": 50000,
+          "net_discrepancy": 0,
+          "participant_count": 8,
+          "strict_winners": 2,
+          "strict_losers": 1,
+          "unchanged_participants": 5,
+          "total_gains": 50000,
+          "total_losses": 100000,
+          "all_strictly_positive": false,
+          "participant_deltas": {
+            "bond:farm-inkling-iq4-1": 0,
+            "bond:farm-inkling-iq4-2": 0,
+            "bond:rogue-model-substitute": -100000,
+            "escrow:live-reexec-honest-1796176405": 0,
+            "escrow:live-reexec-sub-attack-1796176568": 0,
+            "payer:consensus-reexec-buyer": 0,
+            "worker:farm-inkling-iq4-1": 25000,
+            "worker:farm-inkling-iq4-2": 25000
+          },
+          "failure_boundary": "Any state with sum(after) + fees_burned != sum(before) or all participants strictly positive breaks closed-system conservation.",
+          "honesty_summary": "Closed-system zero-sum holds exactly: after (270000) + burned (50000) == before (320000). Zero value was created from thin air; any participant's net gain is strictly paid by another participant's loss or reserve transfer."
+        },
+        "timestamp": 1796176672,
+        "verified_in_weights": true
+      },
+      "graph_envelopes_count": 9
+    },
+    "escrow_accounting": {
+      "rail": "x402-qwc",
+      "escrow_in": 1250,
+      "worker_payout": 0,
+      "verifier_payout": 0,
+      "challenger_bounty": 50000,
+      "slash_burn": 50000,
+      "escrow_burn": 0,
+      "bond_burn": 50000,
+      "payer_refund": 1250,
+      "buyer_refund": 1250,
+      "worker_bond_slashed": 100000,
+      "payout_by_worker": {},
+      "equation_holds": true,
+      "equation_str": "1250 + 100000 == 1250 + 50000 + 50000",
+      "supply_drift": 0,
+      "zero_sum_conserved": true,
+      "lean_theorem_id": "no_strictly_positive_closed_system"
+    },
+    "slashes": [
+      {
+        "slash_id": "slash-3f8287fc9a395e87",
+        "proof_type": "MODEL_FRAUD_PROOF",
+        "protocol": "p4i/v2",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "worker_id": "rogue-model-substitute",
+        "slashed_worker_ids": [
+          "rogue-model-substitute"
+        ],
+        "slashed_pubkeys": [
+          "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9"
+        ],
+        "worker_pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+        "bond_address": "bc1p7xr8fhdt88ta4fyx260hjh80yamfewnhnszccqgv4qxthphhx25s6sqhkk",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "bond_slashed_sats": 100000,
+        "payer_refund_sats": 1250,
+        "challenger_bounty_sats": 50000,
+        "slash_burn_sats": 50000,
+        "challenger_bounty_by_peer": {
+          "farm-inkling-iq4-2": 25000,
+          "farm-inkling-iq4-1": 25000
+        },
+        "violation_codes": [
+          "MODEL_SUBSTITUTION_DETECTED"
+        ],
+        "dispute_step_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+        "first_divergent_index": 0,
+        "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+        "claimed_token": "Substitution",
+        "true_top1_token": "Because",
+        "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+        "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "match_ratio_bps": 0,
+        "colluding_verifier_ids": [],
+        "tiebreaker_confirmed": true,
+        "bisection_result": {
+          "verdict": "FRAUD_CONFIRMED",
+          "committee_size": 1,
+          "confirm_fraud_votes": 1,
+          "confirm_honest_votes": 0,
+          "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "votes": [
+            {
+              "member_id": "farm-inkling-iq4-1",
+              "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+              "observed_token": "Because",
+              "margin_gap_milli": 10250,
+              "vote": "CONFIRM_FRAUD"
+            }
+          ]
+        },
+        "model_id": "inkling-iq4",
+        "lab": "RogueSubstitute",
+        "reputation_after": 0.0,
+        "worker_status_after": "SLASHED",
+        "fraud_proof_hash": "3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+        "burn_op_return_hex": "6a2c7177673a736c61736865643a3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+        "conservation_report": {
+          "theorem_id": "no_strictly_positive_closed_system",
+          "conserved": true,
+          "status": "CONSERVED",
+          "total_before": 320000,
+          "total_after": 270000,
+          "fees_burned": 50000,
+          "net_discrepancy": 0,
+          "participant_count": 8,
+          "strict_winners": 2,
+          "strict_losers": 1,
+          "unchanged_participants": 5,
+          "total_gains": 50000,
+          "total_losses": 100000,
+          "all_strictly_positive": false,
+          "participant_deltas": {
+            "bond:farm-inkling-iq4-1": 0,
+            "bond:farm-inkling-iq4-2": 0,
+            "bond:rogue-model-substitute": -100000,
+            "escrow:live-reexec-honest-1796176405": 0,
+            "escrow:live-reexec-sub-attack-1796176568": 0,
+            "payer:consensus-reexec-buyer": 0,
+            "worker:farm-inkling-iq4-1": 25000,
+            "worker:farm-inkling-iq4-2": 25000
+          },
+          "failure_boundary": "Any state with sum(after) + fees_burned != sum(before) or all participants strictly positive breaks closed-system conservation.",
+          "honesty_summary": "Closed-system zero-sum holds exactly: after (270000) + burned (50000) == before (320000). Zero value was created from thin air; any participant's net gain is strictly paid by another participant's loss or reserve transfer."
+        },
+        "timestamp": 1796176672,
+        "verified_in_weights": true
+      }
+    ]
+  },
+  "graph_rail_messages": [
+    {
+      "envelope_id": "4075d91c698605f608aae06f05a91886c1863b6f42b4653e341670344ebb5969",
+      "v": "p4i/v2",
+      "op": "settle",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_settle",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176674,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "settle",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "verdict": "MODEL_SUBSTITUTION_SLASHED",
+        "commit_reveal_verified": true,
+        "vrf_verified": true,
+        "bisection_result": {
+          "verdict": "FRAUD_CONFIRMED",
+          "committee_size": 1,
+          "confirm_fraud_votes": 1,
+          "confirm_honest_votes": 0,
+          "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "votes": [
+            {
+              "member_id": "farm-inkling-iq4-1",
+              "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+              "observed_token": "Because",
+              "margin_gap_milli": 10250,
+              "vote": "CONFIRM_FRAUD"
+            }
+          ]
+        },
+        "accounting": {
+          "rail": "x402-qwc",
+          "escrow_in": 1250,
+          "worker_payout": 0,
+          "verifier_payout": 0,
+          "challenger_bounty": 50000,
+          "slash_burn": 50000,
+          "escrow_burn": 0,
+          "bond_burn": 50000,
+          "payer_refund": 1250,
+          "buyer_refund": 1250,
+          "worker_bond_slashed": 100000,
+          "payout_by_worker": {},
+          "equation_holds": true,
+          "equation_str": "1250 + 100000 == 1250 + 50000 + 50000",
+          "supply_drift": 0,
+          "zero_sum_conserved": true,
+          "lean_theorem_id": "no_strictly_positive_closed_system"
+        },
+        "fraud_proof": {
+          "slash_id": "slash-3f8287fc9a395e87",
+          "proof_type": "MODEL_FRAUD_PROOF",
+          "protocol": "p4i/v2",
+          "job_id": "live-reexec-sub-attack-1796176568",
+          "claim_id": "clm-978b16bff792a862",
+          "worker_id": "rogue-model-substitute",
+          "slashed_worker_ids": [
+            "rogue-model-substitute"
+          ],
+          "slashed_pubkeys": [
+            "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9"
+          ],
+          "worker_pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+          "bond_address": "bc1p7xr8fhdt88ta4fyx260hjh80yamfewnhnszccqgv4qxthphhx25s6sqhkk",
+          "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+          "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+          "bond_slashed_sats": 100000,
+          "payer_refund_sats": 1250,
+          "challenger_bounty_sats": 50000,
+          "slash_burn_sats": 50000,
+          "challenger_bounty_by_peer": {
+            "farm-inkling-iq4-2": 25000,
+            "farm-inkling-iq4-1": 25000
+          },
+          "violation_codes": [
+            "MODEL_SUBSTITUTION_DETECTED"
+          ],
+          "dispute_step_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+          "first_divergent_index": 0,
+          "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+          "claimed_token": "Substitution",
+          "true_top1_token": "Because",
+          "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+          "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+          "match_ratio_bps": 0,
+          "colluding_verifier_ids": [],
+          "tiebreaker_confirmed": true,
+          "bisection_result": {
+            "verdict": "FRAUD_CONFIRMED",
+            "committee_size": 1,
+            "confirm_fraud_votes": 1,
+            "confirm_honest_votes": 0,
+            "supermajority_rule": "exact_integer: 3 * agree >= 2 * total",
+            "first_divergent_index": 0,
+            "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+            "votes": [
+              {
+                "member_id": "farm-inkling-iq4-1",
+                "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+                "observed_token": "Because",
+                "margin_gap_milli": 10250,
+                "vote": "CONFIRM_FRAUD"
+              }
+            ]
+          },
+          "model_id": "inkling-iq4",
+          "lab": "RogueSubstitute",
+          "reputation_after": 0.0,
+          "worker_status_after": "SLASHED",
+          "fraud_proof_hash": "3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+          "burn_op_return_hex": "6a2c7177673a736c61736865643a3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+          "conservation_report": {
+            "theorem_id": "no_strictly_positive_closed_system",
+            "conserved": true,
+            "status": "CONSERVED",
+            "total_before": 320000,
+            "total_after": 270000,
+            "fees_burned": 50000,
+            "net_discrepancy": 0,
+            "participant_count": 8,
+            "strict_winners": 2,
+            "strict_losers": 1,
+            "unchanged_participants": 5,
+            "total_gains": 50000,
+            "total_losses": 100000,
+            "all_strictly_positive": false,
+            "participant_deltas": {
+              "bond:farm-inkling-iq4-1": 0,
+              "bond:farm-inkling-iq4-2": 0,
+              "bond:rogue-model-substitute": -100000,
+              "escrow:live-reexec-honest-1796176405": 0,
+              "escrow:live-reexec-sub-attack-1796176568": 0,
+              "payer:consensus-reexec-buyer": 0,
+              "worker:farm-inkling-iq4-1": 25000,
+              "worker:farm-inkling-iq4-2": 25000
+            },
+            "failure_boundary": "Any state with sum(after) + fees_burned != sum(before) or all participants strictly positive breaks closed-system conservation.",
+            "honesty_summary": "Closed-system zero-sum holds exactly: after (270000) + burned (50000) == before (320000). Zero value was created from thin air; any participant's net gain is strictly paid by another participant's loss or reserve transfer."
+          },
+          "timestamp": 1796176672,
+          "verified_in_weights": true
+        },
+        "settler_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "timestamp": 1796176672,
+        "envelope_id": "4075d91c698605f608aae06f05a91886c1863b6f42b4653e341670344ebb5969",
+        "sig_bip340": "b304dea3610a6daff1cda1811319b8b0b48d876a1563c28b6865bfb8cc040f0428b5e791354c09ba6dd670f9e1e7359c792bf98521c07517ce653985e82ff025"
+      }
+    },
+    {
+      "envelope_id": "1a94a7d19c37167f189fbc537c37fa0d2490987f62f940f986edf3d23ee34f84",
+      "v": "p4i/v2",
+      "op": "slash",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_slash",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176672,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "slash",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "slashed_peer_ids": [
+          "rogue-model-substitute"
+        ],
+        "slashed_pubkeys": [
+          "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9"
+        ],
+        "reason_codes": [
+          "MODEL_SUBSTITUTION_DETECTED"
+        ],
+        "slashed_bond_sats": 100000,
+        "buyer_refund_sats": 1250,
+        "challenger_bounty_sats": 50000,
+        "slash_burn_sats": 50000,
+        "dispute_step_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+        "first_divergent_index": 0,
+        "fraud_proof_hash": "3f8287fc9a395e87cc549ea07634a069640f3226f84f7a032708121a32dc239d",
+        "settler_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "timestamp": 1796176672,
+        "envelope_id": "1a94a7d19c37167f189fbc537c37fa0d2490987f62f940f986edf3d23ee34f84",
+        "sig_bip340": "f41ff37d26ed3efe50ccde3a395b022bb3b1219b9e5b33673ee65bc534cf722006351b3a76069b0919d090a810c8d1f97f366cc81d32ea3232aa26ba2e5aa243"
+      }
+    },
+    {
+      "envelope_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+      "v": "p4i/v2",
+      "op": "dispute_step",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_dispute_step",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176632,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "dispute_step",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "challenger_id": "farm-inkling-iq4-2",
+        "challenger_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "first_divergent_index": 0,
+        "prefix_token_count": 0,
+        "prefix_sha256": "26d06e98a2606cf16b6d91bdf92ed9159b0366236f52b65e5f2600ca2ca7d935",
+        "claimed_token": "Substitution",
+        "true_top1_token": "Because",
+        "margin_gap_milli": 10250,
+        "eps_tie_milli": 250,
+        "match_ratio_bps": 0,
+        "worker_output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+        "challenger_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "colluding_verifier_ids": [],
+        "timestamp": 1796176632,
+        "envelope_id": "b2f50c211fc7628e9b6207a1709d653b9d711c4cb055a0448b64c771b1dd6f38",
+        "sig_bip340": "a237e94fb91b3c5637ad808131cd4ca5480201db183b0dd4b91027886c312fea999f0d854e3d310013c57bfa182ff8ce32ef57dc4bf9ff08f7c452543d734b5a"
+      }
+    },
+    {
+      "envelope_id": "899199b744945b238209199ae3e0984cfa2b3c834d54c347198f5954a9867add",
+      "v": "p4i/v2",
+      "op": "reexec",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_verdict",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176632,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reexec",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "verifier_id": "farm-inkling-iq4-2",
+        "verifier_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "verifier_commit_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+        "verifier_reveal_id": "3d5c27b213579d764a6078e22780c27528e542c6a6761f557ed5cc53a0148d26",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "vrf_ticket": {
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "bond_sats": 100000,
+          "ticket_hex": "f3c197fb9ba80e2329524b5b727f39fdac5c9390220716270a582019fa968e59",
+          "weighted_rank_hex": "00009fbf8228ddf12072cb355be70fceff17c9d794e3d320405341d7f0fe440d",
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "in_weights": true
+        },
+        "verdict": "MISMATCH",
+        "exact_match": false,
+        "match_mode": "greedy_replay",
+        "match_ratio_bps": 0,
+        "first_divergent_index": 0,
+        "margin_gap_milli": 10250,
+        "eps_tie_milli": 250,
+        "verifier_output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "timestamp": 1796176631,
+        "envelope_id": "899199b744945b238209199ae3e0984cfa2b3c834d54c347198f5954a9867add",
+        "sig_bip340": "008d97ad4397a6349428f4b8669ed564394ad0029b0cf38f7e6a07b78ea37e38195e1a02c12eb91b4a7cc626e367fb50daf4a0099a4fafcb8467d697896aac2b"
+      }
+    },
+    {
+      "envelope_id": "3d5c27b213579d764a6078e22780c27528e542c6a6761f557ed5cc53a0148d26",
+      "v": "p4i/v2",
+      "op": "reveal",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_reveal",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176631,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reveal",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-c96cf60853051c5e",
+        "commit_envelope_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+        "role": "verifier",
+        "peer_id": "farm-inkling-iq4-2",
+        "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "salt_hex": "e8772d20e6d8ee244f88d21ff6140446",
+        "output_text": "Because the advertised model has a specific input-to-output behavior, an independent re-execution should reproduce the same outputs; a cheaper substitute would generally diverge. Agreement across independent runs is therefore evidence that the provider ran the advertised weights rather than a different model.",
+        "output_sha256": "7dae241fb2bc8e1f1428c644ecfdaf2d467a6713faf3f28519ddc3cc054a494d",
+        "logprob_checkpoints": [],
+        "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "pogt_root": "8f4adb2346428699b7618e367df20b4d3a115e05616fbf4dca8c8777406a9842",
+        "phase_seq": 2,
+        "timestamp": 1796176630,
+        "envelope_id": "3d5c27b213579d764a6078e22780c27528e542c6a6761f557ed5cc53a0148d26",
+        "sig_bip340": "fa401e505cde862cf0665a411dae6a9d442818e1688a755e8e0d5f52ce0132fcc78454b1ffc342283a9f6dea7039cc781ee2ae4a5d6c7a21fbd5af3bff45597c"
+      }
+    },
+    {
+      "envelope_id": "fd2167333a4196e7934baaf7be9eeaa17d28912074cac614cfaecc04b156cadf",
+      "v": "p4i/v2",
+      "op": "reveal",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_reveal",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176630,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reveal",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "claim_id": "clm-978b16bff792a862",
+        "commit_envelope_id": "32319bd9bd08122c2798701836ce25f4a0d7877df577a0dc06394f1aba4730bc",
+        "role": "worker",
+        "peer_id": "rogue-model-substitute",
+        "pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "salt_hex": "1d0d75c5d8533baea6af0b4a83ff1484",
+        "output_text": "Substitution shortcut: unverified single-word placeholder response ignoring the prompt.",
+        "output_sha256": "75b18cea285b60de8a03c2d54b31b3ff033cbe1fb273e9e22a014ba861264f5b",
+        "logprob_checkpoints": [],
+        "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "pogt_root": "0885dcae15b12e5314eaeaef79821449ee38e2febc07b7defcf36c65224f47c4",
+        "phase_seq": 2,
+        "timestamp": 1796176629,
+        "envelope_id": "fd2167333a4196e7934baaf7be9eeaa17d28912074cac614cfaecc04b156cadf",
+        "sig_bip340": "26b38eb61ad479798e7ba065537dbaa505ff2ba7275c1dfaf490cf401e16db4a3911b36a54d8c5fb4f29732c574ee4caa31b9f76e32d9482c8ee49fc08a390eb"
+      }
+    },
+    {
+      "envelope_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+      "v": "p4i/v2",
+      "op": "commit",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_commit",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176629,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "commit",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "role": "verifier",
+        "peer_id": "farm-inkling-iq4-2",
+        "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "commit_hash": "393f9b7815d6bbab92ab88a162c4f33265866fd56fd9cb0234fdef1a8c54c0d1",
+        "reveal_bond_sats": 10000,
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "phase_seq": 1,
+        "timestamp": 1796176628,
+        "envelope_id": "71fbdd1c097830932b9a3b8aa5b28a057420d3cf13140d90189d852f902c12a9",
+        "sig_bip340": "0722c70addba68538c192afd5c04c944e0dba75264e09219eabb1b44a4ce9a13aa6ef3bf6ea22490950a0f0a44b96496e985dc381de20c041b9b86eb05a78970"
+      }
+    },
+    {
+      "envelope_id": "32319bd9bd08122c2798701836ce25f4a0d7877df577a0dc06394f1aba4730bc",
+      "v": "p4i/v2",
+      "op": "commit",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_commit",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176628,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "commit",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "role": "worker",
+        "peer_id": "rogue-model-substitute",
+        "pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "commit_hash": "e8decdc14b58e46ac17216c65b2b4229be34369d0046e3c9894709e2cbb31c9c",
+        "reveal_bond_sats": 10000,
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "phase_seq": 1,
+        "timestamp": 1796176628,
+        "envelope_id": "32319bd9bd08122c2798701836ce25f4a0d7877df577a0dc06394f1aba4730bc",
+        "sig_bip340": "3655953c84dbea492678883a66b3bf950a92a1eae5451ddf8341e4c425099dc5b49ca2774f03691cfcf10d1110e004b7fb5e9f41dd9fdacf458844c937153973"
+      }
+    },
+    {
+      "envelope_id": "bc167339817a3621d5cfb9a4f05e148a9c25492b49568d56999b6719c9b3d3fc",
+      "v": "p4i/v2",
+      "op": "job",
+      "job_id": "live-reexec-sub-attack-1796176568",
+      "source": "reexec_job",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176569,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "job",
+        "job_id": "live-reexec-sub-attack-1796176568",
+        "buyer_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "advertised_model_id": "inkling-iq4",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "vrf_seed_sha256": "b29f2130da07e4908bb3358ae0a653295e0b5014958fe5d6b1e784408a9cb700",
+        "commit_reveal_required": true,
+        "challenger_window_blocks": 6,
+        "context_messages": [
+          {
+            "role": "system",
+            "content": "Be factual, concise, and deterministic."
+          },
+          {
+            "role": "user",
+            "content": "In one or two concise sentences, explain why independent same-model re-execution verifies that an inference provider ran the advertised weights rather than substituting a cheaper model. Do not call any tools and do not make financial claims."
+          }
+        ],
+        "context_sha256": "3646e3b0aea0fbd480bfd72021140e337211b1faac4c7832e1141e4755b8ce49",
+        "decoding_spec": {
+          "temperature": 0,
+          "seed": 42,
+          "max_tokens": 512,
+          "top_k": 1
+        },
+        "bounty_sats": 1000,
+        "verifier_bounty_sats": 250,
+        "min_reexec_verifiers": 1,
+        "vrf_selected_verifiers": [
+          {
+            "worker_id": "farm-inkling-iq4-2",
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "vrf_ticket": {
+              "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+              "bond_sats": 100000,
+              "ticket_hex": "f3c197fb9ba80e2329524b5b727f39fdac5c9390220716270a582019fa968e59",
+              "weighted_rank_hex": "00009fbf8228ddf12072cb355be70fceff17c9d794e3d320405341d7f0fe440d",
+              "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+              "in_weights": true
+            }
+          }
+        ],
+        "timestamp": 1796176568,
+        "envelope_id": "bc167339817a3621d5cfb9a4f05e148a9c25492b49568d56999b6719c9b3d3fc",
+        "sig_bip340": "1e85d538ecf6bcd6cdae21691886b7d751db19f2dce1b3844c9c366e3fb676ef95228176b1ef3ceae458a0bb45d81ed1a90e4dd11b106eb818d35cd285e61a0b"
+      }
+    },
+    {
+      "envelope_id": "58a80176004072d648e6b9450d44c01bc0df1e58d3a8ccddeea221672ea6a8ba",
+      "v": "p4i/v2",
+      "op": "provider",
+      "job_id": "",
+      "source": "provider_register",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176568,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "provider",
+        "job_id": "",
+        "worker_id": "rogue-model-substitute",
+        "model_id": "inkling-iq4",
+        "lab": "RogueSubstitute",
+        "dialect": "inkling",
+        "pubkey_hex": "f18674ddab39d7daa486569f795cef27769cba779c058c010ca80cbb86f732a9",
+        "bond_address": "bc1p7xr8fhdt88ta4fyx260hjh80yamfewnhnszccqgv4qxthphhx25s6sqhkk",
+        "bond_sats": 100000,
+        "quote_sats": 1000,
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "inbound_ports_required": 0,
+        "timestamp": 1796176567,
+        "envelope_id": "58a80176004072d648e6b9450d44c01bc0df1e58d3a8ccddeea221672ea6a8ba",
+        "sig_bip340": "cb0c408528a1472025392a779b1ee1519441207bec6e47b8fb56893fb5a651cd7eed0126deced6002104ba0c5ccee831a2b59e33325c49e6c3c4eb428a18570f"
+      }
+    },
+    {
+      "envelope_id": "9933c14f0c8cf6eeb29d3cf14f8a3f49bea047c96d36b53cadcd7c69d757596e",
+      "v": "p4i/v2",
+      "op": "settle",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_settle",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176567,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "settle",
+        "job_id": "live-reexec-honest-1796176405",
+        "claim_id": "clm-a84a1dd6daa18a51",
+        "verdict": "CONSENSUS_VERIFIED_SETTLED",
+        "commit_reveal_verified": true,
+        "vrf_verified": true,
+        "bisection_result": null,
+        "accounting": {
+          "rail": "x402-qwc",
+          "escrow_in": 1250,
+          "worker_payout": 1000,
+          "verifier_payout": 250,
+          "challenger_bounty": 0,
+          "slash_burn": 0,
+          "escrow_burn": 0,
+          "bond_burn": 0,
+          "payer_refund": 0,
+          "buyer_refund": 0,
+          "worker_bond_slashed": 0,
+          "payout_by_worker": {
+            "farm-inkling-iq4-1": 1000,
+            "farm-inkling-iq4-2": 250
+          },
+          "equation_holds": true,
+          "equation_str": "1250 == 1000 + 250 + 0 + 0",
+          "supply_drift": 0,
+          "zero_sum_conserved": true,
+          "lean_theorem_id": "no_strictly_positive_closed_system"
+        },
+        "fraud_proof": null,
+        "settler_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "timestamp": 1796176566,
+        "envelope_id": "9933c14f0c8cf6eeb29d3cf14f8a3f49bea047c96d36b53cadcd7c69d757596e",
+        "sig_bip340": "8cb41893ce208e886a39f9d562e73f141581571700ffbaabe684a57174701ce78f524178b02ea90c38d89a7342b061a4a14a17a12302d8e20614f0ca751c2d5f"
+      }
+    },
+    {
+      "envelope_id": "2861da29bfcafe7eea3956d32f74c53ca3a7c79976ec11fe7c3bc8512c8ab897",
+      "v": "p4i/v2",
+      "op": "reexec",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_verdict",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176566,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reexec",
+        "job_id": "live-reexec-honest-1796176405",
+        "claim_id": "clm-a84a1dd6daa18a51",
+        "verifier_id": "farm-inkling-iq4-2",
+        "verifier_pubkey": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "verifier_commit_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+        "verifier_reveal_id": "a1a28e0ddedc9b49389d9c96ce0fd3d30e32adb604cf4cd77ab8365d2204cf45",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "vrf_ticket": {
+          "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+          "bond_sats": 100000,
+          "ticket_hex": "00288097c216cb1b887d86ea4707c6f8a27b0b0c8643aab2be2febbe7c153a55",
+          "weighted_rank_hex": "0000001a8b29360b2b67fa6c50e1a02c6b21ebd5c1efcbbe92c44692e9a1c82f",
+          "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+          "in_weights": true
+        },
+        "verdict": "MATCH",
+        "exact_match": true,
+        "match_mode": "greedy_replay",
+        "match_ratio_bps": 10000,
+        "first_divergent_index": null,
+        "margin_gap_milli": 0,
+        "eps_tie_milli": 250,
+        "verifier_output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "timestamp": 1796176564,
+        "envelope_id": "2861da29bfcafe7eea3956d32f74c53ca3a7c79976ec11fe7c3bc8512c8ab897",
+        "sig_bip340": "4118516bbdbd7451de35dd309fa68167f4ea14715c1520a8b4cb8b1ad1a39a3dd9f8afe519c3e5109cf00e21f24829885ba333a05aab1758f2d6ad0c03a96ebc"
+      }
+    },
+    {
+      "envelope_id": "a1a28e0ddedc9b49389d9c96ce0fd3d30e32adb604cf4cd77ab8365d2204cf45",
+      "v": "p4i/v2",
+      "op": "reveal",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_reveal",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176564,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reveal",
+        "job_id": "live-reexec-honest-1796176405",
+        "claim_id": "clm-a0a51667be9aabd5",
+        "commit_envelope_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+        "role": "verifier",
+        "peer_id": "farm-inkling-iq4-2",
+        "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "salt_hex": "bff694fa1a6c315ce8c1c7ec4214ab44",
+        "output_text": "Because a fixed model and decoding settings produce reproducible outputs, an independent re-execution gives a reference for what the advertised weights should do; a cheaper substitute would typically diverge in logits/text. Agreement therefore shows the provider’s served behavior matches the advertised model rather than a different one.",
+        "output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+        "logprob_checkpoints": [],
+        "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "pogt_root": "6f81f40c8db17bdceda8747c3f253275260fb4a309693e6d68a3cde50a590d05",
+        "phase_seq": 2,
+        "timestamp": 1796176558,
+        "envelope_id": "a1a28e0ddedc9b49389d9c96ce0fd3d30e32adb604cf4cd77ab8365d2204cf45",
+        "sig_bip340": "697ebe77191a023bedf19a3208aa9e8dcde9a9e54b2bc1c408aa85899044f23f041126e5f02c2a82bef25b334301addcdc7b1031e9efdbd355610dd02fa1ed23"
+      }
+    },
+    {
+      "envelope_id": "f3b3ad4f342bcb02ad3463555a7a66d3a1bee4e146ce277c6f358f35a92748ab",
+      "v": "p4i/v2",
+      "op": "reveal",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_reveal",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176558,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "reveal",
+        "job_id": "live-reexec-honest-1796176405",
+        "claim_id": "clm-a84a1dd6daa18a51",
+        "commit_envelope_id": "ec276b85faff8fb756af26ec5127a23ccdf744b235f5d71cd086e5a3a114c36c",
+        "role": "worker",
+        "peer_id": "farm-inkling-iq4-1",
+        "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "salt_hex": "4ce7d44710bd9466a5bc2c343e1a49e6",
+        "output_text": "Because a fixed model and decoding settings produce reproducible outputs, an independent re-execution gives a reference for what the advertised weights should do; a cheaper substitute would typically diverge in logits/text. Agreement therefore shows the provider’s served behavior matches the advertised model rather than a different one.",
+        "output_sha256": "ad2bc8e24979ca0d42e02a0e91c46c9b7cf46a2e1f1058816411ea2ad909413d",
+        "logprob_checkpoints": [],
+        "logprob_root": "797bb9caca09431e4db12256cbe3b4a818e724fc7bd0075b36de09340f58497f",
+        "tool_transcript_merkle_root": "44381f65727abf273111e300e7631bb79a13ba2beb65118cf1262cfd30e6b312",
+        "pogt_root": "6f81f40c8db17bdceda8747c3f253275260fb4a309693e6d68a3cde50a590d05",
+        "phase_seq": 2,
+        "timestamp": 1796176555,
+        "envelope_id": "f3b3ad4f342bcb02ad3463555a7a66d3a1bee4e146ce277c6f358f35a92748ab",
+        "sig_bip340": "b370f7a35bcabbacebb8adad2aff9f7f6e134d95b433727d9c0ea80adfe5c4f3e092ad344ebf7e7e92fb32af926136584fc112019a55dbb480d9ef3842bac957"
+      }
+    },
+    {
+      "envelope_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+      "v": "p4i/v2",
+      "op": "commit",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_commit",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176555,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "commit",
+        "job_id": "live-reexec-honest-1796176405",
+        "role": "verifier",
+        "peer_id": "farm-inkling-iq4-2",
+        "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "commit_hash": "d386cf8cf033d35a27abe9269a1f80983367e48d5c8c4f3e32c7055c18bded0f",
+        "reveal_bond_sats": 10000,
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "phase_seq": 1,
+        "timestamp": 1796176555,
+        "envelope_id": "3736becd903244ce905e149acdd6c70214badc4aecb426a9e4d32c3e78a0c082",
+        "sig_bip340": "82ca7308c6ee3b4cb80aba684882493bd90c2200ca58b9aae2252800e11f90f12b97f3f2ea3548daef55e606049c985e66831fc9ede37a53dea50a50add672f3"
+      }
+    },
+    {
+      "envelope_id": "ec276b85faff8fb756af26ec5127a23ccdf744b235f5d71cd086e5a3a114c36c",
+      "v": "p4i/v2",
+      "op": "commit",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_commit",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176555,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "commit",
+        "job_id": "live-reexec-honest-1796176405",
+        "role": "worker",
+        "peer_id": "farm-inkling-iq4-1",
+        "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "commit_hash": "76a88495014807e56fe09b5038a0b6aed65c6c246950e2c7032414374df6c67b",
+        "reveal_bond_sats": 10000,
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "phase_seq": 1,
+        "timestamp": 1796176554,
+        "envelope_id": "ec276b85faff8fb756af26ec5127a23ccdf744b235f5d71cd086e5a3a114c36c",
+        "sig_bip340": "29c7ac245df617abb0c55422fefae0fd23d5ff61db955f30032a4ab1ac44c6eb05434b983aca6fbc2f1116329c56fdc837d856a92e07fc3a7d29239a3d2d10a5"
+      }
+    },
+    {
+      "envelope_id": "e5c44fa7eb6c0b0e9e5baa527b67a9d2e0c67346b903f0a1260b88586bc5eeac",
+      "v": "p4i/v2",
+      "op": "job",
+      "job_id": "live-reexec-honest-1796176405",
+      "source": "reexec_job",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176407,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "job",
+        "job_id": "live-reexec-honest-1796176405",
+        "buyer_pubkey": "e505157c021a5cf735c64cfeff07714a376f10736c29391dd3441b8ca8207370",
+        "advertised_model_id": "inkling-iq4",
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "anchor_block_height": 0,
+        "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+        "vrf_seed_sha256": "f761a4cfd4f840c7c1f1424d0292e507796381d7f970a2ffd7c51beb28f07918",
+        "commit_reveal_required": true,
+        "challenger_window_blocks": 6,
+        "context_messages": [
+          {
+            "role": "system",
+            "content": "Be factual, concise, and deterministic."
+          },
+          {
+            "role": "user",
+            "content": "In one or two concise sentences, explain why independent same-model re-execution verifies that an inference provider ran the advertised weights rather than substituting a cheaper model. Do not call any tools and do not make financial claims."
+          }
+        ],
+        "context_sha256": "3646e3b0aea0fbd480bfd72021140e337211b1faac4c7832e1141e4755b8ce49",
+        "decoding_spec": {
+          "temperature": 0,
+          "seed": 42,
+          "max_tokens": 512,
+          "top_k": 1
+        },
+        "bounty_sats": 1000,
+        "verifier_bounty_sats": 250,
+        "min_reexec_verifiers": 1,
+        "vrf_selected_verifiers": [
+          {
+            "worker_id": "farm-inkling-iq4-2",
+            "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+            "vrf_ticket": {
+              "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+              "bond_sats": 100000,
+              "ticket_hex": "00288097c216cb1b887d86ea4707c6f8a27b0b0c8643aab2be2febbe7c153a55",
+              "weighted_rank_hex": "0000001a8b29360b2b67fa6c50e1a02c6b21ebd5c1efcbbe92c44692e9a1c82f",
+              "anchor_block_hash": "b4b0493b3cb43d6a3b5cdcc2d8290d191e6cb76629bc8d3e96fbd561926bb138",
+              "in_weights": true
+            }
+          }
+        ],
+        "timestamp": 1796176406,
+        "envelope_id": "e5c44fa7eb6c0b0e9e5baa527b67a9d2e0c67346b903f0a1260b88586bc5eeac",
+        "sig_bip340": "2807aaf0f3799288956a5a5865a9c3dffdfbcad8a48864be863e7fc28f009308adaf0095a23c6c4ca704f1cfdf02e7ba016a3b3c5b39d4fb128da6db584a5ae9"
+      }
+    },
+    {
+      "envelope_id": "9a5486c2ff49b94576e4b3cc9e0b2ee04dbd2e134ad7f8fd3e1bc474b8a57e6f",
+      "v": "p4i/v2",
+      "op": "provider",
+      "job_id": "",
+      "source": "provider_register",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176405,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "provider",
+        "job_id": "",
+        "worker_id": "farm-inkling-iq4-2",
+        "model_id": "inkling-iq4",
+        "lab": "Inkling",
+        "dialect": "inkling",
+        "pubkey_hex": "664f60cced7608069a9b3d3f6f3dd65ffb6c7573f6bbd056296bb88a60d1b967",
+        "bond_address": "bc1pve8kpn8dwcyqdx5m85lk70wktlakcatn76aaq43fdwug5cx3h9nsxph4cu",
+        "bond_sats": 100000,
+        "quote_sats": 1000,
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "inbound_ports_required": 0,
+        "timestamp": 1796176404,
+        "envelope_id": "9a5486c2ff49b94576e4b3cc9e0b2ee04dbd2e134ad7f8fd3e1bc474b8a57e6f",
+        "sig_bip340": "d50a581a5d0b03a23a301211fb954f013e66964e47cfef1f6ed458a3f96aaf08ccea7a30b3ca34f93d6bd038959b1df47423e4eee0c0cdf33253003c82dd3131"
+      }
+    },
+    {
+      "envelope_id": "58da5dc0f915e36e136943f1f40987bf3e222bbf82bc12833a8b6b6f0ce379df",
+      "v": "p4i/v2",
+      "op": "provider",
+      "job_id": "",
+      "source": "provider_register",
+      "sig_verified_in_weights": true,
+      "received_at": 1796176380,
+      "publish_receipt": {
+        "mode": "local_relay_mirror",
+        "delivered": true
+      },
+      "envelope": {
+        "v": "p4i/v2",
+        "op": "provider",
+        "job_id": "",
+        "worker_id": "farm-inkling-iq4-1",
+        "model_id": "inkling-iq4",
+        "lab": "Inkling",
+        "dialect": "inkling",
+        "pubkey_hex": "ff1082072de4bd2381125fe0a551f47d0fe7526e177cd413fb2f5c6999ba320b",
+        "bond_address": "bc1pluggypeduj7j8qgjtls225050587w5nwza7dgylm9awxnxd6xg9sctfe9k",
+        "bond_sats": 100000,
+        "quote_sats": 1000,
+        "model_weights_sha256": "cbdf3fa9dc50a4124977980f37da4f1fa764b0cfe800d275cd43d26ce2a81af4",
+        "chat_template_sha256": "3946b1c71c689643d5397e8e21bf55a2c6b635e4a8d71c69c5b43c1a2e4d9876",
+        "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+        "inbound_ports_required": 0,
+        "timestamp": 1796176379,
+        "envelope_id": "58da5dc0f915e36e136943f1f40987bf3e222bbf82bc12833a8b6b6f0ce379df",
+        "sig_bip340": "d043c172af1061966e10e79f05e3f34cf7da8c8d95f5053c46efca281b6884aa36f13a21ac26485a3d169d44f87cd29c5296e9e31efd24889b657a9563538aa9"
+      }
+    }
+  ],
+  "final_ledger": {
+    "total_inflows_sats": 320000,
+    "total_balances_sats": 270000,
+    "total_burned_sats": 50000,
+    "escrow_locked_sats": 0,
+    "bonds_locked_sats": 200000,
+    "zkapi_pool_sats": 0,
+    "worker_payouts_sats": 1250,
+    "payer_refunds_sats": 1250,
+    "bond_slashed_sats": 100000,
+    "surcharge_burned_sats": 0,
+    "supply_drift": 0,
+    "zero_sum_conserved": true,
+    "transitions_count": 9,
+    "balances": {
+      "bond:farm-inkling-iq4-1": 100000,
+      "bond:farm-inkling-iq4-2": 100000,
+      "bond:rogue-model-substitute": 0,
+      "escrow:live-reexec-honest-1796176405": 0,
+      "escrow:live-reexec-sub-attack-1796176568": 0,
+      "payer:consensus-reexec-buyer": 18750,
+      "worker:farm-inkling-iq4-1": 26000,
+      "worker:farm-inkling-iq4-2": 25250
+    }
+  },
+  "slashes_count": 1,
+  "honesty_non_claims": [
+    "Cryptographic verification proves verifiable circuit outputs (sha256, double_sha256, merkle_step, qwork_eval, verify_pow, bech32m), exact-integer zero-sum escrow conservation, deterministic PoGT Merkle trace commitments, and BIP-340 worker signatures.",
+    "It does NOT prove remote hardware/TEE attestation or model-identity provenance of unconstrained natural-language prose outside verified circuits and tool receipts.",
+    "Experimental open research protocol: not financial advice, not a security audit certificate, and makes zero yield, price, or return promises."
+  ],
+  "shutdown_verification": {
+    "farm_stopped": true,
+    "exchange_will_stop": true,
+    "gpu_lock_released": true,
+    "lingering_llama_server_pids": [],
+    "zero_lingering_processes": true
+  }
+}

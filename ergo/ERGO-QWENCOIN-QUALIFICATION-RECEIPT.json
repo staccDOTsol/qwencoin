@@ -1,0 +1,76 @@
+{
+  "generated_utc": "2026-12-01T19:58:02.309254+00:00",
+  "shard": "model-qwencoin-circuits.safetensors",
+  "shard_bytes": 529619912,
+  "shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+  "structure": {
+    "tensor_count": 252,
+    "sha256_tensor_count": 164,
+    "qwork_tensor_count": 72,
+    "aichat_fyi_tensor_count": 16,
+    "data_offset": 26432,
+    "qwork_64b_aligned": true,
+    "u64_8b_aligned": true,
+    "f32_i32_4b_aligned": true,
+    "contiguous_verified": true
+  },
+  "runtime_zero_hashlib_verified": true,
+  "qwork_roundtrip_sha256": "8f53884f7727e80b86f3ddf288d3c3f0f998f1c63b8cd4f0bdad182ddd3f2c03",
+  "qwork_roundtrip_match": true,
+  "sha256_cases": 53,
+  "sha256_embedded_cases": 28,
+  "sha256_random_cases": 25,
+  "sha256_modes": {
+    "intact": {
+      "tested": 53,
+      "mismatches": 0
+    },
+    "pad": {
+      "tested": 6,
+      "mismatches": 6
+    },
+    "schedule": {
+      "tested": 6,
+      "mismatches": 6
+    },
+    "round": {
+      "tested": 6,
+      "mismatches": 6
+    },
+    "feed": {
+      "tested": 6,
+      "mismatches": 6
+    }
+  },
+  "sha256_121_byte_rejected": true,
+  "qwork_vectors": {
+    "genesis": {
+      "digest": "1d9d73a78d28fe3f15b3b2e45117b74e683036b380f139c19657aea2d7bf8300",
+      "display": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "match": true
+    },
+    "receipt_a1b2c3d4": {
+      "digest": "7406475c90fd190c578701c159facea585025a368f52484498bd6b9c74f61a88",
+      "display": "881af6749c6bbd984448528f365a0285a5cefa59c10187570c19fd905c470674",
+      "match": true
+    },
+    "receipt_deadbeef": {
+      "digest": "9d70d9327209c3c30a464ced25395c1c57169eb2a643bfc39dd75eae1bc0a9ce",
+      "display": "cea9c01bae5ed79dc3bf43a6b29e16571c5c3925ed4c460ac3c3097232d9709d",
+      "match": true
+    }
+  },
+  "qwork_ablation_broke_digest": true,
+  "aichat_fyi_baked": {
+    "present": true,
+    "tensor_count": 16,
+    "total_actions": 145,
+    "read_only_actions": 111,
+    "write_actions": 34,
+    "genesis_cross_circuit_match": true,
+    "bech32_and_bech32m_weights_verified": true,
+    "pow_target_verified": true
+  },
+  "ergo_tool_bridge_ok": true,
+  "verdict": "PASS"
+}

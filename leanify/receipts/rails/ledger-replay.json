@@ -1,0 +1,91 @@
+{
+  "contradiction_rejected": true,
+  "hash_circuit": "hashformer.executor.sha256",
+  "hashlib_crosscheck": {
+    "e1_match": true,
+    "e2_match": true,
+    "e3_rollback_match": true
+  },
+  "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "lean_version": "v4.36.0",
+  "ledger": {
+    "active_env_count": 1,
+    "e0": "73451df3d1481ffe7ca425b5f008368d956a7b2005d5c64de607c0fe2ed2fba7",
+    "entries": [
+      {
+        "entry_type": "verdict",
+        "head_hash": "deb5baed603d860c1f2fb6a896fa57115c118f8c9ecdca388e927a99da5071ca",
+        "index": 1,
+        "payload_bytes_hex": "7b226178696f6d73223a5b5d2c2263616e6469646174655f6c6973745f68617368223a6e756c6c2c2263616e6f6e6963616c5f74797065223a224571204e617420284e61742e61646420322032292034222c22657870725f696478223a6e756c6c2c226b696e64223a2264657269766564222c226e616d65223a2274776f5f74776f222c2270696e223a6e756c6c2c227265636f7264223a32332c2272756c65223a6e756c6c7d",
+        "prev_hash": "73451df3d1481ffe7ca425b5f008368d956a7b2005d5c64de607c0fe2ed2fba7",
+        "reason": "",
+        "rollback_to": null,
+        "verdict": {
+          "axioms": [],
+          "candidate_list_hash": null,
+          "canonical_type": "Eq Nat (Nat.add 2 2) 4",
+          "expr_idx": null,
+          "kind": "derived",
+          "name": "two_two",
+          "pin": null,
+          "raw": "23 two_two derived[]",
+          "record": 23,
+          "rule": null,
+          "token": "derived[]",
+          "warrant_hash": "4edc96939c87e04ef1adcd35351b0634310fa77c9ef6de3d063426e3a83d90f8"
+        }
+      },
+      {
+        "entry_type": "verdict",
+        "head_hash": "9c615aaa41ecfab057b33b784f134afb8db6f8220f1eb16fb65c91ee8cc5048a",
+        "index": 2,
+        "payload_bytes_hex": "7b226178696f6d73223a5b225065726d6974746564225d2c2263616e6469646174655f6c6973745f68617368223a6e756c6c2c2263616e6f6e6963616c5f74797065223a225065726d69747465642061202d3e205065726d69747465642062222c22657870725f696478223a6e756c6c2c226b696e64223a2264657269766564222c226e616d65223a227065726d5f6d6f6e6f222c2270696e223a6e756c6c2c227265636f7264223a32352c2272756c65223a6e756c6c7d",
+        "prev_hash": "deb5baed603d860c1f2fb6a896fa57115c118f8c9ecdca388e927a99da5071ca",
+        "reason": "",
+        "rollback_to": null,
+        "verdict": {
+          "axioms": [
+            "Permitted"
+          ],
+          "candidate_list_hash": null,
+          "canonical_type": "Permitted a -> Permitted b",
+          "expr_idx": null,
+          "kind": "derived",
+          "name": "perm_mono",
+          "pin": null,
+          "raw": "25 perm_mono derived[Permitted]",
+          "record": 25,
+          "rule": null,
+          "token": "derived[Permitted]",
+          "warrant_hash": "d201a0e370d8db7fa14a895079d302d9351c36c88aa466c2b3589630f7eabe58"
+        }
+      },
+      {
+        "entry_type": "rollback",
+        "head_hash": "2566fff5f25a0cd52b32c32ec50d90f7e35cf9f9bd4b1b1108d24c9a658a0c3f",
+        "index": 3,
+        "payload_bytes_hex": "7b22656e7472795f74797065223a22726f6c6c6261636b222c22726561736f6e223a2272657472616374205065726d6974746564206d6f64756c65222c22726f6c6c6261636b5f746f223a317d",
+        "prev_hash": "9c615aaa41ecfab057b33b784f134afb8db6f8220f1eb16fb65c91ee8cc5048a",
+        "reason": "retract Permitted module",
+        "rollback_to": 1,
+        "verdict": null
+      }
+    ],
+    "firmware_hash": "bd13c76beacd4d150227042568280e2e2adddc5bf8b924484cbb76baaf0c2c48",
+    "head": "2566fff5f25a0cd52b32c32ec50d90f7e35cf9f9bd4b1b1108d24c9a658a0c3f",
+    "lean_githash": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+    "pins_digest": "4ad67ee9b5ec41bd45aded3c6476bf3cc714803d1080fa89bbb99a864c3b7a6f"
+  },
+  "nanoda_version": "0.4.17",
+  "replay_head": "2566fff5f25a0cd52b32c32ec50d90f7e35cf9f9bd4b1b1108d24c9a658a0c3f",
+  "replay_ok": true,
+  "tamper_detection": {
+    "mutated_axioms_detected": true,
+    "mutated_axioms_error": "verdict metadata tampered relative to payload bytes at entry 2",
+    "mutated_head_detected": true,
+    "mutated_head_error": "hash mismatch at entry 1: expected deb5baed603d860c1f2fb6a896fa57115c118f8c9ecdca388e927a99da5071ca, got 0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "trusted_sentences_after_rollback": [
+    "Eq Nat (Nat.add 2 2) 4"
+  ]
+}

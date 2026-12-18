@@ -1,0 +1,311 @@
+{
+  "ok": true,
+  "exit_code": 0,
+  "fault": null,
+  "mode": "check",
+  "fuel": 0,
+  "flags": 0,
+  "drom_dynamic": true,
+  "output": "0 mp derived[]\n1 Eq derived[]\n2 Nat derived[]\n3 outParam derived[]\n4 HAdd derived[]\n5 HAdd.hAdd derived[]\n6 Add derived[]\n7 Add.add derived[]\n8 instHAdd derived[]\n9 PUnit derived[]\n10 PProd derived[]\n11 Nat.below derived[]\n12 Nat.brecOn.go derived[]\n13 Nat.brecOn derived[]\n14 Nat.casesOn derived[]\n15 Nat.add.match_1 derived[]\n16 Nat.add._f derived[]\n17 Nat.add derived[]\n18 instAddNat derived[]\n19 OfNat derived[]\n20 OfNat.ofNat derived[]\n21 instOfNatNat derived[]\n22 rfl derived[]\n23 two_two derived[]\n24 Permitted admitted[Permitted]\n25 perm_mono derived[Permitted]\ndecls=26 derived=25 admitted=1 rejected=0\n",
+  "verdicts": [
+    "0 mp derived[]",
+    "1 Eq derived[]",
+    "2 Nat derived[]",
+    "3 outParam derived[]",
+    "4 HAdd derived[]",
+    "5 HAdd.hAdd derived[]",
+    "6 Add derived[]",
+    "7 Add.add derived[]",
+    "8 instHAdd derived[]",
+    "9 PUnit derived[]",
+    "10 PProd derived[]",
+    "11 Nat.below derived[]",
+    "12 Nat.brecOn.go derived[]",
+    "13 Nat.brecOn derived[]",
+    "14 Nat.casesOn derived[]",
+    "15 Nat.add.match_1 derived[]",
+    "16 Nat.add._f derived[]",
+    "17 Nat.add derived[]",
+    "18 instAddNat derived[]",
+    "19 OfNat derived[]",
+    "20 OfNat.ofNat derived[]",
+    "21 instOfNatNat derived[]",
+    "22 rfl derived[]",
+    "23 two_two derived[]",
+    "24 Permitted admitted[Permitted]",
+    "25 perm_mono derived[Permitted]"
+  ],
+  "parsed_verdicts": [
+    {
+      "record": 0,
+      "name": "mp",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "0 mp derived[]"
+    },
+    {
+      "record": 1,
+      "name": "Eq",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "1 Eq derived[]"
+    },
+    {
+      "record": 2,
+      "name": "Nat",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "2 Nat derived[]"
+    },
+    {
+      "record": 3,
+      "name": "outParam",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "3 outParam derived[]"
+    },
+    {
+      "record": 4,
+      "name": "HAdd",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "4 HAdd derived[]"
+    },
+    {
+      "record": 5,
+      "name": "HAdd.hAdd",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "5 HAdd.hAdd derived[]"
+    },
+    {
+      "record": 6,
+      "name": "Add",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "6 Add derived[]"
+    },
+    {
+      "record": 7,
+      "name": "Add.add",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "7 Add.add derived[]"
+    },
+    {
+      "record": 8,
+      "name": "instHAdd",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "8 instHAdd derived[]"
+    },
+    {
+      "record": 9,
+      "name": "PUnit",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "9 PUnit derived[]"
+    },
+    {
+      "record": 10,
+      "name": "PProd",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "10 PProd derived[]"
+    },
+    {
+      "record": 11,
+      "name": "Nat.below",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "11 Nat.below derived[]"
+    },
+    {
+      "record": 12,
+      "name": "Nat.brecOn.go",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "12 Nat.brecOn.go derived[]"
+    },
+    {
+      "record": 13,
+      "name": "Nat.brecOn",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "13 Nat.brecOn derived[]"
+    },
+    {
+      "record": 14,
+      "name": "Nat.casesOn",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "14 Nat.casesOn derived[]"
+    },
+    {
+      "record": 15,
+      "name": "Nat.add.match_1",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "15 Nat.add.match_1 derived[]"
+    },
+    {
+      "record": 16,
+      "name": "Nat.add._f",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "16 Nat.add._f derived[]"
+    },
+    {
+      "record": 17,
+      "name": "Nat.add",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "17 Nat.add derived[]"
+    },
+    {
+      "record": 18,
+      "name": "instAddNat",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "18 instAddNat derived[]"
+    },
+    {
+      "record": 19,
+      "name": "OfNat",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "19 OfNat derived[]"
+    },
+    {
+      "record": 20,
+      "name": "OfNat.ofNat",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "20 OfNat.ofNat derived[]"
+    },
+    {
+      "record": 21,
+      "name": "instOfNatNat",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "21 instOfNatNat derived[]"
+    },
+    {
+      "record": 22,
+      "name": "rfl",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "22 rfl derived[]"
+    },
+    {
+      "record": 23,
+      "name": "two_two",
+      "kind": "derived",
+      "token": "derived[]",
+      "axioms": [],
+      "tail": "",
+      "line": "23 two_two derived[]"
+    },
+    {
+      "record": 24,
+      "name": "Permitted",
+      "kind": "admitted",
+      "token": "admitted[Permitted]",
+      "axioms": [
+        "Permitted"
+      ],
+      "tail": "",
+      "line": "24 Permitted admitted[Permitted]"
+    },
+    {
+      "record": 25,
+      "name": "perm_mono",
+      "kind": "derived",
+      "token": "derived[Permitted]",
+      "axioms": [
+        "Permitted"
+      ],
+      "tail": "",
+      "line": "25 perm_mono derived[Permitted]"
+    }
+  ],
+  "summary": "decls=26 derived=25 admitted=1 rejected=0",
+  "instructions": 5520446,
+  "tokens": 10590323,
+  "backend": "ref",
+  "fastir_wrong": null,
+  "prefix_verified": {
+    "backend": "Qwen3_5ForCausalLM",
+    "tokens_checked": 12,
+    "wrong": 0,
+    "want_sample": [
+      "GO",
+      "V(0)",
+      "F1(4)",
+      "V(0)",
+      "F1(4)",
+      "J(68)",
+      "V(32688)",
+      "F1(3)"
+    ],
+    "got_sample": [
+      "GO",
+      "V(0)",
+      "F1(4)",
+      "V(0)",
+      "F1(4)",
+      "J(68)",
+      "V(32688)",
+      "F1(3)"
+    ]
+  },
+  "firmware_sha256": "9cf9a1a875c4c0f7fb521396b29f540ceb678c72696c94b8a140d71528df464d",
+  "shard_path": "model-leanify-circuits.safetensors",
+  "secs": 80.038
+}

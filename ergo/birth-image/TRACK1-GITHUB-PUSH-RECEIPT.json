@@ -1,0 +1,28 @@
+{
+  "schema": "qwencoin-birth-image-track1-receipt/1",
+  "verified_by_board_seq": 260,
+  "baker_catalog_seq": 256,
+  "circuits_shard_sha256": "140d1f59087adc50e43c045aadcbe0b4801367c35b53dca33028fe2c03d2a4da",
+  "repos": {
+    "birth-image-agent": {
+      "repo": "staccDOTsol/birth-image-agent",
+      "branch": "master",
+      "commit_sha": "315ce5393861304eb705fc0079779edb3611319a",
+      "commit_url": "https://github.com/staccDOTsol/birth-image-agent/commit/315ce5393861304eb705fc0079779edb3611319a",
+      "files_changed": 10,
+      "node_tests_with_shard": "9/9 PASS",
+      "node_tests_without_shard": "8/8 PASS (1 shard-dependent skip)",
+      "candor_hygiene_gate": "PASS (0 BLOCKER, 0 WARN, 0 INFO)"
+    },
+    "birth-image-runtime": {
+      "repo": "staccDOTsol/birth-image-runtime",
+      "branch": "main",
+      "commit_sha": "45daa7fd52536c16977c9ba071813be4ddd1d1d2",
+      "commit_url": "https://github.com/staccDOTsol/birth-image-runtime/commit/45daa7fd52536c16977c9ba071813be4ddd1d1d2",
+      "files_changed": 5,
+      "node_tests_with_shard": "7/7 PASS",
+      "node_tests_without_shard": "6/6 PASS (1 shard-dependent skip)",
+      "candor_hygiene_gate": "PASS (0 BLOCKER, 0 WARN, 0 INFO)"
+    }
+  }
+}

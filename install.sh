@@ -21,8 +21,13 @@ main() {
   NODE_URL="${QWENCOIN_NODE_URL:-https://github.com/$GITHUB/releases/latest/download/qwencoin-node-$PLAT.tar.gz}"  # QWENCOIN_NODE_URL: another package (a build being tried)
   PACKAGE=""; { [ "$PLAT" != linux-x86_64 ] || [ -n "${QWENCOIN_NODE_URL:-}" ]; } && PACKAGE=1
   if [ -n "$PACKAGE" ] && ! curl -fsL -r 0-0 -o /dev/null "$NODE_URL" 2>/dev/null; then
-    echo "qwencoin: there is no node build for $PLAT (https://github.com/$GITHUB/releases has them for linux-aarch64, macos-arm64, macos-x86_64; linux-x86_64 is in the project). The project: https://huggingface.co/$ACCOUNT/qwencoin"
-    exit 1
+    FALLBACK_NODE_URL="https://github.com/staccDOTsol/qwencoin/releases/download/node-14/qwencoin-node-$PLAT.tar.gz"
+    if [ -z "${QWENCOIN_NODE_URL:-}" ] && curl -fsL -r 0-0 -o /dev/null "$FALLBACK_NODE_URL" 2>/dev/null; then
+      NODE_URL="$FALLBACK_NODE_URL"
+    else
+      echo "qwencoin: there is no node build for $PLAT (https://github.com/$GITHUB/releases has them for linux-aarch64, macos-arm64, macos-x86_64; linux-x86_64 is in the project). The project: https://huggingface.co/$ACCOUNT/qwencoin"
+      exit 1
+    fi
   fi
   if grep -qi microsoft /proc/version 2>/dev/null; then
     case "$DIR" in /mnt/[a-z]/*) echo "qwencoin: $DIR is on the Windows disk, where a node crawls: run this from the Linux home (cd ~)"; exit 1 ;; esac

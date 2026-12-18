@@ -1,0 +1,23 @@
+{
+ "firmware": "fee_trace.elf",
+ "machine": "RV32IM+Zba, RAM 128 KB",
+ "circuit": {
+  "layers": 17,
+  "dims": 2679,
+  "heads": 195,
+  "ffn_units": 42014,
+  "max_units": 7876,
+  "max_heads": 16
+ },
+ "instructions": 7885,
+ "exit": 0,
+ "fault": null,
+ "chunks": 1,
+ "tokens": 16009,
+ "positions_checked": 16008,
+ "wrong": 0,
+ "first_wrong": [],
+ "evaluator": "leanify.chip.fastir, check=True",
+ "secs": 138.4,
+ "output": "fee sha256=7380e44decee11677a5030e376fb6a75c0d8936bc47b0674f0063e1ddab7aef0 sig=20000 prio=300001 total=320001\n"
+}

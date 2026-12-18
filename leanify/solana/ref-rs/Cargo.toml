@@ -1,0 +1,12 @@
+[package]
+name = "leanify-solana-ref"
+version = "0.1.0"
+edition = "2021"
+description = "Pinned Rust reference oracle for Leanify/1 Solana pure slices (sBPF V0, Agave fee, lamport conservation)"
+
+[dependencies]
+solana-sbpf = { version = "=0.29.0", default-features = false }
+solana-fee = { version = "=4.4.2", features = ["agave-unstable-api"] }
+solana-fee-structure = "=4.1.0"
+solana-compute-budget = { version = "=4.4.2", features = ["agave-unstable-api"] }
+sha2 = "=0.10.9"

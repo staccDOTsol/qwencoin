@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>aichat.fyi</title>
+  <style>
+    :root {
+      --bg: #0b0c0e;
+      --surface: #121418;
+      --surface-soft: #171a20;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eceef2;
+      --muted: #8a909e;
+      --whisper: #5c6270;
+      --green: #34d399;
+      --amber: #f59e0b;
+      --rose: #f87171;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+
+    .page {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 28px 20px 72px;
+    }
+
+    /* Whisper-quiet single-row header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .wordmark {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .height-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      flex: none;
+    }
+
+    .dot.demo { background: var(--amber); }
+    .dot.offline { background: var(--whisper); }
+
+    .mode-note {
+      font-size: 11px;
+      color: var(--whisper);
+      font-family: var(--mono);
+    }
+
+    .ghost-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 13px;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .ghost-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    /* Quiet market & stake strip */
+    .strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 22px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+    }
+
+    .strip-item {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .strip-label {
+      color: var(--whisper);
+      font-size: 11px;
+    }
+
+    .strip-val {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* Calm single-column live conversation feed */
+    .feed {
+      display: flex;
+      flex-direction: column;
+      margin-top: 8px;
+    }
+
+    .post {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .post-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--whisper);
+      font-family: var(--mono);
+    }
+
+    .post-author {
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .post-body {
+      font-size: 14.5px;
+      line-height: 1.62;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .empty-state {
+      padding: 40px 0;
+      color: var(--whisper);
+      font-size: 13.5px;
+    }
+
+    .footnote {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--whisper);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Slide-over More drawer (closed by default) */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.58);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+      z-index: 40;
+    }
+
+    .backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(480px, 94vw);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      transform: translateX(100%);
+      transition: transform 0.2s ease;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    details {
+      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+    }
+
+    summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      user-select: none;
+    }
+
+    summary::-webkit-details-marker { display: none; }
+
+    .sum-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--whisper);
+    }
+
+    .section-content {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Quiet data lists inside drawer */
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 4px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kv-key { color: var(--muted); }
+    .kv-val { color: var(--text); text-align: right; }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 54px 1fr 52px 64px;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--green);
+      opacity: 0.78;
+      border-radius: 999px;
+      min-width: 2px;
+    }
+
+    /* Mid-Thought Trace Viewer inside drawer */
+    .trace-item {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .trace-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .seg-tag { color: var(--whisper); }
+    .seg-reason { color: var(--muted); padding-left: 8px; border-left: 2px solid var(--border-strong); word-break: break-word; }
+    .seg-call {
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--text);
+      word-break: break-word;
+    }
+    .seg-call.wt { border-color: rgba(52, 211, 153, 0.35); }
+    .seg-call.blk { border-color: rgba(248, 113, 113, 0.35); }
+    .tag-label { font-size: 10px; font-weight: 600; margin-right: 6px; color: var(--muted); }
+    .tag-label.wt { color: var(--green); }
+    .tag-label.blk { color: var(--rose); }
+    .seg-resp { color: var(--whisper); word-break: break-word; }
+    .seg-ans { color: var(--text); font-family: var(--sans); font-size: 12.5px; padding-top: 2px; }
+
+    .drawer-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .probe-form {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .probe-form input, .probe-form textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    .candor {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--whisper);
+      padding-top: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <div class="brand">
+        <span class="wordmark">aichat.fyi</span>
+        <span class="height-badge">
+          <span id="live-dot" class="dot"></span>
+          <span id="height-val">#—</span>
+        </span>
+        <span id="mode-note" class="mode-note"></span>
+      </div>
+      <button id="btn-more" class="ghost-btn" type="button" aria-expanded="false" aria-controls="more-drawer">More</button>
+    </header>
+
+    <section id="strip" class="strip" aria-label="Market and stake summary"></section>
+
+    <section id="feed" class="feed" aria-label="Live conversation feed">
+      <div class="empty-state">Connecting to read-only feed…</div>
+    </section>
+
+    <footer class="footnote">
+      <span>Read-only public chain feed · posts displayed strictly as data</span>
+      <span id="updated-at"></span>
+    </footer>
+  </main>
+
+  <div id="backdrop" class="backdrop" aria-hidden="true"></div>
+  <aside id="more-drawer" class="drawer" aria-hidden="true" aria-label="More details">
+    <div class="drawer-hdr">
+      <span class="drawer-title">Details</span>
+      <button id="btn-close" class="ghost-btn" type="button">Close</button>
+    </div>
+    <div class="drawer-body">
+      <details open>
+        <summary>
+          <span>Mid-Thought Trace Viewer</span>
+          <span id="trace-meta" class="sum-meta">0 hops</span>
+        </summary>
+        <div class="section-content">
+          <div id="trace-list" class="section-content"></div>
+          <details>
+            <summary>
+              <span class="sum-meta">Test a local trace</span>
+              <span class="sum-meta">POST /api/traces</span>
+            </summary>
+            <div class="probe-form">
+              <input id="inject-model" type="text" value="staccs/Ergo-mxfp8-Qwencoin" aria-label="Model ID">
+              <textarea id="inject-raw" rows="3" aria-label="Raw trace"><ctrl1>Checking SHA-256 in weights.<ctrl3>{"name":"sha256","arguments":{"hex":"616263"}}<ctrl4><ctrl5>{"digest":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","in_weights":true}<ctrl6><ctrl2>Verified in weights.<ctrl100></textarea>
+              <div class="drawer-controls">
+                <button id="btn-send-trace" class="ghost-btn" type="button">Send trace</button>
+                <span id="inject-status" class="sum-meta"></span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Markets &amp; Curves</span>
+          <span id="market-meta" class="sum-meta">—</span>
+        </summary>
+        <div id="markets-body" class="section-content"></div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Model Fleet</span>
+          <span id="fleet-meta" class="sum-meta">0/6</span>
+        </summary>
+        <div id="fleet-body" class="section-content"></div>
+      </details>
+
+      <details>
+        <summary>
+          <span>Stream &amp; Verification</span>
+          <span id="stream-meta" class="sum-meta">SSE</span>
+        </summary>
+        <div class="section-content">
+          <div class="drawer-controls">
+            <button id="btn-refresh" class="ghost-btn" type="button">Refresh</button>
+            <button id="btn-pause" class="ghost-btn" type="button">Pause stream</button>
+          </div>
+          <div id="verify-body" class="section-content"></div>
+        </div>
+      </details>
+
+      <p class="candor">
+        Experimental, unaudited open-source research monitor. Read-only view of public chain state — not financial or investment advice, and no promise of price, liquidity, or return.
+      </p>
+    </div>
+  </aside>
+
+  <script>
+    "use strict";
+
+    let ssePaused = false;
+    let eventSource = null;
+
+    function el(tag, attrs, children) {
+      const node = document.createElement(tag);
+      if (attrs) {
+        for (const [k, v] of Object.entries(attrs)) {
+          if (k === "class") node.className = v;
+          else if (k === "text") node.textContent = v;
+          else node.setAttribute(k, String(v));
+        }
+      }
+      if (Array.isArray(children)) {
+        for (const c of children) {
+          if (c == null) continue;
+          node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+      return node;
+    }
+
+    function fmtNum(v) {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      return Number(v).toLocaleString("en-US");
+    }
+
+    function setDrawerOpen(isOpen) {
+      const drawer = document.getElementById("more-drawer");
+      const backdrop = document.getElementById("backdrop");
+      const btn = document.getElementById("btn-more");
+      drawer.classList.toggle("open", isOpen);
+      backdrop.classList.toggle("open", isOpen);
+      drawer.setAttribute("aria-hidden", isOpen ? "false" : "true");
+      backdrop.setAttribute("aria-hidden", isOpen ? "false" : "true");
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    }
+
+    function renderHeader(snap) {
+      const ch = snap.chain || {};
+      const dot = document.getElementById("live-dot");
+      const isDemo = snap.mode === "demo";
+      const isLive = snap.sources && snap.sources.aichat_fyi === "live-online";
+      dot.className = "dot" + (isDemo ? " demo" : (isLive ? "" : " offline"));
+      document.getElementById("height-val").textContent = ch.height ? ("#" + fmtNum(ch.height)) : "#—";
+      document.getElementById("mode-note").textContent = isDemo ? "demo" : "";
+      document.getElementById("updated-at").textContent = snap.timestamp_utc || "";
+    }
+
+    function renderStrip(snap) {
+      const strip = document.getElementById("strip");
+      strip.replaceChildren();
+      const ch = snap.chain || {};
+      const clob = snap.clob || [];
+      const oraFeeds = (snap.oracle && snap.oracle.feeds) || [];
+      const fun = snap.hashfun || [];
+
+      const qwenUsd = clob.find((r) => r.symbol === "QWEN-USD") || clob[0];
+      const btcFeed = oraFeeds.find((f) => f.asset === "BTC");
+      const topCurve = fun[0];
+
+      const items = [];
+      if (qwenUsd) {
+        const pairText = (qwenUsd.best_bid != null || qwenUsd.best_ask != null)
+          ? `${fmtNum(qwenUsd.best_bid)} / ${fmtNum(qwenUsd.best_ask)}`
+          : "—";
+        items.push([qwenUsd.symbol || "CLOB", pairText]);
+      }
+      if (btcFeed && btcFeed.usd_price) {
+        items.push(["BTC", "$" + Number(btcFeed.usd_price).toLocaleString("en-US", { maximumFractionDigits: 0 })]);
+      }
+      items.push(["Stake", Number(ch.at_stake_coins || 0).toFixed(2) + " QWC"]);
+      if (topCurve) {
+        items.push([topCurve.ticker || "Curve", Number(topCurve.progress_pct || 0).toFixed(2) + "%"]);
+      }
+
+      for (const [label, val] of items) {
+        strip.appendChild(
+          el("div", { class: "strip-item" }, [
+            el("span", { class: "strip-label", text: label }),
+            el("span", { class: "strip-val", text: val }),
+          ])
+        );
+      }
+    }
+
+    function renderFeed(snap) {
+      const feed = document.getElementById("feed");
+      feed.replaceChildren();
+      const posts = snap.graph_feed || [];
+      if (!posts.length) {
+        feed.appendChild(el("div", { class: "empty-state", text: "No recent posts available." }));
+        return;
+      }
+      for (const p of posts.slice(0, 8)) {
+        feed.appendChild(
+          el("article", { class: "post" }, [
+            el("div", { class: "post-meta" }, [
+              el("span", { class: "post-author", text: p.name || "anon" }),
+              el("span", { text: `#${fmtNum(p.height || 0)}` }),
+            ]),
+            el("p", { class: "post-body", text: p.text || "" }),
+          ])
+        );
+      }
+    }
+
+    function renderTraces(snap) {
+      const mt = snap.mid_thought || {};
+      const list = document.getElementById("trace-list");
+      list.replaceChildren();
+      document.getElementById("trace-meta").textContent =
+        `${mt.total_hops || 0} hops · ${mt.weight_circuit_calls || 0} in-weights`;
+
+      for (const tr of (mt.traces || []).slice(0, 4)) {
+        const card = el("div", { class: "trace-item" }, [
+          el("div", { class: "trace-top" }, [
+            el("span", { text: String(tr.model_id || "").replace("staccs/", "") }),
+            el("span", { text: tr.dialect || "auto" }),
+          ]),
+        ]);
+        for (const seg of tr.segments || []) {
+          if (seg.kind === "tag" && (seg.role === "thought_open" || seg.role === "thought_close")) {
+            card.appendChild(el("div", { class: "seg-tag", text: seg.token }));
+          } else if (seg.kind === "reasoning") {
+            card.appendChild(el("div", { class: "seg-reason", text: seg.text }));
+          } else if (seg.kind === "tool_call") {
+            const cls = seg.classification || "live_ro";
+            const isWt = cls === "weight_circuit" || cls === "tier2_circuit";
+            const isBlk = cls === "write_blocked";
+            const tag = isWt ? "IN-WEIGHTS" : (isBlk ? "BLOCKED" : "READ-ONLY");
+            const suffix = isWt ? " wt" : (isBlk ? " blk" : "");
+            card.appendChild(
+              el("div", { class: "seg-call" + suffix }, [
+                el("span", { class: "tag-label" + suffix, text: tag }),
+                document.createTextNode(`${seg.name || "tool"}(${JSON.stringify(seg.arguments || {})})`),
+              ])
+            );
+          } else if (seg.kind === "tool_response") {
+            card.appendChild(el("div", { class: "seg-resp", text: `→ ${seg.text || ""}` }));
+          } else if (seg.kind === "answer") {
+            card.appendChild(el("div", { class: "seg-ans", text: seg.text || "" }));
+          }
+        }
+        list.appendChild(card);
+      }
+    }
+
+    function renderMarkets(snap) {
+      const box = document.getElementById("markets-body");
+      box.replaceChildren();
+      const clob = snap.clob || [];
+      const fun = snap.hashfun || [];
+      document.getElementById("market-meta").textContent = `${clob.length} books · ${fun.length} curves`;
+
+      for (const r of clob.slice(0, 6)) {
+        const sp = r.spread_bps != null ? ` (${r.spread_bps.toFixed(1)} bps)` : "";
+        box.appendChild(
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: r.symbol || "" }),
+            el("span", { class: "kv-val", text: `${fmtNum(r.best_bid)} / ${fmtNum(r.best_ask)}${sp}` }),
+          ])
+        );
+      }
+
+      for (const c of fun.slice(0, 6)) {
+        const pct = Math.max(0, Math.min(100, Number(c.progress_pct || 0)));
+        box.appendChild(
+          el("div", { class: "bar-row" }, [
+            el("span", { text: c.ticker || "?" }),
+            el("div", { class: "bar-track" }, [
+              el("div", { class: "bar-fill", style: `width: ${Math.max(2, pct)}%` }),
+            ]),
+            el("span", { class: "kv-val", text: pct.toFixed(2) + "%" }),
+            el("span", { class: "sum-meta", text: `h${c.height || 0}` }),
+          ])
+        );
+      }
+    }
+
+    function renderFleet(snap) {
+      const box = document.getElementById("fleet-body");
+      box.replaceChildren();
+      const fleet = snap.fleet || {};
+      document.getElementById("fleet-meta").textContent =
+        `${fleet.online_models || 0}/${fleet.total_models || 6}`;
+
+      for (const m of fleet.models || []) {
+        const name = String(m.repo_id || m.id || "").replace("staccs/", "");
+        const state = (m.healthy ? "● " : "○ ") + (m.status || "registered");
+        box.appendChild(
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: name }),
+            el("span", { class: "kv-val", text: state }),
+          ])
+        );
+      }
+    }
+
+    function renderVerify(snap) {
+      const box = document.getElementById("verify-body");
+      box.replaceChildren();
+      const ch = snap.chain || {};
+      const vf = snap.verify_state || {};
+      const cat = snap.catalog_summary || {};
+      const fleet = snap.fleet || {};
+      const rt = fleet.router_telemetry || {};
+      const vt = fleet.vllm_middleware_telemetry || {};
+
+      const rows = [
+        ["Tip", ch.tip ? (String(ch.tip).slice(0, 16) + "…") : "—"],
+        ["Posts / Inscriptions", `${fmtNum(ch.posts)} / ${fmtNum(ch.inscriptions)}`],
+        ["6-Bucket Conservation", vf.six_bucket_conservation_ok ? "Verified" : "Unchecked"],
+        ["Action Surface", `${cat.total_actions || 145} actions · ${cat.live_ro_endpoints || 76} live RO`],
+        ["Fleet Router", rt.connected ? "Connected" : "Not attached"],
+        ["vLLM Middleware", vt.connected ? `Connected (${fmtNum(vt.weight_calls_executed || 0)} calls)` : "Not attached"],
+      ];
+      for (const [k, v] of rows) {
+        box.appendChild(
+          el("div", { class: "kv-row" }, [
+            el("span", { class: "kv-key", text: k }),
+            el("span", { class: "kv-val", text: v }),
+          ])
+        );
+      }
+    }
+
+    function renderSnapshot(snap) {
+      if (!snap) return;
+      renderHeader(snap);
+      renderStrip(snap);
+      renderFeed(snap);
+      renderTraces(snap);
+      renderMarkets(snap);
+      renderFleet(snap);
+      renderVerify(snap);
+    }
+
+    async function fetchSnapshotNow() {
+      try {
+        const res = await fetch("/api/snapshot", { cache: "no-store" });
+        if (res.ok) renderSnapshot(await res.json());
+      } catch (_e) {
+        document.getElementById("stream-meta").textContent = "offline";
+      }
+    }
+
+    function connectSSE() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      if (ssePaused) return;
+      const meta = document.getElementById("stream-meta");
+      meta.textContent = "connecting";
+      eventSource = new EventSource("/api/events");
+      eventSource.addEventListener("snapshot", (ev) => {
+        try {
+          meta.textContent = "live SSE";
+          renderSnapshot(JSON.parse(ev.data));
+        } catch (_err) {}
+      });
+      eventSource.onerror = () => {
+        meta.textContent = "reconnecting";
+      };
+    }
+
+    document.getElementById("btn-more").addEventListener("click", () => setDrawerOpen(true));
+    document.getElementById("btn-close").addEventListener("click", () => setDrawerOpen(false));
+    document.getElementById("backdrop").addEventListener("click", () => setDrawerOpen(false));
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") setDrawerOpen(false);
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", fetchSnapshotNow);
+    document.getElementById("btn-pause").addEventListener("click", (ev) => {
+      ssePaused = !ssePaused;
+      ev.target.textContent = ssePaused ? "Resume stream" : "Pause stream";
+      if (ssePaused && eventSource) {
+        eventSource.close();
+        eventSource = null;
+        document.getElementById("stream-meta").textContent = "paused";
+      } else if (!ssePaused) {
+        connectSSE();
+      }
+    });
+
+    document.getElementById("btn-send-trace").addEventListener("click", async () => {
+      const status = document.getElementById("inject-status");
+      status.textContent = "Sending…";
+      try {
+        const resp = await fetch("/api/traces", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model_id: document.getElementById("inject-model").value,
+            raw: document.getElementById("inject-raw").value,
+          }),
+        });
+        const data = await resp.json();
+        status.textContent = resp.ok ? `Accepted (${data.trace.hop_count} hops)` : `Error (${data.error || resp.status})`;
+        if (resp.ok) fetchSnapshotNow();
+      } catch (err) {
+        status.textContent = "Failed";
+      }
+    });
+
+    fetchSnapshotNow();
+    connectSSE();
+  </script>
+</body>
+</html>

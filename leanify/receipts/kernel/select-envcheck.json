@@ -1,0 +1,105 @@
+{
+  "spec": "spec/02-pure-steps.md \u00a7\u00a73, 7",
+  "select_no_preference_universal_query": {
+    "candidates": [
+      {
+        "id": "S_bad",
+        "hash": "cd4ce2cf90954f61cfc4fb300f15d8f744959f48c068131653aaa8a27522551b",
+        "consistent": false,
+        "covers": false,
+        "minimal": true,
+        "admissible": false
+      },
+      {
+        "id": "S_miss",
+        "hash": "47175edfa4f44e1e7f08bc958f747c5c06669e4858b685a1988e06fcd4e604db",
+        "consistent": true,
+        "covers": false,
+        "minimal": true,
+        "admissible": false
+      },
+      {
+        "id": "S_bloat",
+        "hash": "4e49359e54e84dfeb6ad8a4096fb3cd64e565b02b71ff3352ac4630306eab9dd",
+        "consistent": true,
+        "covers": true,
+        "minimal": false,
+        "admissible": false
+      },
+      {
+        "id": "S_1",
+        "hash": "8df6444fc16d1d87e7dc44d9a14313114e767cdbccc6a67465abb46fcaaae0e2",
+        "consistent": true,
+        "covers": true,
+        "minimal": true,
+        "admissible": true
+      },
+      {
+        "id": "S_2",
+        "hash": "cb7fbeccf0faec244b5cf39b78a27d6f0a78db86933a20cdcacf4ec44610d169",
+        "consistent": true,
+        "covers": true,
+        "minimal": true,
+        "admissible": true
+      }
+    ],
+    "selected": null,
+    "no_pick": true,
+    "candidates_hash": "c7de32bf5d30f8cd85d1f7f1d5088a780f01a0d5436e377120a43e910577f5d2",
+    "charter_hash": "03eae776153f98b604d6c0b9dd2207423e97ca8121dad6e2265e04bcbf851d41",
+    "intersection": {
+      "derived": true,
+      "relative_to": "c7de32bf5d30f8cd85d1f7f1d5088a780f01a0d5436e377120a43e910577f5d2",
+      "type": "@Good"
+    }
+  },
+  "select_no_preference_nonuniversal_query": {
+    "derived": false,
+    "relative_to": "c7de32bf5d30f8cd85d1f7f1d5088a780f01a0d5436e377120a43e910577f5d2"
+  },
+  "select_with_preference": {
+    "selected": "S_2",
+    "selected_hash": "cb7fbeccf0faec244b5cf39b78a27d6f0a78db86933a20cdcacf4ec44610d169",
+    "no_pick": false,
+    "candidates_hash": "c7de32bf5d30f8cd85d1f7f1d5088a780f01a0d5436e377120a43e910577f5d2"
+  },
+  "select_with_countermodel": {
+    "selected": "S_1",
+    "selected_hash": "8df6444fc16d1d87e7dc44d9a14313114e767cdbccc6a67465abb46fcaaae0e2"
+  },
+  "env_check_consistent": {
+    "consistent": true,
+    "rejected": false,
+    "fuel": 400,
+    "steps": 21,
+    "sha256": "daa6033589afd7c3fe78e1a38568d942dd6eb14898347d8f802657c4c8e5f558"
+  },
+  "env_check_contradicting_span": {
+    "consistent": false,
+    "rejected": true,
+    "reason": "contradiction",
+    "steps": 8,
+    "proof": "(fun (_x0 : (forall (_x0 : @Fair), @False)) => (_x0 @ax_fair))"
+  },
+  "env_check_contradicting_env": {
+    "consistent": false,
+    "rejected": true,
+    "reason": "contradiction",
+    "steps": 4,
+    "proof": "(@ax_contra @ax_fair)"
+  },
+  "env_check_slot_reference_fee_consistent": {
+    "consistent": true,
+    "rejected": false,
+    "fuel": 32,
+    "steps": 29,
+    "sha256": "5da85d2a0b69f2cfe31a87b8850fe2fa74225f3af3756f28494402b4ca884f6b"
+  },
+  "env_check_slot_reference_fee_contradicting": {
+    "consistent": false,
+    "rejected": true,
+    "reason": "contradiction",
+    "steps": 3,
+    "proof": "(fun (_x0 : @False) => _x0)"
+  }
+}

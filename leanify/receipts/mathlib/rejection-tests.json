@@ -1,0 +1,230 @@
+{
+  "mathlib_commit": "fc4f59e577feb1a4956671bc04ac18aaaf8cd842",
+  "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+  "merkle_root": "3f5c0ccdf02d56bcb609cd077fd0e054af03a0a2dd6edc4907e8790d04ad6e43",
+  "mutation_cases_total": 20,
+  "mutation_cases_rejected": 20,
+  "all_mutations_rejected": true,
+  "absent_cases_total": 5,
+  "absent_cases_rejected": 5,
+  "all_absent_rejected": true,
+  "mutation_cases": [
+    {
+      "decl": "RelHom.map_rel'",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "RelHom.map_rel'",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "RelHom.map_rel'",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "RelHom.toFun",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.FastSubsingleton.inst",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.FastSubsingleton.inst",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.FastSubsingleton.inst",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.FastSubsingleton",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "exists_apply_eq_apply3",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "exists_apply_eq_apply3",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "exists_apply_eq_apply3",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "rfl",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.FastIsEmpty.inst",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.FastIsEmpty.inst",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.FastIsEmpty.inst",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.FastIsEmpty",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "ne_of_ne_of_eq'",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "ne_of_ne_of_eq'",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "ne_of_ne_of_eq'",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Ne",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Quiver.Reachable.refl",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Quiver.Reachable.refl",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Quiver.Reachable.refl",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Quiver.Reachable",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.instFastIsEmptyFalse",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.instFastIsEmptyFalse",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.instFastIsEmptyFalse",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "id",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.instFastIsEmptyEmpty",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Lean.Meta.instFastIsEmptyEmpty",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Lean.Meta.instFastIsEmptyEmpty",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Empty.elim",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Prod.toSigma.eq_1",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Prod.toSigma.eq_1",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Prod.toSigma.eq_1",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Prod.toSigma",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Quiver.Hom.op.eq_1",
+      "kind": "target_body_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Quiver.Hom.op.eq_1",
+      "merkle_verified": false,
+      "rejected": true
+    },
+    {
+      "decl": "Quiver.Hom.op.eq_1",
+      "kind": "delta_dep_mutation",
+      "verdict": "reject",
+      "rule": "hash_mismatch",
+      "mismatch_decl": "Quiver.Hom.op",
+      "merkle_verified": false,
+      "rejected": true
+    }
+  ],
+  "absent_cases": [
+    {
+      "decl": "Mathlib.NonExistent.FakeTheorem",
+      "verdict": "reject",
+      "rule": "absent_decl",
+      "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+      "rejected": true
+    },
+    {
+      "decl": "Mathlib.Algebra.Fake.not_a_lemma",
+      "verdict": "reject",
+      "rule": "absent_decl",
+      "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+      "rejected": true
+    },
+    {
+      "decl": "Nat.definitely_does_not_exist_4360",
+      "verdict": "reject",
+      "rule": "absent_decl",
+      "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+      "rejected": true
+    },
+    {
+      "decl": "Ghost.Namespace.Theorem",
+      "verdict": "reject",
+      "rule": "absent_decl",
+      "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+      "rejected": true
+    },
+    {
+      "decl": "Leanify.Unexported.Bogus",
+      "verdict": "reject",
+      "rule": "absent_decl",
+      "library_hash": "22defc9558225c9f3667531b292d315e0fdf9f8c32a91bb0cf9b266694d333cd",
+      "rejected": true
+    }
+  ]
+}

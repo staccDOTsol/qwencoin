@@ -1,0 +1,57 @@
+{
+  "bip340_dyn": {
+    "file": "bip340_dyn.elf",
+    "sha256": "bd4dbb583120185785241f6d96ca331c3ebecaf69f370f15e6f9787da30215eb",
+    "text_bytes": 21008,
+    "data_bytes": 0,
+    "bss_bytes": 4,
+    "stack_bytes": 16384,
+    "ram_plus_stack_bytes": 16388,
+    "rom_ok": true,
+    "ram_ok": true
+  },
+  "vec0_valid": {
+    "file": "vec0_valid.elf",
+    "sha256": "ac1c31f85cd523691bd6e2346c693983c2b4ce2b020fdc6aae70261e2ba56b97",
+    "text_bytes": 21240,
+    "data_bytes": 0,
+    "bss_bytes": 0,
+    "stack_bytes": 16384,
+    "ram_plus_stack_bytes": 16384,
+    "rom_ok": true,
+    "ram_ok": true
+  },
+  "vec5_reject": {
+    "file": "vec5_reject.elf",
+    "sha256": "fc57c80dbf53f21f2fc547333ff35aa1750d87d5585ceafb9f3058534917c7b5",
+    "text_bytes": 21240,
+    "data_bytes": 0,
+    "bss_bytes": 0,
+    "stack_bytes": 16384,
+    "ram_plus_stack_bytes": 16384,
+    "rom_ok": true,
+    "ram_ok": true
+  },
+  "chip_permitted_final": {
+    "file": "chip_permitted_final.elf",
+    "sha256": "f6ea47a1ac759f8c80e68bbdcf60dd613d4fc0c5dfd6cc59a7f9735db26b7324",
+    "text_bytes": 249936,
+    "data_bytes": 0,
+    "bss_bytes": 113312,
+    "stack_bytes": 16384,
+    "ram_plus_stack_bytes": 129696,
+    "rom_ok": true,
+    "ram_ok": true
+  },
+  "chip_validvote_final": {
+    "file": "chip_validvote_final.elf",
+    "sha256": "75a49cb5f2df6383fdd5103fd83b86308e10a1e54a90a57456dbea5ff87cafc0",
+    "text_bytes": 246280,
+    "data_bytes": 0,
+    "bss_bytes": 113312,
+    "stack_bytes": 16384,
+    "ram_plus_stack_bytes": 129696,
+    "rom_ok": true,
+    "ram_ok": true
+  }
+}

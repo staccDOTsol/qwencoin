@@ -1,0 +1,198 @@
+ci-join: published on Darwin 24.6.0 x86_64, 4 cpus
+ci-join: curl -fsSL https://huggingface.co/staccs/qwencoin/resolve/main/install.sh | bash
+== qwencoin: uv (it installs Python and packages), into /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv
+downloading uv 0.14.0 x86_64-apple-darwin
+installing to /Users/runner/work/_temp/qwencoin-join/qwencoin/.uv/bin
+  uv
+  uvx
+everything's installed!
+== qwencoin: the project from https://huggingface.co/staccs/qwencoin into /Users/runner/work/_temp/qwencoin-join/qwencoin (about 600 MB)
+Downloading hf-xet (3.8MiB)
+ Downloaded hf-xet
+Installed 15 packages in 124ms
+[90mHint: The `hf-cli` skill is not installed. Run `hf skills add -g` to teach your AI agents how to use the `hf` CLI.[0m
+Fetching 558 files:   0%|          | 0/558 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 558 files:   0%|          | 1/558 [00:00<02:24,  3.86it/s]Fetching 558 files:   0%|          | 2/558 [00:00<01:44,  5.33it/s]Fetching 558 files:   1%|          | 4/558 [00:00<01:04,  8.57it/s]Fetching 558 files:   1%|▏         | 7/558 [00:00<00:38, 14.47it/s]Fetching 558 files:   2%|▏         | 10/558 [00:00<00:32, 16.91it/s]Fetching 558 files:   3%|▎         | 16/558 [00:00<00:22, 24.08it/s]Fetching 558 files:   3%|▎         | 19/558 [00:01<00:23, 23.14it/s]Fetching 558 files:   4%|▍         | 24/558 [00:01<00:18, 29.57it/s]Fetching 558 files:   5%|▌         | 28/558 [00:01<00:18, 28.53it/s]Fetching 558 files:   6%|▌         | 33/558 [00:01<00:18, 28.76it/s]Fetching 558 files:   7%|▋         | 38/558 [00:01<00:16, 32.43it/s]Fetching 558 files:   8%|▊         | 42/558 [00:01<00:19, 26.63it/s]Fetching 558 files:   9%|▉         | 49/558 [00:02<00:16, 30.22it/s]Fetching 558 files:   9%|▉         | 53/558 [00:02<00:16, 31.31it/s]Fetching 558 files:  10%|█         | 57/558 [00:02<00:15, 32.78it/s]Fetching 558 files:  11%|█         | 61/558 [00:02<00:15, 31.51it/s]Fetching 558 files:  12%|█▏        | 66/558 [00:02<00:15, 32.01it/s]Fetching 558 files:  13%|█▎        | 73/558 [00:02<00:14, 33.63it/s]Fetching 558 files:  14%|█▍        | 77/558 [00:02<00:14, 34.01it/s]Fetching 558 files:  15%|█▍        | 81/558 [00:03<00:14, 31.81it/s]Fetching 558 files:  16%|█▌        | 88/558 [00:03<00:11, 39.92it/s]Fetching 558 files:  17%|█▋        | 93/558 [00:03<00:13, 33.74it/s]Fetching 558 files:  17%|█▋        | 97/558 [00:03<00:14, 32.40it/s]Fetching 558 files:  18%|█▊        | 102/558 [00:03<00:13, 34.59it/s]Fetching 558 files:  19%|█▉        | 106/558 [00:03<00:13, 33.74it/s]Fetching 558 files:  20%|█▉        | 111/558 [00:03<00:13, 32.75it/s]Fetching 558 files:  21%|██        | 116/558 [00:03<00:12, 35.77it/s]Fetching 558 files:  22%|██▏       | 120/558 [00:04<00:14, 29.51it/s]Fetching 558 files:  22%|██▏       | 125/558 [00:04<00:16, 26.95it/s]Fetching 558 files:  24%|██▎       | 132/558 [00:04<00:13, 32.25it/s]Fetching 558 files:  24%|██▍       | 136/558 [00:04<00:15, 27.12it/s]Fetching 558 files:  25%|██▌       | 140/558 [00:04<00:14, 28.73it/s]Fetching 558 files:  26%|██▌       | 144/558 [00:05<00:18, 22.10it/s]Fetching 558 files:  27%|██▋       | 149/558 [00:05<00:17, 23.85it/s]Fetching 558 files:  27%|██▋       | 153/558 [00:05<00:15, 26.67it/s]Fetching 558 files:  28%|██▊       | 157/558 [00:05<00:14, 27.60it/s]Fetching 558 files:  29%|██▉       | 161/558 [00:05<00:13, 29.53it/s]Fetching 558 files:  30%|██▉       | 165/558 [00:05<00:14, 26.95it/s]Fetching 558 files:  31%|███       | 172/558 [00:05<00:10, 35.49it/s]Fetching 558 files:  32%|███▏      | 176/558 [00:06<00:13, 27.30it/s]Fetching 558 files:  32%|███▏      | 180/558 [00:06<00:12, 29.61it/s]Fetching 558 files:  33%|███▎      | 184/558 [00:06<00:16, 22.76it/s]Fetching 558 files:  34%|███▍      | 189/558 [00:07<00:26, 13.82it/s]Fetching 558 files:  34%|███▍      | 192/558 [00:07<00:30, 11.99it/s]Fetching 558 files:  35%|███▍      | 194/558 [00:07<00:28, 12.63it/s]Fetching 558 files:  35%|███▌      | 196/558 [00:08<00:33, 10.81it/s]Fetching 558 files:  35%|███▌      | 198/558 [00:08<00:46,  7.67it/s]Fetching 558 files:  36%|███▌      | 200/558 [00:08<00:40,  8.91it/s]Fetching 558 files:  36%|███▋      | 203/558 [00:08<00:35, 10.04it/s]Fetching 558 files:  37%|███▋      | 205/558 [00:09<00:36,  9.61it/s]Fetching 558 files:  37%|███▋      | 207/558 [00:09<00:35,  9.77it/s]Fetching 558 files:  37%|███▋      | 209/558 [00:09<00:48,  7.19it/s]Fetching 558 files:  38%|███▊      | 212/558 [00:09<00:36,  9.50it/s]Fetching 558 files:  38%|███▊      | 214/558 [00:10<00:53,  6.44it/s]Fetching 558 files:  39%|███▊      | 216/558 [00:10<00:45,  7.47it/s]Fetching 558 files:  40%|███▉      | 222/558 [00:10<00:24, 14.00it/s]Fetching 558 files:  40%|████      | 225/558 [00:11<00:23, 14.42it/s]Fetching 558 files:  41%|████▏     | 231/558 [00:11<00:15, 20.66it/s]Fetching 558 files:  42%|████▏     | 234/558 [00:11<00:15, 21.11it/s]Fetching 558 files:  43%|████▎     | 238/558 [00:11<00:13, 23.76it/s]Fetching 558 files:  43%|████▎     | 241/558 [00:11<00:13, 23.52it/s]Fetching 558 files:  44%|████▍     | 246/558 [00:11<00:12, 25.99it/s]Fetching 558 files:  45%|████▍     | 250/558 [00:11<00:10, 28.89it/s]Fetching 558 files:  46%|████▌     | 254/558 [00:11<00:10, 29.35it/s]Fetching 558 files:  46%|████▌     | 258/558 [00:12<00:09, 30.92it/s]Fetching 558 files:  47%|████▋     | 262/558 [00:12<00:10, 27.28it/s]Fetching 558 files:  47%|████▋     | 265/558 [00:12<00:14, 20.77it/s]Fetching 558 files:  48%|████▊     | 270/558 [00:12<00:11, 24.63it/s]Fetching 558 files:  49%|████▉     | 273/558 [00:12<00:14, 19.97it/s]Fetching 558 files:  50%|████▉     | 278/558 [00:13<00:14, 20.00it/s]Fetching 558 files:  51%|█████     | 285/558 [00:13<00:11, 23.70it/s]Fetching 558 files:  52%|█████▏    | 290/558 [00:13<00:09, 27.57it/s]Fetching 558 files:  53%|█████▎    | 294/558 [00:13<00:09, 27.16it/s]Fetching 558 files:  53%|█████▎    | 298/558 [00:13<00:08, 29.56it/s]Fetching 558 files:  54%|█████▍    | 302/558 [00:14<00:12, 20.65it/s]Fetching 558 files:  55%|█████▌    | 307/558 [00:14<00:10, 24.34it/s]Fetching 558 files:  56%|█████▌    | 310/558 [00:14<00:12, 20.49it/s]Fetching 558 files:  56%|█████▌    | 313/558 [00:14<00:11, 20.93it/s]Fetching 558 files:  57%|█████▋    | 316/558 [00:14<00:13, 17.86it/s]Fetching 558 files:  57%|█████▋    | 319/558 [00:15<00:16, 14.84it/s]Fetching 558 files:  58%|█████▊    | 322/558 [00:15<00:13, 17.13it/s]Fetching 558 files:  58%|█████▊    | 325/558 [00:15<00:13, 16.66it/s]Fetching 558 files:  59%|█████▊    | 327/558 [00:15<00:15, 14.71it/s]Fetching 558 files:  59%|█████▉    | 330/558 [00:15<00:13, 17.22it/s]Fetching 558 files:  59%|█████▉    | 332/558 [00:15<00:17, 13.12it/s]Fetching 558 files:  60%|██████    | 336/558 [00:16<00:12, 17.78it/s]Fetching 558 files:  61%|██████    | 339/558 [00:16<00:16, 13.30it/s]Fetching 558 files:  62%|██████▏   | 344/558 [00:16<00:13, 15.50it/s]Fetching 558 files:  62%|██████▏   | 346/558 [00:16<00:14, 14.16it/s]Fetching 558 files:  63%|██████▎   | 350/558 [00:17<00:14, 14.22it/s]Fetching 558 files:  63%|██████▎   | 354/558 [00:17<00:11, 18.06it/s]Fetching 558 files:  64%|██████▍   | 357/558 [00:17<00:11, 18.13it/s]Fetching 558 files:  65%|██████▍   | 360/558 [00:17<00:09, 20.20it/s]Fetching 558 files:  65%|██████▌   | 363/558 [00:17<00:10, 19.16it/s]Fetching 558 files:  66%|██████▌   | 366/558 [00:17<00:11, 16.04it/s]Fetching 558 files:  67%|██████▋   | 372/558 [00:18<00:10, 17.04it/s]Fetching 558 files:  68%|██████▊   | 378/558 [00:18<00:07, 22.84it/s]Fetching 558 files:  68%|██████▊   | 381/558 [00:18<00:09, 18.17it/s]Fetching 558 files:  69%|██████▉   | 386/558 [00:18<00:09, 18.55it/s]Fetching 558 files:  70%|███████   | 393/558 [00:19<00:08, 18.93it/s]Fetching 558 files:  72%|███████▏  | 399/558 [00:19<00:06, 24.44it/s]Fetching 558 files:  72%|███████▏  | 403/558 [00:19<00:07, 21.93it/s]Fetching 558 files:  73%|███████▎  | 407/558 [00:19<00:08, 18.67it/s]Fetching 558 files:  74%|███████▎  | 411/558 [00:20<00:06, 21.61it/s]Fetching 558 files:  74%|███████▍  | 414/558 [00:20<00:06, 21.01it/s]Fetching 558 files:  75%|███████▍  | 417/558 [00:20<00:06, 21.57it/s]Fetching 558 files:  75%|███████▌  | 420/558 [00:20<00:06, 22.92it/s]Fetching 558 files:  76%|███████▌  | 423/558 [00:20<00:05, 23.99it/s]Fetching 558 files:  77%|███████▋  | 427/558 [00:20<00:05, 24.89it/s]Fetching 558 files:  77%|███████▋  | 430/558 [00:20<00:04, 25.97it/s]Fetching 558 files:  78%|███████▊  | 433/558 [00:20<00:05, 23.66it/s]Fetching 558 files:  78%|███████▊  | 436/558 [00:21<00:05, 23.22it/s]Fetching 558 files:  79%|███████▊  | 439/558 [00:21<00:04, 24.57it/s]Fetching 558 files:  79%|███████▉  | 443/558 [00:21<00:04, 26.16it/s]Fetching 558 files:  80%|███████▉  | 446/558 [00:21<00:04, 26.08it/s]Fetching 558 files:  80%|████████  | 449/558 [00:21<00:04, 24.85it/s]Fetching 558 files:  81%|████████  | 453/558 [00:21<00:03, 27.08it/s]Fetching 558 files:  82%|████████▏ | 456/558 [00:21<00:03, 26.84it/s]Fetching 558 files:  82%|████████▏ | 459/558 [00:21<00:03, 25.38it/s]Fetching 558 files:  83%|████████▎ | 463/558 [00:22<00:03, 26.26it/s]Fetching 558 files:  84%|████████▎ | 466/558 [00:22<00:04, 22.71it/s]Fetching 558 files:  84%|████████▍ | 469/558 [00:22<00:06, 14.37it/s]Fetching 558 files:  84%|████████▍ | 471/558 [00:22<00:07, 11.69it/s]Fetching 558 files:  85%|████████▍ | 474/558 [00:23<00:05, 14.00it/s]Fetching 558 files:  85%|████████▌ | 476/558 [00:23<00:05, 14.27it/s]Fetching 558 files:  86%|████████▌ | 478/558 [00:23<00:08,  9.92it/s]Fetching 558 files:  86%|████████▌ | 481/558 [00:23<00:08,  9.32it/s]Fetching 558 files:  87%|████████▋ | 484/558 [00:24<00:06, 11.83it/s]Fetching 558 files:  87%|████████▋ | 486/558 [00:24<00:06, 11.82it/s]Fetching 558 files:  88%|████████▊ | 491/558 [00:24<00:04, 14.97it/s]Fetching 558 files:  89%|████████▉ | 498/558 [00:25<00:05, 11.99it/s]Fetching 558 files:  91%|█████████ | 505/558 [00:25<00:03, 15.52it/s]Fetching 558 files:  92%|█████████▏| 512/558 [00:25<00:02, 18.92it/s]Fetching 558 files:  92%|█████████▏| 516/558 [00:25<00:01, 21.14it/s]Fetching 558 files:  93%|█████████▎| 519/558 [00:26<00:02, 16.30it/s]Fetching 558 files:  94%|█████████▍| 525/558 [00:26<00:01, 21.81it/s]Fetching 558 files:  95%|█████████▍| 529/558 [00:26<00:01, 21.40it/s]Fetching 558 files:  96%|█████████▌| 534/558 [00:26<00:01, 23.83it/s]Fetching 558 files:  97%|█████████▋| 541/558 [00:26<00:00, 29.63it/s]Fetching 558 files:  98%|█████████▊| 545/558 [00:27<00:00, 24.26it/s]Fetching 558 files:  99%|█████████▊| 550/558 [00:27<00:00, 22.41it/s]Fetching 558 files: 100%|██████████| 558/558 [00:27<00:00, 24.32it/s]Fetching 558 files: 100%|██████████| 558/558 [00:27<00:00, 20.24it/s]
+== qwencoin: the node programs for macos-x86_64 from https://github.com/staccDOTsol/qwencoin/releases
+
+=== qwencoin pipeline 2026-12-18 12:57:38 in /Users/runner/work/_temp/qwencoin-join/qwencoin
+cpu: Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz, 4 threads
+memory: 14 GB
+disk free here: 102G
+os: macOS 15.8.3, x86_64, kernel 24.6.0
+== env: Python, torch, transformers (inside this folder)
+Using CPython 3.12.10 interpreter at: /usr/local/bin/python3.12
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+   torch: none for macos-x86_64
+   no torch on this machine: the node runs without a model
+Resolved 16 packages in 164ms
+Downloading numpy (6.5MiB)
+ Downloaded numpy
+Prepared 1 package in 714ms
+Installed 16 packages in 102ms
+ + anyio==4.16.0
+ + click==8.5.1
+ + filelock==4.6.2
+ + fsspec==2026.9.0
+ + h11==0.16.0
+ + hf-xet==1.8.2
+ + httpcore2==2.18.1
+ + httpx2==2.18.1
+ + huggingface-hub==2.8.0
+ + idna==3.22
+ + numpy==2.5.5
+ + packaging==26.4
+ + pyyaml==6.0.5
+ + tqdm==4.70.2
+ + truststore==0.10.5
+ + typing-extensions==4.16.0
+python 3.12.10 | numpy 2.5.5 | no torch: the node runs without a model
+== the work table: the one in this folder is the chain's
+speed: one pass through the work table 81 ms; one SHA-256 in the circuit's executor 9.6 ms; one fsync 0.5 ms
+== the network: 1 nodes (qwencoind + ord + miner + agent each), from the chain in run/ or from genesis
+   Qwencoin daemon version v29.4.0
+12:57:49 starting 1 qwencoind (datadirs in /Users/runner/work/_temp/qwencoin-join/qwencoin/run)
+12:57:53 nodes answer; heights [0]
+12:57:54 ord 1 has indexed its node's chain
+12:57:56 n1's wallet is ready; it mines to bc1pw4qqgaalwdzch9apgj7a006scue2mrspjs7tvqve2ej8fr2htntszjza6c
+12:57:56 each node's model (qwen08-sha) is not started: no merged checkpoint yet
+12:57:58 fun: hashfun v0.2.0 from https://github.com/staccDOTsol/hashfun/releases/download/v0.2.0/hashfun-0.2.0.tgz
+12:57:59 fun: hashfun v0.2.0 is in /Users/runner/work/_temp/qwencoin-join/qwencoin/fun/v0.2.0 (sha256 8fdaefc6a69337b4.. as HASHFUNPKG names it)
+12:57:59 fun: hashfun 0.2.0 for node 1; the site https://aichat.fyi/fun
+12:57:59 fun: node 1 follows https://aichat.fyi/fun (run/fun.log)
+1 nodes up: p2p ports [8733], each with its ord, miner and agent; genesis 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5, work table /Users/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin
+  n1 qwen-4b0d646f  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+== the node's model is NOT started: there is no torch on this machine (macos-x86_64). The node runs without it.
+  n1 qwen-4b0d646f  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+=== joined 2026-12-18 12:58:13, without a model.  bash tools/pipeline.sh status | down
+== following the chain (Ctrl-C stops following, not the node)
+following node 1 (Ctrl-C stops following; the network keeps running)
+12:58:15 height      0 51ebb1f392844e411a0c.. bits 2000ffff difficulty 5.96e-08 txs 1 by n? (+0.1s)
+  n1 qwen-4b0d646f  height      0  tip 51ebb1f392844e41  peers 0  mined-coins 0  miner off  agent on  model off
+  hashfun: the site https://aichat.fyi/fun; 0 qwen moved into the fun wallet in all (limit 1), 0 in it now
+ci-join: the installer has joined after 77s
+ci-join: height 0, the best a peer has -1, peers 0 (0s)
+ci-join: height 0, the best a peer has -1, peers 0 (20s)
+ci-join: height 0, the best a peer has -1, peers 0 (41s)
+ci-join: height 0, the best a peer has -1, peers 0 (61s)
+ci-join: height 0, the best a peer has -1, peers 0 (81s)
+ci-join: height 0, the best a peer has -1, peers 0 (101s)
+ci-join: height 0, the best a peer has -1, peers 0 (122s)
+ci-join: height 0, the best a peer has -1, peers 0 (142s)
+ci-join: height 0, the best a peer has -1, peers 0 (162s)
+ci-join: height 0, the best a peer has -1, peers 0 (182s)
+ci-join: height 0, the best a peer has -1, peers 0 (203s)
+ci-join: height 0, the best a peer has -1, peers 0 (223s)
+ci-join: height 0, the best a peer has -1, peers 0 (243s)
+ci-join: height 0, the best a peer has -1, peers 0 (264s)
+ci-join: height 0, the best a peer has -1, peers 0 (284s)
+ci-join: height 0, the best a peer has -1, peers 0 (305s)
+ci-join: height 0, the best a peer has -1, peers 0 (325s)
+ci-join: height 0, the best a peer has -1, peers 0 (345s)
+ci-join: height 0, the best a peer has -1, peers 0 (365s)
+ci-join: height 0, the best a peer has -1, peers 0 (386s)
+ci-join: height 0, the best a peer has -1, peers 0 (406s)
+ci-join: height 0, the best a peer has -1, peers 0 (426s)
+ci-join: height 0, the best a peer has -1, peers 0 (446s)
+ci-join: height 0, the best a peer has -1, peers 0 (467s)
+ci-join: height 0, the best a peer has -1, peers 0 (487s)
+ci-join: height 0, the best a peer has -1, peers 0 (507s)
+ci-join: height 0, the best a peer has -1, peers 0 (527s)
+ci-join: height 0, the best a peer has -1, peers 0 (548s)
+ci-join: height 0, the best a peer has -1, peers 0 (568s)
+ci-join: height 0, the best a peer has -1, peers 0 (588s)
+ci-join: height 0, the best a peer has -1, peers 0 (608s)
+ci-join: height 0, the best a peer has -1, peers 0 (628s)
+ci-join: height 0, the best a peer has -1, peers 0 (649s)
+ci-join: height 0, the best a peer has -1, peers 0 (669s)
+ci-join: height 0, the best a peer has -1, peers 0 (689s)
+ci-join: height 0, the best a peer has -1, peers 0 (709s)
+ci-join: height 0, the best a peer has -1, peers 0 (729s)
+ci-join: height 0, the best a peer has -1, peers 0 (750s)
+ci-join: height 0, the best a peer has -1, peers 0 (770s)
+ci-join: height 0, the best a peer has -1, peers 0 (790s)
+ci-join: height 0, the best a peer has -1, peers 0 (811s)
+ci-join: height 0, the best a peer has -1, peers 0 (831s)
+ci-join: height 0, the best a peer has -1, peers 0 (851s)
+ci-join: height 0, the best a peer has -1, peers 0 (871s)
+ci-join: height 0, the best a peer has -1, peers 0 (891s)
+ci-join: height 0, the best a peer has -1, peers 0 (912s)
+ci-join: height 0, the best a peer has -1, peers 0 (932s)
+ci-join: height 0, the best a peer has -1, peers 0 (952s)
+ci-join: height 0, the best a peer has -1, peers 0 (972s)
+ci-join: height 0, the best a peer has -1, peers 0 (992s)
+ci-join: height 0, the best a peer has -1, peers 0 (1013s)
+ci-join: height 0, the best a peer has -1, peers 0 (1033s)
+ci-join: height 0, the best a peer has -1, peers 0 (1053s)
+ci-join: height 0, the best a peer has -1, peers 0 (1074s)
+ci-join: height 0, the best a peer has -1, peers 0 (1094s)
+ci-join: height 0, the best a peer has -1, peers 0 (1114s)
+ci-join: height 0, the best a peer has -1, peers 0 (1134s)
+ci-join: height 0, the best a peer has -1, peers 0 (1154s)
+ci-join: height 0, the best a peer has -1, peers 0 (1175s)
+ci-join: height 0, the best a peer has -1, peers 0 (1195s)
+ci-join: height 0, the best a peer has -1, peers 0 (1215s)
+ci-join: height 0, the best a peer has -1, peers 0 (1235s)
+ci-join: height 0, the best a peer has -1, peers 0 (1256s)
+ci-join: height 0, the best a peer has -1, peers 0 (1276s)
+ci-join: height 0, the best a peer has -1, peers 0 (1296s)
+ci-join: height 0, the best a peer has -1, peers 0 (1316s)
+ci-join: height 0, the best a peer has -1, peers 0 (1337s)
+ci-join: height 0, the best a peer has -1, peers 0 (1357s)
+ci-join: height 0, the best a peer has -1, peers 0 (1377s)
+ci-join: height 0, the best a peer has -1, peers 0 (1397s)
+ci-join: height 0, the best a peer has -1, peers 0 (1417s)
+ci-join: height 0, the best a peer has -1, peers 0 (1437s)
+ci-join: height 0, the best a peer has -1, peers 0 (1458s)
+ci-join: height 0, the best a peer has -1, peers 0 (1478s)
+ci-join: height 0, the best a peer has -1, peers 0 (1498s)
+ci-join: height 0, the best a peer has -1, peers 0 (1518s)
+ci-join: height 0, the best a peer has -1, peers 0 (1538s)
+ci-join: height 0, the best a peer has -1, peers 0 (1559s)
+ci-join: height 0, the best a peer has -1, peers 0 (1579s)
+ci-join: height 0, the best a peer has -1, peers 0 (1599s)
+ci-join: height 0, the best a peer has -1, peers 0 (1619s)
+ci-join: height 0, the best a peer has -1, peers 0 (1639s)
+ci-join: height 0, the best a peer has -1, peers 0 (1660s)
+ci-join: height 0, the best a peer has -1, peers 0 (1680s)
+ci-join: height 0, the best a peer has -1, peers 0 (1700s)
+ci-join: height 0, the best a peer has -1, peers 0 (1720s)
+ci-join: height 0, the best a peer has -1, peers 0 (1740s)
+ci-join: height 0, the best a peer has -1, peers 0 (1760s)
+ci-join: height 0, the best a peer has -1, peers 0 (1781s)
+ci-join: height 0, the best a peer has -1, peers 0 (1801s)
+ci-join: height 0, the best a peer has -1, peers 0 (1821s)
+ci-join: height 0, the best a peer has -1, peers 0 (1841s)
+ci-join: height 0, the best a peer has -1, peers 0 (1861s)
+ci-join: height 0, the best a peer has -1, peers 0 (1882s)
+ci-join: height 0, the best a peer has -1, peers 0 (1902s)
+ci-join: height 0, the best a peer has -1, peers 0 (1922s)
+ci-join: height 0, the best a peer has -1, peers 0 (1942s)
+ci-join: height 0, the best a peer has -1, peers 0 (1962s)
+ci-join: height 0, the best a peer has -1, peers 0 (1982s)
+ci-join: height 0, the best a peer has -1, peers 0 (2003s)
+ci-join: height 0, the best a peer has -1, peers 0 (2023s)
+ci-join: height 0, the best a peer has -1, peers 0 (2043s)
+ci-join: height 0, the best a peer has -1, peers 0 (2063s)
+ci-join: height 0, the best a peer has -1, peers 0 (2084s)
+ci-join: height 0, the best a peer has -1, peers 0 (2104s)
+ci-join: height 0, the best a peer has -1, peers 0 (2124s)
+ci-join: height 0, the best a peer has -1, peers 0 (2144s)
+ci-join: height 0, the best a peer has -1, peers 0 (2165s)
+ci-join: height 0, the best a peer has -1, peers 0 (2185s)
+ci-join: height 0, the best a peer has -1, peers 0 (2205s)
+ci-join: height 0, the best a peer has -1, peers 0 (2225s)
+ci-join: height 0, the best a peer has -1, peers 0 (2245s)
+ci-join: height 0, the best a peer has -1, peers 0 (2265s)
+ci-join: height 0, the best a peer has -1, peers 0 (2286s)
+ci-join: height 0, the best a peer has -1, peers 0 (2306s)
+ci-join: height 0, the best a peer has -1, peers 0 (2326s)
+ci-join: height 0, the best a peer has -1, peers 0 (2346s)
+ci-join: height 0, the best a peer has -1, peers 0 (2367s)
+ci-join: height 0, the best a peer has -1, peers 0 (2387s)
+ci-join: FAILED: the node did not reach the public node's chain within 2400s
+stopped (0 remaining); the chain and the wallets are in /Users/runner/work/_temp/qwencoin-join/qwencoin/run
+tools/ci-join.sh: line 45:  2907 Terminated: 15          tail -n +1 -f install.log 2> /dev/null

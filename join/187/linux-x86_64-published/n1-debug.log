@@ -1,0 +1,207 @@
+
+
+
+
+
+2026-12-20T12:31:33Z Qwencoin version v29.4.0 (release build)
+2026-12-20T12:31:33Z Using the 'qwen3.5-weights(hashformer;1way)' SHA256 implementation
+2026-12-20T12:31:33Z Using RdSeed as an additional entropy source
+2026-12-20T12:31:33Z Using RdRand as an additional entropy source
+2026-12-20T12:31:34Z Work table /home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin: checksum 33a548a33925d201, genesis work 0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d
+2026-12-20T12:31:34Z Default data directory /home/runner/.qwencoin
+2026-12-20T12:31:34Z Using data directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-20T12:31:34Z Config file: /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/qwencoin.conf
+2026-12-20T12:31:34Z Config file arg: addnode="157.157.221.30:21561"
+2026-12-20T12:31:34Z Config file arg: bind="0.0.0.0"
+2026-12-20T12:31:34Z Config file arg: datacarriersize="100000"
+2026-12-20T12:31:34Z Config file arg: dbcache="256"
+2026-12-20T12:31:34Z Config file arg: dnsseed="0"
+2026-12-20T12:31:34Z Config file arg: fallbackfee="0.0001"
+2026-12-20T12:31:34Z Config file arg: keypool="5"
+2026-12-20T12:31:34Z Config file arg: listen="1"
+2026-12-20T12:31:34Z Config file arg: listenonion="0"
+2026-12-20T12:31:34Z Config file arg: maxconnections="64"
+2026-12-20T12:31:34Z Config file arg: maxmempool="128"
+2026-12-20T12:31:34Z Config file arg: maxtxfee="1"
+2026-12-20T12:31:34Z Config file arg: minrelaytxfee="0.00001"
+2026-12-20T12:31:34Z Config file arg: natpmp="1"
+2026-12-20T12:31:34Z Config file arg: par="1"
+2026-12-20T12:31:34Z Config file arg: port="8733"
+2026-12-20T12:31:34Z Config file arg: qwork="/home/runner/work/_temp/qwencoin-join/qwencoin/dist/qwork.bin"
+2026-12-20T12:31:34Z Config file arg: rpcallowip="127.0.0.1"
+2026-12-20T12:31:34Z Config file arg: rpcbind="127.0.0.1"
+2026-12-20T12:31:34Z Config file arg: rpcport="8732"
+2026-12-20T12:31:34Z Config file arg: rpcthreads="16"
+2026-12-20T12:31:34Z Config file arg: rpcworkqueue="128"
+2026-12-20T12:31:34Z Config file arg: seednode="157.157.221.30:21561"
+2026-12-20T12:31:34Z Config file arg: server="1"
+2026-12-20T12:31:34Z Config file arg: txindex="1"
+2026-12-20T12:31:34Z Command-line arg: daemon=""
+2026-12-20T12:31:34Z Command-line arg: datadir="/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1"
+2026-12-20T12:31:34Z Using at most 64 automatic connections (65536 file descriptors available)
+2026-12-20T12:31:34Z scheduler thread start
+2026-12-20T12:31:34Z Binding RPC on address 127.0.0.1 port 8732
+2026-12-20T12:31:34Z Generated RPC authentication cookie /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/.cookie
+2026-12-20T12:31:34Z Permissions used for cookie: rw-------
+2026-12-20T12:31:34Z Using random cookie authentication.
+2026-12-20T12:31:34Z Starting HTTP server with 16 worker threads
+2026-12-20T12:31:34Z Using wallet directory /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1
+2026-12-20T12:31:34Z init message: Verifying wallet(s)…
+2026-12-20T12:31:34Z Using /16 prefix for IP bucketing
+2026-12-20T12:31:34Z init message: Loading P2P addresses…
+2026-12-20T12:31:34Z Creating peers.dat because the file was not found ("/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/peers.dat")
+2026-12-20T12:31:34Z init message: Loading banlist…
+2026-12-20T12:31:34Z Recreating the banlist database
+2026-12-20T12:31:34Z SetNetworkActive: true
+2026-12-20T12:31:34Z /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fee_estimates.dat is not found. Continue anyway.
+2026-12-20T12:31:34Z Cache configuration:
+2026-12-20T12:31:34Z * Using 2.0 MiB for block index database
+2026-12-20T12:31:34Z * Using 32.0 MiB for transaction index database
+2026-12-20T12:31:34Z * Using 8.0 MiB for chain state database
+2026-12-20T12:31:34Z * Using 214.0 MiB for in-memory UTXO set (plus up to 122.1 MiB of unused mempool space)
+2026-12-20T12:31:34Z Script verification uses 0 additional threads
+2026-12-20T12:31:34Z Using obfuscation key for blocksdir *.dat files (/home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks): 'dfb1261f5ddd11f9'
+2026-12-20T12:31:34Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index
+2026-12-20T12:31:34Z Opened LevelDB successfully
+2026-12-20T12:31:34Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/blocks/index: 0000000000000000
+2026-12-20T12:31:34Z Using 16 MiB out of 16 MiB requested for signature cache, able to store 524288 elements
+2026-12-20T12:31:34Z Using 16 MiB out of 16 MiB requested for script execution cache, able to store 524288 elements
+2026-12-20T12:31:34Z init message: Loading block index…
+2026-12-20T12:31:34Z Validating signatures for all blocks.
+2026-12-20T12:31:34Z Setting nMinimumChainWork=0000000000000000000000000000000000000000000000000000000000000000
+2026-12-20T12:31:34Z LoadBlockIndexDB: last block file = 0
+2026-12-20T12:31:34Z LoadBlockIndexDB: last block file info: CBlockFileInfo(blocks=0, size=0, heights=0...0, time=1970-01-01...1970-01-01)
+2026-12-20T12:31:34Z Checking all blk files are present...
+2026-12-20T12:31:34Z Initializing chainstate Chainstate [ibd] @ height -1 (null)
+2026-12-20T12:31:34Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate
+2026-12-20T12:31:34Z Opened LevelDB successfully
+2026-12-20T12:31:34Z Wrote new obfuscate key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate: e4553af3e630f37a
+2026-12-20T12:31:34Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/chainstate: e4553af3e630f37a
+2026-12-20T12:31:34Z init message: Verifying blocks…
+2026-12-20T12:31:34Z Block index and chainstate loaded
+2026-12-20T12:31:34Z Opening LevelDB in /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/indexes/txindex
+2026-12-20T12:31:34Z Opened LevelDB successfully
+2026-12-20T12:31:34Z Using obfuscation key for /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/indexes/txindex: 0000000000000000
+2026-12-20T12:31:34Z Setting NODE_NETWORK on non-prune mode
+2026-12-20T12:31:34Z initload thread start
+2026-12-20T12:31:34Z UpdateTip: new best=51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5 height=0 version=0x00000001 log2_work=8.000000 tx=1 date='2026-11-12T05:06:40Z' progress=1.000000 cache=0.3MiB(0txo)
+2026-12-20T12:31:34Z block tree size = 1
+2026-12-20T12:31:34Z nBestHeight = 0
+2026-12-20T12:31:34Z Failed to open mempool file. Continuing anyway.
+2026-12-20T12:31:34Z initload thread exit
+2026-12-20T12:31:34Z txindex thread start
+2026-12-20T12:31:34Z txindex is enabled
+2026-12-20T12:31:34Z txindex thread exit
+2026-12-20T12:31:34Z mapport thread start
+2026-12-20T12:31:34Z Bound to 0.0.0.0:8733
+2026-12-20T12:31:34Z 0 block-relay-only anchors will be tried for connections.
+2026-12-20T12:31:34Z init message: Starting network threads…
+2026-12-20T12:31:34Z DNS seeding disabled
+2026-12-20T12:31:34Z net thread start
+2026-12-20T12:31:34Z addcon thread start
+2026-12-20T12:31:34Z opencon thread start
+2026-12-20T12:31:34Z Empty addrman, adding seednode (157.157.221.30:21561) to addrfetch
+2026-12-20T12:31:34Z init message: Done loading
+2026-12-20T12:31:34Z msghand thread start
+2026-12-20T12:31:34Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:31:35Z Using SQLite Version 3.45.1
+2026-12-20T12:31:35Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/ord
+2026-12-20T12:31:35Z init message: Loading wallet…
+2026-12-20T12:31:35Z [ord] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-20T12:31:35Z [ord] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-20T12:31:35Z [ord] Setting minversion to 169900
+2026-12-20T12:31:35Z [ord] Wallet completed loading in               1ms
+2026-12-20T12:31:35Z [ord] setKeyPool.size() = 0
+2026-12-20T12:31:35Z [ord] mapWallet.size() = 0
+2026-12-20T12:31:35Z [ord] m_address_book.size() = 0
+2026-12-20T12:31:36Z [ord] Setting spkMan to active: id = 3fd92e8e2dbd94582514706f8ff955938fdf16858e495e0a99aece90280892b6, type = bech32m, internal = false
+2026-12-20T12:31:36Z [ord] Setting spkMan to active: id = 0cf6f333b1c9e0b074d7e33623b73e654ae66d2a86de0f67c1207d9eafdf4dad, type = bech32m, internal = true
+2026-12-20T12:31:36Z [ord] RescanFromTime: Rescanning last 1 blocks
+2026-12-20T12:31:36Z [ord] Rescan started from block 51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5... (slow variant inspecting all blocks)
+2026-12-20T12:31:36Z [ord] Scanning current mempool transactions.
+2026-12-20T12:31:36Z [ord] Rescan completed in              27ms
+2026-12-20T12:31:37Z Using SQLite Version 3.45.1
+2026-12-20T12:31:37Z Using wallet /home/runner/work/_temp/qwencoin-join/qwencoin/run/n1/fun
+2026-12-20T12:31:37Z init message: Loading wallet…
+2026-12-20T12:31:37Z [fun] Legacy Wallet Keys: 0 plaintext, 0 encrypted, 0 w/ metadata, 0 total.
+2026-12-20T12:31:37Z [fun] Descriptors: 0, Descriptor Keys: 0 plaintext, 0 encrypted, 0 total.
+2026-12-20T12:31:37Z [fun] Setting minversion to 169900
+2026-12-20T12:31:38Z [fun] Setting spkMan to active: id = 13fc5d35104b7c152b372c5f6d88b3ce06f3a794a371d02bb807bfe2d015b298, type = legacy, internal = false
+2026-12-20T12:31:38Z [fun] Setting spkMan to active: id = 91fecd0e2cc1ba349e67ce8ab2ae2d26f78a6a303dae30109c52dbb9d7b34098, type = p2sh-segwit, internal = false
+2026-12-20T12:31:38Z [fun] Setting spkMan to active: id = 976375a2d6aaf61ee1548f38aa8eb93f65299e3057670de342c74ef3d4c3170d, type = bech32, internal = false
+2026-12-20T12:31:38Z [fun] Setting spkMan to active: id = da5f5789f9919fa7b64ab0008a9c785409e64fc93da99f54f9b363cbe45d0ac3, type = bech32m, internal = false
+2026-12-20T12:31:38Z [fun] Setting spkMan to active: id = 6b8b5967b51beb04656f783f1c0588d4673c3db9bdb7634759981963ed26341b, type = legacy, internal = true
+2026-12-20T12:31:39Z [fun] Setting spkMan to active: id = 4a32184c23b9dbe177f945bd3aef24c105a423fe58550409a6d46ba31c62155e, type = p2sh-segwit, internal = true
+2026-12-20T12:31:39Z [fun] Setting spkMan to active: id = 54cb841f78d823dcb5fabbc2f1649ed9b56f30c8c7b472f54726563782cf8e33, type = bech32, internal = true
+2026-12-20T12:31:39Z [fun] Setting spkMan to active: id = 2694ef2ad03bf4df7071a619a6ffe672d6adaf649fecb59ff527c71443cdfdac, type = bech32m, internal = true
+2026-12-20T12:31:39Z [fun] Wallet completed loading in            1878ms
+2026-12-20T12:31:39Z [fun] setKeyPool.size() = 40
+2026-12-20T12:31:39Z [fun] mapWallet.size() = 0
+2026-12-20T12:31:39Z [fun] m_address_book.size() = 0
+2026-12-20T12:32:35Z Adding fixed seeds as 60 seconds have passed and addrman is empty for at least one reachable network
+2026-12-20T12:32:35Z Added 0 fixed seeds from reachable networks.
+2026-12-20T12:32:35Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:33:36Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:34:36Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:35:37Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:36:38Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:37:38Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:38:39Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:39:40Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:40:41Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:41:41Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:42:42Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:43:43Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:44:43Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:45:44Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:46:45Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:47:45Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:48:46Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:49:47Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:50:47Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:51:48Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:52:49Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:53:49Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:54:50Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:55:51Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:56:52Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:57:52Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:58:53Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T12:59:54Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:00:54Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:01:55Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:02:56Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:03:50Z Potential stale tip detected, will try using extra outbound peer (last tip update: 1936 seconds ago)
+2026-12-20T13:03:56Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:04:57Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:05:58Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:06:58Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:07:59Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:09:00Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:10:00Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:11:01Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:12:02Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:13:02Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:14:03Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:14:20Z Potential stale tip detected, will try using extra outbound peer (last tip update: 2566 seconds ago)
+2026-12-20T13:15:04Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:16:05Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:17:05Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:18:06Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:19:07Z connect() to 157.157.221.30:21561 failed after wait: Connection refused (111)
+2026-12-20T13:19:15Z Shutdown: In progress...
+2026-12-20T13:19:15Z mapport thread exit
+2026-12-20T13:19:15Z addcon thread exit
+2026-12-20T13:19:15Z opencon thread exit
+2026-12-20T13:19:15Z net thread exit
+2026-12-20T13:19:15Z msghand thread exit
+2026-12-20T13:19:15Z DumpAnchors: Flush 0 outbound block-relay-only peer addresses to anchors.dat started
+2026-12-20T13:19:15Z DumpAnchors: Flush 0 outbound block-relay-only peer addresses to anchors.dat completed (0.01s)
+2026-12-20T13:19:15Z scheduler thread exit
+2026-12-20T13:19:15Z Writing 0 mempool transactions to file...
+2026-12-20T13:19:15Z Writing 0 unbroadcast transactions to file.
+2026-12-20T13:19:15Z Dumped mempool: 0.000s to copy, 0.001s to dump, 27 bytes dumped to file
+2026-12-20T13:19:15Z Flushed fee estimates to fee_estimates.dat.
+2026-12-20T13:19:15Z [fun] Releasing wallet fun..
+2026-12-20T13:19:15Z [ord] Releasing wallet ord..
+2026-12-20T13:19:15Z Shutdown: done

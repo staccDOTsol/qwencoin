@@ -10,7 +10,8 @@
     python tools/publish.py code                   only the code (CODE: what a merge to main changes) -> ACCOUNT/qwencoin,
                                                    in one commit; added or replaced, never removed. What
                                                    .github/workflows/publish.yml runs on a merge, with the repository's
-                                                   secret HF_TOKEN (without it, nothing)
+                                                   secret HF_TOKEN (without it, nothing). A push confined to the hosted
+                                                   gateway and publisher plumbing publishes only the gateway.
 
 The token is read on this machine and goes to huggingface.co only: $HF_TOKEN, or the first of
 ~/.hugginface.key, ~/.huggingface.key, the same two names in a Windows user's home
@@ -22,7 +23,7 @@ A checkpoint is published only if its checks passed here (.done/merged-SIZE, and
 unless NO_TOOLS is set); its card quotes the logs of those checks. Repositories are public and
 are added, as they land, to one collection on the account ("Qwencoin").
 """
-import os, shutil, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -328,13 +329,43 @@ def hub(logs, full: bool = True) -> bool:
 CODE = ["tools", "qwencoin_runner", "graph", "rails", "hashformer", "leanify", "bake", "vendor/qwenputer", "tests", "sdk"]
 
 
+def code_scope() -> list[str]:
+    """Keep gateway-only main pushes from sweeping unrelated local code into the Hub."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "push" or os.environ["GITHUB_REF"] != "refs/heads/main":
+        return CODE
+
+    # Actions omits file lists from push payloads. Compare the entire push, including
+    # both sides of renames, and fail before upload if either tree cannot be verified.
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    before, after = event["before"], event["after"]
+    if (event["ref"] != os.environ["GITHUB_REF"] or after != os.environ["GITHUB_SHA"]
+            or not all(re.fullmatch("[0-9a-f]{40}", sha) and sha != "0" * 40 for sha in (before, after))):
+        raise ValueError("Cannot verify the publish push range")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=ROOT)
+
+    if git("rev-parse", "HEAD").decode().strip() != after:
+        raise ValueError("Publish checkout differs from the pushed commit")
+    # actions/checkout fetches only HEAD. Fetch the exact old tip without moving refs.
+    if subprocess.run(["git", "cat-file", "-e", before], cwd=ROOT).returncode:
+        git("fetch", "--no-tags", "--no-write-fetch-head", "--depth=1", "origin", before)
+    paths = git("diff", "--name-only", "--no-renames", "-z", before, after, "--").split(b"\0")
+    changes = set(paths) - {b"", b"tools/publish.py", b"tests/test_publish_scope.py"}
+    if changes and all(path.startswith(b"tools/hosted_gateway/") for path in changes):
+        return ["tools/hosted_gateway"]
+    return CODE
+
+
 def code() -> bool:
     """The project's code as this checkout has it (CODE) to ACCOUNT/qwencoin in one commit: no page, no logs, nothing
     built (a box's `publish.py hub LOGS` still does those). Files are added or replaced, never removed, so a box's
     publish and this one never undo each other's files. Without a token nothing is published (exit 0)."""
+    dirs = [d for d in code_scope() if (ROOT / d).is_dir()]
+    if not dirs:
+        raise ValueError("Publish scope has no directories")
     a, who = api()
     repo = f"{who}/qwencoin"
-    dirs = [d for d in CODE if (ROOT / d).is_dir()]
     at = os.environ.get("GITHUB_SHA", "")[:12]
     a.upload_folder(repo_id=repo, repo_type="model", folder_path=str(ROOT), allow_patterns=[f"{d}/**" for d in dirs],
                     ignore_patterns=["**/__pycache__/**", "**/*.pyc", "**/.DS_Store", "sdk/build/**", "sdk/*.egg-info/**"],

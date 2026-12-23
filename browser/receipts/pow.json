@@ -1,0 +1,37 @@
+{
+  "wasm": [
+    {
+      "height": 0,
+      "work": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
+    },
+    {
+      "height": 2016,
+      "work": "00321be9b10020e8ee1e3a6e2577c48a965733f66b831946767b81a95bf46f95",
+      "hash": "1d53d7cb7a0b6ae88f32c829657269f411fe3b0cc0d8a0bd0f3e383255a55544"
+    },
+    {
+      "height": 6048,
+      "work": "00011d9e2598ee1706539c4c541bb883c4970649b956efaf0b45ef0c2f88b780",
+      "hash": "a2face98ef3450fbcf2ebe356a86e7da6154c7ccad0ef5ba0ba0e04605c6c896"
+    }
+  ],
+  "native": [
+    {
+      "height": 0,
+      "work": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
+    },
+    {
+      "height": 2016,
+      "work": "00321be9b10020e8ee1e3a6e2577c48a965733f66b831946767b81a95bf46f95",
+      "hash": "1d53d7cb7a0b6ae88f32c829657269f411fe3b0cc0d8a0bd0f3e383255a55544"
+    },
+    {
+      "height": 6048,
+      "work": "00011d9e2598ee1706539c4c541bb883c4970649b956efaf0b45ef0c2f88b780",
+      "hash": "a2face98ef3450fbcf2ebe356a86e7da6154c7ccad0ef5ba0ba0e04605c6c896"
+    }
+  ],
+  "changedLayerRejected": true
+}

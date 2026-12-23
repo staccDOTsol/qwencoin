@@ -1,0 +1,85 @@
+{
+  "network": "hashfun-regtest",
+  "transport": "WebRTC",
+  "errors": [],
+  "engines": [
+    "hashfund",
+    "qwencoind"
+  ],
+  "nativeRejected": [
+    "bad-txnmrklroot",
+    "bad-cb-amount",
+    "trailing block data"
+  ],
+  "browser": "159.0.8154.112",
+  "browserRejected": [
+    "Transaction root mismatch",
+    "Invalid regtest coinbase or reward",
+    "Malformed regtest block"
+  ],
+  "caughtUp": {
+    "height": 2,
+    "hash": "1d6cc22017327fb72e4d0eaaa2678b0e04f97e8dee2207ab96a6dec6f1a924f1"
+  },
+  "live": {
+    "height": 3,
+    "hash": "494a4e184590880d40e896b2da4c19e45f754214555e7aeddfcdac393d99871f"
+  },
+  "sender": {
+    "state": "open",
+    "bytesSent": 1176,
+    "bytesReceived": 471,
+    "messagesSent": 5,
+    "messagesReceived": 7
+  },
+  "receiver": {
+    "state": "open",
+    "bytesSent": 471,
+    "bytesReceived": 1176,
+    "messagesSent": 7,
+    "messagesReceived": 5
+  },
+  "transferredFullBlocks": [
+    "7483b9f8078f1e05505d7445447f6d9195e5eb8141a01fcc9e15aff37b8679f4",
+    "b856e4367301fb272fff9c059e016d16a01f5c8776934de7256c340fde319f6d",
+    "4266cc153968eb4f3533d26885a8fc2564c9e46a086ed5be0e0c83686fa5f1a6"
+  ],
+  "verifiedLayers": 24,
+  "native": [
+    {
+      "height": 0,
+      "work": "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+      "hash": "51ebb1f392844e411a0c52ba535773b0cb4a04cac6aede0d822249d5c6ce3cf5"
+    },
+    {
+      "height": 2016,
+      "work": "00321be9b10020e8ee1e3a6e2577c48a965733f66b831946767b81a95bf46f95",
+      "hash": "1d53d7cb7a0b6ae88f32c829657269f411fe3b0cc0d8a0bd0f3e383255a55544"
+    },
+    {
+      "height": 6048,
+      "work": "00011d9e2598ee1706539c4c541bb883c4970649b956efaf0b45ef0c2f88b780",
+      "hash": "a2face98ef3450fbcf2ebe356a86e7da6154c7ccad0ef5ba0ba0e04605c6c896"
+    }
+  ],
+  "browserWork": [
+    "0083bfd7a2ae5796c139f180b33630684eb71751e4b2b3153ffe288da7739d1d",
+    "00321be9b10020e8ee1e3a6e2577c48a965733f66b831946767b81a95bf46f95",
+    "00011d9e2598ee1706539c4c541bb883c4970649b956efaf0b45ef0c2f88b780"
+  ],
+  "capsuleSha256": "c341b8e1006c79ffd525391eba8387119558e9573ab32624960795c4ec74153a",
+  "afterReconnect": {
+    "height": 4,
+    "hash": "3d093ad0d3e46d49f4c9d59f4be8e48ea1b282ae3fba8bdb7b887c317db00431"
+  },
+  "separateBrowser": {
+    "height": 5,
+    "hash": "7178ff55089b02bcc581751f0d3b3dc09cfab88b199c0dd899a6cb9b6e7ae0ec"
+  },
+  "corruptCapsuleRejected": true,
+  "restored": {
+    "height": 3,
+    "hash": "494a4e184590880d40e896b2da4c19e45f754214555e7aeddfcdac393d99871f"
+  },
+  "verifiedAt": "2026-12-23T03:41:42.364Z"
+}

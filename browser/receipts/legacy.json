@@ -1,0 +1,76 @@
+{
+  "base": "https://staccs-qwencoin-browser.static.hf.space/",
+  "revision": "2ed0e3728988ce1ff30962d1c2b85adf1ee50c54",
+  "at": "2026-12-23T03:38:24.920Z",
+  "browser": "159.0.8154.112",
+  "routes": [
+    {
+      "route": "web/public-mine.html",
+      "sha256": {
+        "web/public-mine.html": "6ea955b4ed70ed666d9b3b021c46024e047c1e49f039a5fdecf73461101b2831",
+        "web/public-mine.css": "8cac9d276aa1a0789b9e46616c3c9d14db61263c24c8ee1b0c82d04d570a5ceb",
+        "web/static-config.js": "8922c40f36088dc6540887f4f76a0a6d2e5de8230bcfe95b7aade468a3c7460a",
+        "web/regtest-blocks.js": "8b9e299607edac36b58da22769c657c71a13a3c216cda4350c4f47fc50b19b3d",
+        "web/regtest-utxo.js": "becd56d58e5c234bf62ea144b2c53b60dd949a0908f865e49974914c76902c44",
+        "web/regtest-headers.js": "2d90705c6a9647a88859931dc9c59dfe00256b9aeb409a4dcc6db3a287ea4e1a",
+        "web/regtest-miner.js": "c697f109c94e1d9a6968adfd74a52dee38e60bc7432b7e610415fad6d4309938",
+        "web/public-mine.js": "980ae5a10b3b7b6adadbe292cbf1e0c3ff101f1e4bf104277395dcb8921df912",
+        "web/qwen-kernels.js": "be21aa89985b8c1f07dc6852f39f8a9aa1f245b0ce03258d95cf585d147cc14b",
+        "web/qwen-kernels.wasm": "18d5f6d69b550f1e8c973f3bac3198f5c96ffef19e429c5d55a35f5c22d85ae7"
+      },
+      "blocked": 1,
+      "failures": [],
+      "ok": true,
+      "stage": "done",
+      "hostPrefixBytes": 473,
+      "outcome": {
+        "network": "isolated-regtest",
+        "pow": "SHA256d",
+        "height": 1,
+        "hash": "10c264b549c3088fb9fa2224d5364693798a99f46e7c1eb5c9380f5bd780bbac",
+        "blockSha256": "2fd3337512cfd8902ae22f18427f94d05b11e1100e5f51146b05db064f774f72",
+        "coinbaseTxid": "1c64e94da46033f122ff393f79545537ab23c28bf7586df69bf4c90be9d58540",
+        "nonce": 1,
+        "attempts": 2
+      }
+    },
+    {
+      "route": "web/public-reorg.html",
+      "sha256": {
+        "web/public-reorg.html": "bb22895655ed15e8923d1a5d85294e1a7aaecb33d1a9f6de03e3f3601f180c4a",
+        "web/regtest-blocks.js": "8b9e299607edac36b58da22769c657c71a13a3c216cda4350c4f47fc50b19b3d",
+        "web/qwen-kernels.js": "be21aa89985b8c1f07dc6852f39f8a9aa1f245b0ce03258d95cf585d147cc14b",
+        "web/regtest-reorg.js": "43bb22a6b4e397b9390df4b8e572a08819c60d15d47656d59d1e56eeedc43f43",
+        "web/public-reorg.js": "7ae71e4878360d2250465ef2e3c7d9068cca3ef14e6a01a6de34c204628c8c29",
+        "web/public-mine.css": "8cac9d276aa1a0789b9e46616c3c9d14db61263c24c8ee1b0c82d04d570a5ceb",
+        "web/regtest-utxo.js": "becd56d58e5c234bf62ea144b2c53b60dd949a0908f865e49974914c76902c44",
+        "web/signed-utxo.js": "1b326ac5a98a23272208742b17df06981b2b20c19c763c55a71c78d49314babb",
+        "web/regtest-headers.js": "2d90705c6a9647a88859931dc9c59dfe00256b9aeb409a4dcc6db3a287ea4e1a",
+        "web/qwen-kernels.wasm": "18d5f6d69b550f1e8c973f3bac3198f5c96ffef19e429c5d55a35f5c22d85ae7",
+        "native-script/transaction-multiarch/manifest.json": "210cf47cf86ea386e036cc4d643e7b1414cc1afab3c648cd49f7fa949e44f4c6",
+        "native-script/transaction-multiarch/qwen-transaction.js": "552118df321b24ebcfb4e53e83cfe3defb378ea50057fa9f6022f516d7449040",
+        "native-script/transaction-multiarch/qwen-transaction.wasm.b64": "4dbd7ba112b6246e80303b99551bb8f24c33c6b40ad3c8768d275c848adf597c",
+        "native-script/transaction-multiarch/vectors.json": "60aebbd5f4e3366aa6fcaf545dd8ec22eb65e7951e17caf156344811bd660bb9",
+        "web/demo/regtest-fork.json": "c0060165cbe2f2d871e98715b43da3f04e62e8ee6cdd82cf399731020acc3af3"
+      },
+      "blocked": 1,
+      "failures": [],
+      "ok": true,
+      "stage": "done",
+      "hostPrefixBytes": 473,
+      "outcome": {
+        "network": "bundled-regtest",
+        "oldHeight": 102,
+        "oldFixtureTip": "657eeffeb724aeb86aae961e1a375c797b08df1f6c073f6533eb14fdb4829b76",
+        "accepted": true,
+        "commonAncestor": 101,
+        "height": 103,
+        "tip": "35f217801be67e594414538e9bce37ca43061334f69faf763f8d4927ffb80b7e",
+        "chainwork": "206",
+        "rolledBack": 1,
+        "applied": 2
+      }
+    }
+  ],
+  "ok": true
+}

@@ -1,0 +1,3 @@
+# Preserve the published bytes checked by the preview manifest, including CRLF.
+preview/* -text
+preview/*.js whitespace=-blank-at-eol,-blank-at-eof

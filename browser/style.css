@@ -1,0 +1,38 @@
+* {box-sizing:border-box}
+[hidden]{display:none!important}
+:root {color-scheme:dark; --mint:#a4f5c6; --muted:#a2b7b4; --rule:#304441; font:16px system-ui,sans-serif}
+body {margin:0; background:#0c1618; color:#f1f8f5; min-height:100svh}
+main {max-width:640px; padding:clamp(16px,4vw,32px) 16px 40px; margin:auto}
+header,.row,.brand,.cta,#trail,.stats {display:flex; align-items:center; justify-content:space-between}
+header {margin:0 2px 24px}
+.brand {font-weight:670; font-size:22px; letter-spacing:-.8px; gap:9px}
+svg,#progress,.live {color:var(--mint)}
+.tag,.badge {font-size:13px; padding:6px 10px; border-radius:7px; background:#213435; color:var(--muted)}
+.badge::before {content:""; display:inline-block; width:7px; height:7px; margin:0 7px 1px 0; background:currentColor; border-radius:100%}
+.badge.live {background:#154337; color:var(--mint)}
+.card {background:#132224; border:1px solid #2a4041; border-radius:22px; padding:clamp(18px,5vw,30px); margin-bottom:16px; box-shadow:0 10px 36px #0001}
+.eyebrow {font:600 12px ui-monospace,monospace; color:var(--muted); letter-spacing:1.4px; text-transform:uppercase}
+.hero {color:var(--muted); margin:14px 0 16px; font-size:20px}
+strong {font:600 clamp(68px,12vw,90px)/1 system-ui; letter-spacing:-5px; color:#fff; margin-right:6px}
+#trail {gap:4px; margin-bottom:12px}
+#trail i {height:9px; flex:1; background:var(--rule); border-radius:2px}
+#trail .filled {background:var(--mint)}
+code {display:block; color:var(--muted); font:12px/1.6 ui-monospace,monospace; overflow-wrap:anywhere}
+.stats {border-top:1px solid var(--rule); margin:21px 0 24px; padding-top:18px; gap:6px}
+small,b {display:block; font-size:14px; font-variant-numeric:tabular-nums}
+small {font-size:12px; color:var(--muted); margin-bottom:5px}
+button,.cta {background:none; border:none; color:inherit; font:600 15px system-ui; cursor:pointer; width:100%; min-height:44px}
+.cta {background:var(--mint); border-radius:13px; color:#0b3128; padding:14px 20px; font-size:17px; text-decoration:none}
+.cta:hover {background:#c2fddc}
+button:active,.cta:active {transform:translateY(1px)}
+button:disabled {opacity:.6; cursor:default}
+#save {color:var(--mint); font-size:14px; margin-top:5px}
+.note {font-size:12px; color:var(--muted); margin:10px 0 0; text-align:center}
+#notice {color:#ffd09d; margin:12px 0; font-size:14px; overflow-wrap:anywhere}
+#proof .note {text-align:left}
+progress {display:block; width:100%; accent-color:var(--mint); height:7px; margin:15px 0}
+#proofs .row {font:12px/1.85 ui-monospace,monospace; color:#d9ebe7; gap:6px}
+#proofs .row span:last-child {color:var(--mint)}
+@media(max-width:400px){.brand{font-size:19px} .tag,.badge,.note,small {font-size:11px} .eyebrow{letter-spacing:.6px} .card{padding:15px} #proofs .row{font-size:11px}}
+
+#save.cta {color:#0b3128; font-size:16px}

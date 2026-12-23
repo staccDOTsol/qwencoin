@@ -1,0 +1,11 @@
+{
+  "browser": "159.0.8154.112",
+  "verified": {
+    "height": 3,
+    "hash": "494a4e184590880d40e896b2da4c19e45f754214555e7aeddfcdac393d99871f"
+  },
+  "webrtc": true,
+  "corruptRejected": true,
+  "restored": true,
+  "httpRequests": 0
+}

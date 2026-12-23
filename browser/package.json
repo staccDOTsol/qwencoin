@@ -1,0 +1,7 @@
+{
+  "name": "qwencoin-browser-regtest",
+  "private": true,
+  "type": "module",
+  "scripts": {"test": "node test.mjs"},
+  "devDependencies": {"playwright-core": "1.57.0"}
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwencoin · Regtest</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>
+    <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M15 2 27 9v12l-12 7-12-7V9Z M9 12l6-3 6 3v6l-6 3-6-3Z M16 16l11 11"/></svg>Qwencoin</div>
+    <span class="tag">Hashfun regtest</span>
+  </header>
+  <section class="card">
+    <div class="row">
+      <span class="eyebrow" id="role">Local node</span>
+      <span class="badge" id="connection" role="status">Reading tip</span>
+    </div>
+    <div class="hero"><strong id="height"></strong> <span>blocks</span></div>
+    <div id="trail" aria-hidden="true"></div>
+    <code id="hash"></code>
+    <div class="stats">
+      <div><small><span id="other">Peer</span> height</small><b id="remote">Offline</b></div>
+      <div><small>Via WebRTC</small><b id="transfers">0 blocks</b></div>
+      <div><small>Local validation</small><b id="native">Reading</b></div>
+    </div>
+    <a id="open" target="_blank" rel="noopener noreferrer" class="cta" hidden>Open sync peer <span>↗</span></a>
+    <button class="cta" id="advance" hidden>Send test block <span>↑</span></button>
+    <button class="cta" id="restore" hidden>Restore PNG <span>↓</span></button>
+    <input type="file" accept="image/png" id="file" hidden>
+    <button id="save" hidden>Save PNG capsule <span>↓</span></button>
+    <p id="notice" role="alert" hidden></p>
+    <p class="note">Local only · Unspendable outputs · No wallet</p>
+  </section>
+  <section class="card" id="proof" hidden>
+    <div class="row"><span class="eyebrow">QWork / 1</span><b id="progress" role="status"></b></div>
+    <progress max="24" value="0"></progress>
+    <div id="proofs"></div>
+    <div class="note">Historical headers · Browser WASM vs native C</div>
+  </section>
+</main>
+<script src="/preview/qwen-kernels.js"></script>
+<script src="/preview/regtest-headers.js"></script>
+<script src="/preview/regtest-blocks.js"></script>
+<script src="/preview/regtest-utxo.js"></script>
+<script type="module" src="/app.js"></script>
+</html>

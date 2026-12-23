@@ -3,19 +3,20 @@ routers dial out to.
 
     python tools/runpod.py seed [LOGS]     rent one pod (or go on with the one this account has), start
                                            a node on it, point this machine's nodes at it
+    python tools/runpod.py inventory       inspect AIChat and seed candidates without changing peer or Pod state
     python tools/runpod.py status [LOGS]   the pod, its price, its address, who is connected, what it printed last
     python tools/runpod.py logs [LOGS]     the last 200 lines its container printed
-    python tools/runpod.py down [LOGS]     terminate the pod (billing stops; its copy of the chain goes with it)
+    python tools/runpod.py down [LOGS]     terminate the recorded pod (network storage is separate)
 
 The pod downloads the node from the project's Hugging Face repository (so that has to be
 published first) and runs tools/seed.sh: one qwencoind with its ord and a miner, listening on
 8733, and the chain's public pages (ord's explorer, the graph as a read-only site: tools/web.py)
 on its HTTP port, which RunPod's proxy serves as https://POD-8080.proxy.runpod.net/ (the file WEB
-has the address). What it mines is paid to node 1 of this machine: nothing of value lives on the
-pod, whose disk is wiped whenever it restarts. RunPod maps the port to a public address, which is written
+has the address). Container disk is ephemeral. The default GPU request uses a 50 GB volume
+at /workspace. RunPod maps the port to a public address, which is written
 to the file SEEDS (here, next to go.cmd and in the project's repository, so that a copy of the
-repository dials it) and given to the running nodes at once. The address changes when the pod
-is reset: `status` notices and repoints everything.
+repository dials it) and given to the running nodes at once. For a locally verified deployment, `status` updates the
+address when its port mapping changes. A Pod discovered by name is for inspection only.
 
 A domain for the pages. RunPod gives a pod random outside ports, never 80 or 443, so a domain cannot point at
 it; a Cloudflare tunnel can: the pod dials out to Cloudflare, which serves the domain. With a file
@@ -27,49 +28,43 @@ printed or logged. A changed token or domain reaches the pod when it is replaced
 
 The pod follows the project: every ten minutes it looks at the code in the project's repository, and when that
 has changed (a `publish`, or `seed` again) its ord, miner and pages start again from it. Its node keeps
-running, so the chain it has synced stays; only a change to what a pod runs at its start (VERSION) replaces it.
+running, so the chain it has synced stays; a change to the startup script never replaces an existing pod automatically.
 
 The RunPod key is read on this machine and goes to api.runpod.io only: $RUNPOD_API_KEY, or
 runpod_key.txt in Documents or the home folder (Linux home, or a Windows user's home as WSL
-sees it), or next to go.cmd. It is never printed or logged. Renting costs money on that
-account: the hourly price is printed before and after the pod is created, one pod is rented at
-most (a second `seed` continues with the first), and a pod whose node does not come up is
-terminated again unless SEED_KEEP=1. With SEED_RENT=0 (what `go.cmd follow` sets: nobody is there
-to see a price) `seed` goes on with a pod this account has and never rents or replaces one.
+sees it), or next to go.cmd. Renting costs money on that
+account. The compute rate is checked after creation, so SEED_MAX_USD_HOUR is not a pre-spend
+guarantee. SEED_RENT=0 (go.cmd follow) forbids renting. Recovered pods are never automatically
+terminated. With SEED_NETWORK_VOLUME_ID, use an existing network volume instead of the local
+volume. SEED_VOLUME_GB=0 without a network volume explicitly selects ephemeral storage.
 """
-import base64, ipaddress, json, os, re, socket, sys, time, urllib.error, urllib.parse, urllib.request
-from pathlib import Path
+import base64, ipaddress, json, os, re, shlex, socket, sys, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
-API = os.environ.get("RUNPOD_API", "https://api.runpod.io/v2").rstrip("/")
-SEEN = {}  # the last answer of each interface, written to LOGS/seed-debug.json (no key in it: answers only)
+API = "https://api.runpod.io/v2"
+SEEN = {}  # Only status metadata. Pod responses contain env, encoded commands and tunnel credentials.
 HUB = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 NAME = "qwencoin-seed"
 IMAGE = "python:3.12-slim"
 PORT = 8733
 STATUS = 8080  # the pod serves a small status page here, reached through RunPod's HTTP proxy (no API permission needed)
 PROXY = os.environ.get("RUNPOD_PROXY", "https://{id}-{port}.proxy.runpod.net")
-VERSION = 5  # of what the pod runs: a pod started by an earlier one is replaced (4: tools/seed.sh serves the chain's pages on
-# the status port; 5: the pages take their name from the tunnel they are served through, and the pod follows the project's code)
+VERSION = 5  # Existing boot scripts aren't upgraded in place. Never replace a Pod just for this marker.
 BOOK = ROOT / "seed-pod.json"  # the pod this folder rented (not in run/, which is set aside when the chain changes)
 # What is asked for, in this order, until one comes up. A small CPU pod would do for a node, but the ones rented
 # on 2026-11-13 sat in "Initializing" for minutes without a line of log, so GPU pods come first: they start in
-# under a minute and always have a public address. SEED_KIND=cpu|gpu|any chooses; SEED_MAX_USD_HOUR caps the price.
+# under a minute and always have a public address. SEED_KIND=cpu|gpu|any chooses; SEED_MAX_USD_HOUR checks the returned rate.
 GPUS = ["NVIDIA RTX A2000", "NVIDIA RTX 2000 Ada Generation", "NVIDIA RTX A4000", "NVIDIA RTX 4000 Ada Generation", "NVIDIA RTX A4500",
         "NVIDIA RTX A5000", "Tesla T4", "NVIDIA L4", "NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 3080 Ti", "NVIDIA GeForce RTX 3090",
         "NVIDIA GeForce RTX 4080", "NVIDIA A40", "NVIDIA RTX A6000", "NVIDIA GeForce RTX 4090"]
 CPUS = [("cpu5c", 4), ("cpu3c", 4), ("cpu5g", 2), ("cpu3g", 2)]
 MAX_USD_HOUR = float(os.environ.get("SEED_MAX_USD_HOUR", "0.60"))
-VOLUME_GB = int(os.environ.get("SEED_VOLUME_GB", "50"))
 VOLUME_MOUNT = os.environ.get("SEED_VOLUME_MOUNT", "/workspace").strip() or "/workspace"
-DATA_DIR = os.environ.get("SEED_DATA_DIR", "").strip() or (
-    f"{VOLUME_MOUNT.rstrip('/')}/qwencoin-run" if VOLUME_GB > 0 else "/qwencoin/run"
-)
 NETWORK_VOLUME_ID = os.environ.get("SEED_NETWORK_VOLUME_ID", "").strip()
-CLIENTS = ["qwencoin-seed/1", "curl/8.5.0"]  # how this script names itself; the second if something in front of the API refuses the first
-_client = [0]
+CLIENT = "qwencoin-seed/1"
 
 # What the pod runs. Everything it prints is its log (`logs` reads it). It never exits by itself: a
 # failure stays readable until this script, on the owner's machine, has read it and terminated the pod.
@@ -81,19 +76,36 @@ echo "seed: $(date -u +%FT%TZ), $(nproc) cpus, $(awk '/MemTotal/ {printf "%.1f",
 # Mapped address for QWEN_EXTERNAL only. It is written to /tmp/qwen-external (mode 600), never
 # into /status, and it is not printed (the seed log is /status/log). /status/address is a stub.
 python3 - <<'PY' &
-import json, os, time, urllib.request
+import http.client, ipaddress, json, os, re, time
 port = "@PORT@"
+def address(ip, mapped):
+    try:
+        host = ipaddress.IPv4Address(ip)
+        if isinstance(ip, str) and host.is_global and not host.is_multicast and 0 < int(mapped) <= 65535:
+            return "%s:%d" % (ip, int(mapped))
+    except (TypeError, ValueError):
+        pass
+    return ""
 def from_api():
-    k, pid = os.environ.get("RUNPOD_API_KEY"), os.environ.get("RUNPOD_POD_ID")
-    if not (k and pid):
+    k, pid = os.environ.get("RUNPOD_API_KEY"), os.environ.get("RUNPOD_POD_ID", "")
+    if not k or not re.fullmatch(r"[A-Za-z0-9_-]+", pid):
         return ""
-    q = {"query": 'query { pod(input: {podId: "%s"}) { runtime { ports { ip isIpPublic privatePort publicPort type } } } }' % pid}
-    req = urllib.request.Request("https://api.runpod.io/graphql", data=json.dumps(q).encode(), headers={
-        "Authorization": "Bearer " + k, "Content-Type": "application/json", "User-Agent": "qwencoin-seed/1"})
-    r = json.load(urllib.request.urlopen(req, timeout=20))
-    for p in (((r.get("data") or {}).get("pod") or {}).get("runtime") or {}).get("ports") or []:
-        if str(p.get("privatePort")) == port and p.get("isIpPublic") and p.get("publicPort") and p.get("ip"):
-            return "%s:%s" % (p["ip"], p["publicPort"])
+    conn = http.client.HTTPSConnection("api.runpod.io", timeout=20)
+    try:
+        conn.request("GET", "/v2/pods/" + pid, headers={"Authorization": "Bearer " + k})
+        response = conn.getresponse()
+        if response.status != 200:
+            return ""
+        pod = json.load(response)
+    finally:
+        conn.close()
+    if pod.get("id") != pid or pod.get("status") != "RUNNING":
+        return ""
+    for p in (pod.get("runtime") or {}).get("ports") or []:
+        if str(p.get("private")) == port and p.get("type", "").lower() == "tcp":
+            addr = address(p.get("ip"), p.get("public"))
+            if addr:
+                return addr
     return ""
 def write_private(addr):
     path, tmp = "/tmp/qwen-external", "/tmp/qwen-external.tmp"
@@ -109,7 +121,7 @@ def write_public():
     os.replace("/status/address.tmp", "/status/address")
 while True:
     ip, mapped = os.environ.get("RUNPOD_PUBLIC_IP", ""), os.environ.get("RUNPOD_TCP_PORT_" + port, "")
-    addr = ("%s:%s" % (ip, mapped)) if ip and mapped else ""
+    addr = address(ip, mapped)
     if not addr:
         try:
             addr = from_api() or ""
@@ -152,16 +164,20 @@ PY
 cd /qwencoin || stay "no /qwencoin"
 echo "seed: the project is here ($(du -sh . 2>/dev/null | cut -f1))"
 rm -f SEEDS
-DATA_DIR='@DATA_DIR@'
-if [ -n "$DATA_DIR" ] && [ "$DATA_DIR" != "/qwencoin/run" ] && [ -d "$(dirname "$DATA_DIR")" ]; then
-  mkdir -p "$DATA_DIR"
+DATA_DIR=@DATA_DIR@
+VOLUME_MOUNT=@MOUNT@
+if [ -n "$VOLUME_MOUNT" ]; then
+  [ -d "$VOLUME_MOUNT" ] || stay "configured volume directory is missing"
+fi
+if [ "$DATA_DIR" != "/qwencoin/run" ]; then
+  mkdir -p "$DATA_DIR" || stay "data directory is unavailable"
   export QWEN_RUN="$DATA_DIR"
   if [ -d /qwencoin/run ] && [ ! -L /qwencoin/run ]; then
-    cp -an /qwencoin/run/. "$DATA_DIR/" 2>/dev/null || true
-    rm -rf /qwencoin/run
+    cp -an /qwencoin/run/. "$DATA_DIR/" || stay "could not migrate the data directory"
+    mv /qwencoin/run /qwencoin/run.before-mount || stay "could not preserve the original directory"
   fi
-  ln -sfn "$DATA_DIR" /qwencoin/run
-  echo "seed: persistent data dir active at $DATA_DIR (ord/index.redb and chainstate survive restarts)"
+  ln -sfn "$DATA_DIR" /qwencoin/run || stay "could not link data directory"
+  echo "seed: data directory active at $DATA_DIR"
 else
   mkdir -p /qwencoin/run
 fi
@@ -289,47 +305,50 @@ def need_key() -> str:
     return k
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def api_open(request, timeout):
+    if os.environ.get("RUNPOD_API", API).rstrip("/") != API:
+        sys.exit("runpod: RUNPOD_API must use https://api.runpod.io/v2")
+    # Never forward the bearer header to a redirected URL.
+    return urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
+
+
+def pod_path(pid):
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", pid):
+        sys.exit("runpod: invalid Pod ID")
+    return "/pods/" + pid
+
+
 def call(method: str, path: str, body=None, k: str | None = None, timeout: int = 60):
-    """(status, body). Status 0: no answer, and for a POST the request may or may not have arrived."""
+    """Never replay writes. Status 0 means the outcome is unknown."""
+    if not re.fullmatch(r"/pods(?:/[A-Za-z0-9_-]+|\?[^#]*)?", path):
+        raise ValueError("Expected a relative Pods path")
     data = None if body is None else json.dumps(body).encode()
+    headers = {"Authorization": f"Bearer {k}", "Accept": "application/json", "User-Agent": CLIENT}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
     for attempt in range(5):
-        headers = {"Authorization": f"Bearer {k}", "Accept": "application/json", "User-Agent": CLIENTS[_client[0]]}
-        if data is not None:
-            headers["Content-Type"] = "application/json"
         try:
-            url = path if path.startswith("http") else API + path
-            with urllib.request.urlopen(urllib.request.Request(url, method=method, data=data, headers=headers), timeout=timeout) as r:
+            req = urllib.request.Request(API + path, method=method, data=data, headers=headers)
+            with api_open(req, timeout) as r:
                 raw = r.read()
-                try:
-                    return r.status, (json.loads(raw) if raw.strip() else {})
-                except ValueError:
-                    return r.status, {"detail": raw[:300].decode("utf-8", "replace")}
+                return r.status, json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as e:
-            raw = e.read().decode("utf-8", "replace")
-            try:
-                r = json.loads(raw)
-            except ValueError:
-                r = None
-            if not isinstance(r, dict):
-                r = {"detail": raw[:300]}
-            if e.code == 403 and "title" not in r and "status" not in r and _client[0] + 1 < len(CLIENTS):
-                _client[0] += 1  # not the API's own answer: something in front of it turned this client away
-                continue
-            if e.code == 429 and attempt < 4:  # nothing was done: wait as told, again
+            if method == "GET" and e.code == 429 and attempt < 4:
                 try:
                     wait = int(e.headers.get("Retry-After") or 5)
                 except ValueError:
                     wait = 5
                 time.sleep(min(max(wait, 1), 60))
                 continue
-            return e.code, r
-        except (urllib.error.URLError, OSError) as e:
-            return 0, {"detail": f"{type(e).__name__}: {str(getattr(e, 'reason', e))[:200]}"}
-    return 0, {"detail": "no answer"}
-
-
-def problem(r) -> str:
-    return "; ".join(str(r.get(x)) for x in ("title", "detail", "message", "errors") if r.get(x))[:500] or json.dumps(r)[:500]
+            # A provider error may echo request fields, including the startup script.
+            return e.code, {}
+        except (urllib.error.URLError, OSError, ValueError):
+            return 0, {}
 
 
 def repo_of(logs) -> str | None:
@@ -352,74 +371,59 @@ def repo_of(logs) -> str | None:
 
 def in_hub(repo: str, path: str) -> bool:
     try:
-        req = urllib.request.Request(f"{HUB}/{repo}/resolve/main/{path}", method="HEAD", headers={"User-Agent": CLIENTS[0]})
+        req = urllib.request.Request(f"{HUB}/{repo}/resolve/main/{path}", method="HEAD", headers={"User-Agent": CLIENT})
         with urllib.request.urlopen(req, timeout=30) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError):
         return False
 
 
-def public(ip) -> bool:
-    try:
-        return ipaddress.ip_address(str(ip)).is_global
-    except ValueError:
-        return False
-
-
 def addr_of(pod) -> str | None:
-    """ip:port under which the pod's PORT is reachable, from a pod object of any of RunPod's interfaces."""
-    if not isinstance(pod, dict):
+    """The configured ports are not addresses. Only a running Pod's TCP mapping is usable."""
+    if not isinstance(pod, dict) or pod.get("status") != "RUNNING":
         return None
-    for p in ((pod.get("runtime") or {}).get("ports") or []):
+    runtime = pod.get("runtime")
+    if not isinstance(runtime, dict) or not isinstance(runtime.get("ports"), list):
+        return None
+    for p in runtime["ports"]:
         try:
-            inner, outer = p.get("private", p.get("privatePort")), p.get("public", p.get("publicPort"))
-            if int(inner or 0) == PORT and outer and public(p.get("ip")):
-                return f"{p['ip']}:{int(outer)}"
-        except (TypeError, ValueError, AttributeError):
+            if p.get("private") != PORT or p.get("type", "").lower() != "tcp":
+                continue
+            outer = p.get("public")
+            if type(outer) is not int or not 0 < outer <= 65535 or not isinstance(p.get("ip"), str):
+                continue
+            host = ipaddress.IPv4Address(p["ip"])
+            if host.is_global and not host.is_multicast:
+                return f"{p['ip']}:{outer}"
+        except (KeyError, TypeError, ValueError, AttributeError):
             continue
-    try:
-        maps = pod.get("portMappings") or {}
-        outer = maps.get(str(PORT)) or maps.get(PORT)
-        if outer and public(pod.get("publicIp")):
-            return f"{pod['publicIp']}:{int(outer)}"
-    except (TypeError, ValueError, AttributeError):
-        pass
     return None
 
 
 def page(pid: str, path: str, timeout: float = 10):
     """A file of the pod's status page, through RunPod's HTTP proxy. None: the page does not answer."""
     try:
-        req = urllib.request.Request(PROXY.format(id=pid, port=STATUS) + "/" + path, headers={"User-Agent": CLIENTS[0]})
+        req = urllib.request.Request(PROXY.format(id=pid, port=STATUS) + "/" + path, headers={"User-Agent": CLIENT})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(400000).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError, ValueError):
         return None
 
 
+def get_pod(k, pid):
+    st, pod = call("GET", pod_path(pid), k=k)
+    if st != 200 or not valid_pod(pod) or pod["id"] != pid:
+        sys.exit(f"runpod: cannot verify recorded Pod (HTTP {st}). Check the account and local record before retrying.")
+    return pod
+
+
 def look(k, pid: str) -> dict:
-    """status: RunPod's word for the pod. addr: its public address for PORT, or None. doing: the last thing the
-    pod's start script said. page: what the pod's own status page says about its address (None: no page yet).
-    The address is taken from RunPod's API if it reports one, else from the pod itself."""
-    st, r = call("GET", f"/pods/{pid}", k=k)
-    SEEN["v2 pod"] = [st, r]
-    x = {"status": r.get("status") if st == 200 else ("gone" if st == 404 else None), "addr": addr_of(r) if st == 200 else None,
-         "doing": None, "page": None}
-    t = page(pid, "address")
-    SEEN["status page"] = t
-    if t:
-        try:
-            x["page"] = json.loads(t)
-        except ValueError:
-            x["page"] = {"address": None, "from": "unreadable"}
-        if not isinstance(x["page"], dict):
-            x["page"] = {"address": None, "from": "unreadable"}
-        a = x["page"].get("address")
-        if not x["addr"] and a and public(str(a).rsplit(":", 1)[0]):
-            x["addr"] = a
-        said = [l for l in (page(pid, "log") or "").splitlines() if l.startswith(("seed:", "SEED FAILED"))]
-        x["doing"] = said[-1][:200] if said else None
-    return x
+    pod = get_pod(k, pid)
+    if pod["name"] != NAME:
+        sys.exit("runpod: recorded Pod has a different name")
+    SEEN["v2 pod"] = {"status": pod["status"]}
+    # Public /address and /log were retired by origin lockdown.
+    return {"status": pod["status"], "addr": addr_of(pod)}
 
 
 def debug(logs) -> None:
@@ -438,113 +442,159 @@ def save(b: dict) -> dict:
     return b
 
 
+def valid_pod(p):
+    return (isinstance(p, dict) and isinstance(p.get("id"), str)
+            and re.fullmatch(r"[A-Za-z0-9_-]+", p["id"])
+            and isinstance(p.get("name"), str) and p["name"]
+            and p.get("status") in ("PROVISIONING", "STARTING", "RUNNING", "EXITED", "ERROR", "TERMINATED"))
+
+
+def list_pods(k):
+    """Fail closed on incomplete inventory. List entries have no runtime metrics."""
+    pods, cursors = {}, set()
+    path = "/pods?limit=1000"
+    while True:
+        st, r = call("GET", path, k=k)
+        if st != 200 or not isinstance(r, dict) or not isinstance(r.get("pods"), list):
+            sys.exit(f"runpod: cannot list Pods (HTTP {st})")
+        for p in r["pods"]:
+            if not valid_pod(p) or p["id"] in pods:
+                sys.exit("runpod: invalid or duplicate Pod in inventory")
+            pods[p["id"]] = p
+        page = r.get("pagination")
+        if not isinstance(page, dict) or "nextCursor" not in page or type(page.get("hasNextPage")) is not bool:
+            sys.exit("runpod: missing or invalid inventory pagination")
+        cursor = page.get("nextCursor")
+        if not page["hasNextPage"] and cursor is None:
+            return list(pods.values())
+        if not page["hasNextPage"] or not isinstance(cursor, str) or not cursor or cursor in cursors:
+            sys.exit("runpod: invalid inventory cursor")
+        cursors.add(cursor)
+        path = "/pods?" + urllib.parse.urlencode({"limit": 1000, "cursor": cursor})
+
+
+def inventory(logs=None):
+    """Read-only control-plane summary. Name matches are candidates, not proof of service health."""
+    k = need_key()
+    candidates = []
+    for row in list_pods(k):
+        if not re.search(r"ai-?chat|qwen.?coin|gateway|web.recovery|holoio.chat", row["name"], re.I):
+            continue
+        pod = get_pod(k, row["id"])
+        if pod["name"] != row["name"] or pod["status"] != row["status"]:
+            sys.exit("runpod: Pod changed during inventory. Repeat the check.")
+        mounts = pod.get("mounts") or {}
+        candidates.append({
+            "seed": pod["name"] == NAME,
+            "status": pod["status"],
+            "runtime_present": isinstance(pod.get("runtime"), dict),
+            "ports": sorted(port for port in pod["ports"] if re.fullmatch(r"[0-9]{1,5}/(tcp|http|udp)", port)),
+            "disk_gb": pod["disk"],
+            "persistent_gb": (mounts.get("persistent") or {}).get("size"),
+            "network_volumes": len(mounts.get("network") or []),
+        })
+    print(json.dumps({"matching_pods": len(candidates),
+                      "running_targets": sum(p["status"] == "RUNNING" for p in candidates),
+                      "candidates": candidates}, indent=2))
+
+
 def named(k):
-    """This account's pods with the seed's name, or None if the list cannot be read."""
-    st, r = call("GET", "/pods?limit=1000", k=k)
-    if st != 200 or not isinstance(r, dict):
-        return None
-    return [p for p in (r.get("pods") or []) if p.get("name") == NAME and p.get("status") != "TERMINATED"]
+    return [p for p in list_pods(k) if p["name"] == NAME and p["status"] != "TERMINATED"]
 
 
 def book(k):
-    """The seed pod this account has: the one recorded here, else one with the seed's name. None: there is none."""
-    b = json.loads(BOOK.read_text()) if BOOK.exists() else None
-    if b:
-        st, r = call("GET", f"/pods/{b['id']}", k=k)
-        if st == 404 or (st == 200 and r.get("status") == "TERMINATED"):
-            BOOK.rename(BOOK.with_name(f"seed-pod-gone-{time.strftime('%Y%m%d-%H%M%S')}.json"))
-            print(f"runpod: pod {b['id']}, recorded here, no longer exists on the account")
-            unpoint(b.get("address"))
-            b = None
-        elif st != 200:
-            sys.exit(f"runpod: could not ask about pod {b['id']}: HTTP {st}: {problem(r)}")
-    if not b:
-        ps = named(k)
-        if ps is None:
-            sys.exit("runpod: the account's pods could not be listed (is the key valid?); nothing was rented")
-        if ps:
-            p = ps[0]
-            b = save({"id": p["id"], "cost": p.get("cost"), "cpu": p.get("cpu"), "created": p.get("createdAt"), "found": True})
-    return b
+    """Keep a recorded ID authoritative. Discovery alone cannot authorize replacing a Pod."""
+    if BOOK.exists():
+        b = json.loads(BOOK.read_text())
+        pod = get_pod(k, b["id"])
+        if pod["name"] != NAME or pod["status"] == "TERMINATED":
+            sys.exit("runpod: recorded seed no longer matches a current Pod. Verify the local record.")
+        return {**b, "status": pod["status"]}
+    ps = named(k)
+    if len(ps) > 1:
+        sys.exit("runpod: multiple seed Pods found. Verify the Pod ID before proceeding.")
+    if ps:
+        p = ps[0]
+        return save({"id": p["id"], "cost": p.get("cost"), "created": p.get("createdAt"),
+                     "status": p["status"], "found": True})
+    return None
 
 
-def script(repo: str, mine_to: str, data_dir: str | None = None) -> str:
+def script(repo: str, mine_to: str, data_dir: str, mount: str) -> str:
     token, domain = tunnel()
-    eff_data_dir = data_dir if data_dir is not None else DATA_DIR
     text = (POD.replace("@REPO@", repo).replace("@HUB@", HUB).replace("@MINE_TO@", mine_to or "").replace("@PORT@", str(PORT))
             .replace("@STATUS@", str(STATUS)).replace("@TUNNEL@", token).replace("@DOMAIN@", domain if token else "")
-            .replace("@DATA_DIR@", eff_data_dir))
-    # one line without quotes or line breaks, whatever happens to the command on its way into the container
+            .replace("@DATA_DIR@", shlex.quote(data_dir)).replace("@MOUNT@", shlex.quote(mount)))
     return f"echo {base64.b64encode(text.encode()).decode()} | base64 -d > /seed-start.sh; exec bash /seed-start.sh"
 
 
 def asks(repo: str, mine_to: str, volume_gb: int | None = None, volume_mount: str | None = None, network_volume_id: str | None = None) -> list:
-    """(what, request body) for every kind of pod that may be asked for, in order."""
-    vol_gb = VOLUME_GB if volume_gb is None else int(volume_gb)
-    vol_mount = (VOLUME_MOUNT if volume_mount is None else str(volume_mount)).strip() or "/workspace"
-    net_vol = (NETWORK_VOLUME_ID if network_volume_id is None else str(network_volume_id)).strip()
-    eff_data_dir = os.environ.get("SEED_DATA_DIR", "").strip() or (
-        f"{vol_mount.rstrip('/')}/qwencoin-run" if (vol_gb > 0 or net_vol) else "/qwencoin/run"
-    )
-    base: dict = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
-                  "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to, data_dir=eff_data_dir)]}
-    if vol_gb > 0:
-        base["volumeInGb"] = vol_gb
-        base["volumeMountPath"] = vol_mount
+    """Build v2 create requests. Never fall back to ephemeral disk for a requested volume."""
+    net_vol = (NETWORK_VOLUME_ID if network_volume_id is None else network_volume_id).strip()
+    default_gb = 0 if net_vol else 50
+    vol_gb = int(os.environ.get("SEED_VOLUME_GB", default_gb) if volume_gb is None else volume_gb)
+    if vol_gb and net_vol:
+        raise ValueError("Choose either SEED_NETWORK_VOLUME_ID or a positive SEED_VOLUME_GB")
+    if vol_gb and vol_gb < 10:
+        raise ValueError("RunPod persistent volumes need at least 10 GB")
+    mount = (VOLUME_MOUNT if volume_mount is None else volume_mount).strip().rstrip("/")
+    if not vol_gb and not net_vol:
+        mount = ""
+    elif not mount:
+        raise ValueError("Missing seed volume mount")
+    data_dir = os.environ.get("SEED_DATA_DIR", "").strip() or (mount + "/qwencoin-run" if mount else "/qwencoin/run")
+    for path in filter(None, (mount, data_dir)):
+        posix = PurePosixPath(path)
+        if (posix.anchor != "/" or str(posix) != path or ".." in posix.parts or path in ("/", "/qwencoin")
+                or path.startswith("/qwencoin/run/") or (mount and path == "/qwencoin/run")):
+            raise ValueError("Use absolute, normalized storage paths outside /qwencoin/run")
+    if mount and not data_dir.startswith(mount + "/"):
+        raise ValueError("SEED_DATA_DIR must be under the configured mount")
+    base = {"name": NAME, "image": IMAGE, "cloud": "SECURE", "ports": [f"{PORT}/tcp", f"{STATUS}/http"],
+            "entrypoint": ["bash", "-c"], "cmd": [script(repo, mine_to, data_dir, mount)]}
     if net_vol:
-        base["networkVolumeId"] = net_vol
-        base.setdefault("volumeMountPath", vol_mount)
+        base["mounts"] = {"network": [{"volumeId": net_vol, "path": mount}]}
+    elif vol_gb:
+        base["mounts"] = {"persistent": {"size": vol_gb, "path": mount}}
     kind = os.environ.get("SEED_KIND", "gpu")
+    if kind not in ("cpu", "gpu", "any"):
+        raise ValueError("SEED_KIND must be cpu, gpu or any")
     out = []
     if kind in ("gpu", "any"):
         out += [(g, {**base, "gpu": {"id": g, "count": 1}, "disk": 30}) for g in GPUS]
-    if kind in ("cpu", "any"):
+    if kind == "cpu" and vol_gb:
+        raise ValueError("CPU Pods require a network volume or explicit SEED_VOLUME_GB=0")
+    if kind in ("cpu", "any") and not vol_gb:
         out += [(f"{f} with {n} vCPU", {**base, "cpu": {"id": f, "vcpuCount": n}, "disk": 10}) for f, n in CPUS]
     return out
 
 
 def create(k, what: str, body: dict, repo: str):
-    """One request for a pod. (its record, None), or (None, why not); the account is checked for a pod that
-    exists all the same when RunPod's answer was not clear."""
+    """Only an unambiguous placement rejection permits trying another candidate."""
     st, r = call("POST", "/pods", body, k)
-    if st in (200, 201) and r.get("id"):
-        return save({"id": r["id"], "cost": r.get("cost"), "what": what, "repo": repo, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "v": VERSION}), None
-    why = f"HTTP {st}: {problem(r)}"
-    if st in (200, 201) or st == 0 or st >= 500:  # no clear answer: a pod may exist all the same
-        time.sleep(5)
-        ps = named(k)
-        if ps:
-            p = ps[0]
-            return save({"id": p["id"], "cost": p.get("cost"), "what": what, "repo": repo, "created": p.get("createdAt"), "v": VERSION}), None
-        if ps is None:
-            sys.exit(f"runpod: no clear answer from RunPod ({why}) and its list of pods cannot be read: look at the account's "
-                     f"pods for one named {NAME} before asking again")
-    if st in (401, 402):  # the key, the balance: asking for something else would not change it
-        sys.exit(f"runpod: {why}. Nothing is rented.")
-    return None, why
+    if st == 201 and valid_pod(r) and r["name"] == NAME:
+        return save({"id": r["id"], "cost": r.get("cost"), "what": what, "repo": repo,
+                     "created": r.get("createdAt"), "v": VERSION}), None
+    if st in (400, 403):
+        return None, f"HTTP {st}"
+    sys.exit(f"runpod: create returned HTTP {st}. Check inventory before retrying. No further request sent.")
 
 
 def wait_address(k, b: dict, logs, patience: int):
-    """The pod's public address once its container is up, or (None, why) after `patience` seconds."""
-    shown, t0, up_since = None, time.time(), None
+    """Wait for the actual TCP mapping. A lifecycle status alone cannot establish readiness."""
+    shown, t0 = None, time.time()
     while time.time() - t0 < patience:
         x = look(k, b["id"])
-        line = f"runpod: the pod is {x['status']}" + ("; its container has not answered yet" if x["page"] is None else f"; {x['doing'] or 'its container is up'}")
-        if line != shown:
-            shown = line
-            print(line, flush=True)
+        if x["status"] != shown:
+            shown = x["status"]
+            print(f"runpod: the pod is {shown}", flush=True)
         debug(logs)
         if x["addr"]:
             return x["addr"], None
-        if x["status"] in ("EXITED", "ERROR", "TERMINATED", "gone"):
+        if x["status"] in ("EXITED", "ERROR", "TERMINATED"):
             return None, f"it went to {x['status']}"
-        if x["page"] is not None:  # the pod answers and has no address to give
-            up_since = up_since or time.time()
-            if time.time() - up_since > 75:
-                return None, ("it is up, and RunPod gave it no public address for a TCP port (it looked in its environment and asked "
-                              f"RunPod's API: {json.dumps(x['page'])[:400]})")
         time.sleep(6)
-    return None, f"its container did not start within {patience // 60} minutes (RunPod still shows it initializing)"
+    return None, f"no public TCP mapping within {patience // 60} minutes"
 
 
 def nodes():
@@ -608,7 +658,7 @@ def web_of(pid: str | None) -> str | None:
             time.sleep(10)
     if token and domain:  # served under the domain through the tunnel: that is the address to give out
         try:
-            req = urllib.request.Request(f"https://{domain}/graph/agents.txt", headers={"User-Agent": CLIENTS[0]})
+            req = urllib.request.Request(f"https://{domain}/graph/agents.txt", headers={"User-Agent": CLIENT})
             with urllib.request.urlopen(req, timeout=20) as r:
                 if "read-only" in r.read(300).decode("utf-8", "replace"):
                     url = f"https://{domain}"
@@ -679,51 +729,45 @@ def listening(addr: str, timeout: float = 6) -> bool:
 
 def pod_log(k, pid: str, tail: int = 100, seconds: float = 6) -> list:
     """The last lines the pod's container printed. The API answers with a stream; it is read for a few seconds."""
-    t = page(pid, "log")
-    if t is not None:
-        return [l.rstrip() for l in t.splitlines() if l.strip()][-tail:]
-    req = urllib.request.Request(f"{API}/pods/{pid}/logs?source=container&tail={tail}",
-                                 headers={"Authorization": f"Bearer {k}", "Accept": "text/event-stream", "User-Agent": CLIENTS[_client[0]]})
-    out, raw_seen, t0 = [], [], time.time()
+    req = urllib.request.Request(f"{API}{pod_path(pid)}/logs?source=container&tail={tail}",
+                                 headers={"Authorization": f"Bearer {k}", "Accept": "text/event-stream", "User-Agent": CLIENT})
+    out, t0 = [], time.time()
     try:
-        with urllib.request.urlopen(req, timeout=seconds) as r:
-            raw_seen.append(f"HTTP {r.status} {r.headers.get('Content-Type')}")
+        with api_open(req, seconds) as r:
+            SEEN["log stream"] = r.status
             for raw in r:
-                line = raw.decode("utf-8", "replace").strip()
-                if len(raw_seen) < 40 and line:
-                    raw_seen.append(line[:300])
-                if line.startswith("data:"):
-                    try:
-                        d = json.loads(line[5:])
-                        out.append(str(d.get("line", d.get("message", "")) if isinstance(d, dict) else d).rstrip())
-                    except ValueError:
-                        out.append(line[5:].strip())
                 if time.time() - t0 > seconds:
                     break
+                if not raw.startswith(b"data:"):
+                    continue
+                try:
+                    d = json.loads(raw[5:])
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and isinstance(d.get("line"), str):
+                    line = d["line"].rstrip().replace(k, "[redacted]")
+                    if re.search(r"(?i)authorization|token|password|api[_ -]?key|rpa_|eyJ|[A-Za-z0-9+/=_-]{120}", line):
+                        line = "[redacted]"
+                    out.append(line)
     except urllib.error.HTTPError as e:
-        raw_seen.append(f"HTTP {e.code} {e.read()[:300].decode('utf-8', 'replace')}")
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        raw_seen.append(f"({type(e).__name__})")
-    SEEN["log stream"] = raw_seen
-    return out
+        SEEN["log stream"] = e.code
+    except (urllib.error.URLError, OSError, ValueError):
+        SEEN["log stream"] = 0
+    return out[-tail:]
 
 
 def terminate(k, b: dict) -> bool:
-    st, r = call("DELETE", f"/pods/{b['id']}", k=k)
-    if st not in (200, 202, 204, 404):
-        st, r = call("POST", f"/pods/{b['id']}/action", {"action": "terminate"}, k)
-    if st not in (200, 202, 204, 404):
-        print(f"runpod: could not terminate pod {b['id']}: HTTP {st}: {problem(r)}. It is still rented: terminate it on runpod.io")
+    st, _ = call("DELETE", pod_path(b["id"]), k=k)
+    if st != 204:
+        print(f"runpod: termination unconfirmed (HTTP {st}). Check inventory before proceeding.")
         return False
     if BOOK.exists():
         BOOK.rename(BOOK.with_name(f"seed-pod-terminated-{time.strftime('%Y%m%d-%H%M%S')}.json"))
-    left = named(k)
-    print(f"runpod: pod {b['id']} is terminated" + ("; the account has no seed pod now, nothing is billed for one" if left == []
-                                                    else "" if left is None else f"; the account still lists {[p['id'] for p in left]}"))
+    print(f"runpod: pod {b['id']} terminated. Check network volumes separately.")
     return True
 
 
-def give_up(k, b: dict, logs, why: str, addr: str | None = None):
+def give_up(k, b: dict, logs, why: str, addr: str | None = None, *, created=False):
     lines = pod_log(k, b["id"], tail=200, seconds=8)
     debug(logs)
     if logs and lines:
@@ -731,10 +775,9 @@ def give_up(k, b: dict, logs, why: str, addr: str | None = None):
     for l in lines[-25:]:
         print("   pod |", l[:300])
     print(f"runpod: {why}")
-    if os.environ.get("SEED_KEEP"):
-        print(f"runpod: SEED_KEEP is set: pod {b['id']} stays, and it is billed until `down`")
-    else:
-        terminate(k, b)
+    if not created or os.environ.get("SEED_KEEP"):
+        print(f"runpod: leaving pod {b['id']} unchanged. Check its status and billing.")
+    elif terminate(k, b):
         unpoint(addr)
     sys.exit(1)
 
@@ -747,28 +790,22 @@ def share(logs) -> None:
     except SystemExit:
         pass
     except Exception as e:  # noqa: BLE001
-        print(f"runpod: the project's page was not updated ({type(e).__name__}: {str(e)[:200]}); `publish` does it later")
+        print(f"runpod: the project's page was not updated ({type(e).__name__}); `publish` does it later")
 
 
 def seed(logs=None):
     import net
-    if os.environ.get("SEED_RENT", "1") == "0":  # unattended (go.cmd follow): renting is a person's decision
-        k = key()
-        b = book(k) if k else None
-        if not b or b.get("v") != VERSION:
-            print("runpod: " + ("no RunPod key on this machine" if not k else "this account has no seed pod" if not b
-                                else f"pod {b['id']} was started by an earlier version of this script")
-                  + ": nothing is rented or replaced unattended (`seed`, run by hand, does that). The project's repository gets the code as it is here.", flush=True)
-            share(logs)
-            return
-    k = need_key()
-    b = book(k)
-    if b and b.get("v") != VERSION:
-        print(f"runpod: pod {b['id']} was started by an earlier version of this script: it is replaced by one that runs the current one")
-        if not terminate(k, b):
-            sys.exit(1)
-        unpoint(b.get("address"))
-        b = None
+    unattended = os.environ.get("SEED_RENT", "1") == "0"
+    k = key() if unattended else need_key()
+    b = book(k) if k else None
+    if b and (b.get("found") or b.get("v") != VERSION or b["status"] in ("EXITED", "ERROR")):
+        sys.exit(f"runpod: existing pod {b['id']} ({b['status']}) is stopped, failed, or has an unverified startup version. "
+                 "Leaving it unchanged. Inspect with seed status.")
+    if unattended and not b:
+        print("runpod: no verified seed pod. Skipping unattended rental.")
+        share(logs)
+        return
+    created = b is None
     addr = None
     if b:
         print(f"runpod: this account already has the seed pod {b['id']}: going on with it (no second one is rented)")
@@ -782,12 +819,16 @@ def seed(logs=None):
             mine_to = json.loads((net.RUN / "addrs.json").read_text()).get("1", "")
         except (OSError, ValueError):
             pass
+        try:
+            candidates = asks(repo, mine_to)
+        except ValueError as exc:
+            sys.exit(f"runpod: {exc}")
         tok, dom = tunnel()
         print(f"runpod: a Cloudflare tunnel's token is on this machine: the pod will serve the chain's pages through it{' as https://' + dom if dom else ''}" if tok
               else "runpod: no cloudflare_tunnel.txt on this machine: the pages are served under RunPod's proxy address only", flush=True)
         print("runpod: first the project's repository gets the code as it is in this folder (the pod downloads it from there)", flush=True)
         share(logs)
-        for what, body in asks(repo, mine_to):
+        for what, body in candidates:
             print(f"runpod: asking for a pod with {what}", flush=True)
             b, why = create(k, what, body, repo)
             if not b:
@@ -796,23 +837,20 @@ def seed(logs=None):
             cost = b.get("cost")
             if isinstance(cost, (int, float)) and cost > MAX_USD_HOUR:
                 print(f"runpod:   ${cost:.2f} an hour is above the limit of ${MAX_USD_HOUR:.2f} (SEED_MAX_USD_HOUR): not kept", flush=True)
-                terminate(k, b)
+                if not terminate(k, b):
+                    sys.exit(1)
                 b = None
                 continue
             print(f"runpod: pod {b['id']} is rented ({what}" + (f", ${cost:.3f} an hour, about ${cost * 730:.0f} a month" if isinstance(cost, (int, float)) else "")
                   + f"); `seed down` terminates it. What it mines is paid to {mine_to or 'its own wallet'}", flush=True)
-            print(f"runpod: its own status page: {PROXY.format(id=b['id'], port=STATUS)}/log", flush=True)
             addr, why = wait_address(k, b, logs, 240)
-            if addr:
-                break
-            print(f"runpod: that pod is given up: {why}. It is terminated and the next kind is asked for.", flush=True)
-            terminate(k, b)
-            b = None
+            if not addr:
+                give_up(k, b, logs, why, created=True)
+            break
         if not b:
             sys.exit("runpod: no pod came up. Nothing is rented.")
 
     if not addr:  # a pod from an earlier run of this script: where is it now?
-        print(f"runpod: its own status page: {PROXY.format(id=b['id'], port=STATUS)}/log", flush=True)
         addr, why = wait_address(k, b, logs, 900)
         if not addr:
             give_up(k, b, logs, f"the pod is given up: {why}")
@@ -831,7 +869,7 @@ def seed(logs=None):
             print("   pod |", l[:300], flush=True)
         shown = max(shown, len(fresh))
         if any(l.startswith("SEED FAILED") for l in lines):
-            give_up(k, b, logs, "the pod could not start its node (its log is above" + (" and in seed-pod.log" if logs else "") + ")", addr)
+            give_up(k, b, logs, "the pod could not start its node (its log is above" + (" and in seed-pod.log" if logs else "") + ")", addr, created=created)
         if listening(addr):
             for i in nodes():
                 net.cli(i, "addnode", addr, "onetry", check=False)
@@ -839,12 +877,12 @@ def seed(logs=None):
             up = peers(addr)
             if up or not nodes():
                 break
-        st, r = call("GET", f"/pods/{b['id']}", k=k)
-        if st == 404 or (st == 200 and r.get("status") in ("EXITED", "ERROR", "TERMINATED")):
-            give_up(k, b, logs, f"the pod stopped ({r.get('status', 'gone')})", addr)
+        state = look(k, b["id"])["status"]
+        if state in ("EXITED", "ERROR", "TERMINATED"):
+            give_up(k, b, logs, f"the pod stopped ({state})", addr, created=created)
         time.sleep(12)
     else:
-        give_up(k, b, logs, "the pod's node did not become reachable within 30 minutes", addr)
+        give_up(k, b, logs, "the pod's node did not become reachable within 30 minutes", addr, created=created)
     mine = net.cli(nodes()[0], "getblockcount", check=False) if nodes() else None
     if up:
         print(f"runpod: the seed's node is up and node(s) {[i for i, h in up]} here are connected to it; it is at block {max(h for i, h in up)}"
@@ -872,18 +910,21 @@ def status(logs=None):
     k = need_key()
     b = book(k)
     if not b:
-        print("runpod: this account has no seed pod; nothing is rented")
+        print("runpod: no current seed pod found")
         return
-    st, r = call("GET", f"/pods/{b['id']}", k=k)
-    if st != 200:
-        sys.exit(f"runpod: pod {b['id']}: HTTP {st}: {problem(r)}")
+    r = get_pod(k, b["id"])
+    if r["name"] != NAME:
+        sys.exit("runpod: recorded Pod has a different name")
+    SEEN["v2 pod"] = {"status": r["status"]}
     cost, up_s = r.get("cost"), (r.get("runtime") or {}).get("uptime")
     kind = (r.get("gpu") or {}).get("id") or " ".join(str(x) for x in ((r.get("cpu") or {}).get("id"), (r.get("cpu") or {}).get("vcpuCount"), "vCPU") if x)
-    addr = look(k, b["id"])["addr"]
+    addr = addr_of(r)
     debug(logs)
     print(f"runpod: pod {b['id']}: {r.get('status')}, {kind}"
-          + (f", ${cost:.3f} an hour (about ${cost * 730:.0f} a month)" if isinstance(cost, (int, float)) else "")
+          + (f", compute rate ${cost:.3f}/h" if isinstance(cost, (int, float)) else "")
           + (f", up {up_s // 3600}h{up_s % 3600 // 60:02d}m" if isinstance(up_s, int) else "") + f", address {addr or 'none at the moment'}")
+    if r["status"] != "RUNNING" or b.get("found") or b.get("v") != VERSION:
+        return
     if addr and addr != b.get("address"):
         old = b.get("address")
         b["address"] = addr
@@ -919,20 +960,23 @@ def down(logs=None):
     k = need_key()
     b = book(k)
     if not b:
-        print("runpod: this account has no seed pod; nothing is rented")
+        print("runpod: no current seed pod found")
         return
-    if terminate(k, b):
-        web_of(None)
-        unpoint(b.get("address"))
-        if b.get("address"):
-            print(f"runpod: {b['address']} is out of SEEDS and this machine's nodes no longer dial it")
-            share(logs)
+    if b.get("found") or not b.get("v"):
+        sys.exit("runpod: refusing to terminate a Pod discovered only by name. Verify ownership in RunPod.")
+    if not terminate(k, b):
+        sys.exit(1)
+    web_of(None)
+    unpoint(b.get("address"))
+    if b.get("address"):
+        print(f"runpod: {b['address']} is out of SEEDS and this machine's nodes no longer dial it")
+        share(logs)
 
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     arg = sys.argv[2] if len(sys.argv) > 2 else None
-    run = {"seed": seed, "status": status, "logs": logs_, "down": down}.get(cmd)
+    run = {"seed": seed, "inventory": inventory, "status": status, "logs": logs_, "down": down}.get(cmd)
     if not run:
         sys.exit(__doc__)
     run(arg)

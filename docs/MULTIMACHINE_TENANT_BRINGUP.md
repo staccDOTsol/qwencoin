@@ -52,16 +52,31 @@ uvx --from git+https://github.com/staccDOTsol/qwencoin qwencoin verify staccs/Qw
 - `$HOME/runpod_key.txt` (or `export RUNPOD_API_KEY=...`)
 - `$HOME/cloudflare_tunnel.txt`: line 1 = Cloudflare Tunnel token, line 2 = `aichat.fyi`
 
-### Cold Provision or Rebuild From Scratch
+### Inspect before provisioning
+
+Run `python3 tools/runpod.py inventory` for a GET-only summary of AIChat and Qwencoin name
+matches. This checks Pod status and configured storage and ports. It does not verify chat availability.
+Run `python3 tools/runpod.py status` for seed diagnostics. A stopped Pod or a Pod found only
+by name is left in place. Check its identity, mounted storage and ports in RunPod before taking any
+action. The command can refresh peer addresses for an existing, locally recorded running seed.
+
+### New deployment
+
+The manual `seed` command can incur charges immediately. The hourly rate check runs after
+creation. A new seed requests `8733/tcp` and `8080/http`. No SSH port is added automatically.
+A host-local volume persists through stops and starts and is lost on termination. CPU Pods
+require a network volume for persistence. Use the existing volume's data center.
+
 ```bash
 git clone https://github.com/staccDOTsol/qwencoin.git "$HOME/qwencoin"
 cd "$HOME/qwencoin"
 
-# Persistent /workspace volume ensures ord/index.redb + chainstate survive pod restarts
-export SEED_VOLUME_GB=50
+# Default GPU storage is 50 GB at /workspace.
 export SEED_VOLUME_MOUNT=/workspace
-# Optional: reuse an existing RunPod Network Volume ID:
-# export SEED_NETWORK_VOLUME_ID=<your_network_volume_id>
+# To use an existing network volume instead, set both variables below.
+# export SEED_VOLUME_GB=0
+# export SEED_NETWORK_VOLUME_ID="your-existing-volume-id"
+# Zero GB without a network volume explicitly selects ephemeral storage.
 
 python3 tools/runpod.py seed
 python3 tools/runpod.py status

@@ -11,7 +11,7 @@
 #   bash tools/pipeline.sh ask "question"   one question to the largest merged model, driving node 1
 #   bash tools/pipeline.sh chat             a conversation with it
 #   bash tools/pipeline.sh publish          push what has passed its checks and is not on Hugging Face yet
-#   bash tools/pipeline.sh seed [status|logs|down]   a public node of the chain on a rented RunPod pod (tools/runpod.py)
+#   bash tools/pipeline.sh seed [inventory|status|logs|down]   a public node of the chain on a rented RunPod pod (tools/runpod.py)
 #   bash tools/pipeline.sh diag             what runs here and what it last said, into logs/diag.txt
 #   bash tools/pipeline.sh said             everything said on the chain as plain text: every signed post, every text inscription,
 #                                           the stakes, vouches and burns (also into logs/said.txt)
@@ -31,7 +31,10 @@
 set -u
 cd "$(dirname "$0")/.." || exit 1
 ROOT="$(pwd)"
+# The unattended caller's ban on rentals takes precedence over this folder's defaults.
+seed_rent_guard="${SEED_RENT:-}"
 [ -f "$ROOT/local.env" ] && { set -a; . "$ROOT/local.env"; set +a; }  # this folder's own settings (QWEN_PORT=..., for a second node on one machine)
+if [ "${1:-}" = seed ] && [ "$seed_rent_guard" = 0 ]; then export SEED_RENT=0; fi
 LOGS="${LOGS:-$ROOT/logs}"
 MODELS="${MODELS:-$(cat MODELS 2>/dev/null || echo "0.8B 2B 4B 9B 27B")}"  # Qwen3.5 sizes to merge, smallest first
 mkdir -p "$LOGS" work dist base .done
@@ -159,7 +162,7 @@ case "${1:-}" in
         # (ask: under the memory guard. A second copy of the model beside the node's own can be more than the machine has.)
         if [ "$CMD" = ask ]; then guarded "$PY" -m rails.runtime --node "${NODE:-1}" "$MODEL" "${1:-What is the SHA-256 of the bytes 616263?}"; exit $?
         else exec "$PY" -m rails.runtime --node "${NODE:-1}" "$MODEL"; fi ;;
-  seed) shift  # a public node on a rented RunPod pod: seed | seed status | seed logs | seed down
+  seed) shift  # a public node on a rented RunPod pod: seed | seed inventory | seed status | seed logs | seed down
         { echo "== seed ${1:-seed} $(date '+%Y-%m-%d %H:%M:%S')"; "$PY" tools/runpod.py "${1:-seed}" "$LOGS" 2>&1; echo "(exit $?)"; } | tee -a "$LOGS/seed.log"
         exit "$(tail -1 "$LOGS/seed.log" | tr -dc 0-9)" ;;
   diag)  # a snapshot of everything that runs here, into logs/diag.txt (on Windows: readable from outside WSL)

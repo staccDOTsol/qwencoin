@@ -40,8 +40,11 @@ from .ws_proto import WSConnection, WebSocketClosed, connect_websocket_client
 DEFAULT_CANARY_MODEL_ID = HERO_TIERS[1].repo_id
 DEFAULT_HEDGE_TTFT_MS = 1500.0
 DEFAULT_EWMA_ALPHA = 0.3
+# Five default canary intervals. Heartbeats and job counts are not timing samples.
+EWMA_TTL_S = 300
 DEFAULT_PRIOR_TTFT_MS = 500.0
 DEFAULT_PRIOR_TPS = 30.0
+_metric_clock = time.monotonic
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_STATUS_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
 
@@ -110,10 +113,39 @@ def sanitize_node_metadata(raw: Any) -> dict[str, Any] | None:
     return out
 
 
-def _ewma(prev: float | None, sample: float, alpha: float) -> float:
-    if prev is None:
-        return sample
-    return (alpha * sample) + ((1.0 - alpha) * prev)
+@dataclass
+class _EWMA:
+    """One independently expiring observation series, updated under the pool lock."""
+
+    value: float | None = None
+    sampled_at: float | None = None
+
+    def age_s(self, now: float) -> float | None:
+        return None if self.sampled_at is None else max(0.0, now - self.sampled_at)
+
+    def current(self, now: float) -> float | None:
+        age = self.age_s(now)
+        return self.value if age is not None and age < EWMA_TTL_S else None
+
+    def observe(self, sample: float, alpha: float, now: float) -> None:
+        prev = self.current(now)
+        self.value = sample if prev is None else alpha * sample + (1.0 - alpha) * prev
+        self.sampled_at = now
+
+
+@dataclass
+class _TurnMetrics:
+    """End-to-end averages, separate from routing canaries and hedge penalties."""
+
+    ttft: _EWMA = field(default_factory=_EWMA)
+    tps: _EWMA = field(default_factory=_EWMA)
+    worker_id: str = ""
+
+    def observe(self, worker_id: str, ttft_ms: float, tps: float, now: float) -> None:
+        self.worker_id = worker_id
+        self.ttft.observe(ttft_ms, 0.35, now)
+        if tps > 0:
+            self.tps.observe(tps, 0.35, now)
 
 
 @dataclass
@@ -155,8 +187,6 @@ class ConnectedWorker:
     consecutive_errors: int = 0
     total_jobs: int = 0
     total_errors: int = 0
-    ttft_ewma_ms: float | None = None
-    tps_ewma: float | None = None
     last_canary_at: float | None = None
     last_canary_ok: bool | None = None
     last_canary_reason: str = ""
@@ -169,10 +199,10 @@ class ConnectedWorker:
     payout_address: str = ""
     payout_rail: str = "none"
     hello_verified: bool = False
-    ewma_ttft_ms: float | None = None
-    ewma_tps: float | None = None
-    avg_ttft_ms: float | None = None
-    avg_tps: float | None = None
+    routing_ttft: _EWMA = field(default_factory=_EWMA)
+    routing_tps: _EWMA = field(default_factory=_EWMA)
+    turn_metrics: _TurnMetrics = field(default_factory=_TurnMetrics)
+    registered_at: float = field(default_factory=lambda: _metric_clock())
     last_ttft_ms: float | None = None
     last_tps: float | None = None
     completed_jobs: int = 0
@@ -182,6 +212,45 @@ class ConnectedWorker:
     # NAT-resilient mesh presence metadata (peers-gossip-b)
     authenticated: bool = False
     node_meta: dict[str, Any] | None = None
+
+    # Preserve both historic spellings for consumers of worker-level telemetry.
+    @property
+    def ewma_ttft_ms(self) -> float | None:
+        return self.routing_ttft.current(_metric_clock())
+
+    ttft_ewma_ms = ewma_ttft_ms
+
+    @property
+    def ewma_tps(self) -> float | None:
+        return self.routing_tps.current(_metric_clock())
+
+    tps_ewma = ewma_tps
+
+    @property
+    def avg_ttft_ms(self) -> float | None:
+        return self.turn_metrics.ttft.current(_metric_clock())
+
+    @property
+    def avg_tps(self) -> float | None:
+        return self.turn_metrics.tps.current(_metric_clock())
+
+    def observed_speed(self, now: float) -> tuple[float | None, float | None]:
+        ttft = self.turn_metrics.ttft.current(now)
+        tps = self.turn_metrics.tps.current(now)
+        return (
+            ttft if ttft is not None else self.routing_ttft.current(now),
+            tps if tps is not None else self.routing_tps.current(now),
+        )
+
+    def model_speed(self, now: float) -> tuple[float | None, float | None]:
+        ttft, tps = self.observed_speed(now)
+        # Registration hints also age out, even on a healthy WebSocket.
+        if now - self.registered_at < EWMA_TTL_S:
+            if ttft is None and isinstance(self.metadata.get("ttft_ms"), (int, float)):
+                ttft = float(self.metadata["ttft_ms"])
+            if tps is None and isinstance(self.metadata.get("tps"), (int, float)):
+                tps = float(self.metadata["tps"])
+        return ttft, tps
 
     def is_routable(self) -> bool:
         return self.state in ("trusted", "verified", "degraded")
@@ -207,7 +276,7 @@ class WorkerPool:
         self._job_queues: dict[str, queue.Queue[dict[str, Any]]] = {}
         self._job_worker: dict[str, ConnectedWorker] = {}
         self._http_upstreams: dict[str, str] = dict(http_upstreams or {})
-        self._model_metrics: dict[str, dict[str, Any]] = {}
+        self._model_metrics: dict[str, _TurnMetrics] = collections.defaultdict(_TurnMetrics)
         self.canary_config: CanaryConfig = canary_config or CanaryConfig.from_env()
         self.default_model_id: str = str(default_model_id or DEFAULT_CANARY_MODEL_ID)
         self._pubkey_records: dict[str, PubkeyQuarantineRecord] = {}
@@ -255,15 +324,17 @@ class WorkerPool:
         with self._lock:
             return sum(1 for w in self._workers.values() if w.lane == "community")
 
-    def score_worker(self, w: ConnectedWorker) -> float:
+    def score_worker(self, w: ConnectedWorker, *, now: float | None = None) -> float:
         """Compute estimated turn latency score in ms (lower is better).
 
         Combines live EWMA TTFT, expected generation time from EWMA TPS, queue depth,
         historical error rate, and hedged failover loss rate.
         """
-        eff_ttft = w.ewma_ttft_ms if w.ewma_ttft_ms is not None else (w.ttft_ewma_ms if w.ttft_ewma_ms is not None else self.default_ttft_ms)
-        eff_tps_raw = w.ewma_tps if w.ewma_tps is not None else (w.tps_ewma if w.tps_ewma is not None else self.default_tps)
-        eff_tps = max(0.5, eff_tps_raw)
+        now = _metric_clock() if now is None else now
+        ttft = w.routing_ttft.current(now)
+        tps = w.routing_tps.current(now)
+        eff_ttft = self.default_ttft_ms if ttft is None else ttft
+        eff_tps = max(0.5, self.default_tps if tps is None else tps)
         est_gen_ms = (64.0 / eff_tps) * 1000.0
         queue_ratio = w.active_jobs / max(1, w.max_concurrent)
         queue_ms = (queue_ratio * 2000.0) + (w.active_jobs * 500.0)
@@ -280,9 +351,7 @@ class WorkerPool:
         val = max(0.1, float(ttft_ms))
         with self._lock:
             w.last_ttft_ms = round(val, 2)
-            new_v = _ewma(w.ewma_ttft_ms, val, self.ewma_alpha)
-            w.ewma_ttft_ms = new_v
-            w.ttft_ewma_ms = new_v
+            w.routing_ttft.observe(val, self.ewma_alpha, _metric_clock())
 
     def _record_completion(self, w: ConnectedWorker, *, tps: float | None = None) -> None:
         with self._lock:
@@ -290,9 +359,7 @@ class WorkerPool:
             if tps is not None and tps > 0:
                 val = max(0.1, float(tps))
                 w.last_tps = round(val, 2)
-                new_v = _ewma(w.ewma_tps, val, self.ewma_alpha)
-                w.ewma_tps = new_v
-                w.tps_ewma = new_v
+                w.routing_tps.observe(val, self.ewma_alpha, _metric_clock())
 
     def _record_failure(self, w: ConnectedWorker) -> None:
         with self._lock:
@@ -311,9 +378,7 @@ class WorkerPool:
             loser.hedged_losses += 1
             self._total_hedges_won_by_backup += 1
             loser.last_ttft_ms = round(pen, 2)
-            new_v = _ewma(loser.ewma_ttft_ms, pen, self.ewma_alpha)
-            loser.ewma_ttft_ms = new_v
-            loser.ttft_ewma_ms = new_v
+            loser.routing_ttft.observe(pen, self.ewma_alpha, _metric_clock())
 
     def check_pubkey_quarantine(
         self,
@@ -356,18 +421,21 @@ class WorkerPool:
                     continue
                 cur = out.get(w.pubkey)
                 if cur is None:
+                    now = _metric_clock()
+                    ttft = w.routing_ttft.current(now)
+                    tps = w.routing_tps.current(now)
                     out[w.pubkey] = {
                         "online": True,
                         "models": list(w.models),
                         "payout_address": w.payout_address,
                         "payout_rail": w.payout_rail,
-                        "ewma_ttft_ms": round(w.ewma_ttft_ms, 2) if w.ewma_ttft_ms is not None else None,
-                        "ewma_tps": round(w.ewma_tps, 2) if w.ewma_tps is not None else None,
+                        "ewma_ttft_ms": round(ttft, 2) if ttft is not None else None,
+                        "ewma_tps": round(tps, 2) if tps is not None else None,
                         "active_jobs": w.active_jobs,
                         "max_concurrent": w.max_concurrent,
                         "hedged_wins": w.hedged_wins,
                         "hedged_losses": w.hedged_losses,
-                        "score": self.score_worker(w),
+                        "score": self.score_worker(w, now=now),
                     }
                 else:
                     for m in w.models:
@@ -382,15 +450,17 @@ class WorkerPool:
                         cur["payout_rail"] = w.payout_rail
         return out
 
-    def _worker_summary(self, w: ConnectedWorker, now: float, *, include_meta: bool = False) -> dict[str, Any]:
-        ttft_val = w.ewma_ttft_ms if w.ewma_ttft_ms is not None else w.ttft_ewma_ms
-        tps_val = w.ewma_tps if w.ewma_tps is not None else w.tps_ewma
+    def _worker_summary(self, w: ConnectedWorker, wall_time: float, *, include_meta: bool = False) -> dict[str, Any]:
+        now = _metric_clock()
+        ttft_val = w.routing_ttft.current(now)
+        tps_val = w.routing_tps.current(now)
+        avg_ttft, avg_tps = w.observed_speed(now)
         item: dict[str, Any] = {
             "worker_id": w.worker_id,
             "models": list(w.models),
             "active_jobs": w.active_jobs,
             "max_concurrent": w.max_concurrent,
-            "uptime_s": max(0, int(now - w.connected_at)),
+            "uptime_s": max(0, int(wall_time - w.connected_at)),
             "lane": w.lane,
             "state": w.state,
             "routable": w.is_routable(),
@@ -398,21 +468,19 @@ class WorkerPool:
             "canary_passes": int(w.canary_passes),
             "canary_fails": int(w.canary_fails),
             "consecutive_errors": int(w.consecutive_errors),
+            "ttft_age_s": w.routing_ttft.age_s(now),
+            "tps_age_s": w.routing_tps.age_s(now),
             "ttft_ewma_ms": round(ttft_val, 1) if ttft_val is not None else None,
             "ewma_ttft_ms": round(ttft_val, 2) if ttft_val is not None else None,
-            "avg_ttft_ms": int(round(w.avg_ttft_ms if w.avg_ttft_ms is not None else ttft_val))
-            if (w.avg_ttft_ms is not None or ttft_val is not None)
-            else None,
+            "avg_ttft_ms": int(round(avg_ttft)) if avg_ttft is not None else None,
             "tps_ewma": round(tps_val, 2) if tps_val is not None else None,
             "ewma_tps": round(tps_val, 2) if tps_val is not None else None,
-            "avg_tps": round(w.avg_tps if w.avg_tps is not None else tps_val, 1)
-            if (w.avg_tps is not None or tps_val is not None)
-            else None,
+            "avg_tps": round(avg_tps, 1) if avg_tps is not None else None,
             "completed_jobs": int(w.completed_jobs),
             "failed_jobs": int(w.failed_jobs),
             "hedged_wins": int(w.hedged_wins),
             "hedged_losses": int(w.hedged_losses),
-            "score": self.score_worker(w),
+            "score": self.score_worker(w, now=now),
             "auth_mode": w.auth_mode,
             "payout_rail": w.payout_rail,
             "hello_verified": bool(w.hello_verified),
@@ -445,6 +513,7 @@ class WorkerPool:
                 "quarantined_pubkeys": active_q,
                 "http_upstreams": len(self._http_upstreams),
                 "hedge_ttft_ms": self.hedge_ttft_ms,
+                "ewma_ttl_s": EWMA_TTL_S,
                 "hedges_fired": self._total_hedges_fired,
                 "hedges_won_by_backup": self._total_hedges_won_by_backup,
                 "cancels_sent": self._total_cancels_sent,
@@ -499,6 +568,7 @@ class WorkerPool:
                     "cancels_sent": self._total_cancels_sent,
                 },
                 "policy": {
+                    "ewma_ttl_s": EWMA_TTL_S,
                     "join_canary_count": int(self.canary_config.join_canary_count),
                     "canary_interval_s": float(self.canary_config.canary_interval_s),
                     "piggyback_every_n_jobs": int(self.canary_config.piggyback_every_n_jobs),
@@ -536,31 +606,12 @@ class WorkerPool:
         """Update rolling EMA speed metrics for a worker and model after a completed turn."""
         eff_ttft = max(1.0, float(ttft_ms))
         eff_tps = max(0.0, float(tps))
-        alpha = 0.35
-        low_m = model_id.lower()
         with self._lock:
+            now = _metric_clock()
             w = self._workers.get(worker_id)
             if w is not None:
-                w.avg_ttft_ms = eff_ttft if w.avg_ttft_ms is None else (alpha * eff_ttft + (1.0 - alpha) * w.avg_ttft_ms)
-                if eff_tps > 0:
-                    w.avg_tps = eff_tps if w.avg_tps is None else (alpha * eff_tps + (1.0 - alpha) * w.avg_tps)
-            cur = self._model_metrics.get(low_m)
-            if cur is None:
-                self._model_metrics[low_m] = {
-                    "avg_ttft_ms": eff_ttft,
-                    "avg_tps": eff_tps,
-                    "samples": 1,
-                    "fastest_worker_id": worker_id,
-                    "updated_at": time.time(),
-                }
-            else:
-                cur["samples"] = int(cur.get("samples") or 0) + 1
-                cur["avg_ttft_ms"] = alpha * eff_ttft + (1.0 - alpha) * float(cur["avg_ttft_ms"])
-                if eff_tps > 0:
-                    prev_tps = float(cur.get("avg_tps") or 0.0)
-                    cur["avg_tps"] = eff_tps if prev_tps <= 0 else (alpha * eff_tps + (1.0 - alpha) * prev_tps)
-                cur["fastest_worker_id"] = worker_id
-                cur["updated_at"] = time.time()
+                w.turn_metrics.observe(worker_id, eff_ttft, eff_tps, now)
+            self._model_metrics[model_id.lower()].observe(worker_id, eff_ttft, eff_tps, now)
 
     def model_telemetry(self, model_id: str) -> dict[str, Any]:
         """Return live routable worker count, idle count, and best observed speed telemetry for a model."""
@@ -576,45 +627,29 @@ class WorkerPool:
             idle = sum(1 for w in matching if w.active_jobs < w.max_concurrent) + (1 if has_http else 0)
             mm = self._model_metrics.get(low)
 
-            best_w: ConnectedWorker | None = None
-            if matching:
-                def _w_rank(w: ConnectedWorker) -> tuple[int, float, float]:
-                    tps_v = w.avg_tps if w.avg_tps is not None else w.ewma_tps
-                    ttft_v = w.avg_ttft_ms if w.avg_ttft_ms is not None else w.ewma_ttft_ms
-                    tps_hint = tps_v if tps_v is not None else float(w.metadata.get("tps") or 0.0)
-                    ttft_hint = ttft_v if ttft_v is not None else float(w.metadata.get("ttft_ms") or 1e9)
-                    return (0 if w.active_jobs < w.max_concurrent else 1, -tps_hint, ttft_hint)
-                matching.sort(key=_w_rank)
-                best_w = matching[0]
+            now = _metric_clock()
+
+            def _w_rank(w: ConnectedWorker) -> tuple[int, float, float]:
+                ttft, tps = w.model_speed(now)
+                return (0 if w.active_jobs < w.max_concurrent else 1, -(tps or 0.0), ttft or 1e9)
 
             avg_ttft: float | None = None
             avg_tps: float | None = None
             fastest_wid: str | None = None
-
-            if best_w is not None:
+            if matching:
+                best_w = min(matching, key=_w_rank)
                 fastest_wid = best_w.worker_id
-                if best_w.avg_ttft_ms is not None:
-                    avg_ttft = best_w.avg_ttft_ms
-                elif best_w.ewma_ttft_ms is not None:
-                    avg_ttft = best_w.ewma_ttft_ms
-                elif isinstance(best_w.metadata.get("ttft_ms"), (int, float)):
-                    avg_ttft = float(best_w.metadata["ttft_ms"])
-                if best_w.avg_tps is not None:
-                    avg_tps = best_w.avg_tps
-                elif best_w.ewma_tps is not None:
-                    avg_tps = best_w.ewma_tps
-                elif isinstance(best_w.metadata.get("tps"), (int, float)):
-                    avg_tps = float(best_w.metadata["tps"])
+                avg_ttft, avg_tps = best_w.model_speed(now)
             elif has_http:
                 fastest_wid = f"http:{self._http_upstreams.get(model_id) or self._http_upstreams.get('*')}"
 
             if mm is not None:
-                if avg_ttft is None and mm.get("avg_ttft_ms") is not None:
-                    avg_ttft = float(mm["avg_ttft_ms"])
-                if avg_tps is None and float(mm.get("avg_tps") or 0.0) > 0:
-                    avg_tps = float(mm["avg_tps"])
-                if fastest_wid is None and mm.get("fastest_worker_id"):
-                    fastest_wid = str(mm["fastest_worker_id"])
+                if avg_ttft is None:
+                    avg_ttft = mm.ttft.current(now)
+                if avg_tps is None:
+                    avg_tps = mm.tps.current(now)
+                if fastest_wid is None and avg_ttft is not None:
+                    fastest_wid = mm.worker_id
 
             return {
                 "live_workers": live,
@@ -916,14 +951,10 @@ class WorkerPool:
             if observed_fp and not cw.observed_fingerprint:
                 cw.observed_fingerprint = observed_fp
             if ttft_ms is not None and err_reason != "canary_worker_disconnected":
-                new_ttft = _ewma(cw.ttft_ewma_ms, ttft_ms, cfg.ewma_alpha)
-                cw.ttft_ewma_ms = new_ttft
-                cw.ewma_ttft_ms = new_ttft
+                cw.routing_ttft.observe(ttft_ms, cfg.ewma_alpha, _metric_clock())
                 cw.last_ttft_ms = round(ttft_ms, 2)
             if tps is not None and ok:
-                new_tps = _ewma(cw.tps_ewma, tps, cfg.ewma_alpha)
-                cw.tps_ewma = new_tps
-                cw.ewma_tps = new_tps
+                cw.routing_tps.observe(tps, cfg.ewma_alpha, _metric_clock())
                 cw.last_tps = round(tps, 2)
 
             if ok:
@@ -1346,8 +1377,6 @@ class WorkerPool:
         cw: ConnectedWorker,
         *,
         ok: bool,
-        ttft_ms: float | None,
-        tps: float | None,
         err_reason: str = "",
     ) -> None:
         cfg = self.canary_config
@@ -1360,16 +1389,7 @@ class WorkerPool:
             if ok:
                 cw.total_jobs += 1
                 cw.consecutive_errors = 0
-                if ttft_ms is not None:
-                    new_ttft = _ewma(cw.ttft_ewma_ms, ttft_ms, cfg.ewma_alpha)
-                    cw.ttft_ewma_ms = new_ttft
-                    cw.ewma_ttft_ms = new_ttft
-                    cw.last_ttft_ms = round(ttft_ms, 2)
-                if tps is not None:
-                    new_tps = _ewma(cw.tps_ewma, tps, cfg.ewma_alpha)
-                    cw.tps_ewma = new_tps
-                    cw.ewma_tps = new_tps
-                    cw.last_tps = round(tps, 2)
+                # TTFT and TPS were already sampled at first token and completion.
                 cw.trust_score = min(1.0, cw.trust_score + 0.02)
                 if cw.lane == "community" and cw.state == "degraded" and cw.trust_score >= cfg.degraded_trust_threshold:
                     cw.state = "verified"
@@ -1478,7 +1498,7 @@ class WorkerPool:
                     return jid
                 except (WebSocketClosed, OSError):
                     self._record_failure(w)
-                    self._record_user_job_outcome(w, ok=False, ttft_ms=None, tps=None, err_reason="worker_closed")
+                    self._record_user_job_outcome(w, ok=False, err_reason="worker_closed")
                     _release_job(jid, send_cancel=False)
                     return None
 
@@ -1501,7 +1521,7 @@ class WorkerPool:
                 gen_s = max(0.001, now - first_delta_at) if delta_count > 1 else max(0.001, now - winner_start)
                 tps = (comp_tok / gen_s) if comp_tok > 0 else None
                 self._record_completion(winner, tps=tps)
-                self._record_user_job_outcome(winner, ok=True, ttft_ms=ttft_ms, tps=tps)
+                self._record_user_job_outcome(winner, ok=True)
                 out = dict(ev)
                 out["worker_id"] = winner.worker_id
                 out["worker_pubkey"] = winner.pubkey
@@ -1551,13 +1571,13 @@ class WorkerPool:
                             if winner_worker is not None:
                                 self._record_failure(winner_worker)
                                 self._record_user_job_outcome(
-                                    winner_worker, ok=False, ttft_ms=None, tps=None, err_reason="worker_timeout"
+                                    winner_worker, ok=False, err_reason="worker_timeout"
                                 )
                             else:
                                 for w, _st in list(inflight.values()):
                                     self._record_failure(w)
                                     self._record_user_job_outcome(
-                                        w, ok=False, ttft_ms=None, tps=None, err_reason="worker_timeout"
+                                        w, ok=False, err_reason="worker_timeout"
                                     )
                             yield {"type": "error", "error": "worker_timeout"}
                             return
@@ -1572,14 +1592,12 @@ class WorkerPool:
                                     if w.lane == "community" and (now_m - st_t) >= comm_stall_s
                                 ]
                                 for sjid in stalled_jids:
-                                    sw, s_start = inflight[sjid]
+                                    sw, _ = inflight[sjid]
                                     last_error = "worker_ttft_stall"
                                     self._record_failure(sw)
                                     self._record_user_job_outcome(
                                         sw,
                                         ok=False,
-                                        ttft_ms=(now_m - s_start) * 1000.0,
-                                        tps=None,
                                         err_reason="worker_ttft_stall",
                                     )
                                     _release_job(sjid, send_cancel=True, reason="ttft_stall")
@@ -1629,7 +1647,7 @@ class WorkerPool:
                                 last_error = str(ev.get("error") or "worker_error")
                                 self._record_failure(ev_worker)
                                 self._record_user_job_outcome(
-                                    ev_worker, ok=False, ttft_ms=None, tps=None, err_reason=last_error
+                                    ev_worker, ok=False, err_reason=last_error
                                 )
                                 _release_job(ev_jid, send_cancel=False)
                                 if not inflight:
@@ -1727,7 +1745,7 @@ class WorkerPool:
                             err_str = str(ev.get("error") or "worker_error")
                             self._record_failure(winner_worker)
                             self._record_user_job_outcome(
-                                winner_worker, ok=False, ttft_ms=None, tps=None, err_reason=err_str
+                                winner_worker, ok=False, err_reason=err_str
                             )
                             _release_job(winner_jid, send_cancel=False)
                             yield ev

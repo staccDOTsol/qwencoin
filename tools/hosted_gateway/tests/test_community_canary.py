@@ -236,12 +236,8 @@ def main() -> None:
             by_id = {m["id"]: m for m in json.loads(raw_m)["data"]}
             assert by_id[MODEL_9B]["live_workers"] == 0, "Probation worker must NOT count as live"
 
-            st_503, _, _ = http_req(
-                port,
-                "POST",
-                "/v1/chat/completions",
-                {"model": MODEL_9B, "messages": [{"role": "user", "content": "hi"}]},
-            )
+            # Authenticate the free request before exercising the routing gate.
+            st_503, _, _ = pow_chat(port, MODEL_9B, "hi")
             assert st_503 == 503, f"Expected 503 while only probation worker connected, got {st_503}"
 
             # Release probation gate -> worker completes both deterministic canary probes and graduates!

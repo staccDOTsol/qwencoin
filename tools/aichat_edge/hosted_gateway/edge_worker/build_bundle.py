@@ -600,7 +600,7 @@ pre{{margin:0;padding:10px;border-radius:10px;background:#050b14;border:1px soli
   <div class="budget">
     <label for="replySize">Paid text limit <output id="replyCount">2,048</output> tokens</label>
     <input type="range" aria-label="Paid text token budget" id="replySize" min="512" max="4096" step="512" value="2048">
-    <p class="disc">Sets max_tokens in the example below. Longer text uses 512-token continuations. Tool calls end the reply. External model fees are separate.</p>
+    <p class="disc">Sets max_tokens in the example below. Longer text uses 512-token continuations. Tool calls end the reply.</p>
   </div>
   <section class="snippets" aria-label="Drop-in API key examples">
     <div class="snip">

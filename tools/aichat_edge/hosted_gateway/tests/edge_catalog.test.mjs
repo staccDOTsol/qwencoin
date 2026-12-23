@@ -41,6 +41,17 @@ async function get(path) {
   return response.json();
 }
 
+test("pricing keeps the token budget explanation without the retired fee sentence", async () => {
+  const response = await run("/pricing", null, { accept: "text/html" });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^text\/html/);
+  const html = await response.text();
+  assert.match(html, /Longer text uses 512-token continuations\. Tool calls end the reply\./);
+  const text = html.replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ");
+  assert.doesNotMatch(text, /external\s+model\s+fees\s+are\s+separate/i);
+  assert.equal(calls.some(({ body }) => body), false);
+});
+
 test("only live weights are served by default, with the full registered set explicitly discoverable", async () => {
   const { data, catalog_url } = await get("/v1/models");
   assert.deepEqual(data.map((m) => m.id), [primary.id]);
